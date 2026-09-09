@@ -1,0 +1,470 @@
+import Database from 'better-sqlite3'
+import { randomUUID } from 'node:crypto'
+import { mkdirSync } from 'node:fs'
+import { dirname } from 'node:path'
+import { RE2 } from 're2-wasm'
+import type { AnalysisToolCall, AnalysisTurn, ChatMessage, ChatSession, Citation, FolderImportItem, FolderImportItemKind, FolderImportJob, FolderImportStage, FolderImportStatus, Instructional, JobStatus, ProcessingEvent, ProcessingEventType, ProcessingJob, ProcessingStage, QuizAnswerFeedback, QuizAttempt, QuizDetail, QuizQuestion, QuizSummary, TranscriptCatalogueItem, TranscriptOrigin, TranscriptReadPage, TranscriptSearchPage, TranscriptSegment, Video, VideoInspection, VisualFrame } from '../shared/types'
+import type { Diagram, DiagramAnnotation, DiagramGraph, DiagramKind, DiagramStatus } from '../shared/types'
+import { validateDiagramGraph } from '../shared/diagram'
+import { BJJ_TERMS, findTermMatches, TERMINOLOGY_VERSION, expandBjjQuery } from '../shared/terminology'
+
+const now = () => new Date().toISOString()
+const natural = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
+
+type TranscriptSearchMode = 'fts' | 'regex'
+type SearchCursor = { query: string; matchMode: TranscriptSearchMode; videoIds: string[]; videoIndex: number; offset: number }
+type ReadCursor = { videoId: string; endMs: number | null; lastStartMs: number; lastId: string }
+const cursor = (value: SearchCursor | ReadCursor) => Buffer.from(JSON.stringify(value)).toString('base64url')
+function decodeCursor<T>(value: string): T {
+  try { return JSON.parse(Buffer.from(value, 'base64url').toString('utf8')) as T }
+  catch { throw new Error('This continuation cursor is invalid.') }
+}
+export interface QuizDraftQuestion {
+  prompt: string
+  choices: Array<{ text: string; correct: boolean }>
+  explanation: string
+  citation: Citation
+}
+export interface QuizDraft {
+  title: string; topic: string; learningGoal: string; questionCount: number
+  model: string; promptVersion: string; questions: QuizDraftQuestion[]
+}
+export class AppDatabase {
+  private db: Database.Database
+  constructor(file: string) {
+    mkdirSync(dirname(file), { recursive: true }); this.db = new Database(file); this.db.pragma('journal_mode = WAL'); this.migrate()
+  }
+  private migrate(): void {
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS instructionals (id TEXT PRIMARY KEY, title TEXT NOT NULL, created_at TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS videos (id TEXT PRIMARY KEY, instructional_id TEXT NOT NULL, title TEXT NOT NULL, source_path TEXT NOT NULL, source_size INTEGER NOT NULL, source_mtime_ms INTEGER NOT NULL, duration_ms INTEGER, availability TEXT NOT NULL, stage TEXT NOT NULL, progress REAL NOT NULL DEFAULT 0, error TEXT, transcript_origin TEXT, poster_path TEXT, created_at TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS transcripts (id TEXT PRIMARY KEY, video_id TEXT NOT NULL UNIQUE, origin TEXT NOT NULL, language TEXT, created_at TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS transcript_segments (id TEXT PRIMARY KEY, transcript_id TEXT NOT NULL, video_id TEXT NOT NULL, start_ms INTEGER NOT NULL, end_ms INTEGER NOT NULL, text TEXT NOT NULL, language TEXT);
+      CREATE TABLE IF NOT EXISTS transcript_term_mentions (id TEXT PRIMARY KEY, segment_id TEXT NOT NULL, video_id TEXT NOT NULL, term_id TEXT NOT NULL, start_offset INTEGER NOT NULL, end_offset INTEGER NOT NULL, matched_text TEXT NOT NULL, method TEXT NOT NULL, confidence REAL NOT NULL, status TEXT NOT NULL, reviewed_at TEXT, reviewed_by TEXT, created_at TEXT NOT NULL, UNIQUE(segment_id, term_id, start_offset, end_offset));
+      CREATE INDEX IF NOT EXISTS transcript_term_mentions_video_idx ON transcript_term_mentions(video_id, status);
+      CREATE VIRTUAL TABLE IF NOT EXISTS transcript_fts USING fts5(text, video_id UNINDEXED, segment_id UNINDEXED);
+      CREATE TABLE IF NOT EXISTS derivatives (id TEXT PRIMARY KEY, video_id TEXT NOT NULL, kind TEXT NOT NULL, path TEXT NOT NULL, start_ms INTEGER, end_ms INTEGER, created_at TEXT NOT NULL, UNIQUE(video_id, kind, start_ms, end_ms));
+      CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, title TEXT NOT NULL, instructional_ids TEXT NOT NULL, conversation_id TEXT, response_id TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS messages (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, role TEXT NOT NULL, text TEXT NOT NULL, citations TEXT NOT NULL DEFAULT '[]', created_at TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS analysis_turns (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, ordinal INTEGER NOT NULL, status TEXT NOT NULL, model TEXT NOT NULL, prompt_version TEXT NOT NULL, response_id TEXT, input_tokens INTEGER, output_tokens INTEGER, total_tokens INTEGER, retained_tokens INTEGER NOT NULL DEFAULT 0, latency_ms INTEGER, error TEXT, created_at TEXT NOT NULL, completed_at TEXT);
+      CREATE INDEX IF NOT EXISTS analysis_turns_session_idx ON analysis_turns(session_id, ordinal);
+      CREATE TABLE IF NOT EXISTS analysis_tool_calls (id TEXT PRIMARY KEY, turn_id TEXT NOT NULL, sequence INTEGER NOT NULL, name TEXT NOT NULL, arguments TEXT NOT NULL, result_summary TEXT NOT NULL, evidence_ids TEXT NOT NULL DEFAULT '[]', status TEXT NOT NULL, latency_ms INTEGER, error TEXT, created_at TEXT NOT NULL);
+      CREATE INDEX IF NOT EXISTS analysis_tool_calls_turn_idx ON analysis_tool_calls(turn_id, sequence);
+      CREATE TABLE IF NOT EXISTS visual_frames (id TEXT PRIMARY KEY, video_id TEXT NOT NULL, timestamp_ms INTEGER NOT NULL, path TEXT NOT NULL, width INTEGER NOT NULL, height INTEGER NOT NULL, fingerprint TEXT NOT NULL, version INTEGER NOT NULL, scene_score REAL, created_at TEXT NOT NULL, UNIQUE(video_id, timestamp_ms, version));
+      CREATE INDEX IF NOT EXISTS visual_frames_video_idx ON visual_frames(video_id, timestamp_ms);
+      CREATE TABLE IF NOT EXISTS processing_jobs (id TEXT PRIMARY KEY, video_id TEXT NOT NULL, status TEXT NOT NULL, stage TEXT NOT NULL, attempt INTEGER NOT NULL DEFAULT 0, progress REAL, processed_ms INTEGER, total_ms INTEGER, started_at TEXT, finished_at TEXT, last_activity_at TEXT NOT NULL, error_code TEXT, error_message TEXT, log_path TEXT NOT NULL, created_at TEXT NOT NULL);
+      CREATE INDEX IF NOT EXISTS processing_jobs_video_idx ON processing_jobs(video_id, created_at DESC);
+      CREATE TABLE IF NOT EXISTS processing_events (id TEXT PRIMARY KEY, job_id TEXT NOT NULL, at TEXT NOT NULL, type TEXT NOT NULL, stage TEXT, progress REAL, processed_ms INTEGER, message TEXT);
+      CREATE INDEX IF NOT EXISTS processing_events_job_idx ON processing_events(job_id, at);
+      CREATE TABLE IF NOT EXISTS folder_import_jobs (id TEXT PRIMARY KEY, folder TEXT NOT NULL, instructional_id TEXT NOT NULL, title TEXT NOT NULL, status TEXT NOT NULL, stage TEXT NOT NULL, discovered_files INTEGER NOT NULL DEFAULT 0, completed_files INTEGER NOT NULL DEFAULT 0, video_files INTEGER NOT NULL DEFAULT 0, ignored_files INTEGER NOT NULL DEFAULT 0, error TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+      CREATE INDEX IF NOT EXISTS folder_import_jobs_status_idx ON folder_import_jobs(status, created_at);
+      CREATE TABLE IF NOT EXISTS folder_import_items (id TEXT PRIMARY KEY, import_id TEXT NOT NULL, path TEXT NOT NULL, size INTEGER NOT NULL, mtime_ms INTEGER NOT NULL, kind TEXT NOT NULL DEFAULT 'pending', width INTEGER, height INTEGER, video_id TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(import_id, path));
+      CREATE INDEX IF NOT EXISTS folder_import_items_import_idx ON folder_import_items(import_id, kind);
+      CREATE TABLE IF NOT EXISTS diagrams (id TEXT PRIMARY KEY, session_id TEXT, title TEXT NOT NULL, kind TEXT NOT NULL, instructional_ids TEXT NOT NULL, prompt TEXT NOT NULL, graph TEXT, status TEXT NOT NULL, error TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+      CREATE INDEX IF NOT EXISTS diagrams_updated_idx ON diagrams(updated_at DESC);
+      CREATE TABLE IF NOT EXISTS diagram_annotations (id TEXT PRIMARY KEY, diagram_id TEXT NOT NULL, node_id TEXT NOT NULL, text TEXT NOT NULL DEFAULT '', pinned INTEGER NOT NULL DEFAULT 0, label TEXT, parent_id TEXT, needs_review INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+      CREATE INDEX IF NOT EXISTS diagram_annotations_diagram_idx ON diagram_annotations(diagram_id, needs_review);
+      CREATE TABLE IF NOT EXISTS quizzes (id TEXT PRIMARY KEY, title TEXT NOT NULL, topic TEXT NOT NULL, learning_goal TEXT NOT NULL, question_count INTEGER NOT NULL, model TEXT NOT NULL, prompt_version TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+      CREATE INDEX IF NOT EXISTS quizzes_updated_idx ON quizzes(updated_at DESC);
+      CREATE TABLE IF NOT EXISTS quiz_questions (id TEXT PRIMARY KEY, quiz_id TEXT NOT NULL, ordinal INTEGER NOT NULL, prompt TEXT NOT NULL, explanation TEXT NOT NULL, video_id TEXT NOT NULL, start_ms INTEGER NOT NULL, end_ms INTEGER NOT NULL, excerpt TEXT NOT NULL, clip_label TEXT NOT NULL, UNIQUE(quiz_id, ordinal));
+      CREATE TABLE IF NOT EXISTS quiz_options (id TEXT PRIMARY KEY, question_id TEXT NOT NULL, ordinal INTEGER NOT NULL, text TEXT NOT NULL, is_correct INTEGER NOT NULL DEFAULT 0, UNIQUE(question_id, ordinal));
+      CREATE TABLE IF NOT EXISTS quiz_attempts (id TEXT PRIMARY KEY, quiz_id TEXT NOT NULL, status TEXT NOT NULL, score INTEGER, started_at TEXT NOT NULL, completed_at TEXT);
+      CREATE UNIQUE INDEX IF NOT EXISTS quiz_attempts_one_active_idx ON quiz_attempts(quiz_id) WHERE status='in_progress';
+      CREATE INDEX IF NOT EXISTS quiz_attempts_quiz_idx ON quiz_attempts(quiz_id, started_at DESC);
+      CREATE TABLE IF NOT EXISTS quiz_answers (id TEXT PRIMARY KEY, attempt_id TEXT NOT NULL, question_id TEXT NOT NULL, selected_option_id TEXT NOT NULL, correct INTEGER NOT NULL, submitted_at TEXT NOT NULL, UNIQUE(attempt_id, question_id));
+      CREATE INDEX IF NOT EXISTS quiz_answers_attempt_idx ON quiz_answers(attempt_id, submitted_at);
+    `)
+    try { this.db.exec('ALTER TABLE instructionals ADD COLUMN cover_path TEXT') } catch { /* existing database already has the column */ }
+    try { this.db.exec('ALTER TABLE instructionals ADD COLUMN cover_thumbnail_path TEXT') } catch { /* existing database already has the column */ }
+    try { this.db.exec('ALTER TABLE sessions ADD COLUMN conversation_id TEXT') } catch { /* existing database already has the column */ }
+    try { this.db.exec('ALTER TABLE sessions ADD COLUMN response_id TEXT') } catch { /* existing database already has the column */ }
+    try { this.db.exec('ALTER TABLE messages ADD COLUMN legacy_unverified INTEGER NOT NULL DEFAULT 0') } catch { /* existing database already has the column */ }
+    try { this.db.exec('ALTER TABLE diagrams ADD COLUMN session_id TEXT') } catch { /* existing database already has the column */ }
+    try { this.db.exec('ALTER TABLE transcripts ADD COLUMN terminology_version TEXT') } catch { /* existing database already has the column */ }
+    try { this.db.exec('ALTER TABLE transcripts ADD COLUMN prompt_fingerprint TEXT') } catch { /* existing database already has the column */ }
+    // Conversations-backed history cannot continue through a Responses API chain.
+    // Discard it once during this migration; sessions created afterwards use response_id.
+    const schemaVersion = this.db.pragma('user_version', { simple: true }) as number
+    if (schemaVersion < 2) {
+      this.db.transaction(() => {
+        this.db.prepare('DELETE FROM messages').run()
+        this.db.prepare('DELETE FROM sessions').run()
+        this.db.pragma('user_version = 2')
+      })()
+    }
+    // Existing Responses chains contain opaque historic tool output. Preserve the
+    // visible conversation but force all future turns onto the auditable runner.
+    if (schemaVersion < 3) {
+      this.db.transaction(() => {
+        this.db.prepare("UPDATE messages SET legacy_unverified=1 WHERE role='assistant'").run()
+        this.db.prepare('UPDATE sessions SET response_id=NULL, conversation_id=NULL').run()
+        this.db.pragma('user_version = 3')
+      })()
+    }
+    // Covers belong to instructionals, not individual videos. Clear legacy posters.
+    this.db.exec('UPDATE videos SET poster_path=NULL WHERE poster_path IS NOT NULL')
+  }
+  private diagram(row: Record<string, unknown>): Diagram { return { id: String(row.id), sessionId: row.session_id ? String(row.session_id) : null, title: String(row.title), kind: row.kind as DiagramKind, instructionalIds: JSON.parse(String(row.instructional_ids)), prompt: String(row.prompt), graph: row.graph ? validateDiagramGraph(JSON.parse(String(row.graph))) : null, status: row.status as DiagramStatus, error: row.error as string | null, createdAt: String(row.created_at), updatedAt: String(row.updated_at) } }
+  listDiagrams(sessionId?: string): Diagram[] { const statement = sessionId ? this.db.prepare('SELECT * FROM diagrams WHERE session_id=? ORDER BY updated_at DESC') : this.db.prepare('SELECT * FROM diagrams ORDER BY updated_at DESC'); return (statement.all(...(sessionId ? [sessionId] : [])) as Array<Record<string, unknown>>).map(row => this.diagram(row)) }
+  getDiagram(id: string): Diagram | undefined { const row = this.db.prepare('SELECT * FROM diagrams WHERE id=?').get(id) as Record<string, unknown> | undefined; return row && this.diagram(row) }
+  createDiagram(input: { sessionId: string; title: string; kind: DiagramKind; instructionalIds: string[]; prompt: string }): Diagram { const item = { id: randomUUID(), sessionId: input.sessionId, title: input.title.trim() || 'Untitled diagram', kind: input.kind, instructionalIds: JSON.stringify(input.instructionalIds), prompt: input.prompt.trim(), graph: null, status: 'generating' as DiagramStatus, error: null, createdAt: now(), updatedAt: now() }; this.db.prepare('INSERT INTO diagrams (id,session_id,title,kind,instructional_ids,prompt,graph,status,error,created_at,updated_at) VALUES (@id,@sessionId,@title,@kind,@instructionalIds,@prompt,@graph,@status,@error,@createdAt,@updatedAt)').run(item); return this.diagram({ ...item, session_id: item.sessionId, instructional_ids: item.instructionalIds, created_at: item.createdAt, updated_at: item.updatedAt }) }
+  updateDiagram(id: string, patch: { title?: string; prompt?: string; graph?: DiagramGraph | null; status?: DiagramStatus; error?: string | null }): Diagram {
+    const current = this.getDiagram(id); if (!current) throw new Error('Diagram not found')
+    const graph = patch.graph === undefined ? current.graph : patch.graph
+    if (graph) validateDiagramGraph(graph)
+    const updatedAt = now(); this.db.prepare('UPDATE diagrams SET title=?,prompt=?,graph=?,status=?,error=?,updated_at=? WHERE id=?').run(patch.title?.trim() || current.title, patch.prompt?.trim() || current.prompt, graph ? JSON.stringify(graph) : null, patch.status ?? current.status, patch.error === undefined ? current.error : patch.error, updatedAt, id)
+    return this.getDiagram(id)!
+  }
+  deleteDiagram(id: string): boolean { const tx = this.db.transaction(() => { this.db.prepare('DELETE FROM diagram_annotations WHERE diagram_id=?').run(id); return this.db.prepare('DELETE FROM diagrams WHERE id=?').run(id).changes > 0 }); return tx() }
+  annotations(diagramId: string): DiagramAnnotation[] { return (this.db.prepare('SELECT id,diagram_id as diagramId,node_id as nodeId,text,pinned,label,parent_id as parentId,needs_review as needsReview,created_at as createdAt,updated_at as updatedAt FROM diagram_annotations WHERE diagram_id=? ORDER BY pinned DESC, updated_at DESC').all(diagramId) as Array<Omit<DiagramAnnotation, 'pinned'|'needsReview'> & { pinned: number; needsReview: number }>).map(row => ({ ...row, pinned: Boolean(row.pinned), needsReview: Boolean(row.needsReview) })) }
+  saveDiagramAnnotation(input: Omit<DiagramAnnotation, 'id'|'createdAt'|'updatedAt'> & { id?: string }): DiagramAnnotation { const existing = input.id ? this.db.prepare('SELECT * FROM diagram_annotations WHERE id=?').get(input.id) as Record<string, unknown> | undefined : undefined; const item = { id: input.id ?? randomUUID(), diagramId: input.diagramId, nodeId: input.nodeId, text: input.text, pinned: Number(input.pinned), label: input.label, parentId: input.parentId, needsReview: Number(input.needsReview), createdAt: String(existing?.created_at ?? now()), updatedAt: now() }; this.db.prepare('INSERT INTO diagram_annotations (id,diagram_id,node_id,text,pinned,label,parent_id,needs_review,created_at,updated_at) VALUES (@id,@diagramId,@nodeId,@text,@pinned,@label,@parentId,@needsReview,@createdAt,@updatedAt) ON CONFLICT(id) DO UPDATE SET node_id=excluded.node_id,text=excluded.text,pinned=excluded.pinned,label=excluded.label,parent_id=excluded.parent_id,needs_review=excluded.needs_review,updated_at=excluded.updated_at').run(item); return { ...item, pinned: Boolean(item.pinned), needsReview: Boolean(item.needsReview) } }
+  deleteDiagramAnnotation(id: string): boolean { return this.db.prepare('DELETE FROM diagram_annotations WHERE id=?').run(id).changes > 0 }
+  reconcileDiagramAnnotations(diagramId: string, graph: DiagramGraph): void { const ids = new Set(graph.nodes.map(node => node.id)); this.db.prepare('UPDATE diagram_annotations SET needs_review=CASE WHEN node_id IN (' + (ids.size ? [...ids].map(() => '?').join(',') : "''") + ') THEN 0 ELSE 1 END,updated_at=? WHERE diagram_id=?').run(...ids, now(), diagramId) }
+  createInstructional(title: string, coverPath: string | null = null): Instructional { const row = { id: randomUUID(), title: title.trim() || 'Untitled instructional', coverPath, coverThumbnailPath: null, createdAt: now() }; this.db.prepare('INSERT INTO instructionals (id,title,cover_path,cover_thumbnail_path,created_at) VALUES (@id,@title,@coverPath,@coverThumbnailPath,@createdAt)').run(row); return row }
+  listInstructionals(): Instructional[] { return this.db.prepare('SELECT id,title,cover_path as coverPath,cover_thumbnail_path as coverThumbnailPath,created_at as createdAt FROM instructionals ORDER BY created_at DESC').all() as Instructional[] }
+  deleteInstructional(id: string): string[] {
+    const videoIds = (this.db.prepare('SELECT id FROM videos WHERE instructional_id=?').all(id) as Array<{ id: string }>).map(video => video.id)
+    const tx = this.db.transaction(() => {
+      for (const videoId of videoIds) { this.db.prepare('DELETE FROM transcript_fts WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM transcript_segments WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM transcripts WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM derivatives WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM visual_frames WHERE video_id=?').run(videoId) }
+      this.db.prepare('DELETE FROM videos WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM folder_import_items WHERE import_id IN (SELECT id FROM folder_import_jobs WHERE instructional_id=?)').run(id); this.db.prepare('DELETE FROM folder_import_jobs WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM instructionals WHERE id=?').run(id)
+    }); tx(); return videoIds
+  }
+  updateInstructionalCover(id: string, coverPath: string | null): void { this.db.prepare('UPDATE instructionals SET cover_path=? WHERE id=?').run(coverPath, id) }
+  updateInstructionalCoverThumbnail(id: string, coverThumbnailPath: string | null): void { this.db.prepare('UPDATE instructionals SET cover_thumbnail_path=? WHERE id=?').run(coverThumbnailPath, id) }
+  createFolderImport(folder: string, title: string): FolderImportJob {
+    return this.db.transaction(() => {
+      const instructional = this.createInstructional(title)
+      const row: FolderImportJob = { id: randomUUID(), folder, instructionalId: instructional.id, title: instructional.title, status: 'queued', stage: 'queued', discoveredFiles: 0, completedFiles: 0, videoFiles: 0, ignoredFiles: 0, error: null, createdAt: now(), updatedAt: now() }
+      this.db.prepare('INSERT INTO folder_import_jobs VALUES (@id,@folder,@instructionalId,@title,@status,@stage,@discoveredFiles,@completedFiles,@videoFiles,@ignoredFiles,@error,@createdAt,@updatedAt)').run(row)
+      return row
+    })()
+  }
+  private folderImport(row: Record<string, unknown>): FolderImportJob { return { id: String(row.id), folder: String(row.folder), instructionalId: String(row.instructional_id), title: String(row.title), status: row.status as FolderImportStatus, stage: row.stage as FolderImportStage, discoveredFiles: Number(row.discovered_files), completedFiles: Number(row.completed_files), videoFiles: Number(row.video_files), ignoredFiles: Number(row.ignored_files), error: row.error as string | null, createdAt: String(row.created_at), updatedAt: String(row.updated_at) } }
+  listFolderImports(includeCompleted = true): FolderImportJob[] { const sql = includeCompleted ? 'SELECT * FROM folder_import_jobs ORDER BY created_at DESC' : "SELECT * FROM folder_import_jobs WHERE status!='completed' ORDER BY created_at DESC"; return (this.db.prepare(sql).all() as Array<Record<string, unknown>>).map(row => this.folderImport(row)) }
+  getFolderImport(id: string): FolderImportJob | undefined { const row = this.db.prepare('SELECT * FROM folder_import_jobs WHERE id=?').get(id) as Record<string, unknown> | undefined; return row && this.folderImport(row) }
+  updateFolderImport(id: string, patch: Partial<Pick<FolderImportJob, 'status'|'stage'|'error'>>): FolderImportJob | undefined {
+    const current = this.getFolderImport(id); if (!current) return undefined
+    this.db.prepare('UPDATE folder_import_jobs SET status=?,stage=?,error=?,updated_at=? WHERE id=?').run(patch.status ?? current.status, patch.stage ?? current.stage, patch.error === undefined ? current.error : patch.error, now(), id)
+    return this.getFolderImport(id)
+  }
+  recoverFolderImports(): FolderImportJob[] { this.db.prepare("UPDATE folder_import_jobs SET status='queued',stage='queued',updated_at=? WHERE status IN ('running','paused')").run(now()); return this.listFolderImports(false) }
+  folderImportItems(importId: string): FolderImportItem[] { return (this.db.prepare('SELECT id,import_id as importId,path,size,mtime_ms as mtimeMs,kind,width,height,video_id as videoId,created_at as createdAt,updated_at as updatedAt FROM folder_import_items WHERE import_id=?').all(importId) as FolderImportItem[]) }
+  checkpointFolderFile(importId: string, input: { path: string; size: number; mtimeMs: number; kind?: FolderImportItemKind; width?: number | null; height?: number | null }): FolderImportItem {
+    return this.db.transaction(() => { const item = this.saveFolderFile(importId, input); this.refreshFolderImportCounts(importId); return item })()
+  }
+  checkpointFolderFiles(importId: string, inputs: Array<{ path: string; size: number; mtimeMs: number }>): void {
+    this.db.transaction(() => { for (const input of inputs) this.saveFolderFile(importId, input); this.refreshFolderImportCounts(importId) })()
+  }
+  private saveFolderFile(importId: string, input: { path: string; size: number; mtimeMs: number; kind?: FolderImportItemKind; width?: number | null; height?: number | null }): FolderImportItem {
+    const existing = this.db.prepare('SELECT * FROM folder_import_items WHERE import_id=? AND path=?').get(importId, input.path) as Record<string, unknown> | undefined
+    const changed = !existing || Number(existing.size) !== input.size || Number(existing.mtime_ms) !== input.mtimeMs
+    const existingWidth = existing?.width == null ? null : Number(existing.width); const existingHeight = existing?.height == null ? null : Number(existing.height)
+    const item: FolderImportItem = { id: String(existing?.id ?? randomUUID()), importId, path: input.path, size: input.size, mtimeMs: input.mtimeMs, kind: changed ? (input.kind ?? 'pending') : (input.kind ?? existing.kind) as FolderImportItemKind, width: changed ? (input.width ?? null) : (input.width ?? existingWidth), height: changed ? (input.height ?? null) : (input.height ?? existingHeight), videoId: changed ? null : existing?.video_id as string | null, createdAt: String(existing?.created_at ?? now()), updatedAt: now() }
+    this.db.prepare('INSERT INTO folder_import_items (id,import_id,path,size,mtime_ms,kind,width,height,video_id,created_at,updated_at) VALUES (@id,@importId,@path,@size,@mtimeMs,@kind,@width,@height,@videoId,@createdAt,@updatedAt) ON CONFLICT(import_id,path) DO UPDATE SET size=excluded.size,mtime_ms=excluded.mtime_ms,kind=excluded.kind,width=excluded.width,height=excluded.height,video_id=excluded.video_id,updated_at=excluded.updated_at').run(item)
+    return item
+  }
+  completeFolderFile(importId: string, input: { path: string; size: number; mtimeMs: number; kind: Exclude<FolderImportItemKind, 'pending'>; width?: number | null; height?: number | null }): { item: FolderImportItem; video: Video | null } {
+    return this.db.transaction(() => {
+      const item = this.saveFolderFile(importId, input)
+      let video: Video | null = null
+      if (input.kind === 'video' && !item.videoId) { const job = this.getFolderImport(importId); if (!job) throw new Error('Folder import no longer exists.'); video = this.createVideo({ instructionalId: job.instructionalId, title: input.path.split('/').pop()!.replace(/\.[^.]+$/, ''), sourcePath: input.path, sourceSize: input.size, sourceMtimeMs: input.mtimeMs }); this.db.prepare('UPDATE folder_import_items SET video_id=?,updated_at=? WHERE id=?').run(video.id, now(), item.id); item.videoId = video.id }
+      this.refreshFolderImportCounts(importId); return { item, video }
+    })()
+  }
+  refreshFolderImportCover(importId: string): void { const job = this.getFolderImport(importId); if (!job) return; const images = this.db.prepare("SELECT path,width,height FROM folder_import_items WHERE import_id=? AND kind='image'").all(importId) as Array<{ path: string; width: number | null; height: number | null }>; const best = images.sort((a,b) => this.coverScore(b) - this.coverScore(a))[0]; this.updateInstructionalCover(job.instructionalId, best?.path ?? null) }
+  private coverScore(image: { path: string; width: number | null; height: number | null }): number { const name = image.path.split('/').pop()?.toLowerCase() ?? ''; return (/(cover|poster|thumbnail|thumb|title|front)/.test(name) ? 1e12 : 0) + ((image.width ?? 0) >= (image.height ?? 0) ? 1e9 : 0) + (image.width ?? 0) * (image.height ?? 0) }
+  private refreshFolderImportCounts(importId: string): void { const counts = this.db.prepare("SELECT count(*) as discoveredFiles,sum(CASE WHEN kind!='pending' THEN 1 ELSE 0 END) as completedFiles,sum(CASE WHEN kind='video' THEN 1 ELSE 0 END) as videoFiles,sum(CASE WHEN kind='ignored' THEN 1 ELSE 0 END) as ignoredFiles FROM folder_import_items WHERE import_id=?").get(importId) as Record<string, number | null>; this.db.prepare('UPDATE folder_import_jobs SET discovered_files=?,completed_files=?,video_files=?,ignored_files=?,updated_at=? WHERE id=?').run(counts.discoveredFiles ?? 0, counts.completedFiles ?? 0, counts.videoFiles ?? 0, counts.ignoredFiles ?? 0, now(), importId) }
+  createVideo(input: Pick<Video, 'instructionalId' | 'title' | 'sourcePath'> & { sourceSize: number; sourceMtimeMs: number }): Video {
+    const row: Video & { sourceSize: number; sourceMtimeMs: number } = { id: randomUUID(), ...input, durationMs: null, availability: 'available', stage: 'queued', progress: 0, error: null, transcriptOrigin: null, createdAt: now() }
+    this.db.prepare(`INSERT INTO videos (id,instructional_id,title,source_path,source_size,source_mtime_ms,duration_ms,availability,stage,progress,error,transcript_origin,created_at) VALUES (@id,@instructionalId,@title,@sourcePath,@sourceSize,@sourceMtimeMs,@durationMs,@availability,@stage,@progress,@error,@transcriptOrigin,@createdAt)`).run(row)
+    return row
+  }
+  listVideos(): Video[] { return this.db.prepare('SELECT id,instructional_id as instructionalId,title,source_path as sourcePath,duration_ms as durationMs,availability,stage,progress,error,transcript_origin as transcriptOrigin,created_at as createdAt FROM videos ORDER BY created_at DESC').all() as Video[] }
+  listVideoInspections(): VideoInspection[] {
+    const rows = this.db.prepare(`
+      SELECT v.id as videoId,v.source_size as sourceSizeBytes,v.source_mtime_ms as sourceMtimeMs,
+        s.start_ms as startMs,s.end_ms as endMs,s.text,s.language
+      FROM videos v LEFT JOIN transcript_segments s ON s.video_id=v.id
+      ORDER BY v.created_at DESC,s.start_ms ASC
+    `).all() as Array<{ videoId: string; sourceSizeBytes: number; sourceMtimeMs: number; startMs: number | null; endMs: number | null; text: string | null; language: string | null }>
+    const inspections = new Map<string, VideoInspection>()
+    for (const row of rows) {
+      const current = inspections.get(row.videoId) ?? {
+        videoId: row.videoId, sourceSizeBytes: Number(row.sourceSizeBytes), sourceModifiedAt: new Date(Number(row.sourceMtimeMs)).toISOString(),
+        transcriptLanguage: null, transcriptSegments: 0, transcriptWords: 0, transcriptSpanMs: 0
+      }
+      if (row.text !== null) {
+        current.transcriptSegments += 1
+        current.transcriptWords += row.text.trim().match(/\S+/g)?.length ?? 0
+        current.transcriptSpanMs += Math.max(0, Number(row.endMs) - Number(row.startMs))
+        current.transcriptLanguage ??= row.language
+      }
+      inspections.set(row.videoId, current)
+    }
+    return [...inspections.values()]
+  }
+  getVideo(id: string): Video | undefined { return this.listVideos().find(v => v.id === id) }
+  updateVideo(id: string, patch: Partial<Pick<Video, 'durationMs'|'availability'|'stage'|'progress'|'error'|'transcriptOrigin'>>): void {
+    const columns = Object.entries(patch).map(([key]) => `${({ durationMs: 'duration_ms', transcriptOrigin: 'transcript_origin' } as Record<string,string>)[key] ?? key}=@${key}`)
+    if (columns.length) this.db.prepare(`UPDATE videos SET ${columns.join(',')} WHERE id=@id`).run({ id, ...patch })
+  }
+  createJob(videoId: string, logPath: string, stage: ProcessingStage = 'queued', attempt = 1): ProcessingJob { const item = { id: randomUUID(), videoId, status: 'queued' as JobStatus, stage, attempt, progress: null, processedMs: null, totalMs: null, startedAt: null, finishedAt: null, lastActivityAt: now(), errorCode: null, errorMessage: null, logPath, createdAt: now() }; this.db.prepare('INSERT INTO processing_jobs VALUES (@id,@videoId,@status,@stage,@attempt,@progress,@processedMs,@totalMs,@startedAt,@finishedAt,@lastActivityAt,@errorCode,@errorMessage,@logPath,@createdAt)').run(item); return item }
+  listJobs(videoId?: string): ProcessingJob[] { const rows = (videoId ? this.db.prepare('SELECT * FROM processing_jobs WHERE video_id=? ORDER BY created_at DESC').all(videoId) : this.db.prepare('SELECT * FROM processing_jobs ORDER BY created_at DESC').all()) as Array<Record<string, unknown>>; return rows.map(row => this.job(row)) }
+  getJob(id: string): ProcessingJob | undefined { const row = this.db.prepare('SELECT * FROM processing_jobs WHERE id=?').get(id) as Record<string, unknown> | undefined; return row && this.job(row) }
+  private job(row: Record<string, unknown>): ProcessingJob { return { id: String(row.id), videoId: String(row.video_id), status: row.status as JobStatus, stage: row.stage as ProcessingStage, attempt: Number(row.attempt), progress: row.progress as number | null, processedMs: row.processed_ms as number | null, totalMs: row.total_ms as number | null, startedAt: row.started_at as string | null, finishedAt: row.finished_at as string | null, lastActivityAt: String(row.last_activity_at), errorCode: row.error_code as string | null, errorMessage: row.error_message as string | null, logPath: String(row.log_path) } }
+  updateJob(id: string, patch: Partial<Omit<ProcessingJob, 'id'|'videoId'|'logPath'>>): void { const mapping: Record<string,string> = { startedAt: 'started_at', finishedAt: 'finished_at', lastActivityAt: 'last_activity_at', errorCode: 'error_code', errorMessage: 'error_message', processedMs: 'processed_ms', totalMs: 'total_ms' }; const columns = Object.keys(patch).map(key => `${mapping[key] ?? key}=@${key}`); if (columns.length) this.db.prepare(`UPDATE processing_jobs SET ${columns.join(',')} WHERE id=@id`).run({ id, ...patch }) }
+  addJobEvent(jobId: string, type: ProcessingEventType, message: string | null, stage: ProcessingStage | null = null, progress: number | null = null, processedMs: number | null = null): ProcessingEvent { const event = { id: randomUUID(), jobId, at: now(), type, stage, progress, processedMs, message }; this.db.prepare('INSERT INTO processing_events VALUES (@id,@jobId,@at,@type,@stage,@progress,@processedMs,@message)').run(event); return event }
+  events(jobId: string): ProcessingEvent[] { return (this.db.prepare('SELECT id,job_id as jobId,at,type,stage,progress,processed_ms as processedMs,message FROM processing_events WHERE job_id=? ORDER BY at').all(jobId) as ProcessingEvent[]) }
+  recoverableJobs(): ProcessingJob[] {
+    // A process can disappear without a clean shutdown, so rows in any
+    // non-terminal state are leases, not evidence that a worker still exists.
+    // Keep the old row for auditability and return one latest attempt per video.
+    const statuses = "'queued','running','cancelling','interrupted'"
+    this.db.prepare(`UPDATE processing_jobs SET status='interrupted', last_activity_at=? WHERE status IN ('running','cancelling')`).run(now())
+    const rows = this.db.prepare(`SELECT j.* FROM processing_jobs j WHERE j.status IN (${statuses}) AND NOT EXISTS (SELECT 1 FROM processing_jobs newer WHERE newer.video_id=j.video_id AND newer.rowid>j.rowid)`).all() as Array<Record<string, unknown>>
+    return rows.map(row => this.job(row))
+  }
+  pruneJobs(before: string): string[] { const jobs = this.db.prepare('SELECT id,log_path FROM processing_jobs WHERE created_at<?').all(before) as Array<{ id: string; log_path: string }>; const tx = this.db.transaction(() => { for (const job of jobs) { this.db.prepare('DELETE FROM processing_events WHERE job_id=?').run(job.id); this.db.prepare('DELETE FROM processing_jobs WHERE id=?').run(job.id) } }); tx(); return jobs.map(job => job.log_path) }
+  replaceTranscript(videoId: string, origin: TranscriptOrigin, language: string | null, segments: Omit<TranscriptSegment, 'id'|'videoId'>[], provenance: { promptFingerprint?: string | null } = {}): void {
+    const existing = this.db.prepare('SELECT id FROM transcripts WHERE video_id=?').get(videoId) as { id: string } | undefined
+    const transcriptId = existing?.id ?? randomUUID(); const tx = this.db.transaction(() => {
+      if (existing) { this.db.prepare('DELETE FROM transcript_fts WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM transcript_term_mentions WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM transcript_segments WHERE transcript_id=?').run(transcriptId); this.db.prepare('UPDATE transcripts SET origin=?,language=?,terminology_version=?,prompt_fingerprint=?,created_at=? WHERE id=?').run(origin, language, TERMINOLOGY_VERSION, provenance.promptFingerprint ?? null, now(), transcriptId) }
+      else this.db.prepare('INSERT INTO transcripts (id,video_id,origin,language,created_at,terminology_version,prompt_fingerprint) VALUES (?,?,?,?,?,?,?)').run(transcriptId, videoId, origin, language, now(), TERMINOLOGY_VERSION, provenance.promptFingerprint ?? null)
+      const segment = this.db.prepare('INSERT INTO transcript_segments VALUES (?,?,?,?,?,?,?)'); const fts = this.db.prepare('INSERT INTO transcript_fts(text,video_id,segment_id) VALUES (?,?,?)')
+      const mention = this.db.prepare('INSERT OR IGNORE INTO transcript_term_mentions VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)')
+      for (const s of segments) { const id = randomUUID(); segment.run(id, transcriptId, videoId, s.startMs, s.endMs, s.text, language); const matches = findTermMatches(s.text); for (const match of matches) mention.run(randomUUID(), id, videoId, match.term.id, match.start, match.end, match.matchedText, match.method, match.confidence, match.status, null, null, now()); fts.run([s.text, ...matches.filter(match => match.status === 'auto-confirmed').map(match => match.term.canonicalName)].join(' '), videoId, id) }
+    }); tx(); this.updateVideo(videoId, { transcriptOrigin: origin })
+  }
+  terminologyReview(videoId: string) { return this.db.prepare(`SELECT m.id,m.segment_id as segmentId,m.video_id as videoId,m.term_id as termId,m.matched_text as matchedText,m.method,m.confidence,m.status,s.start_ms as startMs,s.end_ms as endMs,s.text FROM transcript_term_mentions m JOIN transcript_segments s ON s.id=m.segment_id WHERE m.video_id=? AND m.status='needs-review' ORDER BY s.start_ms`).all(videoId).map((row: any) => ({ ...row, canonicalName: BJJ_TERMS.find(term => term.id === row.termId)?.canonicalName ?? row.termId })) }
+  reviewTermMention(id: string, status: 'accepted'|'rejected', termId?: string): boolean { const term = termId ? BJJ_TERMS.find(item => item.id === termId) : undefined; if (termId && !term) throw new Error('Unknown BJJ term.'); return this.db.prepare('UPDATE transcript_term_mentions SET status=?,term_id=coalesce(?,term_id),reviewed_at=?,reviewed_by=? WHERE id=?').run(status, termId ?? null, now(), 'local-user', id).changes > 0 }
+  searchTranscript(videoIds: string[], query: string, perVideo = 2, total = 12): TranscriptSegment[] {
+    const words = expandBjjQuery(query).replaceAll('"', '').match(/[\p{L}\p{N}][\p{L}\p{N}'-]*/gu)?.slice(0, 24) ?? []
+    if (!videoIds.length || !words.length) return []
+    const ftsQuery = words.map(word => `"${word.replace(/"/g, '')}"`).join(' OR ')
+    const marks = videoIds.map(() => '?').join(',')
+    try {
+      const rows = this.db.prepare(`SELECT s.id,s.video_id as videoId,s.start_ms as startMs,s.end_ms as endMs,s.text,s.language FROM transcript_fts f JOIN transcript_segments s ON s.id=f.segment_id WHERE transcript_fts MATCH ? AND s.video_id IN (${marks}) ORDER BY rank LIMIT ?`).all(ftsQuery, ...videoIds, Math.max(total * 4, 48)) as TranscriptSegment[]
+      const count = new Map<string, number>(); const unique = new Set<string>(); const result: TranscriptSegment[] = []
+      for (const row of rows) { const key = `${row.videoId}:${row.startMs}:${row.text.toLowerCase()}`; if (unique.has(key) || (count.get(row.videoId) ?? 0) >= perVideo) continue; unique.add(key); count.set(row.videoId, (count.get(row.videoId) ?? 0) + 1); result.push(row); if (result.length >= total) break }
+      return result
+    } catch { return [] }
+  }
+  searchTranscriptRanked(videoIds: string[], query: string, pageSize = 24): TranscriptSegment[] {
+    const requested = expandBjjQuery(query); if (!requested || !videoIds.length) return []
+    const ready = this.transcriptCatalogue().filter(video => videoIds.includes(video.videoId)).map(video => video.videoId)
+    if (!ready.length) return []
+    const marks = ready.map(() => '?').join(',')
+    try {
+      const rows = this.db.prepare(`SELECT s.id,s.video_id as videoId,s.start_ms as startMs,s.end_ms as endMs,s.text,s.language FROM transcript_fts f JOIN transcript_segments s ON s.id=f.segment_id WHERE transcript_fts MATCH ? AND s.video_id IN (${marks}) ORDER BY rank LIMIT ?`).all(requested, ...ready, Math.max(pageSize * 5, 80)) as TranscriptSegment[]
+      const perVideo = new Map<string, number>(); const hits: TranscriptSegment[] = []
+      for (const row of rows) { if ((perVideo.get(row.videoId) ?? 0) >= 3) continue; perVideo.set(row.videoId, (perVideo.get(row.videoId) ?? 0) + 1); hits.push(row); if (hits.length === pageSize) break }
+      return hits
+    } catch (error) {
+      if (error instanceof Error && /fts5: syntax error|malformed MATCH expression/i.test(error.message)) throw new Error('Invalid literal search expression. Use words, quoted phrases, AND, OR, NOT, and parentheses.')
+      throw error
+    }
+  }
+  transcriptCatalogue(instructionalIds?: string[]): TranscriptCatalogueItem[] {
+    const filters = ['v.stage=\'ready\'', 'v.transcript_origin IS NOT NULL']
+    const args: string[] = []
+    if (instructionalIds?.length) { filters.push(`v.instructional_id IN (${instructionalIds.map(() => '?').join(',')})`); args.push(...instructionalIds) }
+    const rows = this.db.prepare(`
+      SELECT v.id as videoId,v.instructional_id as instructionalId,i.title as instructional,v.title,v.duration_ms as durationMs,
+        count(s.id) as transcriptSegments,
+        coalesce(sum(length(trim(s.text)) - length(replace(trim(s.text), ' ', '')) + case when length(trim(s.text)) > 0 then 1 else 0 end), 0) as transcriptWords,
+        coalesce(sum(max(0, s.end_ms - s.start_ms)), 0) as transcriptSpanMs
+      FROM videos v
+      JOIN instructionals i ON i.id=v.instructional_id
+      LEFT JOIN transcript_segments s ON s.video_id=v.id
+      WHERE ${filters.join(' AND ')}
+      GROUP BY v.id
+    `).all(...args) as TranscriptCatalogueItem[]
+    return rows.sort((a, b) => natural.compare(a.instructional, b.instructional) || natural.compare(a.title, b.title) || natural.compare(a.videoId, b.videoId))
+  }
+  searchTranscriptPage(videoIds: string[], query: string, nextCursor: string | null = null, pageSize = 12, matchMode: TranscriptSearchMode = 'fts'): TranscriptSearchPage {
+    const requested = matchMode === 'fts' ? expandBjjQuery(query) : query.trim()
+    if (!requested) return { hits: [], nextCursor: null }
+    const videos = this.transcriptCatalogue().filter(video => videoIds.includes(video.videoId))
+    if (!videos.length) return { hits: [], nextCursor: null }
+    const resolvedVideoIds = videos.map(video => video.videoId)
+    const state = nextCursor ? decodeCursor<SearchCursor>(nextCursor) : { query: requested, matchMode, videoIds: resolvedVideoIds, videoIndex: 0, offset: 0 }
+    if (state.query !== requested || state.matchMode !== matchMode || !Array.isArray(state.videoIds) || state.videoIds.join('\u0000') !== resolvedVideoIds.join('\u0000') || state.videoIndex < 0 || state.offset < 0) throw new Error('This search cursor does not match the query, search mode, or source scope.')
+    const limit = Math.max(1, Math.min(pageSize, 48)); const hits: TranscriptSegment[] = []
+    let videoIndex = state.videoIndex; let offset = state.offset
+    const next = () => cursor({ query: requested, matchMode, videoIds: resolvedVideoIds, videoIndex, offset })
+    if (matchMode === 'regex') {
+      let expression: RE2
+      try { expression = new RE2(requested, 'iu') }
+      catch (error) { throw new Error(`Invalid RE2 regular expression. RE2 does not support lookarounds or backreferences: ${error instanceof Error ? error.message : String(error)}`) }
+      const marks = resolvedVideoIds.map(() => '?').join(',')
+      const total = (this.db.prepare(`SELECT count(*) as count FROM transcript_segments WHERE video_id IN (${marks})`).get(...resolvedVideoIds) as { count: number }).count
+      if (total > 20_000) throw new Error('This regex search would scan more than 20,000 transcript segments. Refine the source scope before searching.')
+      while (videoIndex < videos.length && hits.length < limit) {
+        const rows = this.db.prepare(`
+          SELECT s.id,s.video_id as videoId,s.start_ms as startMs,s.end_ms as endMs,s.text,s.language
+          FROM transcript_segments s WHERE s.video_id=?
+          ORDER BY s.start_ms ASC,s.id ASC LIMIT 256 OFFSET ?
+        `).all(videos[videoIndex].videoId, offset) as TranscriptSegment[]
+        if (!rows.length) { videoIndex += 1; offset = 0; continue }
+        for (const row of rows) {
+          offset += 1
+          if (expression.test(row.text)) hits.push(row)
+          if (hits.length === limit) return { hits, nextCursor: next() }
+        }
+        if (rows.length < 256) { videoIndex += 1; offset = 0 }
+      }
+      return { hits, nextCursor: videoIndex >= videos.length ? null : next() }
+    }
+    try {
+      while (videoIndex < videos.length && hits.length < limit) {
+        const remaining = limit - hits.length
+        const rows = this.db.prepare(`
+          SELECT s.id,s.video_id as videoId,s.start_ms as startMs,s.end_ms as endMs,s.text,s.language
+          FROM transcript_fts f JOIN transcript_segments s ON s.id=f.segment_id
+          WHERE transcript_fts MATCH ? AND s.video_id=?
+          ORDER BY s.start_ms ASC,s.id ASC LIMIT ? OFFSET ?
+        `).all(requested, videos[videoIndex].videoId, remaining + 1, offset) as TranscriptSegment[]
+        hits.push(...rows.slice(0, remaining))
+        offset += Math.min(rows.length, remaining)
+        if (rows.length > remaining) return { hits, nextCursor: next() }
+        videoIndex += 1; offset = 0
+      }
+      if (videoIndex >= videos.length) return { hits, nextCursor: null }
+      // There may be no matches in the immediate next part. Keep the cursor moving
+      // through the stable catalogue instead of treating a short page as completion.
+      return { hits, nextCursor: next() }
+    } catch (error) {
+      if (error instanceof Error && /fts5: syntax error|malformed MATCH expression/i.test(error.message)) throw new Error('Invalid literal search expression. Use words, quoted phrases, AND, OR, NOT, and parentheses.')
+      throw error
+    }
+  }
+  readTranscriptPage(videoId: string, input: { startMs?: number; endMs?: number | null; cursor?: string | null; maxCharacters?: number } = {}): TranscriptReadPage {
+    const maxCharacters = Math.max(500, Math.min(input.maxCharacters ?? 6_000, 16_000))
+    const state = input.cursor ? decodeCursor<ReadCursor>(input.cursor) : { videoId, endMs: input.endMs ?? null, lastStartMs: (input.startMs ?? 0) - 1, lastId: '' }
+    if (state.videoId !== videoId || state.endMs !== (input.cursor ? state.endMs : input.endMs ?? null)) throw new Error('This reading cursor does not match the requested transcript.')
+    const endClause = state.endMs === null ? '' : ' AND s.start_ms<=?'
+    const args: Array<string | number> = [videoId, state.lastStartMs, state.lastStartMs, state.lastId]
+    if (state.endMs !== null) args.push(state.endMs)
+    const rows = this.db.prepare(`
+      SELECT s.id,s.video_id as videoId,s.start_ms as startMs,s.end_ms as endMs,s.text,s.language
+      FROM transcript_segments s
+      WHERE s.video_id=? AND (s.start_ms>? OR (s.start_ms=? AND s.id>?))${endClause}
+      ORDER BY s.start_ms ASC,s.id ASC LIMIT 129
+    `).all(...args) as TranscriptSegment[]
+    const segments: TranscriptSegment[] = []; let characters = 0
+    for (const row of rows.slice(0, 128)) {
+      if (segments.length && characters + row.text.length > maxCharacters) break
+      segments.push(row); characters += row.text.length
+    }
+    if (!segments.length) return { segments, nextCursor: null }
+    const last = segments[segments.length - 1]
+    return { segments, nextCursor: rows.length > segments.length ? cursor({ videoId, endMs: state.endMs, lastStartMs: last.startMs, lastId: last.id }) : null }
+  }
+  transcriptRange(videoId: string, startMs: number, endMs: number): TranscriptSegment[] { const start = Math.max(0, startMs); const end = Math.min(Math.max(start, endMs), start + 30_000); const rows = this.db.prepare('SELECT id,video_id as videoId,start_ms as startMs,end_ms as endMs,text,language FROM transcript_segments WHERE video_id=? AND end_ms>=? AND start_ms<=? ORDER BY start_ms LIMIT 24').all(videoId, start, end) as TranscriptSegment[]; let size = 0; return rows.filter(row => (size += row.text.length) <= 4_000) }
+  listQuizzes(): QuizSummary[] {
+    return this.db.prepare(`
+      SELECT q.id,q.title,q.topic,q.learning_goal as learningGoal,q.question_count as questionCount,q.model,q.prompt_version as promptVersion,q.created_at as createdAt,q.updated_at as updatedAt,
+        (SELECT count(*) FROM quiz_attempts a WHERE a.quiz_id=q.id AND a.status='completed') as attemptCount,
+        (SELECT max(a.score) FROM quiz_attempts a WHERE a.quiz_id=q.id AND a.status='completed') as bestScore,
+        (SELECT a.score FROM quiz_attempts a WHERE a.quiz_id=q.id AND a.status='completed' ORDER BY a.completed_at DESC LIMIT 1) as latestScore,
+        (SELECT a.id FROM quiz_attempts a WHERE a.quiz_id=q.id AND a.status='in_progress' LIMIT 1) as inProgressAttemptId
+      FROM quizzes q ORDER BY q.updated_at DESC
+    `).all() as QuizSummary[]
+  }
+  getQuiz(id: string): QuizDetail | null {
+    const quiz = this.listQuizzes().find(item => item.id === id)
+    if (!quiz) return null
+    const questions = this.db.prepare('SELECT id,ordinal,prompt FROM quiz_questions WHERE quiz_id=? ORDER BY ordinal').all(id) as Array<Omit<QuizQuestion, 'options'>>
+    const optionStatement = this.db.prepare('SELECT id,ordinal,text FROM quiz_options WHERE question_id=? ORDER BY ordinal')
+    return { quiz, questions: questions.map(question => ({ ...question, options: optionStatement.all(question.id) as QuizQuestion['options'] })) }
+  }
+  createQuiz(draft: QuizDraft): QuizDetail {
+    const transaction = this.db.transaction(() => {
+      const createdAt = now(); const id = randomUUID()
+      this.db.prepare('INSERT INTO quizzes (id,title,topic,learning_goal,question_count,model,prompt_version,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)').run(id, draft.title, draft.topic, draft.learningGoal, draft.questionCount, draft.model, draft.promptVersion, createdAt, createdAt)
+      const questionStatement = this.db.prepare('INSERT INTO quiz_questions (id,quiz_id,ordinal,prompt,explanation,video_id,start_ms,end_ms,excerpt,clip_label) VALUES (?,?,?,?,?,?,?,?,?,?)')
+      const optionStatement = this.db.prepare('INSERT INTO quiz_options (id,question_id,ordinal,text,is_correct) VALUES (?,?,?,?,?)')
+      draft.questions.forEach((question, ordinal) => {
+        const questionId = randomUUID(); const citation = question.citation
+        questionStatement.run(questionId, id, ordinal, question.prompt, question.explanation, citation.videoId, citation.startMs, citation.endMs, citation.excerpt, citation.label ?? 'Why this answer is correct')
+        question.choices.forEach((choice, optionOrdinal) => optionStatement.run(randomUUID(), questionId, optionOrdinal, choice.text, choice.correct ? 1 : 0))
+      })
+      return id
+    })
+    const id = transaction(); const quiz = this.getQuiz(id)
+    if (!quiz) throw new Error('The quiz could not be loaded after creation.')
+    return quiz
+  }
+  private answerFeedback(attemptId: string, questionId: string): QuizAnswerFeedback {
+    const row = this.db.prepare(`
+      SELECT a.question_id as questionId,a.selected_option_id as selectedOptionId,a.correct,a.submitted_at as submittedAt,
+        q.explanation,q.video_id as videoId,q.start_ms as startMs,q.end_ms as endMs,q.excerpt,q.clip_label as label,
+        (SELECT id FROM quiz_options WHERE question_id=q.id AND is_correct=1) as correctOptionId
+      FROM quiz_answers a JOIN quiz_questions q ON q.id=a.question_id
+      WHERE a.attempt_id=? AND a.question_id=?
+    `).get(attemptId, questionId) as (Omit<QuizAnswerFeedback, 'correct'|'citation'> & { correct: number; videoId: string; startMs: number; endMs: number; excerpt: string; label: string }) | undefined
+    if (!row) throw new Error('Quiz answer not found.')
+    const { videoId, startMs, endMs, excerpt, label, ...answer } = row
+    return { ...answer, correct: Boolean(answer.correct), citation: { kind: 'transcript', videoId, startMs, endMs, excerpt, label } }
+  }
+  getQuizAttempt(id: string): QuizAttempt | null {
+    const row = this.db.prepare(`SELECT a.id,a.quiz_id as quizId,a.status,a.score,q.question_count as total,a.started_at as startedAt,a.completed_at as completedAt FROM quiz_attempts a JOIN quizzes q ON q.id=a.quiz_id WHERE a.id=?`).get(id) as Omit<QuizAttempt, 'answers'> | undefined
+    if (!row) return null
+    const answers = this.db.prepare('SELECT question_id as questionId FROM quiz_answers WHERE attempt_id=? ORDER BY submitted_at').all(id) as Array<{ questionId: string }>
+    return { ...row, answers: answers.map(answer => this.answerFeedback(id, answer.questionId)) }
+  }
+  quizAttempts(quizId: string): QuizAttempt[] {
+    const rows = this.db.prepare('SELECT id FROM quiz_attempts WHERE quiz_id=? ORDER BY started_at DESC').all(quizId) as Array<{ id: string }>
+    return rows.flatMap(row => this.getQuizAttempt(row.id) ?? [])
+  }
+  startQuizAttempt(quizId: string): QuizAttempt {
+    if (!this.getQuiz(quizId)) throw new Error('Quiz not found.')
+    const active = this.db.prepare("SELECT id FROM quiz_attempts WHERE quiz_id=? AND status='in_progress'").get(quizId) as { id: string } | undefined
+    if (active) return this.getQuizAttempt(active.id)!
+    const id = randomUUID(); this.db.prepare('INSERT INTO quiz_attempts (id,quiz_id,status,score,started_at,completed_at) VALUES (?,?,\'in_progress\',NULL,?,NULL)').run(id, quizId, now())
+    return this.getQuizAttempt(id)!
+  }
+  submitQuizAnswer(attemptId: string, questionId: string, optionId: string): QuizAnswerFeedback {
+    const transaction = this.db.transaction(() => {
+      const attempt = this.db.prepare("SELECT id,quiz_id as quizId,status FROM quiz_attempts WHERE id=?").get(attemptId) as { id: string; quizId: string; status: string } | undefined
+      if (!attempt) throw new Error('Quiz attempt not found.')
+      const existing = this.db.prepare('SELECT selected_option_id as optionId FROM quiz_answers WHERE attempt_id=? AND question_id=?').get(attemptId, questionId) as { optionId: string } | undefined
+      if (existing) {
+        if (existing.optionId !== optionId) throw new Error('This answer has already been submitted and cannot be changed.')
+        return
+      }
+      if (attempt.status !== 'in_progress') throw new Error('This quiz attempt is already complete.')
+      const question = this.db.prepare('SELECT id FROM quiz_questions WHERE id=? AND quiz_id=?').get(questionId, attempt.quizId)
+      if (!question) throw new Error('This question does not belong to the quiz attempt.')
+      const option = this.db.prepare('SELECT is_correct as correct FROM quiz_options WHERE id=? AND question_id=?').get(optionId, questionId) as { correct: number } | undefined
+      if (!option) throw new Error('This option does not belong to the question.')
+      this.db.prepare('INSERT INTO quiz_answers (id,attempt_id,question_id,selected_option_id,correct,submitted_at) VALUES (?,?,?,?,?,?)').run(randomUUID(), attemptId, questionId, optionId, option.correct ? 1 : 0, now())
+      const counts = this.db.prepare('SELECT (SELECT count(*) FROM quiz_answers WHERE attempt_id=?) as answered,(SELECT count(*) FROM quiz_questions WHERE quiz_id=?) as total').get(attemptId, attempt.quizId) as { answered: number; total: number }
+      if (counts.answered === counts.total) {
+        const score = (this.db.prepare('SELECT coalesce(sum(correct),0) as score FROM quiz_answers WHERE attempt_id=?').get(attemptId) as { score: number }).score
+        this.db.prepare("UPDATE quiz_attempts SET status='completed',score=?,completed_at=? WHERE id=?").run(score, now(), attemptId)
+        this.db.prepare('UPDATE quizzes SET updated_at=? WHERE id=?').run(now(), attempt.quizId)
+      }
+    })
+    transaction()
+    return this.answerFeedback(attemptId, questionId)
+  }
+  createSession(title = 'New analysis'): ChatSession { const item = { id: randomUUID(), title, createdAt: now(), updatedAt: now() }; this.db.prepare('INSERT INTO sessions (id,title,instructional_ids,created_at,updated_at) VALUES (@id,@title,\'[]\',@createdAt,@updatedAt)').run(item); return item }
+  deleteSession(id: string): boolean { const tx = this.db.transaction(() => { const ids = this.db.prepare('SELECT id FROM analysis_turns WHERE session_id=?').all(id) as Array<{ id: string }>; for (const turn of ids) this.db.prepare('DELETE FROM analysis_tool_calls WHERE turn_id=?').run(turn.id); this.db.prepare('DELETE FROM analysis_turns WHERE session_id=?').run(id); this.db.prepare('DELETE FROM messages WHERE session_id=?').run(id); const diagramIds = this.db.prepare('SELECT id FROM diagrams WHERE session_id=?').all(id) as Array<{ id: string }>; for (const diagram of diagramIds) this.db.prepare('DELETE FROM diagram_annotations WHERE diagram_id=?').run(diagram.id); this.db.prepare('DELETE FROM diagrams WHERE session_id=?').run(id); return this.db.prepare('DELETE FROM sessions WHERE id=?').run(id).changes > 0 }); return tx() }
+  listSessions(): ChatSession[] { return this.db.prepare('SELECT id,title,created_at as createdAt,updated_at as updatedAt FROM sessions ORDER BY updated_at DESC').all() as ChatSession[] }
+  conversationId(sessionId: string): string | null { const row = this.db.prepare('SELECT conversation_id FROM sessions WHERE id=?').get(sessionId) as { conversation_id: string | null } | undefined; return row?.conversation_id ?? null }
+  setConversationId(sessionId: string, conversationId: string): void { this.db.prepare('UPDATE sessions SET conversation_id=? WHERE id=?').run(conversationId, sessionId) }
+  responseId(sessionId: string): string | null { const row = this.db.prepare('SELECT response_id FROM sessions WHERE id=?').get(sessionId) as { response_id: string | null } | undefined; return row?.response_id ?? null }
+  setResponseId(sessionId: string, responseId: string): void { this.db.prepare('UPDATE sessions SET response_id=? WHERE id=?').run(responseId, sessionId) }
+  messages(sessionId: string): ChatMessage[] { return (this.db.prepare('SELECT id,session_id as sessionId,role,text,citations,legacy_unverified as legacyUnverified,created_at as createdAt FROM messages WHERE session_id=? ORDER BY created_at').all(sessionId) as Array<Omit<ChatMessage,'citations'|'legacyUnverified'> & { citations: string; legacyUnverified: number }>).map(x => ({ ...x, legacyUnverified: Boolean(x.legacyUnverified), citations: JSON.parse(x.citations) })) }
+  addMessage(sessionId: string, role: ChatMessage['role'], text: string, citations: Citation[] = []): ChatMessage { const item = { id: randomUUID(), sessionId, role, text, citations, createdAt: now() }; this.db.prepare('INSERT INTO messages (id,session_id,role,text,citations,created_at) VALUES (@id,@sessionId,@role,@text,@citations,@createdAt)').run({ ...item, citations: JSON.stringify(citations) }); this.db.prepare('UPDATE sessions SET updated_at=? WHERE id=?').run(now(), sessionId); return item }
+  createTurn(sessionId: string, model: string, retainedTokens: number): AnalysisTurn { const ordinal = (this.db.prepare('SELECT count(*) as count FROM analysis_turns WHERE session_id=?').get(sessionId) as { count: number }).count + 1; const item = { id: randomUUID(), sessionId, ordinal, status: 'running' as const, model, promptVersion: 'evidence-v1', responseId: null, inputTokens: null, outputTokens: null, totalTokens: null, retainedTokens, latencyMs: null, error: null, createdAt: now(), completedAt: null }; this.db.prepare('INSERT INTO analysis_turns VALUES (@id,@sessionId,@ordinal,@status,@model,@promptVersion,@responseId,@inputTokens,@outputTokens,@totalTokens,@retainedTokens,@latencyMs,@error,@createdAt,@completedAt)').run(item); return item }
+  completeTurn(id: string, patch: Partial<Pick<AnalysisTurn,'responseId'|'inputTokens'|'outputTokens'|'totalTokens'|'latencyMs'|'error'>> = {}): void { this.db.prepare('UPDATE analysis_turns SET status=@status,response_id=@responseId,input_tokens=@inputTokens,output_tokens=@outputTokens,total_tokens=@totalTokens,latency_ms=@latencyMs,error=@error,completed_at=@completedAt WHERE id=@id').run({ id, status: 'completed', ...patch, responseId: patch.responseId ?? null, inputTokens: patch.inputTokens ?? null, outputTokens: patch.outputTokens ?? null, totalTokens: patch.totalTokens ?? null, latencyMs: patch.latencyMs ?? null, error: patch.error ?? null, completedAt: now() }) }
+  failTurn(id: string, error: string, latencyMs: number): void { this.db.prepare('UPDATE analysis_turns SET status=?,error=?,latency_ms=?,completed_at=? WHERE id=?').run('failed', error, latencyMs, now(), id) }
+  turns(sessionId: string): AnalysisTurn[] { return this.db.prepare('SELECT id,session_id as sessionId,ordinal,status,model,prompt_version as promptVersion,response_id as responseId,input_tokens as inputTokens,output_tokens as outputTokens,total_tokens as totalTokens,retained_tokens as retainedTokens,latency_ms as latencyMs,error,created_at as createdAt,completed_at as completedAt FROM analysis_turns WHERE session_id=? ORDER BY ordinal').all(sessionId) as AnalysisTurn[] }
+  retainedTokens(sessionId: string): number { return (this.db.prepare("SELECT coalesce(sum(coalesce(total_tokens, retained_tokens)),0) as total FROM analysis_turns WHERE session_id=? AND status='completed'").get(sessionId) as { total: number }).total }
+  addToolCall(turnId: string, sequence: number, name: string, args: unknown, result: unknown, evidenceIds: string[] = [], error: string | null = null, latencyMs: number | null = null): void { const item = { id: randomUUID(), turnId, sequence, name, arguments: JSON.stringify(args), resultSummary: JSON.stringify(result).slice(0, 4_000), evidenceIds: JSON.stringify(evidenceIds), status: error ? 'failed' : 'completed', latencyMs, error, createdAt: now() }; this.db.prepare('INSERT INTO analysis_tool_calls VALUES (@id,@turnId,@sequence,@name,@arguments,@resultSummary,@evidenceIds,@status,@latencyMs,@error,@createdAt)').run(item) }
+  audit(turnId: string): AnalysisToolCall[] { return (this.db.prepare('SELECT id,turn_id as turnId,sequence,name,arguments,result_summary as resultSummary,evidence_ids as evidenceIds,status,latency_ms as latencyMs,error,created_at as createdAt FROM analysis_tool_calls WHERE turn_id=? ORDER BY sequence').all(turnId) as Array<Omit<AnalysisToolCall,'evidenceIds'> & { evidenceIds: string }>).map(row => ({ ...row, evidenceIds: JSON.parse(row.evidenceIds) })) }
+  replaceVisualFrames(videoId: string, frames: Omit<VisualFrame,'id'|'videoId'|'createdAt'>[]): void { const tx = this.db.transaction(() => { this.db.prepare('DELETE FROM visual_frames WHERE video_id=?').run(videoId); const stmt = this.db.prepare('INSERT INTO visual_frames VALUES (?,?,?,?,?,?,?,?,?,?)'); for (const frame of frames) stmt.run(randomUUID(), videoId, frame.timestampMs, frame.path, frame.width, frame.height, frame.fingerprint, frame.version, frame.sceneScore, now()) }); tx() }
+  visualFrames(videoId: string, startMs?: number, endMs?: number, limit = 12): VisualFrame[] { const where = startMs === undefined ? '' : ' AND timestamp_ms>=? AND timestamp_ms<=?'; const args: unknown[] = [videoId]; if (startMs !== undefined) args.push(startMs, endMs ?? startMs); args.push(limit); return this.db.prepare(`SELECT id,video_id as videoId,timestamp_ms as timestampMs,path,width,height,fingerprint,version,scene_score as sceneScore,created_at as createdAt FROM visual_frames WHERE video_id=?${where} ORDER BY timestamp_ms LIMIT ?`).all(...args) as VisualFrame[] }
+}

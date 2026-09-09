@@ -1,0 +1,7 @@
+node_modules/
+out/
+dist/
+*.sqlite
+*.sqlite-*
+.DS_Store
+resources/whisper/

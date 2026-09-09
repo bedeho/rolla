@@ -1,0 +1,168 @@
+import { afterEach, describe, expect, it } from 'vitest'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { AppDatabase } from '../src/main/database'
+import { transcriptTools } from '../src/main/transcript-tools'
+
+const roots: string[] = []
+afterEach(() => roots.splice(0).forEach(root => rmSync(root, { recursive: true, force: true })))
+describe('local transcript library', () => {
+  it('keeps a cover on the instructional rather than its videos', () => {
+    const root = mkdtempSync(join(tmpdir(), 'bjj-db-')); roots.push(root); const db = new AppDatabase(join(root, 'library.sqlite'))
+    const instructional = db.createInstructional('Guard retention', '/tmp/cover.jpg')
+    const video = db.createVideo({ instructionalId: instructional.id, title: 'Part 1', sourcePath: '/tmp/part-1.mp4', sourceSize: 1, sourceMtimeMs: 1 })
+    expect(db.listInstructionals()).toEqual([expect.objectContaining({ id: instructional.id, coverPath: '/tmp/cover.jpg' })])
+    expect(db.getVideo(video.id)).not.toHaveProperty('posterPath')
+  })
+
+  it('checkpoints folder imports, recovers them, and never duplicates a delivered video', () => {
+    const root = mkdtempSync(join(tmpdir(), 'bjj-db-')); roots.push(root); const db = new AppDatabase(join(root, 'library.sqlite'))
+    const job = db.createFolderImport('/media/Passing', 'Passing')
+    db.updateFolderImport(job.id, { status: 'running', stage: 'validating' })
+    const first = db.completeFolderFile(job.id, { path: '/media/Passing/part-1.mp4', size: 100, mtimeMs: 10, kind: 'video' })
+    const repeated = db.completeFolderFile(job.id, { path: '/media/Passing/part-1.mp4', size: 100, mtimeMs: 10, kind: 'video' })
+    expect(first.video).toMatchObject({ instructionalId: job.instructionalId, title: 'part-1' })
+    expect(repeated.video).toBeNull()
+    expect(db.listVideos()).toHaveLength(1)
+    expect(db.getFolderImport(job.id)).toMatchObject({ discoveredFiles: 1, completedFiles: 1, videoFiles: 1 })
+    db.completeFolderFile(job.id, { path: '/media/Passing/cover.jpg', size: 20, mtimeMs: 10, kind: 'image', width: 1200, height: 675 })
+    db.refreshFolderImportCover(job.id)
+    expect(db.listInstructionals()).toEqual([expect.objectContaining({ id: job.instructionalId, coverPath: '/media/Passing/cover.jpg' })])
+    expect(db.recoverFolderImports()).toEqual([expect.objectContaining({ id: job.id, status: 'queued', stage: 'queued' })])
+  })
+
+  it('recovers the latest non-terminal processing attempt after either a crash or a clean shutdown', () => {
+    const root = mkdtempSync(join(tmpdir(), 'bjj-db-')); roots.push(root); const db = new AppDatabase(join(root, 'library.sqlite'))
+    const instructional = db.createInstructional('Recovery'); const video = db.createVideo({ instructionalId: instructional.id, title: 'Part 1', sourcePath: '/tmp/part-1.mp4', sourceSize: 1, sourceMtimeMs: 1 })
+    const crashed = db.createJob(video.id, join(root, 'crashed.log'), 'transcribing', 1); db.updateJob(crashed.id, { status: 'running' })
+    expect(db.recoverableJobs()).toEqual([expect.objectContaining({ id: crashed.id, status: 'interrupted', stage: 'transcribing', attempt: 1 })])
+    expect(db.getJob(crashed.id)).toMatchObject({ status: 'interrupted' })
+    const resumed = db.createJob(video.id, join(root, 'resumed.log'), 'transcribing', 2); db.updateJob(resumed.id, { status: 'interrupted' })
+    expect(db.recoverableJobs()).toEqual([expect.objectContaining({ id: resumed.id, status: 'interrupted', attempt: 2 })])
+  })
+
+  it('indexes timestamped segments with FTS', () => {
+    const root = mkdtempSync(join(tmpdir(), 'bjj-db-')); roots.push(root); const db = new AppDatabase(join(root, 'library.sqlite'))
+    const instructional = db.createInstructional('Guard retention'); const video = db.createVideo({ instructionalId: instructional.id, title: 'Part 1', sourcePath: '/tmp/part-1.mp4', sourceSize: 1, sourceMtimeMs: 1 })
+    db.replaceTranscript(video.id, 'embedded_subtitles', 'en', [{ startMs: 1000, endMs: 2400, text: 'Control the far wrist before you pummel.', language: 'en' }])
+    expect(db.searchTranscript([video.id], 'wrist')).toMatchObject([{ videoId: video.id, startMs: 1000 }])
+    expect(db.transcriptRange(video.id, 900, 2500)).toHaveLength(1)
+  })
+
+  it('reports inspection metrics for transcript depth and source metadata', () => {
+    const root = mkdtempSync(join(tmpdir(), 'bjj-db-')); roots.push(root); const db = new AppDatabase(join(root, 'library.sqlite'))
+    const instructional = db.createInstructional('Passing'); const video = db.createVideo({ instructionalId: instructional.id, title: 'Part 1', sourcePath: '/tmp/part-1.mp4', sourceSize: 8_388_608, sourceMtimeMs: 1_700_000_000_000 })
+    db.replaceTranscript(video.id, 'local_whisper', 'en', [
+      { startMs: 1_000, endMs: 2_400, text: 'Control the far wrist.', language: 'en' },
+      { startMs: 3_000, endMs: 3_500, text: 'Then pummel inside.', language: 'en' }
+    ])
+    expect(db.listVideoInspections()).toEqual([expect.objectContaining({
+      videoId: video.id, sourceSizeBytes: 8_388_608, transcriptLanguage: 'en', transcriptSegments: 2, transcriptWords: 7, transcriptSpanMs: 1_900
+    })])
+  })
+
+  it('deletes an analysis and its messages together', () => {
+    const root = mkdtempSync(join(tmpdir(), 'bjj-db-')); roots.push(root); const db = new AppDatabase(join(root, 'library.sqlite'))
+    const session = db.createSession('Passing choices'); db.addMessage(session.id, 'user', 'How do I start passing?')
+    expect(db.deleteSession(session.id)).toBe(true)
+    expect(db.listSessions()).toEqual([])
+    expect(db.messages(session.id)).toEqual([])
+    expect(db.deleteSession(session.id)).toBe(false)
+  })
+
+  it('pages literal search and transcript reads in stable natural part order', () => {
+    const root = mkdtempSync(join(tmpdir(), 'bjj-db-')); roots.push(root); const db = new AppDatabase(join(root, 'library.sqlite'))
+    const instructional = db.createInstructional('Passing')
+    const part10 = db.createVideo({ instructionalId: instructional.id, title: 'Part 10', sourcePath: '/tmp/ten.mp4', sourceSize: 1, sourceMtimeMs: 1 })
+    const part2 = db.createVideo({ instructionalId: instructional.id, title: 'Part 2', sourcePath: '/tmp/two.mp4', sourceSize: 1, sourceMtimeMs: 1 })
+    const part1 = db.createVideo({ instructionalId: instructional.id, title: 'Part 1', sourcePath: '/tmp/one.mp4', sourceSize: 1, sourceMtimeMs: 1 })
+    const segments = Array.from({ length: 7 }, (_, index) => ({ startMs: index * 10_000, endMs: index * 10_000 + 1000, text: `Knee pass detail ${index} ${'x'.repeat(240)}`, language: 'en' }))
+    db.replaceTranscript(part1.id, 'local_whisper', 'en', segments)
+    db.replaceTranscript(part2.id, 'local_whisper', 'en', [{ startMs: 1_000, endMs: 2_000, text: 'Knee pass from part two.', language: 'en' }])
+    db.replaceTranscript(part10.id, 'local_whisper', 'en', [{ startMs: 1_000, endMs: 2_000, text: 'Knee pass from part ten.', language: 'en' }])
+    for (const video of [part1, part2, part10]) db.updateVideo(video.id, { stage: 'ready' })
+    expect(db.transcriptCatalogue().map(item => item.title)).toEqual(['Part 1', 'Part 2', 'Part 10'])
+    const firstPage = db.searchTranscriptPage([part1.id, part2.id, part10.id], 'knee AND pass', null, 3)
+    expect(firstPage.hits).toHaveLength(3)
+    expect(firstPage.hits.every(hit => hit.videoId === part1.id)).toBe(true)
+    expect(firstPage.nextCursor).toEqual(expect.any(String))
+    const secondPage = db.searchTranscriptPage([part1.id, part2.id, part10.id], 'knee AND pass', firstPage.nextCursor, 6)
+    expect(secondPage.hits).toHaveLength(6)
+    expect(secondPage.hits.map(hit => hit.videoId)).toEqual([part1.id, part1.id, part1.id, part1.id, part2.id, part10.id])
+    expect(secondPage.nextCursor).toBeNull()
+    const quoted = db.searchTranscriptPage([part1.id], '"Knee pass"', null, 10)
+    expect(quoted.hits).toHaveLength(7)
+    const readFirst = db.readTranscriptPage(part1.id, { startMs: 0, maxCharacters: 500 })
+    expect(readFirst.segments).toHaveLength(1)
+    expect(readFirst.nextCursor).toEqual(expect.any(String))
+    const readSecond = db.readTranscriptPage(part1.id, { cursor: readFirst.nextCursor, maxCharacters: 500 })
+    expect(readSecond.segments[0].startMs).toBe(10_000)
+    expect(db.readTranscriptPage(part1.id, { startMs: 40_000, maxCharacters: 500 }).segments[0].startMs).toBe(40_000)
+  })
+
+  it('searches scoped sources, paginates safely, and supports safe regexes', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'bjj-db-')); roots.push(root); const db = new AppDatabase(join(root, 'library.sqlite'))
+    const passing = db.createInstructional('Passing'); const escapes = db.createInstructional('Escapes')
+    const passingOne = db.createVideo({ instructionalId: passing.id, title: 'Part 1', sourcePath: '/tmp/passing-1.mp4', sourceSize: 1, sourceMtimeMs: 1 })
+    const passingTwo = db.createVideo({ instructionalId: passing.id, title: 'Part 2', sourcePath: '/tmp/passing-2.mp4', sourceSize: 1, sourceMtimeMs: 1 })
+    const escapesOne = db.createVideo({ instructionalId: escapes.id, title: 'Part 1', sourcePath: '/tmp/escapes-1.mp4', sourceSize: 1, sourceMtimeMs: 1 })
+    db.replaceTranscript(passingOne.id, 'local_whisper', 'en', [{ startMs: 1_000, endMs: 2_000, text: 'Knee cut details.', language: 'en' }])
+    db.replaceTranscript(passingTwo.id, 'local_whisper', 'en', [{ startMs: 1_000, endMs: 2_000, text: 'Knee-cut details.', language: 'en' }])
+    db.replaceTranscript(escapesOne.id, 'local_whisper', 'en', [{ startMs: 1_000, endMs: 2_000, text: 'Knee cut escape.', language: 'en' }])
+    for (const video of [passingOne, passingTwo, escapesOne]) db.updateVideo(video.id, { stage: 'ready' })
+
+    expect(db.searchTranscriptPage([passingTwo.id], 'knee', null, 10).hits.map(hit => hit.videoId)).toEqual([passingTwo.id])
+    const first = db.searchTranscriptPage([passingOne.id, passingTwo.id], 'knee', null, 1)
+    expect(first.nextCursor).toEqual(expect.any(String))
+    expect(() => db.searchTranscriptPage([passingOne.id], 'knee', first.nextCursor, 1)).toThrow('source scope')
+    expect(db.searchTranscriptPage([passingOne.id, passingTwo.id], 'knee[- ]?cut', null, 10, 'regex').hits.map(hit => hit.videoId)).toEqual([passingOne.id, passingTwo.id])
+    expect(() => db.searchTranscriptPage([passingOne.id], '(?=knee)', null, 10, 'regex')).toThrow('Invalid RE2 regular expression')
+
+    const tools = transcriptTools({ database: db, addEvidence: () => 'E1', trace: async (_name, _args, fn) => fn() })
+    const search = tools.find(tool => tool.name === 'search_transcript')!
+    const invoke = (input: object) => search.invoke({} as never, JSON.stringify(input)) as unknown as Promise<{ hits: Array<{ videoId: string }>; error?: string }>
+    const oneInstructional = await invoke({ query: 'knee', instructionalIds: [passing.id] })
+    expect(oneInstructional.hits.map(hit => hit.videoId)).toEqual([passingOne.id, passingTwo.id])
+    const selectedVideos = await invoke({ query: 'knee', videoIds: [passingTwo.id, escapesOne.id] })
+    expect(selectedVideos.hits.map(hit => hit.videoId)).toEqual([escapesOne.id, passingTwo.id])
+    const union = await invoke({ query: 'knee', instructionalIds: [passing.id], videoIds: [escapesOne.id, passingOne.id] })
+    expect(union.hits).toHaveLength(3)
+    expect((await invoke({ query: 'knee', videoIds: ['missing-video'] })).error).toContain('not in this transcript catalogue')
+    const passingOnly = transcriptTools({ database: db, instructionalIds: [passing.id], addEvidence: () => 'E1', trace: async (_name, _args, fn) => fn() }).find(tool => tool.name === 'search_transcript')!
+    const restricted = await passingOnly.invoke({} as never, JSON.stringify({ query: 'knee', videoIds: [escapesOne.id] })) as unknown as { error?: string }
+    expect(restricted.error).toContain('not in this transcript catalogue')
+  })
+
+  it('returns source-diverse relevance hits when the agent requests broad discovery', () => {
+    const root = mkdtempSync(join(tmpdir(), 'bjj-db-')); roots.push(root); const db = new AppDatabase(join(root, 'library.sqlite'))
+    const first = db.createInstructional('First'); const second = db.createInstructional('Second')
+    const one = db.createVideo({ instructionalId: first.id, title: 'One', sourcePath: '/tmp/one.mp4', sourceSize: 1, sourceMtimeMs: 1 })
+    const two = db.createVideo({ instructionalId: second.id, title: 'Two', sourcePath: '/tmp/two.mp4', sourceSize: 1, sourceMtimeMs: 1 })
+    db.replaceTranscript(one.id, 'local_whisper', 'en', Array.from({ length: 8 }, (_, index) => ({ startMs: index * 1000, endMs: index * 1000 + 500, text: 'Duck under passing detail.', language: 'en' })))
+    db.replaceTranscript(two.id, 'local_whisper', 'en', [{ startMs: 0, endMs: 500, text: 'Duck under passing detail.', language: 'en' }])
+    db.updateVideo(one.id, { stage: 'ready' }); db.updateVideo(two.id, { stage: 'ready' })
+    const hits = db.searchTranscriptRanked([one.id, two.id], 'duck AND under', 10)
+    expect(hits.map(hit => hit.videoId)).toContain(two.id)
+    expect(hits.filter(hit => hit.videoId === one.id)).toHaveLength(3)
+  })
+
+  it('rejects regex searches over more than 20,000 transcript segments', () => {
+    const root = mkdtempSync(join(tmpdir(), 'bjj-db-')); roots.push(root); const db = new AppDatabase(join(root, 'library.sqlite'))
+    const instructional = db.createInstructional('Large source'); const video = db.createVideo({ instructionalId: instructional.id, title: 'Part 1', sourcePath: '/tmp/large.mp4', sourceSize: 1, sourceMtimeMs: 1 })
+    db.replaceTranscript(video.id, 'local_whisper', 'en', Array.from({ length: 20_001 }, (_, index) => ({ startMs: index * 1_000, endMs: index * 1_000 + 500, text: 'Knee cut detail.', language: 'en' })))
+    db.updateVideo(video.id, { stage: 'ready' })
+    expect(() => db.searchTranscriptPage([video.id], 'knee', null, 10, 'regex')).toThrow('more than 20,000')
+  })
+
+  it('retains an auditable turn', () => {
+    const root = mkdtempSync(join(tmpdir(), 'bjj-db-')); roots.push(root); const db = new AppDatabase(join(root, 'library.sqlite'))
+    const session = db.createSession('Audit'); const turn = db.createTurn(session.id, 'gpt-5.6-terra', 10)
+    db.addToolCall(turn.id, 1, 'search_transcript', { query: 'pass' }, { hits: 3 }, ['E1'])
+    db.completeTurn(turn.id, { totalTokens: 25, latencyMs: 12 })
+    expect(db.retainedTokens(session.id)).toBe(25)
+    expect(db.audit(turn.id)).toMatchObject([{ name: 'search_transcript', evidenceIds: ['E1'] }])
+    expect(db.deleteSession(session.id)).toBe(true)
+    expect(db.audit(turn.id)).toEqual([])
+  })
+})

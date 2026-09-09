@@ -1,0 +1,15 @@
+const mediaOrigin = "bjj-media://local";
+
+export function mediaUrl(filePath: string): string {
+  // Keep the encoded absolute path in the URL pathname. Without this slash,
+  // URL parsing treats it as part of the hostname.
+  return `${mediaOrigin}/${encodeURIComponent(filePath)}`;
+}
+
+export function mediaPathFromUrl(url: string): string | null {
+  const parsed = new URL(url);
+  if (parsed.protocol !== "bjj-media:" || parsed.host !== "local") return null;
+
+  const encodedPath = parsed.pathname.slice(1);
+  return encodedPath ? decodeURIComponent(encodedPath) : null;
+}
