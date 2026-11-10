@@ -25,11 +25,11 @@ function library() {
   return { db, video, sourcePath }
 }
 
-it('sends decoded JPEGs as image inputs in the chat tool loop and links the chosen moment', async () => {
+it('sends decoded JPEGs and resolves the selected still as the entire reply', async () => {
   const { db, video, sourcePath } = library()
   execFileSync(ffmpeg!, ['-v', 'error', '-f', 'lavfi', '-i', "color=red:s=96x64:r=10:d=2,drawbox=color=blue:t=fill:enable='gte(t,1)'", sourcePath])
   const session = db.createSession()
-  const answer = 'The background changes [clip:E2|See the change].'
+  const answer = '[clip:E2|See the change]'
   type OutputPart = { type: string; image_url?: string; text?: string; detail?: string }
   const requests: Array<{ input: Array<{ type: string; output?: string | OutputPart[] }> }> = []
   setTracingDisabled(true)
@@ -52,7 +52,7 @@ it('sends decoded JPEGs as image inputs in the chat tool loop and links the chos
     return new Response(events.map(event => `data: ${JSON.stringify(event)}\n\n`).join(''), { headers: { 'Content-Type': 'text/event-stream' } })
   })
   const service = new AnalysisService(db, () => 'test-key')
-  const result = await service.answer(session.id, 'What changes in this passage?', () => {}, () => {}, () => {})
+  const result = await service.answer(session.id, 'Show me just a still of the change.', () => {}, () => {}, () => {})
   expect(requests).toHaveLength(3)
   const catalogueOutput = requests[1].input.find(item => item.type === 'function_call_output')!.output!
   if (typeof catalogueOutput !== 'string') throw new Error('Missing catalogue output')
@@ -68,7 +68,7 @@ it('sends decoded JPEGs as image inputs in the chat tool loop and links the chos
   })
   expect(colors).toEqual(['red', 'blue', 'blue'])
   expect(parts.filter(part => part.type === 'input_text').map(part => part.text)).toEqual(expect.arrayContaining(['E1 · 500 ms', 'E2 · 1000 ms', 'E3 · 1500 ms']))
-  expect(result.text).toContain('[▶](citation:E2)')
+  expect(result.text).toBe('[▶](citation:E2)')
   expect(result.citations).toEqual([expect.objectContaining({ kind: 'visual', videoId: video.id, startMs: 1000, endMs: 1000 })])
   const [turn] = db.turns(session.id)
   expect(turn.totalTokens).toBe(660)

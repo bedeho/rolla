@@ -1032,6 +1032,9 @@ body,
 .clip-preview-play { box-sizing: content-box; padding: 14px; border-radius: 50%; color: #d6ff62; background: rgb(5 9 5 / 70%); }
 .clip-preview-title { max-width: min(100%, 28ch); font: 700 clamp(18px, 2.2vw, 26px) Manrope, sans-serif; line-height: 1.2; text-wrap: balance; }
 .clip-preview-caption time { color: #d8e6d1; font: 600 11px "DM Mono", monospace; }
+.clip-preview[data-kind="visual"] .clip-preview-caption { position: static; display: flex; align-items: center; padding: 10px 14px; background: #111611; text-align: left; }
+.clip-preview[data-kind="visual"] .clip-preview-play { flex-shrink: 0; padding: 5px; }
+.clip-preview[data-kind="visual"] .clip-preview-title { flex: 1; max-width: none; font-size: 16px; }
 .player-backdrop { position: fixed; z-index: 50; inset: 0; display: grid; place-items: center; padding: 28px; background: rgb(5 8 5 / 72%); backdrop-filter: blur(5px); animation: player-backdrop-in 180ms ease-out both; }
 .player-overlay { width: min(880px, 100%); overflow: hidden; border: 1px solid #4c5c49; border-radius: 14px; background: #121712; box-shadow: 0 24px 80px rgb(0 0 0 / 55%); animation: player-overlay-in 220ms cubic-bezier(.2,.8,.2,1) both; }
 .player-backdrop.closing { pointer-events: none; animation: player-backdrop-out 180ms ease-in both; }

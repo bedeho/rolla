@@ -2423,10 +2423,12 @@ function CitationChip({
       current = false;
     };
   }, [citation]);
-  const title = citation.label ?? "Watch the clip";
+  const isStill = citation.kind === "visual";
+  const title = citation.label ?? (isStill ? "Still from the demonstration" : "Watch the clip");
   return (
     <button
       className="clip-preview"
+      data-kind={citation.kind}
       type="button"
       onClick={() => onOpen(citation)}
       title={`${title} · ${time(citation.startMs)}`}
@@ -2446,7 +2448,7 @@ function CitationChip({
         </span>
       )}
       <span className="clip-preview-caption">
-        <Play className="clip-preview-play" size={42} aria-hidden="true" />
+        <Play className="clip-preview-play" size={isStill ? 18 : 42} aria-hidden="true" />
         <span className="clip-preview-title">{title}</span>
         <time>{time(citation.startMs)}</time>
       </span>

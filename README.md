@@ -19,7 +19,7 @@ The app starts with a secure API-key setting, a Videos library, and persistent a
 
 `ffmpeg-static` supplies the development FFmpeg binary. Subtitle tracks are extracted first. If no timed subtitles exist, the processor extracts a 16 kHz mono WAV and invokes the locally provisioned small multilingual Whisper model. The runtime and model are gitignored development assets and are never uploaded to OpenAI.
 
-Analysis chat sends questions and retrieved transcript excerpts to OpenAI. When a question depends on what is visible, the model can request up to three timestamped JPEG stills from a passage and ask for a closer look, up to twelve stills per answer. FFmpeg extracts them on demand from the local video. The video and audio files stay on your device. Click a frame cited in an answer to play the surrounding clip. Add an OpenAI API key under **API key** to enable analyses.
+Analysis chat starts technique questions with the relevant transcript when available. If the instructor leaves a detail unspoken or says something like “step here,” the model can use those timestamps to inspect the demonstration. Chat sends the question, retrieved text and any requested JPEG stills to OpenAI. FFmpeg extracts up to three stills per request, up to twelve per answer. The video and audio files stay on your device. An inline still can answer a question about a position, and a playable clip can answer one about a movement. Ask for just the image or clip to get a media-only reply. Click either to play the surrounding video. Add an OpenAI API key under **API key** to enable analyses.
 
 ## Programmatic folder imports
 

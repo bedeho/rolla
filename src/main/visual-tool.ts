@@ -15,7 +15,7 @@ export function inspectVisualRangeTool({ database, addFrameEvidence, trace, onSt
   let framesRemaining = 12
   return tool({
     name: 'inspect_visual_range',
-    description: 'View JPEG stills at the start, middle and end of a relevant video passage. Use a videoId from the catalogue and times in milliseconds. For one still, give the same start and end. Each image follows its timestamp and clip ID. You can request a narrower interval for a closer look.',
+    description: 'Inspect a detail the transcript leaves unclear or retrieve a still the reader wants to see. Supply a catalogue videoId and the start and end in milliseconds. Each JPEG follows its own frame ID and timestamp. Return [clip:E#|Short heading] with that frame ID to display the image as the answer or beside an explanation. Equal start and end times request a single still. Narrow the interval for a closer look.',
     parameters: z.object({ videoId: z.string(), startMs: z.number().int().nonnegative(), endMs: z.number().int().nonnegative() }),
     execute: async (input) => {
       const { videoId, startMs, endMs } = input
