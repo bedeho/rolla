@@ -2,18 +2,57 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import Database from 'better-sqlite3'
 import { AppDatabase } from '../src/main/database'
 import { transcriptTools } from '../src/main/transcript-tools'
 
 const roots: string[] = []
 afterEach(() => roots.splice(0).forEach(root => rmSync(root, { recursive: true, force: true })))
 describe('local transcript library', () => {
+  it('displays numbered chapters and their folders in source order, including recovered lessons', () => {
+    const root = mkdtempSync(join(tmpdir(), 'bjj-db-'))
+    roots.push(root)
+    const file = join(root, 'library.sqlite')
+    const db = new AppDatabase(file)
+    const fixture = new Database(file)
+    try {
+      const course = db.createInstructional('Guard')
+      const add = (title: string, sourcePath: string) => db.createVideo({ instructionalId: course.id, title, sourcePath, sourceSize: 1, sourceMtimeMs: 1 })
+      add('Next week', '/Guard/Week 10/1.mp4')
+      add('Tenth lesson', '/Guard/Week 2/10.mp4')
+      const recovered = add('Recovered lesson', '/assets/uuid/recovered.mp4')
+      fixture.prepare('INSERT INTO derivatives (id,video_id,kind,path,created_at) VALUES (?,?,?,?,?)')
+        .run('original', recovered.id, 'original_damaged_source', '/Guard/Week 2/2.mp4.part', new Date().toISOString())
+      add('First lesson', '/Guard/Week 2/1.mp4')
+      expect(db.listVideosInChapterOrder().map(video => video.title)).toEqual(['First lesson', 'Recovered lesson', 'Tenth lesson', 'Next week'])
+    } finally {
+      fixture.close()
+    }
+  })
   it('keeps a cover on the instructional rather than its videos', () => {
     const root = mkdtempSync(join(tmpdir(), 'bjj-db-')); roots.push(root); const db = new AppDatabase(join(root, 'library.sqlite'))
     const instructional = db.createInstructional('Guard retention', '/tmp/cover.jpg')
     const video = db.createVideo({ instructionalId: instructional.id, title: 'Part 1', sourcePath: '/tmp/part-1.mp4', sourceSize: 1, sourceMtimeMs: 1 })
     expect(db.listInstructionals()).toEqual([expect.objectContaining({ id: instructional.id, coverPath: '/tmp/cover.jpg' })])
     expect(db.getVideo(video.id)).not.toHaveProperty('posterPath')
+  })
+
+  it('resolves a historic video ID without listing the lesson twice', () => {
+    const root = mkdtempSync(join(tmpdir(), 'bjj-db-')); roots.push(root)
+    const path = join(root, 'library.sqlite'); const db = new AppDatabase(path)
+    const course = db.createInstructional('X Guard')
+    const video = db.createVideo({ instructionalId: course.id, title: 'Part 1', sourcePath: '/tmp/part.mp4', sourceSize: 1, sourceMtimeMs: 1 })
+    const connection = new Database(path)
+    try {
+      connection.prepare('INSERT INTO video_aliases(id,video_id) VALUES (?,?)').run('historic-id', video.id)
+      db.replaceTranscript(video.id, 'embedded_subtitles', 'en', [{ startMs: 0, endMs: 1000, text: 'Keep the grip', language: 'en' }])
+      expect(db.getVideo('historic-id')?.id).toBe(video.id)
+      expect(db.transcriptRange('historic-id', 0, 1000)[0]?.text).toBe('Keep the grip')
+      expect(db.readTranscriptPage('historic-id').segments[0]?.videoId).toBe(video.id)
+      expect(db.listVideos()).toHaveLength(1)
+      db.deleteInstructional(course.id)
+      expect(connection.prepare('SELECT id FROM video_aliases').all()).toEqual([])
+    } finally { connection.close() }
   })
 
   it('checkpoints folder imports, recovers them, and never duplicates a delivered video', () => {
@@ -60,6 +99,10 @@ describe('local transcript library', () => {
     expect(db.listVideoInspections()).toEqual([expect.objectContaining({
       videoId: video.id, sourceSizeBytes: 8_388_608, transcriptLanguage: 'en', transcriptSegments: 2, transcriptWords: 7, transcriptSpanMs: 1_900
     })])
+    const other = db.createVideo({ instructionalId: instructional.id, title: 'Part 2', sourcePath: '/tmp/part-2.mp4', sourceSize: 512, sourceMtimeMs: 1 })
+    expect(db.listVideoInspections([other.id])).toEqual([expect.objectContaining({ videoId: other.id, transcriptSegments: 0, transcriptLanguage: null })])
+    expect(db.listVideoInspections([])).toEqual([])
+    expect(db.listVideoInspections([video.id, video.id, 'missing'])).toEqual([expect.objectContaining({ videoId: video.id, transcriptWords: 7 })])
   })
 
   it('deletes an analysis and its messages together', () => {

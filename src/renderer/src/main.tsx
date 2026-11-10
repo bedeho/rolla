@@ -55,6 +55,7 @@ import type {
   ChatSession,
   Citation,
   CitationCue,
+  FolderImportJob,
   FolderImportPreview,
   Instructional,
   ProcessingJob,
@@ -77,7 +78,7 @@ import {
   addFlowchartStartMarker,
   namespaceCollidingMermaidSubgraphs,
 } from "../../shared/mermaid";
-import { mediaUrl } from "../../shared/media-url";
+import { mediaUrl, playbackUrl } from "../../shared/media-url";
 import {
   canonicalizeCitationLinks,
   consolidateCitations,
@@ -105,16 +106,17 @@ const dateFormatter = new Intl.DateTimeFormat(undefined, {
   timeStyle: "short",
 });
 const date = (value: string) => dateFormatter.format(new Date(value));
-const origin = (value: Video["transcriptOrigin"]) =>
-  value === "embedded_subtitles"
+const origin = (video: Video) =>
+  video.transcriptOrigin === "embedded_subtitles"
     ? "Embedded subtitles"
-    : value === "local_whisper"
+    : video.transcriptOrigin === "local_whisper"
       ? "Local Whisper"
-      : "Not available yet";
+      : video.stage === "ready" ? "No transcript" : "Not available yet";
 
 const stageLabel = (stage: Video["stage"]) =>
   ({
     queued: "Waiting to process",
+    waiting_for_source: "Waiting for the original video",
     inspecting: "Inspecting video",
     extracting_subtitles: "Reading subtitles",
     extracting_audio: "Preparing audio",
@@ -169,7 +171,7 @@ function StageIcon({
     return <AlertTriangle {...props} />;
   if (stage === "cancelled") return <X {...props} />;
   if (stage === "queued") return <Clock3 {...props} />;
-  if (stage === "inspecting") return <ScanLine {...props} />;
+  if (stage === "inspecting" || stage === "waiting_for_source") return <ScanLine {...props} />;
   if (stage === "extracting_subtitles") return <FileText {...props} />;
   if (stage === "extracting_audio") return <AudioLines {...props} />;
   if (stage === "transcribing") return <Languages {...props} />;
@@ -837,7 +839,8 @@ function App(): ReactElement {
             <h2>OpenAI API key</h2>
             <p>
               Your key is encrypted with macOS secure storage and stays on this
-              device.
+              device. Analysis chat sends relevant transcript excerpts and
+              requested video stills to OpenAI.
             </p>
             <input
               type="password"
@@ -2970,7 +2973,8 @@ function Videos({
   const paginationSentinelRef = useRef<HTMLDivElement>(null);
   const [logs, setLogs] = useState<ProcessingLogEntry[]>([]);
   const [jobs, setJobs] = useState<ProcessingJob[]>([]);
-  const [inspections, setInspections] = useState<VideoInspection[]>([]);
+  const [inspectionByVideo, setInspectionByVideo] = useState(() => new Map<string, VideoInspection>());
+  const [inspectionRevision, setInspectionRevision] = useState(0);
   const [openInstructionals, setOpenInstructionals] = useState<Set<string>>(
     () => new Set(),
   );
@@ -2991,11 +2995,34 @@ function Videos({
   > | null>(null);
   const [importing, setImporting] = useState<string | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
+  const [pausedImports, setPausedImports] = useState<FolderImportJob[]>([]);
+  useEffect(() => {
+    let disposed = false;
+    const changes = new Map<string, FolderImportJob>();
+    const unsubscribe = window.bjj.library.onImport((job) => {
+      changes.set(job.id, job);
+      setPausedImports((current) => {
+        const matches = current.some((item) => item.id === job.id);
+        if (!matches && job.status !== "paused") return current;
+        const others = current.filter((item) => item.id !== job.id);
+        return job.status === "paused" ? [...others, job] : others;
+      });
+    });
+    void window.bjj.library.imports().then((initial) => {
+      if (disposed) return;
+      const jobs = new Map(initial.map((job) => [job.id, job]));
+      for (const [id, job] of changes) jobs.set(id, job);
+      setPausedImports([...jobs.values()].filter((job) => job.status === "paused"));
+    }).catch((error) => { if (!disposed) setImportError(String(error)); });
+    return () => { disposed = true; unsubscribe(); };
+  }, []);
   useEffect(() => {
     let disposed = false;
     let refreshTimer: number | undefined;
     let refreshRunning = false;
     let refreshQueued = false;
+    let initialInspections = true;
+    const changedVideos = new Set<string>();
     const scheduleRefresh = () => {
       refreshQueued = true;
       if (refreshTimer !== undefined) return;
@@ -3011,26 +3038,41 @@ function Videos({
         return;
       }
       refreshRunning = true;
+      const fullLibrary = initialInspections;
+      const ids = [...changedVideos];
+      changedVideos.clear();
       try {
         const [nextLogs, nextJobs, nextInspections] = await Promise.all([
           window.bjj.library.logs(),
           window.bjj.library.jobs(),
-          window.bjj.library.inspections(),
+          fullLibrary ? window.bjj.library.inspections() : ids.length ? window.bjj.library.inspections(ids) : null,
         ]);
         if (!disposed) {
           setLogs((current) => reuseShallowEqualArray(current, nextLogs));
           setJobs((current) => reuseShallowEqualArray(current, nextJobs));
-          setInspections((current) =>
-            reuseShallowEqualArray(current, nextInspections),
-          );
+          if (nextInspections) {
+            initialInspections = false;
+            setInspectionByVideo((current) => {
+              const next = fullLibrary ? new Map<string, VideoInspection>() : new Map(current);
+              for (const id of ids) next.delete(id);
+              for (const item of nextInspections) next.set(item.videoId, item);
+              return next;
+            });
+          }
         }
+      } catch (error) {
+        for (const id of ids) changedVideos.add(id);
+        if (!disposed) setImportError(String(error));
       } finally {
         refreshRunning = false;
         if (refreshQueued && !disposed) scheduleRefresh();
       }
     };
     void refresh();
-    const progress = window.bjj.library.onProgress(scheduleRefresh);
+    const progress = window.bjj.library.onProgress((video) => {
+      if (["queued", "indexing", "ready", "failed", "warning", "cancelled"].includes(video.stage)) changedVideos.add(video.id);
+      scheduleRefresh();
+    });
     const events = window.bjj.library.onJobEvent(scheduleRefresh);
     return () => {
       disposed = true;
@@ -3038,11 +3080,7 @@ function Videos({
       progress();
       events();
     };
-  }, []);
-  const inspectionByVideo = useMemo(
-    () => new Map(inspections.map((item) => [item.videoId, item])),
-    [inspections],
-  );
+  }, [inspectionRevision]);
   const latestJobByVideo = useMemo(() => {
     const result = new Map<string, ProcessingJob>();
     for (const job of jobs)
@@ -3292,6 +3330,16 @@ function Videos({
           {importError}
         </p>
       )}
+      {pausedImports.length > 0 && (
+        <div className="import-error" role="status">
+          {pausedImports.map((job) => (
+            <p key={job.id}><strong>{job.title}</strong> — {job.error || "Import paused."}</p>
+          ))}
+          <button type="button" onClick={() => void window.bjj.library.resumeImports().catch((error) => setImportError(String(error)))}>
+            Retry paused imports
+          </button>
+        </div>
+      )}
       {!grouped.length && (
         <div className="drop-empty">
           <Upload size={42} />
@@ -3325,7 +3373,10 @@ function Videos({
               void window.bjj.library
                 .deleteInstructional(item.id)
                 .then((deleted) => {
-                  if (deleted) void reload();
+                  if (deleted) {
+                    setInspectionRevision((revision) => revision + 1);
+                    void reload();
+                  }
                 })
             }
           />
@@ -3817,7 +3868,7 @@ function VideoRow({
               ? "Duration pending"
               : time(video.durationMs)}
           </span>
-          <span>{origin(video.transcriptOrigin)}</span>
+          <span>{origin(video)}</span>
         </div>
         <div className={`status ${progressState}`}>
           <StageIcon stage={video.stage} />
@@ -3891,30 +3942,30 @@ function VideoRow({
               }
               note={
                 inspection
-                  ? `${inspection.transcriptWords.toLocaleString()} words · ${time(inspection.transcriptSpanMs)} timed speech`
+                  ? `${inspection.transcriptWords.toLocaleString()} words · ${time(inspection.transcriptSpanMs)} timed captions`
                   : undefined
               }
             />
             <Detail
               icon={<Languages />}
               label="Transcript source"
-              value={origin(video.transcriptOrigin)}
+              value={origin(video)}
               note={
                 inspection?.transcriptLanguage
                   ? inspection.transcriptLanguage.toUpperCase()
-                  : "Language not recorded"
+                  : video.transcriptOrigin ? "Language not recorded" : undefined
               }
             />
             <Detail
               icon={<Timer />}
               label="Latest processing"
-              value={job ? job.status : "Not processed"}
+              value={job?.status ?? stageLabel(video.stage)}
               note={
                 job?.finishedAt
                   ? `Finished ${date(job.finishedAt)}`
                   : job?.startedAt
                     ? `Started ${date(job.startedAt)}`
-                    : "No job record yet"
+                    : job ? "Start time unavailable" : "No saved job history"
               }
             />
           </div>
@@ -3953,12 +4004,7 @@ function VideoRow({
             </button>
           </div>
           {sourceUrl ? (
-            <video
-              className="source-preview"
-              controls
-              preload="metadata"
-              src={sourceUrl}
-            />
+            <SourcePlayer key={sourceUrl} video={video} sourceUrl={sourceUrl} />
           ) : sourceUrl === null ? (
             <p className="source-unavailable">
               The original file is unavailable for preview.
@@ -3969,6 +4015,70 @@ function VideoRow({
         </div>
       )}
     </div>
+  );
+}
+function SourcePlayer({ video, sourceUrl }: { video: Video; sourceUrl: string }): ReactElement {
+  const [unsupported, setUnsupported] = useState(false);
+  const [start, setStart] = useState<number | null>(null);
+  const [position, setPosition] = useState(0);
+  const [seeking, setSeeking] = useState<number | null>(null);
+  const [error, setError] = useState(false);
+  const player = useRef<HTMLVideoElement | null>(null);
+  const attach = useCallback((element: HTMLVideoElement | null) => {
+    if (!element && player.current) {
+      player.current.pause();
+      player.current.removeAttribute("src");
+      player.current.load();
+    }
+    player.current = element;
+  }, []);
+  const duration = video.durationMs ?? 0;
+  const seek = (target: number) => {
+    const offset = Math.max(0, Math.min(target, duration - 250));
+    setSeeking(null);
+    setError(false);
+    setPosition(offset);
+    if (start === offset && player.current) {
+      player.current.currentTime = 0;
+      void player.current.play().catch(() => {});
+    } else setStart(offset);
+  };
+  if (unsupported && start === null) return (
+    <div className="native-actions">
+      <button onClick={() => seek(0)}><Play size={15} /> Play compatible stream</button>
+    </div>
+  );
+  return (
+    <>
+      <video
+        ref={attach}
+        className="source-preview"
+        controls
+        autoPlay={start !== null}
+        preload={start === null ? "metadata" : "auto"}
+        src={start === null ? sourceUrl : playbackUrl(video.id, start)}
+        onTimeUpdate={event => {
+          if (start !== null) setPosition(start + event.currentTarget.currentTime * 1000);
+        }}
+        onError={event => {
+          if (start === null && [3, 4].includes(event.currentTarget.error?.code ?? 0)) setUnsupported(true);
+          else setError(true);
+        }}
+      />
+      {start !== null && duration > 0 && (
+        <label className="playback-position">
+          <span>{time(seeking ?? position)} / {time(duration)}</span>
+          <input type="range" aria-label="Seek instructional video" min={0} max={Math.max(0, duration - 250)}
+            value={seeking ?? Math.min(position, Math.max(0, duration - 250))}
+            onChange={event => setSeeking(event.currentTarget.valueAsNumber)}
+            onPointerUp={event => seek(event.currentTarget.valueAsNumber)}
+            onKeyUp={event => { if (seeking !== null) seek(event.currentTarget.valueAsNumber); }}
+            onBlur={() => { if (seeking !== null) seek(seeking); }}
+          />
+        </label>
+      )}
+      {error && <p className="source-unavailable">Playback failed. Check that the original is available, then reopen the preview.</p>}
+    </>
   );
 }
 function Detail({

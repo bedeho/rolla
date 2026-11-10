@@ -91,6 +91,9 @@ export class FolderImportManager {
       if (result.item.kind === 'image') this.db.refreshFolderImportCover(id)
       if (result.video) this.enqueueVideo(result.video.id)
     }
+    if (type === 'deferred') {
+      this.db.checkpointFolderFile(id, { path: String(message.path), size: Number(message.size), mtimeMs: Number(message.mtimeMs), kind: 'pending' })
+    }
     if (type === 'completed') {
       const job = this.db.getFolderImport(id)
       this.db.updateFolderImport(id, job?.videoFiles ? { status: 'completed', stage: 'completed', error: null } : { status: 'failed', error: 'No decodable video files were found in this folder.' })
@@ -98,7 +101,12 @@ export class FolderImportManager {
       this.finish(id)
       return
     }
-    if (type === 'failed') this.db.updateFolderImport(id, { status: 'failed', error: String(message.message ?? 'Folder import failed.') })
+    if (type === 'paused' || type === 'failed') {
+      this.db.updateFolderImport(id, { status: type, error: String(message.message ?? 'Folder import failed.') })
+      this.emit(id)
+      this.finish(id)
+      return
+    }
     this.emit(id)
   }
   private exited(id: string): void {
@@ -119,7 +127,11 @@ export class FolderImportManager {
     void this.next()
   }
   private emit(id: string): void { const job = this.db.getFolderImport(id); if (job) this.onUpdate(job) }
-  resume(): void { this.recover() }
+  resume(): void {
+    for (const job of this.db.listFolderImports(false)) {
+      if (job.status === 'paused' || job.status === 'queued') this.enqueue(job.id)
+    }
+  }
   health(): { active: FolderImportJob | null; queued: number; paused: number; failed: number } {
     const jobs = this.db.listFolderImports(false)
     return { active: this.active?.job ?? null, queued: jobs.filter(job => job.status === 'queued').length, paused: jobs.filter(job => job.status === 'paused').length, failed: jobs.filter(job => job.status === 'failed').length }

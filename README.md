@@ -1,6 +1,6 @@
 # BJJ Instructional Analyser
 
-Local-first Electron POC for analysing BJJ instructionals with timestamped transcript evidence.
+Local-first Electron POC for analysing BJJ instructionals with timestamped transcripts and video stills.
 
 ## Development
 
@@ -19,7 +19,7 @@ The app starts with a secure API-key setting, a Videos library, and persistent a
 
 `ffmpeg-static` supplies the development FFmpeg binary. Subtitle tracks are extracted first. If no timed subtitles exist, the processor extracts a 16 kHz mono WAV and invokes the locally provisioned small multilingual Whisper model. The runtime and model are gitignored development assets and are never uploaded to OpenAI.
 
-The analysis API sends prompts and local tool-returned transcript excerpts only—never video, audio, or frames. Add an OpenAI API key under **API key** to enable analyses.
+Analysis chat sends questions and retrieved transcript excerpts to OpenAI. When a question depends on what is visible, the model can request up to three timestamped JPEG stills from a passage and ask for a closer look, up to twelve stills per answer. FFmpeg extracts them on demand from the local video. The video and audio files stay on your device. Click a frame cited in an answer to play the surrounding clip. Add an OpenAI API key under **API key** to enable analyses.
 
 ## Programmatic folder imports
 

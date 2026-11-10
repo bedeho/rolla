@@ -1953,6 +1953,18 @@ body,
   border-radius: 8px;
   background: #0c0f0c;
 }
+.playback-position {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: min(620px, 100%);
+  margin-top: 8px;
+  font-size: 12px;
+}
+.playback-position input {
+  flex: 1;
+  min-width: 0;
+}
 .source-unavailable {
   margin: 15px 0 0;
   color: #8e9b8c;

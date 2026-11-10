@@ -1,7 +1,9 @@
 import { app, BrowserWindow, dialog, ipcMain, protocol, safeStorage, shell } from 'electron'
-import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, rmSync, writeFileSync, statSync } from 'node:fs'
-import { extname, join } from 'node:path'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, statSync } from 'node:fs'
+import { join } from 'node:path'
 import { AppDatabase } from './database'
+import { mediaResponse } from './media-response'
+import { playbackStream, stopPlaybackStreams } from './playback-stream'
 import { AnalysisService } from './analysis'
 import { DiagramService } from './diagram-service'
 import { QuizGenerationService } from './quiz-service'
@@ -15,6 +17,7 @@ import { mediaPathFromUrl, mediaUrl } from '../shared/media-url'
 let db: AppDatabase; let processor: ProcessingJobManager; let folderImporter: FolderImportManager; let media: MediaProcessor; let analysis: AnalysisService; let diagrams: DiagramService; let quizzes: QuizGenerationService; let window: BrowserWindow | null = null
 const thumbnailJobs = new Set<string>()
 let thumbnailQueue = Promise.resolve()
+protocol.registerSchemesAsPrivileged([{ scheme: 'bjj-media', privileges: { standard: true, stream: true } }])
 const isPrimaryInstance = app.requestSingleInstanceLock()
 const processingLog: ProcessingLogEntry[] = []
 const dataRoot = () => app.getPath('userData'); const settingsPath = () => join(dataRoot(), 'settings.json')
@@ -38,13 +41,6 @@ function queueCoverThumbnail(instructional: Instructional): void {
   }).finally(() => thumbnailJobs.delete(instructional.id))
 }
 function backfillCoverThumbnails(): void { for (const instructional of db.listInstructionals()) queueCoverThumbnail(instructional) }
-const mediaTypes: Record<string, string> = { '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.webm': 'video/webm', '.mov': 'video/quicktime', '.mkv': 'video/x-matroska', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png' }
-function readMediaRange(path: string, start: number, length: number): ArrayBuffer {
-  const buffer = Buffer.allocUnsafe(length)
-  const descriptor = openSync(path, 'r')
-  try { readSync(descriptor, buffer, 0, length, start) } finally { closeSync(descriptor) }
-  return Uint8Array.from(buffer).buffer
-}
 const escapeHtml = (value: string) => value.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!)
 function diagramPdfHtml(diagram: Diagram, annotations: DiagramAnnotation[]): string {
   const graph = diagram.graph; if (!graph) throw new Error('This diagram has no generated graph to export.')
@@ -61,18 +57,6 @@ async function exportDiagramPdf(id: string): Promise<string | null> {
   const printer = new BrowserWindow({ show: false, webPreferences: { sandbox: true } })
   try { await printer.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(diagramPdfHtml(diagram, db.annotations(id)))}`); writeFileSync(result.filePath, await printer.webContents.printToPDF({ printBackground: true, landscape: true, pageSize: 'A4' })); return result.filePath } finally { if (!printer.isDestroyed()) printer.destroy() }
 }
-function mediaResponse(path: string, range: string | null): Response {
-  const size = statSync(path).size
-  const type = mediaTypes[extname(path).toLowerCase()] ?? 'application/octet-stream'
-  const headers = { 'Accept-Ranges': 'bytes', 'Content-Type': type }
-  if (!range) return new Response(readFileSync(path), { headers: { ...headers, 'Content-Length': String(size) } })
-  const match = /^bytes=(\d*)-(\d*)$/.exec(range)
-  if (!match) return new Response(null, { status: 416, headers: { ...headers, 'Content-Range': `bytes */${size}` } })
-  const start = match[1] ? Number(match[1]) : Math.max(0, size - Number(match[2] || 0))
-  const end = Math.min(match[2] ? Number(match[2]) : size - 1, size - 1)
-  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || start > end || start >= size) return new Response(null, { status: 416, headers: { ...headers, 'Content-Range': `bytes */${size}` } })
-  return new Response(readMediaRange(path, start, end - start + 1), { status: 206, headers: { ...headers, 'Content-Length': String(end - start + 1), 'Content-Range': `bytes ${start}-${end}/${size}` } })
-}
 function importFiles(instructionalId: string, files: ImportedFile[]) { if (!files.length) log('No valid video files were received.'); return files.map(file => { const video = db.createVideo({ instructionalId, title: MediaProcessor.title(file.path), sourcePath: file.path, sourceSize: file.size, sourceMtimeMs: file.mtimeMs }); log(`Queued ${video.title}`, video.id); processor.enqueue(video.id); return video }) }
 async function importPaths(instructionalId: string, paths: string[]) { const folder = await inspectInstructionalFolderForPaths(paths); return importFiles(instructionalId, folder) }
 async function inspectInstructionalFolderForPaths(paths: string[]): Promise<ImportedFile[]> { return (await inspectMediaPaths(paths)).videoPaths.map(path => { const stat = statSync(path); return { path, size: stat.size, mtimeMs: stat.mtimeMs } }) }
@@ -81,9 +65,21 @@ async function importInstructionalFolder(folder: string, title = instructionalTi
 async function importInstructionalRoot(root: string) { const results: Array<{ instructional: Instructional; videos: Video[]; ignored: string[] }> = []; for (const folder of instructionalFolders(root)) results.push(await importInstructionalFolder(folder)); return results }
 async function bootstrap(): Promise<void> {
   db = new AppDatabase(join(dataRoot(), 'library.sqlite')); media = new MediaProcessor(db, join(dataRoot(), 'assets'), () => undefined); processor = new ProcessingJobManager(db, join(dataRoot(), 'assets'), join(dataRoot(), 'logs', 'jobs'), video => { log(`${video.title}: ${video.stage}${video.error ? ` — ${video.error}` : ''}`, video.id); sendToRenderer('library:progress', video) }, event => sendToRenderer('processing:event', event)); folderImporter = new FolderImportManager(db, job => { const instructional = db.listInstructionals().find(item => item.id === job.instructionalId); if (instructional) queueCoverThumbnail(instructional); sendToRenderer('library:import', job) }, videoId => processor.enqueue(videoId)); processor.recover(); folderImporter.recover(); analysis = new AnalysisService(db, apiKey); diagrams = new DiagramService(db, apiKey); quizzes = new QuizGenerationService(db, apiKey)
-  protocol.handle('bjj-media', request => { const path = mediaPathFromUrl(request.url); if (!path || !existsSync(path)) return new Response('Not found', { status: 404 }); return mediaResponse(path, request.headers.get('range')) })
-  ipcMain.handle('library:list', () => ({ instructionals: db.listInstructionals(), videos: db.listVideos() }))
-  ipcMain.handle('library:inspections', () => db.listVideoInspections())
+  protocol.handle('bjj-media', request => {
+    const url = new URL(request.url)
+    if (url.host === 'playback') {
+      const video = db.getVideo(decodeURIComponent(url.pathname.slice(1)))
+      if (!video || !existsSync(video.sourcePath)) return new Response('Video unavailable', { status: 404 })
+      const start = Number(url.searchParams.get('start'))
+      if (!Number.isSafeInteger(start) || start < 0 || (video.durationMs && start >= video.durationMs)) return new Response('Invalid playback position', { status: 416 })
+      return playbackStream(video.sourcePath, start, request.signal)
+    }
+    const path = mediaPathFromUrl(request.url)
+    if (!path || !existsSync(path)) return new Response('Not found', { status: 404 })
+    return mediaResponse(path, request.headers.get('range'))
+  })
+  ipcMain.handle('library:list', () => ({ instructionals: db.listInstructionals(), videos: db.listVideosInChapterOrder() }))
+  ipcMain.handle('library:inspections', (_, ids?: string[]) => db.listVideoInspections(ids))
   ipcMain.handle('library:create', (_, title: string, coverPath?: string | null) => { const instructional = db.createInstructional(title, coverPath && existsSync(coverPath) ? coverPath : null); queueCoverThumbnail(instructional); return instructional })
   ipcMain.handle('library:delete', async (_, id: string) => { const instructional = db.listInstructionals().find(item => item.id === id); if (!instructional) return false; const result = await dialog.showMessageBox(window!, { type: 'warning', buttons: ['Cancel', 'Delete instructional'], defaultId: 0, cancelId: 0, message: `Delete “${instructional.title}”?`, detail: 'Generated transcripts and media assets will be removed. Your original video files will remain untouched.' }); if (result.response !== 1) return false; const videoIds = db.listVideos().filter(video => video.instructionalId === id).map(video => video.id); await folderImporter.removeInstructional(id); await processor.removeVideos(videoIds); for (const videoId of db.deleteInstructional(id)) rmSync(join(dataRoot(), 'assets', videoId), { recursive: true, force: true }); rmSync(join(dataRoot(), 'assets', 'covers', `${id}.jpg`), { force: true }); log(`Deleted instructional: ${instructional.title}`); return true })
   ipcMain.handle('library:add-videos', async (_, instructionalId: string) => { const result = await dialog.showOpenDialog({ properties: ['openFile','multiSelections'] }); return result.canceled ? [] : importPaths(instructionalId, result.filePaths) })
@@ -156,6 +152,7 @@ let quitting = false
 app.on('before-quit', event => {
   if (quitting) return
   event.preventDefault()
+  stopPlaybackStreams()
   void Promise.all([processor.shutdown(), folderImporter.shutdown()])
     .catch(error => console.error('[shutdown] Failed to stop background work:', error instanceof Error ? error.message : error))
     .finally(() => { quitting = true; app.quit() })

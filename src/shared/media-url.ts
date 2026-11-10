@@ -13,3 +13,7 @@ export function mediaPathFromUrl(url: string): string | null {
   const encodedPath = parsed.pathname.slice(1);
   return encodedPath ? decodeURIComponent(encodedPath) : null;
 }
+
+export function playbackUrl(id: string, startMs: number): string {
+  return `bjj-media://playback/${encodeURIComponent(id)}?start=${Math.round(startMs)}`;
+}

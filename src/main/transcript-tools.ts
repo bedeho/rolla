@@ -8,6 +8,7 @@ type Trace = <T>(name: string, args: unknown, fn: () => T | Promise<T>) => Promi
 export interface TranscriptToolOptions {
   database: AppDatabase
   instructionalIds?: string[]
+  includeVisualSources?: boolean
   addEvidence: (segment: TranscriptSegment) => string
   trace: Trace
   onStatus?: (value: string) => void
@@ -44,11 +45,22 @@ export function transcriptTools(options: TranscriptToolOptions) {
   return [
     tool({
       name: 'source_catalogue',
-      description: 'List every ready local transcript available for this analysis, in stable instructional and natural part order. Use this before extensive reading or when choosing a source.',
+      description: options.includeVisualSources
+        ? 'List ready transcripts and videos available for visual inspection only. Use this to identify the instructional and lesson for a question.'
+        : 'List every ready local transcript available for this analysis, in stable instructional and natural part order. Use this before extensive reading or when choosing a source.',
       parameters: z.object({}),
       execute: () => {
         options.onStatus?.('Cataloguing instructional parts')
-        return options.trace('source_catalogue', {}, () => ({ sources: catalogue() }))
+        return options.trace('source_catalogue', {}, () => {
+          const sources = catalogue()
+          if (!options.includeVisualSources) return { sources }
+          const transcribed = new Set(sources.map(source => source.videoId))
+          const titles = new Map(options.database.listInstructionals().map(item => [item.id, item.title]))
+          const visualOnlySources = options.database.listVideos()
+            .filter(video => !transcribed.has(video.id) && video.availability === 'available' && (!options.instructionalIds?.length || options.instructionalIds.includes(video.instructionalId)))
+            .map(video => ({ videoId: video.id, title: video.title, instructional: titles.get(video.instructionalId), durationMs: video.durationMs }))
+          return { sources, visualOnlySources }
+        })
       }
     }),
     tool({
