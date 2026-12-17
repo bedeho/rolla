@@ -3438,7 +3438,7 @@ function Videos({
                     current && { ...current, title: event.target.value },
                 )
               }
-              placeholder="e.g. Footwork Passing Vs The Supine Guard"
+              placeholder="e.g. Guard Passing Fundamentals"
             />
             {nameDialog.coverPaths.length > 1 && (
               <label className="cover-picker">
