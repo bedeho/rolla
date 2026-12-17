@@ -1,6 +1,6 @@
-# BJJ Instructional Analyser
+# Rolla
 
-Local-first Electron POC for analysing BJJ instructionals with timestamped transcripts and video stills.
+Rolla is a local-first Electron POC for analysing BJJ instructionals with timestamped transcripts and video stills.
 
 ## Development
 

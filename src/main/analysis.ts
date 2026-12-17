@@ -1,6 +1,7 @@
 import { Agent, Runner, run, setDefaultOpenAIKey } from '@openai/agents'
 import type { AppDatabase } from './database'
 import type { AnalysisModel, Citation, ReasoningEffort, TranscriptSegment } from '../shared/types'
+import { DEFAULT_ANALYSIS_MODEL, DEFAULT_REASONING_EFFORT, TITLE_MODEL } from '../shared/models'
 import { canonicalizeCitationLinks, consolidateCitations } from '../shared/citations'
 import { transcriptTools } from './transcript-tools'
 import { inspectVisualRangeTool } from './visual-tool'
@@ -8,7 +9,7 @@ import { validateMermaidStateClips } from '../shared/mermaid-clips'
 import { runWithOpenAIRetry } from './openai-retry'
 
 const MAX_AGENT_TURNS = 48
-const INSTRUCTIONS = `You are the BJJ Instructional Analyst.
+const INSTRUCTIONS = `You are Rolla, an analyst of BJJ instructionals.
 
 Answering with images and video
 An image or a playable video clip from the instructional can be your entire answer. Choose a still when the reader needs to see a grip, contact point, or body position. Choose a clip when they need to see movement, timing, or a reaction. Use either on your own when showing the demonstration answers the question more clearly than words. When the user asks to see an image or a video, lead with the requested media. If they ask for just the image or clip, return only its media marker. Otherwise, add a short explanation when it helps the reader know what to watch.
@@ -76,10 +77,10 @@ export class AnalysisService {
   private configure(key: string): void { setDefaultOpenAIKey(key) }
   async titleFor(prompt: string): Promise<string> {
     const key = this.key(); if (!key) throw new Error('Add an OpenAI API key in Settings before starting an analysis.')
-    this.configure(key); const agent = new Agent({ name: 'Analysis title writer', model: 'gpt-5.6-luna', modelSettings: { reasoning: { effort: 'low' } }, instructions: 'Return only a short 2-7 word BJJ analysis title.' })
+    this.configure(key); const agent = new Agent({ name: 'Analysis title writer', model: TITLE_MODEL, modelSettings: { reasoning: { effort: 'low' } }, instructions: 'Return only a short 2-7 word BJJ analysis title.' })
     const result = await runWithOpenAIRetry(() => run(agent, prompt)); return String(result.finalOutput ?? '').replace(/[\r\n]+/g, ' ').replace(/[.?!]+$/, '').trim().slice(0, 80) || 'New analysis'
   }
-  async answer(sessionId: string, question: string, onDelta: (value: string) => void, onTool: (value: string) => void, onReplace: (value: string) => void, model: AnalysisModel = 'gpt-5.6-terra', effort: ReasoningEffort = 'medium'): Promise<{ text: string; citations: Citation[] }> {
+  async answer(sessionId: string, question: string, onDelta: (value: string) => void, onTool: (value: string) => void, onReplace: (value: string) => void, model: AnalysisModel = DEFAULT_ANALYSIS_MODEL, effort: ReasoningEffort = DEFAULT_REASONING_EFFORT): Promise<{ text: string; citations: Citation[] }> {
     const session = this.database.listSessions().find(x => x.id === sessionId); if (!session) throw new Error('Analysis session not found')
     const retained = this.database.retainedTokens(sessionId)
     const key = this.key(); if (!key) throw new Error('Add an OpenAI API key in Settings before starting an analysis.'); this.configure(key)
@@ -94,7 +95,7 @@ export class AnalysisService {
     const add = (s: TranscriptSegment) => addEvidence({ kind: 'transcript', videoId: s.videoId, startMs: s.startMs, endMs: s.endMs, excerpt: s.text.slice(0, 280) })
     const traced = async <T>(name: string, args: unknown, fn: () => T | Promise<T>): Promise<T> => { const at = Date.now(); try { const result = await fn(); this.database.addToolCall(turn.id, ++sequence, name, args, result, [], null, Date.now() - at); return result } catch (error) { this.database.addToolCall(turn.id, ++sequence, name, args, {}, [], error instanceof Error ? error.message : String(error), Date.now() - at); throw error } }
     const runner = new Runner({ traceIncludeSensitiveData: false })
-    const agent = new Agent({ name: 'BJJ instructional analyst', model, modelSettings: { reasoning: { effort } }, instructions: INSTRUCTIONS, tools: [
+    const agent = new Agent({ name: 'Rolla instructional analyst', model, modelSettings: { reasoning: { effort } }, instructions: INSTRUCTIONS, tools: [
       ...transcriptTools({ database: this.database, addEvidence: add, trace: traced, onStatus: onTool, includeVisualSources: true }),
       inspectVisualRangeTool({
         database: this.database, trace: traced, onStatus: onTool,

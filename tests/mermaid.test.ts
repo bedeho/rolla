@@ -29,13 +29,13 @@ describe("Mermaid flowchart entry markers", () => {
     const source = "flowchart TD\nsubgraph phase\n  A[Initial control]\nend\nA --> B[Result]";
     const result = addFlowchartStartMarker(source);
 
-    expect(result).toContain("BJJ_START((●))");
-    expect(result).toContain("BJJ_START --> A");
-    expect(result).toContain("style BJJ_START fill:#d6ff62");
+    expect(result).toContain("ROLLA_START((●))");
+    expect(result).toContain("ROLLA_START --> A");
+    expect(result).toContain("style ROLLA_START fill:#d6ff62");
   });
 
   it("does not add a second marker", () => {
-    const source = "flowchart TD\nBJJ_START((●))\nBJJ_START --> A\nA[Initial control]";
+    const source = "flowchart TD\nROLLA_START((●))\nROLLA_START --> A\nA[Initial control]";
     expect(addFlowchartStartMarker(source)).toBe(source);
   });
 });

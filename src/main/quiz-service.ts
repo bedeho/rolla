@@ -4,8 +4,9 @@ import type { Citation, QuizGenerationInput, QuizGenerationResult, TranscriptSeg
 import { transcriptTools } from './transcript-tools'
 import { runWithOpenAIRetry } from './openai-retry'
 import { validateQuizOutput, type ValidatedQuizOutput } from '../shared/quiz'
+import { QUIZ_MODEL } from '../shared/models'
+export { QUIZ_MODEL }
 
-export const QUIZ_MODEL = 'gpt-5.6-terra'
 export const QUIZ_PROMPT_VERSION = 'quiz-evidence-v1'
 const MAX_AGENT_TURNS = 48
 

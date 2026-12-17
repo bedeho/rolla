@@ -21,7 +21,7 @@ describe('normalizeSrt', () => {
 
 describe('extractAnalysisFrame', () => {
   it('decodes the end of a transport stream without a later keyframe', async () => {
-    const directory = mkdtempSync(join(tmpdir(), 'bjj-seek-'))
+    const directory = mkdtempSync(join(tmpdir(), 'rolla-seek-'))
     try {
       const source = join(directory, 'lesson.mp4')
       execFileSync(ffmpegPath!, ['-nostdin', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=96x64:rate=25:duration=12',

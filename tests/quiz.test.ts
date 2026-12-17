@@ -37,7 +37,7 @@ describe('quiz generation validation', () => {
 
 describe('quiz persistence and attempts', () => {
   it('creates an immutable quiz, hides answers, resumes attempts, and scores completion', () => {
-    const root = mkdtempSync(join(tmpdir(), 'bjj-quiz-')); roots.push(root)
+    const root = mkdtempSync(join(tmpdir(), 'rolla-quiz-')); roots.push(root)
     const db = new AppDatabase(join(root, 'library.sqlite'))
     const instructional = db.createInstructional('Passing')
     const video = db.createVideo({ instructionalId: instructional.id, title: 'Knee cut', sourcePath: '/tmp/knee-cut.mp4', sourceSize: 1, sourceMtimeMs: 1 })
@@ -65,7 +65,7 @@ describe('quiz persistence and attempts', () => {
   })
 
   it('rejects answers from another question or attempt', () => {
-    const root = mkdtempSync(join(tmpdir(), 'bjj-quiz-')); roots.push(root)
+    const root = mkdtempSync(join(tmpdir(), 'rolla-quiz-')); roots.push(root)
     const db = new AppDatabase(join(root, 'library.sqlite'))
     const video = db.createVideo({ instructionalId: db.createInstructional('Passing').id, title: 'Part', sourcePath: '/tmp/part.mp4', sourceSize: 1, sourceMtimeMs: 1 })
     const makeQuiz = (title: string) => db.createQuiz({ title, topic: 'Passing', learningGoal: 'Choose the correct passing control.', questionCount: 1, model: 'test', promptVersion: 'test', questions: [{ prompt: 'Which control?', explanation: 'Use hip control.', choices: [{ text: 'Hip', correct: true }, { text: 'None', correct: false }, { text: 'Wait', correct: false }], citation: { videoId: video.id, startMs: 0, endMs: 1000, excerpt: 'Control the hip.' } }] })

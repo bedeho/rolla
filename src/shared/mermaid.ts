@@ -37,13 +37,13 @@ export function namespaceCollidingMermaidSubgraphs(source: string): string {
  */
 export function addFlowchartStartMarker(source: string): string {
   const header = /^(\s*(?:flowchart|graph)\s+(?:TB|TD|BT|RL|LR)\b[^\r\n]*)/im.exec(source);
-  if (!header || /^\s*BJJ_START\b/m.test(source)) return source;
+  if (!header || /^\s*ROLLA_START\b/m.test(source)) return source;
 
   const firstNode = [...source.matchAll(/^\s*([A-Za-z][\w-]*)\s*[[{(]/gim)].find((match) =>
     !["class", "classDef", "click", "direction", "end", "linkStyle", "style", "subgraph"].includes(match[1]),
   )?.[1];
   if (!firstNode) return source;
 
-  const marker = `\n    BJJ_START((●))\n    BJJ_START --> ${firstNode}\n    style BJJ_START fill:#d6ff62,stroke:#f4ffe8,stroke-width:3px,color:#101610\n`;
+  const marker = `\n    ROLLA_START((●))\n    ROLLA_START --> ${firstNode}\n    style ROLLA_START fill:#d6ff62,stroke:#f4ffe8,stroke-width:3px,color:#101610\n`;
   return `${source.slice(0, header.index! + header[0].length)}${marker}${source.slice(header.index! + header[0].length)}`;
 }

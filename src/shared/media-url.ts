@@ -1,4 +1,4 @@
-const mediaOrigin = "bjj-media://local";
+const mediaOrigin = "rolla-media://local";
 
 export function mediaUrl(filePath: string): string {
   // Keep the encoded absolute path in the URL pathname. Without this slash,
@@ -8,12 +8,12 @@ export function mediaUrl(filePath: string): string {
 
 export function mediaPathFromUrl(url: string): string | null {
   const parsed = new URL(url);
-  if (parsed.protocol !== "bjj-media:" || parsed.host !== "local") return null;
+  if (parsed.protocol !== "rolla-media:" || parsed.host !== "local") return null;
 
   const encodedPath = parsed.pathname.slice(1);
   return encodedPath ? decodeURIComponent(encodedPath) : null;
 }
 
 export function playbackUrl(id: string, startMs: number): string {
-  return `bjj-media://playback/${encodeURIComponent(id)}?start=${Math.round(startMs)}`;
+  return `rolla-media://playback/${encodeURIComponent(id)}?start=${Math.round(startMs)}`;
 }

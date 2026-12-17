@@ -1,0 +1,135 @@
+// Helpers shared by the setup, doctor, demo and test scripts.
+import { createHash } from 'node:crypto'
+import { createReadStream, createWriteStream, existsSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { createRequire } from 'node:module'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { Readable, Transform } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
+
+export const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
+export const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'))
+const require = createRequire(join(ROOT, 'package.json'))
+
+// Pinned so that every developer builds and downloads exactly the same bytes.
+// The tarball is GitHub's archive of the v1.5.5 tag; the model is the upstream
+// ggml "small" multilingual model (its SHA-1 matches the one whisper.cpp publishes).
+export const WHISPER = {
+  version: 'v1.5.5',
+  commit: '7395c70a748753e3800b63e3422a2b558a097c80',
+  tarballUrl: 'https://codeload.github.com/ggml-org/whisper.cpp/tar.gz/7395c70a748753e3800b63e3422a2b558a097c80',
+  tarballSha256: 'a04395cb9772a77f7ad77e2248f950fc281f37be65cd3dc343952d27ad20ddc1',
+  modelUrl: 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin',
+  modelSha256: '1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b',
+  modelBytes: 487601967
+}
+
+/** Mirrors src/main/whisper.ts so the scripts and the app look in the same places. */
+export function whisperPaths(env = process.env) {
+  const root = env.WHISPER_CPP_ROOT || join(ROOT, 'resources', 'whisper')
+  const source = join(root, 'source')
+  const candidates = [join(source, 'main'), join(source, 'build', 'bin', 'whisper-cli'), join(source, 'build', 'bin', 'main')]
+  const binary = env.WHISPER_CPP_BIN || candidates.find(path => existsSync(path)) || candidates[0]
+  const model = env.WHISPER_CPP_MODEL || join(root, 'models', 'ggml-small.bin')
+  return { root, source, binary, model, stamp: join(source, '.bjj-whisper-commit') }
+}
+
+export const color = process.stdout.isTTY && !process.env.NO_COLOR
+const paint = (code, text) => (color ? `\x1b[${code}m${text}\x1b[0m` : text)
+export const ok = text => console.log(`${paint(32, '✔')} ${text}`)
+export const warn = text => console.log(`${paint(33, '!')} ${text}`)
+export const fail = text => console.log(`${paint(31, '✖')} ${text}`)
+export const info = text => console.log(`${paint(36, '›')} ${text}`)
+export const hint = text => console.log(`    ${paint(2, text)}`)
+
+export function nodeVersionProblem() {
+  const [major, minor] = process.versions.node.split('.').map(Number)
+  if (major !== 22 || minor < 12) return `Node ${process.versions.node} found; this project needs Node 22.12 or newer 22.x (${pkg.engines.node}). Run \`nvm install\` in the project folder.`
+  return null
+}
+
+export function platformSupport() {
+  if (process.platform === 'darwin' && process.arch === 'arm64') return { supported: true, label: 'macOS on Apple Silicon' }
+  return { supported: false, label: `${process.platform}-${process.arch}` }
+}
+
+export function electronBinary() {
+  try { return require('electron') } catch { return null }
+}
+
+/** Runs a snippet with Electron's bundled Node, which is the ABI the app's native modules are built for. */
+export function runInElectron(code, options = {}) {
+  const binary = electronBinary()
+  if (!binary) return { status: 1, stdout: '', stderr: 'Electron is not installed.' }
+  return spawnSync(binary, ['-e', code], { cwd: ROOT, encoding: 'utf8', timeout: 60_000, ...options, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', ...options.env } })
+}
+
+export function sqliteLoadsInElectron() {
+  const result = runInElectron("const Database = require('better-sqlite3'); const db = new Database(':memory:'); db.prepare('select 1').get(); db.close()")
+  return result.status === 0 ? null : (result.stderr || result.stdout || 'better-sqlite3 failed to load').trim().split('\n').slice(0, 4).join('\n')
+}
+
+export function ffmpegBinary() {
+  try { return require('ffmpeg-static') } catch { return null }
+}
+
+export function commandWorks(command, args = ['--version']) {
+  const result = spawnSync(command, args, { encoding: 'utf8', timeout: 30_000 })
+  return result.status === 0
+}
+
+export function whisperRuns(binary) {
+  if (!existsSync(binary)) return false
+  // whisper.cpp prints usage and exits 0 for --help.
+  const result = spawnSync(binary, ['--help'], { encoding: 'utf8', timeout: 30_000 })
+  return result.status === 0
+}
+
+export const formatBytes = bytes => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(2)} GB` : `${Math.round(bytes / 1e6)} MB`)
+
+export async function sha256(path) {
+  const hash = createHash('sha256')
+  await pipeline(createReadStream(path), hash)
+  return hash.digest('hex')
+}
+
+/** Downloads to a temporary file with a progress line, verifies its SHA-256, then moves it into place. */
+export async function download(url, destination, { sha256: expected, label = url } = {}) {
+  const temporary = `${destination}.download`
+  rmSync(temporary, { force: true })
+  let response
+  try { response = await fetch(url, { redirect: 'follow' }) } catch (error) { throw new Error(`Could not reach ${new URL(url).host} to download ${label}: ${error.cause?.message ?? error.message}. Check your network connection and run \`npm run setup\` again.`) }
+  if (!response.ok || !response.body) throw new Error(`Downloading ${label} failed with HTTP ${response.status} from ${url}.`)
+  const total = Number(response.headers.get('content-length')) || 0
+  const hash = createHash('sha256')
+  let received = 0; let lastPrinted = -1; const started = Date.now()
+  const progress = new Transform({
+    transform(chunk, _encoding, callback) {
+      received += chunk.length; hash.update(chunk)
+      const percent = total ? Math.floor((received / total) * 100) : -1
+      const step = process.stdout.isTTY ? percent : Math.floor(percent / 10) * 10
+      if (step !== lastPrinted) {
+        lastPrinted = step
+        const rate = received / Math.max(1, (Date.now() - started) / 1000)
+        const line = total ? `  ${label}: ${percent}% of ${formatBytes(total)} (${formatBytes(rate)}/s)` : `  ${label}: ${formatBytes(received)}`
+        if (process.stdout.isTTY) process.stdout.write(`\r${line}   `); else console.log(line)
+      }
+      callback(null, chunk)
+    }
+  })
+  try {
+    await pipeline(Readable.fromWeb(response.body), progress, createWriteStream(temporary))
+  } catch (error) {
+    rmSync(temporary, { force: true })
+    throw new Error(`Download of ${label} was interrupted: ${error.message}. Run \`npm run setup\` again to retry.`)
+  }
+  if (process.stdout.isTTY) process.stdout.write('\n')
+  const actual = hash.digest('hex')
+  if (expected && actual !== expected) {
+    rmSync(temporary, { force: true })
+    throw new Error(`Checksum mismatch for ${label}.\n    expected ${expected}\n    got      ${actual}\n    The file was deleted. Retry; if it keeps failing, the upstream file has changed, so please open an issue.`)
+  }
+  renameSync(temporary, destination)
+  return statSync(destination).size
+}

@@ -9,7 +9,7 @@ import { expect, it, vi } from 'vitest'
 type Message = { type: string; stage?: string; message?: string; frames?: Array<{ timestampMs: number; width: number; height: number }> }
 
 it('resumes a failed transcript refresh and indexes a video-only lesson without Whisper', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'bjj-transcribe-'))
+  const dir = mkdtempSync(join(tmpdir(), 'rolla-transcribe-'))
   const originalPort = Object.getOwnPropertyDescriptor(process, 'parentPort')
   const port = new EventEmitter()
   const source = join(dir, 'source.mp4')

@@ -7,6 +7,7 @@ import ffmpegPath from 'ffmpeg-static'
 import { discardWhisperAudio, normalizeSrt, videoInspectionArgs, videoSeekArgs, videoStreamInfo } from './media'
 import type { ProcessingStage } from '../shared/types'
 import { selectWhisperPrompt, whisperPromptFingerprint } from '../shared/terminology'
+import { WHISPER_MISSING_MESSAGE, whisperMissing, whisperPaths } from './whisper'
 
 type Command = { type: 'start'; jobId: string; videoId: string; sourcePath: string; assetsRoot: string; logPath: string; instructionalTitle: string; videoTitle: string; forceTranscription?: boolean } | { type: 'cancel'; jobId: string }
 type JobLog = Pick<ReturnType<typeof createWriteStream>, 'write'|'end'>
@@ -129,10 +130,8 @@ async function run(command: Extract<Command, { type: 'start' }>): Promise<void> 
             renameSync(audioPart, audio)
           }
           stage('transcribing')
-          const root = process.env.WHISPER_CPP_ROOT || join(process.cwd(), 'resources', 'whisper')
-          const binary = process.env.WHISPER_CPP_BIN || join(root, 'source', 'main')
-          const model = join(root, 'models', 'ggml-small.bin')
-          if (!existsSync(binary) || !existsSync(model)) throw new Error('WHISPER_MISSING: Run npm install to provision local Whisper.')
+          const whisper = whisperPaths(); const { binary, model } = whisper
+          if (whisperMissing(whisper)) throw new Error(`WHISPER_MISSING: ${WHISPER_MISSING_MESSAGE}`)
           await execute(jobId, binary, ['-m', model, '-f', audio, '-t', '2', '--prompt', whisperPrompt, '-osrt', '-of', whisperBase], log, line => {
             const processedMs = timeMs(line)
             if (processedMs !== null && durationMs) send({ type: 'progress', jobId, progress: Math.min(.99, processedMs / durationMs), processedMs })

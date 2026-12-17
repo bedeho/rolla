@@ -1,0 +1,137 @@
+#!/usr/bin/env node
+// Generates Rolla's brand assets from code, so they can be regenerated exactly.
+//
+//   npm run brand
+//
+// Writes resources/brand/*.svg (logomark, wordmark, lockups, app icon artwork) and the
+// app icons resources/icon.png, resources/icon.icns (macOS) and resources/icon.ico
+// (Windows). The PNGs are rendered with Electron, the icns is packed with macOS iconutil.
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { ROOT, electronBinary } from './lib/common.mjs'
+
+export const COLORS = {
+  ink: '#111512', // app background
+  mat: '#161c15', // raised surface
+  moss: '#71816d',
+  sage: '#93a37f',
+  lime: '#d6ff62', // signature accent
+  deepLime: '#4f7d12', // lime for light backgrounds
+  bone: '#eff1ed' // text on dark
+}
+
+// The logomark: two partners locked into one roll. Each arm is a spiral whose radius
+// tightens from 35 to 12 over 250 degrees; the second arm is the first turned 180 degrees.
+const ARM = { r0: 35, r1: 12, sweep: 250, start: 200, stroke: 13 }
+const round = n => Math.round(n * 100) / 100
+function arm(offset) {
+  const points = []
+  for (let i = 0; i <= 96; i++) {
+    const t = i / 96; const r = ARM.r0 + (ARM.r1 - ARM.r0) * t; const a = ((ARM.start + offset + ARM.sweep * t) * Math.PI) / 180
+    points.push([r * Math.cos(a), r * Math.sin(a)])
+  }
+  return points
+}
+const arms = [arm(0), arm(-180)]
+// Centre the mark on its visual bounding box (stroke included) inside a 100x100 box.
+const all = arms.flat(); const pad = ARM.stroke / 2
+const box = { x0: Math.min(...all.map(p => p[0])) - pad, x1: Math.max(...all.map(p => p[0])) + pad, y0: Math.min(...all.map(p => p[1])) - pad, y1: Math.max(...all.map(p => p[1])) + pad }
+const scale = 92 / Math.max(box.x1 - box.x0, box.y1 - box.y0)
+const toBox = ([x, y]) => [round(50 + (x - (box.x0 + box.x1) / 2) * scale), round(50 + (y - (box.y0 + box.y1) / 2) * scale)]
+const armPath = points => 'M' + points.map(toBox).map(p => p.join(' ')).join('L')
+const STROKE = round(ARM.stroke * scale)
+
+/** The logomark's paths for a 100x100 box: `lead` is the lime arm, `partner` the bone arm. */
+export function markBody(lead = COLORS.lime, partner = COLORS.bone) {
+  return `<g fill="none" stroke-width="${STROKE}" stroke-linecap="round" stroke-linejoin="round"><path stroke="${lead}" d="${armPath(arms[0])}"/><path stroke="${partner}" d="${armPath(arms[1])}"/></g>`
+}
+
+// The wordmark is drawn, not typeset: geometric strokes with the same round caps as the mark.
+// Box: x 0..166, x-height 44..76 (stroke centres), ascenders to 22. Stroke 9.
+function wordBody(color, accent = color) {
+  return `<g fill="none" stroke="${color}" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"><path d="M8 45V76"/><path d="M8 62A18 18 0 0 1 26 44H29"/><circle cx="56" cy="60" r="16"/><path d="M92 22V76"/><path d="M110 22V76" stroke="${accent}"/><circle cx="142" cy="60" r="16"/><path d="M158 45V76"/></g>`
+}
+
+const svg = (viewBox, body, title) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${viewBox}" role="img" aria-label="${title}"><title>${title}</title>${body}</svg>\n`
+const WORD_BOX = '0 13 166 72'
+const lockup = (lead, partner, text) => svg('0 0 300 100', `${markBody(lead, partner)}<g transform="translate(118 4) scale(1.05)">${wordBody(text)}</g>`, 'Rolla')
+
+export function appIconSvg() {
+  // macOS app icon grid: 1024 canvas, 824 rounded square at 100, corner radius 185.
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024"><defs>
+<linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1f291d"/><stop offset="1" stop-color="#0b0f0a"/></linearGradient>
+<radialGradient id="glow" cx="0.5" cy="0.46" r="0.5"><stop offset="0" stop-color="${COLORS.lime}" stop-opacity="0.16"/><stop offset="1" stop-color="${COLORS.lime}" stop-opacity="0"/></radialGradient>
+<filter id="grain" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="2" seed="7"/><feColorMatrix values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 0.05 0"/><feComposite in2="SourceGraphic" operator="in"/></filter>
+<filter id="shadow" x="-10%" y="-10%" width="120%" height="125%"><feOffset dy="12"/><feGaussianBlur stdDeviation="14"/><feComponentTransfer><feFuncA type="linear" slope="0.35"/></feComponentTransfer></filter></defs>
+<rect x="100" y="100" width="824" height="824" rx="185" fill="#000" filter="url(#shadow)"/>
+<rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bg)"/>
+<rect x="100" y="100" width="824" height="824" rx="185" fill="url(#glow)"/>
+<rect x="100" y="100" width="824" height="824" rx="185" fill="#fff" filter="url(#grain)"/>
+<rect x="101.5" y="101.5" width="821" height="821" rx="183.5" fill="none" stroke="#ffffff" stroke-opacity="0.07" stroke-width="3"/>
+<g transform="translate(222 222) scale(5.8)">${markBody()}</g></svg>\n`
+}
+
+function files() {
+  const { lime, deepLime, bone, ink, moss } = COLORS
+  return {
+    'rolla-mark.svg': svg('0 0 100 100', markBody(lime, bone), 'Rolla'),
+    'rolla-mark-light.svg': svg('0 0 100 100', markBody(deepLime, ink), 'Rolla'),
+    'rolla-mark-mono-bone.svg': svg('0 0 100 100', markBody(bone, bone), 'Rolla'),
+    'rolla-mark-mono-ink.svg': svg('0 0 100 100', markBody(ink, ink), 'Rolla'),
+    'rolla-wordmark-bone.svg': svg(WORD_BOX, wordBody(bone), 'Rolla'),
+    'rolla-wordmark-ink.svg': svg(WORD_BOX, wordBody(ink), 'Rolla'),
+    'rolla-wordmark-accent.svg': svg(WORD_BOX, wordBody(bone, lime), 'Rolla'),
+    'rolla-lockup-dark.svg': lockup(lime, bone, bone),
+    'rolla-lockup-light.svg': lockup(deepLime, ink, ink),
+    'rolla-lockup-mono.svg': lockup(moss, moss, moss),
+    'rolla-app-icon.svg': appIconSvg()
+  }
+}
+
+// ICO files may hold PNG images directly (Vista and later).
+function ico(pngs) {
+  const header = Buffer.alloc(6 + 16 * pngs.length); header.writeUInt16LE(1, 2); header.writeUInt16LE(pngs.length, 4)
+  let offset = header.length
+  pngs.forEach(({ size, data }, i) => {
+    const at = 6 + 16 * i
+    header.writeUInt8(size >= 256 ? 0 : size, at); header.writeUInt8(size >= 256 ? 0 : size, at + 1)
+    header.writeUInt16LE(1, at + 4); header.writeUInt16LE(32, at + 6); header.writeUInt32LE(data.length, at + 8); header.writeUInt32LE(offset, at + 12)
+    offset += data.length
+  })
+  return Buffer.concat([header, ...pngs.map(p => p.data)])
+}
+
+function run(command, args) {
+  const result = spawnSync(command, args, { stdio: ['ignore', 'ignore', 'inherit'] })
+  if (result.status !== 0) throw new Error(`${command} ${args.join(' ')} failed`)
+}
+
+const brandDir = join(ROOT, 'resources', 'brand')
+mkdirSync(brandDir, { recursive: true })
+for (const [name, content] of Object.entries(files())) writeFileSync(join(brandDir, name), content)
+console.log(`Wrote ${Object.keys(files()).length} SVGs to resources/brand/`)
+
+const electron = electronBinary()
+if (!electron) { console.error('Electron is not installed, so the PNG and icon files were not rendered. Run `npm ci` first.'); process.exit(1) }
+const work = mkdtempSync(join(tmpdir(), 'rolla-brand-'))
+try {
+  const master = join(work, 'icon-1024.png')
+  run(electron, [join(ROOT, 'scripts', 'brand-render.cjs'), join(brandDir, 'rolla-app-icon.svg'), master, '1024'])
+  writeFileSync(join(ROOT, 'resources', 'icon.png'), readFileSync(master))
+
+  const iconset = join(work, 'icon.iconset'); mkdirSync(iconset)
+  const sized = size => { const out = join(work, `icon-${size}.png`); run('sips', ['-z', String(size), String(size), master, '--out', out]); return out }
+  for (const base of [16, 32, 128, 256, 512]) {
+    writeFileSync(join(iconset, `icon_${base}x${base}.png`), readFileSync(sized(base)))
+    writeFileSync(join(iconset, `icon_${base}x${base}@2x.png`), readFileSync(base * 2 === 1024 ? master : sized(base * 2)))
+  }
+  if (process.platform === 'darwin') run('iconutil', ['-c', 'icns', iconset, '-o', join(ROOT, 'resources', 'icon.icns')])
+  else console.warn('Skipped icon.icns: iconutil is only available on macOS.')
+
+  writeFileSync(join(ROOT, 'resources', 'icon.ico'), ico([16, 32, 48, 256].map(size => ({ size, data: readFileSync(sized(size)) }))))
+  console.log('Wrote resources/icon.png, resources/icon.icns and resources/icon.ico')
+} finally {
+  rmSync(work, { recursive: true, force: true })
+}

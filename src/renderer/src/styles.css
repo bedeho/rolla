@@ -119,13 +119,13 @@ body,
   font-weight: 800;
 }
 .mark {
-  display: grid;
-  place-items: center;
+  display: block;
   width: 28px;
   height: 28px;
-  background: #d6ff62;
-  color: #16200a;
-  border-radius: 8px;
+}
+.wordmark {
+  display: block;
+  height: 19px;
 }
 .view-switcher {
   display: flex;
@@ -627,7 +627,7 @@ body,
 }
 .node:hover .diagram-node-copy,
 .diagram-node-copy:focus,
-.diagram-node-copy[data-bjj-copied="true"] {
+.diagram-node-copy[data-rolla-copied="true"] {
   opacity: 1;
 }
 .diagram-node-copy circle {
@@ -644,7 +644,7 @@ body,
 }
 .diagram-node-copy:hover circle,
 .diagram-node-copy:focus circle,
-.diagram-node-copy[data-bjj-copied="true"] circle {
+.diagram-node-copy[data-rolla-copied="true"] circle {
   fill: #4f713e;
   stroke: #d6ff62;
 }
@@ -693,15 +693,15 @@ body,
   height: auto;
   margin: 0 auto;
 }
-.diagram svg .bjj-state-preview image { filter: brightness(.84) saturate(.9); transition: filter 140ms ease; }
-.diagram svg .bjj-state-preview-footer { fill: #0b110a; fill-opacity: .88; }
-.diagram svg .bjj-state-preview-divider { stroke: #4f6449; stroke-width: 1; }
-.diagram svg .bjj-state-preview-border { fill: #0b110a; stroke: #7d9970; stroke-width: 1; }
-.diagram svg .bjj-state-preview-play circle { fill: rgb(9 15 8 / 38%); stroke: rgb(222 255 197 / 44%); stroke-width: .8; transition: fill 140ms ease, stroke 140ms ease, stroke-width 140ms ease; }
-.diagram svg .bjj-state-preview-play path { fill: rgb(244 255 232 / 68%); stroke: none; }
-.diagram svg .bjj-state-preview:hover image { filter: brightness(1.06) saturate(1.08); transform: scale(1.015); }
-.diagram svg .bjj-state-preview:hover .bjj-state-preview-play circle, .diagram svg .bjj-state-preview-play:focus circle { fill: rgb(31 61 22 / 62%); stroke: rgb(230 255 203 / 78%); stroke-width: 1.1; }
-.diagram svg .bjj-state-preview-play:active circle { fill: rgb(88 139 52 / 72%); stroke: #f4ffe8; }
+.diagram svg .rolla-state-preview image { filter: brightness(.84) saturate(.9); transition: filter 140ms ease; }
+.diagram svg .rolla-state-preview-footer { fill: #0b110a; fill-opacity: .88; }
+.diagram svg .rolla-state-preview-divider { stroke: #4f6449; stroke-width: 1; }
+.diagram svg .rolla-state-preview-border { fill: #0b110a; stroke: #7d9970; stroke-width: 1; }
+.diagram svg .rolla-state-preview-play circle { fill: rgb(9 15 8 / 38%); stroke: rgb(222 255 197 / 44%); stroke-width: .8; transition: fill 140ms ease, stroke 140ms ease, stroke-width 140ms ease; }
+.diagram svg .rolla-state-preview-play path { fill: rgb(244 255 232 / 68%); stroke: none; }
+.diagram svg .rolla-state-preview:hover image { filter: brightness(1.06) saturate(1.08); transform: scale(1.015); }
+.diagram svg .rolla-state-preview:hover .rolla-state-preview-play circle, .diagram svg .rolla-state-preview-play:focus circle { fill: rgb(31 61 22 / 62%); stroke: rgb(230 255 203 / 78%); stroke-width: 1.1; }
+.diagram svg .rolla-state-preview-play:active circle { fill: rgb(88 139 52 / 72%); stroke: #f4ffe8; }
 .diagram-evidence-controls {
   display: flex;
   flex-wrap: wrap;
@@ -739,14 +739,14 @@ body,
 .diagram-modal-actions .citation-chip {
   flex: none;
 }
-.diagram svg .edgeLabel[data-bjj-actor="you"] .label,
-.diagram svg .edgeLabel[data-bjj-actor="you"] .label * { color: #4db8ff; fill: #4db8ff; }
-.diagram svg .edgeLabel[data-bjj-actor="opponent"] .label,
-.diagram svg .edgeLabel[data-bjj-actor="opponent"] .label * { color: #ff9a4d; fill: #ff9a4d; }
-.diagram svg .edgeLabel[data-bjj-actor="both"] .label,
-.diagram svg .edgeLabel[data-bjj-actor="both"] .label * { color: #c69bff; fill: #c69bff; }
-.diagram svg .edgeLabel[data-bjj-actor="result"] .label,
-.diagram svg .edgeLabel[data-bjj-actor="result"] .label * { color: #b8c0cc; fill: #b8c0cc; }
+.diagram svg .edgeLabel[data-rolla-actor="you"] .label,
+.diagram svg .edgeLabel[data-rolla-actor="you"] .label * { color: #4db8ff; fill: #4db8ff; }
+.diagram svg .edgeLabel[data-rolla-actor="opponent"] .label,
+.diagram svg .edgeLabel[data-rolla-actor="opponent"] .label * { color: #ff9a4d; fill: #ff9a4d; }
+.diagram svg .edgeLabel[data-rolla-actor="both"] .label,
+.diagram svg .edgeLabel[data-rolla-actor="both"] .label * { color: #c69bff; fill: #c69bff; }
+.diagram svg .edgeLabel[data-rolla-actor="result"] .label,
+.diagram svg .edgeLabel[data-rolla-actor="result"] .label * { color: #b8c0cc; fill: #b8c0cc; }
 .diagram-modal {
   position: fixed;
   z-index: 1000;
@@ -795,7 +795,7 @@ body,
   transform-origin: center;
   pointer-events: auto;
 }
-.diagram-modal-svg [data-bjj-citation] {
+.diagram-modal-svg [data-rolla-citation] {
   cursor: pointer;
 }
 .diagram-modal-svg.dragging {

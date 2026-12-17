@@ -7,6 +7,7 @@ import { promisify } from 'node:util'
 import ffmpegPath from 'ffmpeg-static'
 import type { AppDatabase } from './database'
 import type { ProcessingStage, TranscriptSegment, Video } from '../shared/types'
+import { WHISPER_MISSING_MESSAGE, whisperMissing, whisperPaths } from './whisper'
 
 type Progress = (video: Video) => void
 const stages: ProcessingStage[] = ['queued','waiting_for_source','inspecting','extracting_subtitles','extracting_audio','transcribing','indexing','ready']
@@ -124,8 +125,8 @@ export class MediaProcessor {
         this.emit(id, 'extracting_audio', 40); const audio = join(dir, 'audio.wav'); await run(['-y', '-i', video.sourcePath, '-vn', '-ac', '1', '-ar', '16000', audio])
         this.emit(id, 'transcribing', 60)
         // The app-owned whisper.cpp runtime writes a timestamped SRT beside its model. The command is deliberately isolated here.
-        const whisperRoot = process.env.WHISPER_CPP_ROOT || join(process.cwd(), 'resources', 'whisper'); const binary = process.env.WHISPER_CPP_BIN || join(whisperRoot, 'source', 'main'); const model = join(whisperRoot, 'models', 'ggml-small.bin')
-        if (!existsSync(binary) || !existsSync(model)) throw new Error('Local Whisper is not installed. Run npm install, then retry.')
+        const whisper = whisperPaths(); const { binary, model } = whisper
+        if (whisperMissing(whisper)) throw new Error(WHISPER_MISSING_MESSAGE)
         await new Promise<void>((resolve, reject) => { const child = spawn(binary, ['-m', model, '-f', audio, '-osrt', '-of', join(dir, 'whisper')]); child.once('error', reject); child.once('exit', code => code === 0 ? resolve() : reject(new Error(`Whisper exited with code ${code}`))) })
         segments = normalizeSrt(await readFile(join(dir, 'whisper.srt'), 'utf8'), durationMs); this.database.replaceTranscript(id, 'local_whisper', null, segments)
       }

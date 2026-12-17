@@ -5,3 +5,16 @@ dist/
 *.sqlite-*
 .DS_Store
 resources/whisper/
+artifacts/
+local-data/
+electron.vite.config.*.mjs
+.env
+.env.*
+!.env.example
+*.log
+coverage/
+*.tsbuildinfo
+# Rendered app icons: regenerate with `npm run brand`
+resources/icon.png
+resources/icon.icns
+resources/icon.ico

@@ -1,0 +1,85 @@
+// End-to-end smoke test of the production build. Run after `npm run build`:
+//
+//   npm run smoke                                   launch, render the UI, quit
+//   SMOKE_LIBRARY=local-data/demo-library npm run smoke
+//                                                   also import every instructional folder in that
+//                                                   library and wait until each video has a transcript
+//
+// It runs the real app (out/main/index.js) with a throwaway data folder, so it never
+// touches your own library or settings, and fails on renderer errors such as CSP violations.
+const { app } = require('electron')
+const { mkdtempSync, readdirSync, rmSync, statSync } = require('node:fs')
+const { tmpdir } = require('node:os')
+const { join, resolve } = require('node:path')
+
+const root = resolve(__dirname, '..')
+const userData = mkdtempSync(join(tmpdir(), 'rolla-smoke-'))
+const library = process.env.SMOKE_LIBRARY ? resolve(root, process.env.SMOKE_LIBRARY) : null
+const timeoutMs = Number(process.env.SMOKE_TIMEOUT_MS || (library ? 10 * 60_000 : 60_000))
+const rendererErrors = []
+let finished = false
+
+app.setPath('userData', userData)
+const finish = (code, message) => {
+  if (finished) return
+  finished = true
+  console[code ? 'error' : 'log'](`[smoke] ${message}`)
+  try { rmSync(userData, { recursive: true, force: true }) } catch { /* best effort */ }
+  app.exit(code)
+}
+setTimeout(() => finish(1, `Timed out after ${Math.round(timeoutMs / 1000)}s.`), timeoutMs).unref()
+process.on('uncaughtException', error => finish(1, `Main process error: ${error.stack || error}`))
+
+app.on('browser-window-created', (_event, window) => {
+  const contents = window.webContents
+  contents.on('console-message', (event, legacyLevel, legacyMessage) => {
+    const level = event.level ?? legacyLevel
+    const message = event.message ?? legacyMessage
+    if (level === 'error' || level === 3) rendererErrors.push(message)
+  })
+  contents.on('render-process-gone', (_e, details) => finish(1, `Renderer crashed: ${details.reason}`))
+  contents.once('did-fail-load', (_e, code, description) => finish(1, `Renderer failed to load: ${code} ${description}`))
+  contents.once('did-finish-load', async () => {
+    try {
+      const evaluate = code => contents.executeJavaScript(code, true)
+      // Give React a moment to mount.
+      let rendered = 0
+      for (let i = 0; i < 50 && !rendered; i++) { await new Promise(r => setTimeout(r, 200)); rendered = await evaluate("document.getElementById('root')?.childElementCount ?? 0") }
+      if (!rendered) return finish(1, 'The renderer loaded but React did not render anything.')
+      if (!(await evaluate("typeof window.rolla === 'object'"))) return finish(1, 'The preload API (window.rolla) is missing.')
+      console.log('[smoke] UI rendered')
+
+      if (library) {
+        const folders = readdirSync(library).map(name => join(library, name)).filter(path => statSync(path).isDirectory())
+        if (!folders.length) return finish(1, `No instructional folders found in ${library}.`)
+        await evaluate(`(async () => { const previews = await window.rolla.library.previewFolders(${JSON.stringify(folders)}); await window.rolla.library.queueFolders(previews.map(p => ({ folder: p.folder, title: p.title }))) })()`)
+        console.log(`[smoke] Importing ${folders.length} instructional folder(s)…`)
+        let lastReport = ''
+        for (;;) {
+          await new Promise(r => setTimeout(r, 2000))
+          const state = await evaluate(`(async () => { const { videos } = await window.rolla.library.list(); const inspections = await window.rolla.library.inspections(videos.map(v => v.id)); const imports = await window.rolla.library.imports(); return { imports: imports.map(j => j.status), videos: videos.map(v => ({ title: v.title, stage: v.stage, error: v.error, origin: v.transcriptOrigin, segments: inspections.find(i => i.videoId === v.id)?.transcriptSegments ?? 0 })) } })()`)
+          const report = state.videos.map(v => `${v.title}: ${v.stage}`).join(', ')
+          if (report && report !== lastReport) { console.log(`[smoke]   ${report}`); lastReport = report }
+          const importsDone = state.imports.length && state.imports.every(status => !['queued', 'running'].includes(status))
+          const settled = ['ready', 'warning', 'failed', 'cancelled']
+          if (!importsDone || !state.videos.length || !state.videos.every(v => settled.includes(v.stage))) continue
+          const broken = state.videos.filter(v => v.stage !== 'ready' || v.segments === 0)
+          if (broken.length) return finish(1, `Some videos did not get a transcript:\n${broken.map(v => `  ${v.title}: ${v.stage}${v.error ? ` (${v.error})` : ''}, ${v.segments} segments`).join('\n')}`)
+          console.log(`[smoke] All ${state.videos.length} videos transcribed: ${state.videos.map(v => `${v.title} (${v.origin}, ${v.segments} segments)`).join('; ')}`)
+          break
+        }
+      }
+
+      if (rendererErrors.length) return finish(1, `Renderer logged errors:\n  ${rendererErrors.join('\n  ')}`)
+      finish(0, 'Passed.')
+    } catch (error) {
+      finish(1, `Smoke test failed: ${error.stack || error}`)
+    }
+  })
+})
+
+try {
+  require(join(root, 'out', 'main', 'index.js'))
+} catch (error) {
+  finish(1, `Could not load out/main/index.js (run \`npm run build\` first): ${error.message}`)
+}

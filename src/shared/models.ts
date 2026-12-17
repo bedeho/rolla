@@ -1,0 +1,26 @@
+// Every OpenAI model the app uses is named here and nowhere else.
+// To try different models, change the ids below; the API key check in Settings
+// reports any that your OpenAI account cannot use.
+
+export const ANALYSIS_MODELS = [
+  { id: 'gpt-5.6-terra', label: 'Terra' },
+  { id: 'gpt-5.6-luna', label: 'Luna' }
+] as const
+
+export type AnalysisModel = (typeof ANALYSIS_MODELS)[number]['id']
+
+/** Used for chat, diagrams and quizzes unless the user picks another model. */
+export const DEFAULT_ANALYSIS_MODEL: AnalysisModel = 'gpt-5.6-terra'
+/** Short session titles. Optional: if it fails, the session is named from the first question. */
+export const TITLE_MODEL: AnalysisModel = 'gpt-5.6-luna'
+export const QUIZ_MODEL: AnalysisModel = DEFAULT_ANALYSIS_MODEL
+
+export const REASONING_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
+export type ReasoningEffort = (typeof REASONING_EFFORTS)[number]
+export const DEFAULT_REASONING_EFFORT: ReasoningEffort = 'medium'
+
+export const isAnalysisModel = (value: unknown): value is AnalysisModel => ANALYSIS_MODELS.some(model => model.id === value)
+export const isReasoningEffort = (value: unknown): value is ReasoningEffort => (REASONING_EFFORTS as readonly unknown[]).includes(value)
+
+/** Every model id the app may call, for the API key check. */
+export const REQUIRED_MODELS: string[] = [...new Set<string>([...ANALYSIS_MODELS.map(model => model.id), TITLE_MODEL, QUIZ_MODEL])]

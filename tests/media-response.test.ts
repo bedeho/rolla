@@ -5,7 +5,7 @@ import { expect, it } from 'vitest'
 import { mediaResponse } from '../src/main/media-response'
 
 it('streams a large original, supports seeking to its tail and rejects invalid ranges', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'bjj-source-'))
+  const dir = await mkdtemp(join(tmpdir(), 'rolla-source-'))
   try {
     const path = join(dir, 'lesson.mp4')
     const size = 3 * 1024 ** 3

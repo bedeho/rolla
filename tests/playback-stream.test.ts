@@ -7,7 +7,7 @@ import { expect, it } from 'vitest'
 import { playbackStream, stopPlaybackStreams } from '../src/main/playback-stream'
 
 it('plays a legacy source from a requested offset without writing a playback copy', async () => {
-  const directory = mkdtempSync(join(tmpdir(), 'bjj-playback-'))
+  const directory = mkdtempSync(join(tmpdir(), 'rolla-playback-'))
   try {
     const source = join(directory, 'lesson.avi')
     execFileSync(ffmpegPath!, ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=96x64:rate=10', '-f', 'lavfi', '-i', 'sine', '-t', '4', '-c:v', 'mpeg4', '-c:a', 'mp3', source])

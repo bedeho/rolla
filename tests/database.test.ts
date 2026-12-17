@@ -10,7 +10,7 @@ const roots: string[] = []
 afterEach(() => roots.splice(0).forEach(root => rmSync(root, { recursive: true, force: true })))
 describe('local transcript library', () => {
   it('displays numbered chapters and their folders in source order, including recovered lessons', () => {
-    const root = mkdtempSync(join(tmpdir(), 'bjj-db-'))
+    const root = mkdtempSync(join(tmpdir(), 'rolla-db-'))
     roots.push(root)
     const file = join(root, 'library.sqlite')
     const db = new AppDatabase(file)
@@ -30,7 +30,7 @@ describe('local transcript library', () => {
     }
   })
   it('keeps a cover on the instructional rather than its videos', () => {
-    const root = mkdtempSync(join(tmpdir(), 'bjj-db-')); roots.push(root); const db = new AppDatabase(join(root, 'library.sqlite'))
+    const root = mkdtempSync(join(tmpdir(), 'rolla-db-')); roots.push(root); const db = new AppDatabase(join(root, 'library.sqlite'))
     const instructional = db.createInstructional('Guard retention', '/tmp/cover.jpg')
     const video = db.createVideo({ instructionalId: instructional.id, title: 'Part 1', sourcePath: '/tmp/part-1.mp4', sourceSize: 1, sourceMtimeMs: 1 })
     expect(db.listInstructionals()).toEqual([expect.objectContaining({ id: instructional.id, coverPath: '/tmp/cover.jpg' })])
@@ -38,7 +38,7 @@ describe('local transcript library', () => {
   })
 
   it('resolves a historic video ID without listing the lesson twice', () => {
-    const root = mkdtempSync(join(tmpdir(), 'bjj-db-')); roots.push(root)
+    const root = mkdtempSync(join(tmpdir(), 'rolla-db-')); roots.push(root)
     const path = join(root, 'library.sqlite'); const db = new AppDatabase(path)
     const course = db.createInstructional('X Guard')
     const video = db.createVideo({ instructionalId: course.id, title: 'Part 1', sourcePath: '/tmp/part.mp4', sourceSize: 1, sourceMtimeMs: 1 })
@@ -56,7 +56,7 @@ describe('local transcript library', () => {
   })
 
   it('checkpoints folder imports, recovers them, and never duplicates a delivered video', () => {
-    const root = mkdtempSync(join(tmpdir(), 'bjj-db-')); roots.push(root); const db = new AppDatabase(join(root, 'library.sqlite'))
+    const root = mkdtempSync(join(tmpdir(), 'rolla-db-')); roots.push(root); const db = new AppDatabase(join(root, 'library.sqlite'))
     const job = db.createFolderImport('/media/Passing', 'Passing')
     db.updateFolderImport(job.id, { status: 'running', stage: 'validating' })
     const first = db.completeFolderFile(job.id, { path: '/media/Passing/part-1.mp4', size: 100, mtimeMs: 10, kind: 'video' })
@@ -72,7 +72,7 @@ describe('local transcript library', () => {
   })
 
   it('recovers the latest non-terminal processing attempt after either a crash or a clean shutdown', () => {
-    const root = mkdtempSync(join(tmpdir(), 'bjj-db-')); roots.push(root); const db = new AppDatabase(join(root, 'library.sqlite'))
+    const root = mkdtempSync(join(tmpdir(), 'rolla-db-')); roots.push(root); const db = new AppDatabase(join(root, 'library.sqlite'))
     const instructional = db.createInstructional('Recovery'); const video = db.createVideo({ instructionalId: instructional.id, title: 'Part 1', sourcePath: '/tmp/part-1.mp4', sourceSize: 1, sourceMtimeMs: 1 })
     const crashed = db.createJob(video.id, join(root, 'crashed.log'), 'transcribing', 1); db.updateJob(crashed.id, { status: 'running' })
     expect(db.recoverableJobs()).toEqual([expect.objectContaining({ id: crashed.id, status: 'interrupted', stage: 'transcribing', attempt: 1 })])
@@ -82,7 +82,7 @@ describe('local transcript library', () => {
   })
 
   it('indexes timestamped segments with FTS', () => {
-    const root = mkdtempSync(join(tmpdir(), 'bjj-db-')); roots.push(root); const db = new AppDatabase(join(root, 'library.sqlite'))
+    const root = mkdtempSync(join(tmpdir(), 'rolla-db-')); roots.push(root); const db = new AppDatabase(join(root, 'library.sqlite'))
     const instructional = db.createInstructional('Guard retention'); const video = db.createVideo({ instructionalId: instructional.id, title: 'Part 1', sourcePath: '/tmp/part-1.mp4', sourceSize: 1, sourceMtimeMs: 1 })
     db.replaceTranscript(video.id, 'embedded_subtitles', 'en', [{ startMs: 1000, endMs: 2400, text: 'Control the far wrist before you pummel.', language: 'en' }])
     expect(db.searchTranscript([video.id], 'wrist')).toMatchObject([{ videoId: video.id, startMs: 1000 }])
@@ -90,7 +90,7 @@ describe('local transcript library', () => {
   })
 
   it('reports inspection metrics for transcript depth and source metadata', () => {
-    const root = mkdtempSync(join(tmpdir(), 'bjj-db-')); roots.push(root); const db = new AppDatabase(join(root, 'library.sqlite'))
+    const root = mkdtempSync(join(tmpdir(), 'rolla-db-')); roots.push(root); const db = new AppDatabase(join(root, 'library.sqlite'))
     const instructional = db.createInstructional('Passing'); const video = db.createVideo({ instructionalId: instructional.id, title: 'Part 1', sourcePath: '/tmp/part-1.mp4', sourceSize: 8_388_608, sourceMtimeMs: 1_700_000_000_000 })
     db.replaceTranscript(video.id, 'local_whisper', 'en', [
       { startMs: 1_000, endMs: 2_400, text: 'Control the far wrist.', language: 'en' },
@@ -106,7 +106,7 @@ describe('local transcript library', () => {
   })
 
   it('deletes an analysis and its messages together', () => {
-    const root = mkdtempSync(join(tmpdir(), 'bjj-db-')); roots.push(root); const db = new AppDatabase(join(root, 'library.sqlite'))
+    const root = mkdtempSync(join(tmpdir(), 'rolla-db-')); roots.push(root); const db = new AppDatabase(join(root, 'library.sqlite'))
     const session = db.createSession('Passing choices'); db.addMessage(session.id, 'user', 'How do I start passing?')
     expect(db.deleteSession(session.id)).toBe(true)
     expect(db.listSessions()).toEqual([])
@@ -115,7 +115,7 @@ describe('local transcript library', () => {
   })
 
   it('pages literal search and transcript reads in stable natural part order', () => {
-    const root = mkdtempSync(join(tmpdir(), 'bjj-db-')); roots.push(root); const db = new AppDatabase(join(root, 'library.sqlite'))
+    const root = mkdtempSync(join(tmpdir(), 'rolla-db-')); roots.push(root); const db = new AppDatabase(join(root, 'library.sqlite'))
     const instructional = db.createInstructional('Passing')
     const part10 = db.createVideo({ instructionalId: instructional.id, title: 'Part 10', sourcePath: '/tmp/ten.mp4', sourceSize: 1, sourceMtimeMs: 1 })
     const part2 = db.createVideo({ instructionalId: instructional.id, title: 'Part 2', sourcePath: '/tmp/two.mp4', sourceSize: 1, sourceMtimeMs: 1 })
@@ -145,7 +145,7 @@ describe('local transcript library', () => {
   })
 
   it('searches scoped sources, paginates safely, and supports safe regexes', async () => {
-    const root = mkdtempSync(join(tmpdir(), 'bjj-db-')); roots.push(root); const db = new AppDatabase(join(root, 'library.sqlite'))
+    const root = mkdtempSync(join(tmpdir(), 'rolla-db-')); roots.push(root); const db = new AppDatabase(join(root, 'library.sqlite'))
     const passing = db.createInstructional('Passing'); const escapes = db.createInstructional('Escapes')
     const passingOne = db.createVideo({ instructionalId: passing.id, title: 'Part 1', sourcePath: '/tmp/passing-1.mp4', sourceSize: 1, sourceMtimeMs: 1 })
     const passingTwo = db.createVideo({ instructionalId: passing.id, title: 'Part 2', sourcePath: '/tmp/passing-2.mp4', sourceSize: 1, sourceMtimeMs: 1 })
@@ -178,7 +178,7 @@ describe('local transcript library', () => {
   })
 
   it('returns source-diverse relevance hits when the agent requests broad discovery', () => {
-    const root = mkdtempSync(join(tmpdir(), 'bjj-db-')); roots.push(root); const db = new AppDatabase(join(root, 'library.sqlite'))
+    const root = mkdtempSync(join(tmpdir(), 'rolla-db-')); roots.push(root); const db = new AppDatabase(join(root, 'library.sqlite'))
     const first = db.createInstructional('First'); const second = db.createInstructional('Second')
     const one = db.createVideo({ instructionalId: first.id, title: 'One', sourcePath: '/tmp/one.mp4', sourceSize: 1, sourceMtimeMs: 1 })
     const two = db.createVideo({ instructionalId: second.id, title: 'Two', sourcePath: '/tmp/two.mp4', sourceSize: 1, sourceMtimeMs: 1 })
@@ -191,7 +191,7 @@ describe('local transcript library', () => {
   })
 
   it('rejects regex searches over more than 20,000 transcript segments', () => {
-    const root = mkdtempSync(join(tmpdir(), 'bjj-db-')); roots.push(root); const db = new AppDatabase(join(root, 'library.sqlite'))
+    const root = mkdtempSync(join(tmpdir(), 'rolla-db-')); roots.push(root); const db = new AppDatabase(join(root, 'library.sqlite'))
     const instructional = db.createInstructional('Large source'); const video = db.createVideo({ instructionalId: instructional.id, title: 'Part 1', sourcePath: '/tmp/large.mp4', sourceSize: 1, sourceMtimeMs: 1 })
     db.replaceTranscript(video.id, 'local_whisper', 'en', Array.from({ length: 20_001 }, (_, index) => ({ startMs: index * 1_000, endMs: index * 1_000 + 500, text: 'Knee cut detail.', language: 'en' })))
     db.updateVideo(video.id, { stage: 'ready' })
@@ -199,7 +199,7 @@ describe('local transcript library', () => {
   })
 
   it('retains an auditable turn', () => {
-    const root = mkdtempSync(join(tmpdir(), 'bjj-db-')); roots.push(root); const db = new AppDatabase(join(root, 'library.sqlite'))
+    const root = mkdtempSync(join(tmpdir(), 'rolla-db-')); roots.push(root); const db = new AppDatabase(join(root, 'library.sqlite'))
     const session = db.createSession('Audit'); const turn = db.createTurn(session.id, 'gpt-5.6-terra', 10)
     db.addToolCall(turn.id, 1, 'search_transcript', { query: 'pass' }, { hits: 3 }, ['E1'])
     db.completeTurn(turn.id, { totalTokens: 25, latencyMs: 12 })

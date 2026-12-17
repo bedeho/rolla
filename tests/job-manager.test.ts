@@ -17,7 +17,7 @@ class TestWorker extends EventEmitter {
 }
 
 it('allows a responsive cloud download to finish and still retries a stalled transcription', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'bjj-worker-'))
+  const root = mkdtempSync(join(tmpdir(), 'rolla-worker-'))
   const db = new AppDatabase(join(root, 'library.sqlite'))
   const course = db.createInstructional('Closed Guard')
   const video = db.createVideo({ instructionalId: course.id, title: 'Lesson', sourcePath: '/media/lesson.mp4', sourceSize: 1, sourceMtimeMs: 1 })
@@ -56,7 +56,7 @@ it('allows a responsive cloud download to finish and still retries a stalled tra
 })
 
 it('resumes the same attempt after closing the app, even at the retry limit', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'bjj-worker-resume-'))
+  const root = mkdtempSync(join(tmpdir(), 'rolla-worker-resume-'))
   const db = new AppDatabase(join(root, 'library.sqlite'))
   const course = db.createInstructional('Open Guard')
   const video = db.createVideo({ instructionalId: course.id, title: 'Lesson', sourcePath: '/media/lesson.mp4', sourceSize: 1, sourceMtimeMs: 1 })

@@ -16,7 +16,7 @@ afterEach(() => {
 })
 
 function library() {
-  const root = mkdtempSync(join(tmpdir(), 'bjj-frames-'))
+  const root = mkdtempSync(join(tmpdir(), 'rolla-frames-'))
   roots.push(root)
   const db = new AppDatabase(join(root, 'library.sqlite'))
   const instructional = db.createInstructional('Demonstration')

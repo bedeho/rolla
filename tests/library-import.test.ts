@@ -8,7 +8,7 @@ import { inspectMediaFile } from '../src/main/library-import'
 
 describe('instructional media validation', () => {
   it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('reports an unreadable source so folder imports can retry it', async () => {
-    const directory = mkdtempSync(join(tmpdir(), 'bjj-read-test-'))
+    const directory = mkdtempSync(join(tmpdir(), 'rolla-read-test-'))
     try {
       const file = join(directory, 'lesson.mp4')
       writeFileSync(file, 'temporarily unavailable')
@@ -20,7 +20,7 @@ describe('instructional media validation', () => {
   })
 
   it('rejects ANSI sidecars and single frames, and accepts a movie with a partial-download extension', async () => {
-    const directory = mkdtempSync(join(tmpdir(), 'bjj-media-test-'))
+    const directory = mkdtempSync(join(tmpdir(), 'rolla-media-test-'))
     try {
       const sidecar = join(directory, 'release.nfo')
       writeFileSync(sidecar, 'Release information\n'.repeat(80))

@@ -84,6 +84,8 @@ import {
   consolidateCitations,
 } from "../../shared/citations";
 import { DiagramWorkspace } from "./diagram-workspace";
+import rollaMark from "../../../resources/brand/rolla-mark.svg";
+import rollaWordmark from "../../../resources/brand/rolla-wordmark-bone.svg";
 import "./styles.css";
 
 const time = (ms: number) => {
@@ -235,7 +237,7 @@ function App(): ReactElement {
   const [diagramDrawerOpen, setDiagramDrawerOpen] = useState(false);
   const [diagramCount, setDiagramCount] = useState(0);
   const [sessionListWidth, setSessionListWidth] = useState(() => {
-    const savedValue = window.localStorage.getItem("bjj-session-list-width");
+    const savedValue = window.localStorage.getItem("rolla-session-list-width");
     const saved = Number(savedValue);
     return savedValue !== null && Number.isFinite(saved)
       ? clampSessionListWidth(saved)
@@ -248,10 +250,10 @@ function App(): ReactElement {
   const messageScrollPositionsRef = useRef(new Map<string, number>());
   const restoreScrollForSessionRef = useRef<string | null>(null);
   const load = async () => {
-    const library = await window.bjj.library.list();
+    const library = await window.rolla.library.list();
     setInstructionals(library.instructionals);
     setVideos(library.videos);
-    const all = await window.bjj.sessions.list();
+    const all = await window.rolla.sessions.list();
     setSessions(all);
     if (!active && all[0]) setActive(all[0].id);
   };
@@ -259,7 +261,7 @@ function App(): ReactElement {
     void load();
     const timer = window.setInterval(
       () =>
-        void window.bjj.library
+        void window.rolla.library
           .list()
           .then((library) =>
             {
@@ -282,7 +284,7 @@ function App(): ReactElement {
     }
     let cancelled = false;
     setMessages([]);
-    void window.bjj.sessions.messages(active).then((loadedMessages) => {
+    void window.rolla.sessions.messages(active).then((loadedMessages) => {
       if (cancelled) return;
       restoreScrollForSessionRef.current = active;
       setMessages(loadedMessages);
@@ -305,7 +307,7 @@ function App(): ReactElement {
   }, [enteringAnalysis]);
   useEffect(() => {
     window.localStorage.setItem(
-      "bjj-session-list-width",
+      "rolla-session-list-width",
       String(sessionListWidth),
     );
   }, [sessionListWidth]);
@@ -314,7 +316,7 @@ function App(): ReactElement {
     setDiagramDrawerOpen(false);
     setDiagramCount(0);
     if (active)
-      void window.bjj.diagrams.list(active).then((items) => {
+      void window.rolla.diagrams.list(active).then((items) => {
         if (current) setDiagramCount(items.length);
       });
     return () => {
@@ -323,7 +325,7 @@ function App(): ReactElement {
   }, [active]);
   useEffect(
     () =>
-      window.bjj.sessions.onEvent((event) => {
+      window.rolla.sessions.onEvent((event) => {
         if (event.type === "tool") {
           setBusy(true);
           setToolStatus(
@@ -477,7 +479,7 @@ function App(): ReactElement {
     )
       return;
     try {
-      if (await window.bjj.sessions.delete(id)) {
+      if (await window.rolla.sessions.delete(id)) {
         const remaining = sessions.filter((item) => item.id !== id);
         setSessions(remaining);
         if (active === id) {
@@ -491,7 +493,7 @@ function App(): ReactElement {
     }
   };
   const addInstructional = async (title: string) => {
-    const instructional = await window.bjj.library.createInstructional(title);
+    const instructional = await window.rolla.library.createInstructional(title);
     await load();
     return instructional;
   };
@@ -512,7 +514,7 @@ function App(): ReactElement {
       try {
         let sessionId = active;
         if (!sessionId) {
-          const session = await window.bjj.sessions.start(text);
+          const session = await window.rolla.sessions.start(text);
           sessionId = session.id;
           setSessions((current) => [session, ...current]);
           const remainingExitTime = Math.max(
@@ -539,7 +541,7 @@ function App(): ReactElement {
           },
         ]);
         setPendingUserScroll(true);
-        await window.bjj.sessions.send(sessionId, text, model, effort);
+        await window.rolla.sessions.send(sessionId, text, model, effort);
       } catch (error) {
         setStartError(error instanceof Error ? error.message : String(error));
         setStartingAnalysis(false);
@@ -577,8 +579,8 @@ function App(): ReactElement {
     >
       <nav className="topbar">
         <div className="brand">
-          <span className="mark">B</span>
-          <span>BJJ Analyst</span>
+          <img className="mark" src={rollaMark} alt="" />
+          <img className="wordmark" src={rollaWordmark} alt="Rolla" />
         </div>
         <div className="view-switcher">
           <button
@@ -851,7 +853,7 @@ function App(): ReactElement {
             <button
               className="new"
               onClick={async () => {
-                await window.bjj.settings.saveApiKey(apiKey);
+                await window.rolla.settings.saveApiKey(apiKey);
                 setApiKey("");
                 setKeyOpen(false);
               }}
@@ -969,7 +971,7 @@ function colorArrowMarker(
   if (!markerId) return;
   const marker = svgDocument.getElementById(markerId);
   if (!marker || !marker.parentElement) return;
-  const coloredMarkerId = `${markerId}-bjj-${actor}`;
+  const coloredMarkerId = `${markerId}-rolla-${actor}`;
   if (!svgDocument.getElementById(coloredMarkerId)) {
     const coloredMarker = marker.cloneNode(true) as Element;
     coloredMarker.setAttribute("id", coloredMarkerId);
@@ -1003,7 +1005,7 @@ function decorateActorTransitions(svg: string): string {
     const actor = diagramActorFromText(label.textContent ?? "");
     if (!actor) continue;
     decorated = true;
-    label.setAttribute("data-bjj-actor", actor);
+    label.setAttribute("data-rolla-actor", actor);
     for (const text of label.querySelectorAll<SVGElement>(
       "text, tspan, foreignObject, foreignObject *",
     )) {
@@ -1026,12 +1028,12 @@ function decorateActorTransitions(svg: string): string {
           )
         : undefined) ?? edgePaths[index];
     if (!edge) continue;
-    edge.setAttribute("data-bjj-actor", actor);
+    edge.setAttribute("data-rolla-actor", actor);
     const drawableEdges = edge.matches(drawableEdgeSelector)
       ? [edge]
       : Array.from(edge.querySelectorAll<SVGElement>(drawableEdgeSelector));
     for (const drawableEdge of drawableEdges) {
-      drawableEdge.setAttribute("data-bjj-actor", actor);
+      drawableEdge.setAttribute("data-rolla-actor", actor);
       drawableEdge.style.setProperty(
         "stroke",
         ACTOR_COLORS[actor],
@@ -1119,7 +1121,7 @@ function decorateDiagramCitations(svg: string): string {
       link.getAttribute("href") ?? link.getAttribute("xlink:href"),
     );
     if (!id) continue;
-    link.setAttribute("data-bjj-citation", id);
+    link.setAttribute("data-rolla-citation", id);
     link.setAttribute("role", "button");
     link.setAttribute("tabindex", "0");
     link.style.setProperty("cursor", "pointer");
@@ -1136,9 +1138,9 @@ function decorateDiagramCitations(svg: string): string {
     "text, foreignObject *",
   )) {
     const id = citationId(element.textContent);
-    if (!id || element.closest("[data-bjj-citation]")) continue;
-    element.setAttribute("data-bjj-citation", id);
-    element.setAttribute("data-bjj-citation-token", "true");
+    if (!id || element.closest("[data-rolla-citation]")) continue;
+    element.setAttribute("data-rolla-citation", id);
+    element.setAttribute("data-rolla-citation-token", "true");
     element.setAttribute("role", "button");
     element.setAttribute("tabindex", "0");
     element.style.setProperty("cursor", "pointer");
@@ -1167,7 +1169,7 @@ function decorateDiagramNodeCopyButtons(svg: string): string {
       node.querySelector(".label")?.textContent?.replace(/\s+/g, " ").trim() ??
       node.textContent?.replace(/\s+/g, " ").trim();
     const box = nodeContainerBox(node);
-    if (!text || !box || node.querySelector("[data-bjj-copy-node]")) continue;
+    if (!text || !box || node.querySelector("[data-rolla-copy-node]")) continue;
 
     const x = Number(box.getAttribute("x"));
     const y = Number(box.getAttribute("y"));
@@ -1176,7 +1178,7 @@ function decorateDiagramNodeCopyButtons(svg: string): string {
 
     const button = svgDocument.createElementNS(namespace, "g");
     button.setAttribute("class", "diagram-node-copy");
-    button.setAttribute("data-bjj-copy-node", text);
+    button.setAttribute("data-rolla-copy-node", text);
     button.setAttribute("role", "button");
     button.setAttribute("tabindex", "0");
     button.setAttribute("aria-label", "Copy box content");
@@ -1223,7 +1225,7 @@ function normalizeMermaidSource(source: string): string {
 // a deliberately invisible label area first, then replace that area with the
 // preview once the SVG exists. This keeps adjacent nodes, decision diamonds,
 // and connectors outside the preview's footprint.
-const PREVIEW_SPACER = "BJJ_PREVIEW_SPACE";
+const PREVIEW_SPACER = "ROLLA_PREVIEW_SPACE";
 const PREVIEW_SPACER_LINES = Array.from(
   { length: 10 },
   () => `<br/>${PREVIEW_SPACER}`,
@@ -1351,9 +1353,9 @@ function embedMermaidStateFrames(
     const resources = citationId ? frameUrls.get(citationId) : undefined;
     if (!citationId || !resources) continue;
     const marker = [
-      ...svgDocument.querySelectorAll<SVGElement>("[data-bjj-citation]"),
+      ...svgDocument.querySelectorAll<SVGElement>("[data-rolla-citation]"),
     ].find(
-      (element) => element.getAttribute("data-bjj-citation") === citationId,
+      (element) => element.getAttribute("data-rolla-citation") === citationId,
     );
     const node = marker?.closest("g.node");
     const box = node ? nodeContainerBox(node) : null;
@@ -1362,7 +1364,7 @@ function embedMermaidStateFrames(
       !node ||
       !box ||
       claimedNodes.has(node) ||
-      node.querySelector("[data-bjj-video-preview]")
+      node.querySelector("[data-rolla-video-preview]")
     )
       continue;
     const x = Number(box.getAttribute("x"));
@@ -1378,12 +1380,12 @@ function embedMermaidStateFrames(
     // Linked citation controls are distinct SVG anchors and would otherwise
     // duplicate the play affordance. Raw tokens were removed text-node by
     // text-node above, so never hide their parent label.
-    if (!marker.hasAttribute("data-bjj-citation-token"))
+    if (!marker.hasAttribute("data-rolla-citation-token"))
       marker.style.setProperty("opacity", "0");
     const previewGroup = svgDocument.createElementNS(namespace, "g");
-    previewGroup.setAttribute("class", "bjj-state-preview");
+    previewGroup.setAttribute("class", "rolla-state-preview");
     const footer = svgDocument.createElementNS(namespace, "rect");
-    footer.setAttribute("class", "bjj-state-preview-footer");
+    footer.setAttribute("class", "rolla-state-preview-footer");
     const previewX = x + 8;
     const previewY = y + height - previewHeight - 8;
     footer.setAttribute("x", String(x + 7));
@@ -1392,13 +1394,13 @@ function embedMermaidStateFrames(
     footer.setAttribute("height", String(previewHeight + 8));
     footer.setAttribute("rx", "4");
     const divider = svgDocument.createElementNS(namespace, "line");
-    divider.setAttribute("class", "bjj-state-preview-divider");
+    divider.setAttribute("class", "rolla-state-preview-divider");
     divider.setAttribute("x1", String(x + 8));
     divider.setAttribute("x2", String(x + width - 8));
     divider.setAttribute("y1", String(previewY - 5));
     divider.setAttribute("y2", String(previewY - 5));
     const previewBorder = svgDocument.createElementNS(namespace, "rect");
-    previewBorder.setAttribute("class", "bjj-state-preview-border");
+    previewBorder.setAttribute("class", "rolla-state-preview-border");
     previewBorder.setAttribute("x", String(previewX - 1));
     previewBorder.setAttribute("y", String(previewY - 1));
     previewBorder.setAttribute("width", String(previewWidth + 2));
@@ -1411,8 +1413,8 @@ function embedMermaidStateFrames(
     image.setAttribute("height", String(previewHeight));
     image.setAttribute("preserveAspectRatio", "xMidYMid meet");
     image.setAttribute("href", resources.frameUrl);
-    image.setAttribute("data-bjj-video-preview", citationId);
-    image.setAttribute("data-bjj-citation", citationId);
+    image.setAttribute("data-rolla-video-preview", citationId);
+    image.setAttribute("data-rolla-citation", citationId);
     image.setAttribute("role", "button");
     image.setAttribute("tabindex", "0");
     image.setAttribute(
@@ -1421,8 +1423,8 @@ function embedMermaidStateFrames(
     );
     image.style.setProperty("cursor", "pointer");
     const play = svgDocument.createElementNS(namespace, "g");
-    play.setAttribute("class", "bjj-state-preview-play");
-    play.setAttribute("data-bjj-citation", citationId);
+    play.setAttribute("class", "rolla-state-preview-play");
+    play.setAttribute("data-rolla-citation", citationId);
     play.setAttribute("role", "button");
     play.setAttribute("tabindex", "0");
     play.setAttribute(
@@ -1559,7 +1561,7 @@ function MermaidDiagram({
       const citationId = item.citation.id;
       if (!citationId) return [];
       const marker = root.querySelector(
-        `[data-bjj-citation="${citationId}"], [data-bjj-frame="${citationId}"]`,
+        `[data-rolla-citation="${citationId}"], [data-rolla-frame="${citationId}"]`,
       );
       const state = marker?.closest("g.node");
       const player = document.querySelector<HTMLElement>(
@@ -1716,7 +1718,7 @@ function MermaidDiagram({
         const reference = uniqueReferences[nextIndex++];
         const id = reference.citation.id;
         if (!id) continue;
-        const frameUrl = await window.bjj.media.frame(
+        const frameUrl = await window.rolla.media.frame(
           reference.citation.videoId,
           reference.citation.startMs,
         );
@@ -1814,25 +1816,25 @@ function MermaidDiagram({
   ): boolean => {
     const target =
       event.target instanceof Element
-        ? event.target.closest<SVGGElement>("[data-bjj-copy-node]")
+        ? event.target.closest<SVGGElement>("[data-rolla-copy-node]")
         : null;
-    const text = target?.getAttribute("data-bjj-copy-node");
+    const text = target?.getAttribute("data-rolla-copy-node");
     if (!target || !text) return false;
     event.preventDefault();
     event.stopPropagation();
     void copyText(text);
-    target.setAttribute("data-bjj-copied", "true");
-    window.setTimeout(() => target.removeAttribute("data-bjj-copied"), 1_200);
+    target.setAttribute("data-rolla-copied", "true");
+    window.setTimeout(() => target.removeAttribute("data-rolla-copied"), 1_200);
     return true;
   };
 
   const openDiagramCitation = (event: React.MouseEvent<HTMLDivElement>) => {
     const target =
       event.target instanceof Element
-        ? event.target.closest("[data-bjj-citation]")
+        ? event.target.closest("[data-rolla-citation]")
         : null;
     const citation = target
-      ? citationsById.get(target.getAttribute("data-bjj-citation") ?? "")
+      ? citationsById.get(target.getAttribute("data-rolla-citation") ?? "")
       : undefined;
     if (!citation) return;
     event.preventDefault();
@@ -1949,7 +1951,7 @@ function MermaidDiagram({
                 if (
                   event.target instanceof Element &&
                   event.target.closest(
-                    "[data-bjj-citation], [data-bjj-copy-node]",
+                    "[data-rolla-citation], [data-rolla-copy-node]",
                   )
                 )
                   return;
@@ -2102,7 +2104,7 @@ const cachedSnippet = (citation: Citation) => {
   const end = citation.endMs + 3000;
   const key = `${citation.videoId}:${start}:${end}`;
   if (!snippetCache.has(key)) {
-    const request = window.bjj.media
+    const request = window.rolla.media
       .snippet(citation.videoId, start, end)
       .then((url) => {
         if (url) {
@@ -2411,7 +2413,7 @@ function CitationChip({
   useEffect(() => {
     let current = true;
     void cachedSnippet(citation);
-    void window.bjj.media
+    void window.rolla.media
       .frame(citation.videoId, citation.startMs)
       .then((url) => {
         if (current) setFrameUrl(url);
@@ -2502,7 +2504,7 @@ function VideoPlayerOverlay({
         setLoading(false);
       }
     });
-    void window.bjj.media
+    void window.rolla.media
       .citationCues(visibleCitation.videoId, clipStart, clipEnd)
       .then((next) => {
         if (current) setCues(next);
@@ -2814,14 +2816,14 @@ function Quizzes({
   const [error, setError] = useState("");
   const [suggestions, setSuggestions] = useState<string[]>([]);
 
-  const load = useCallback(async () => setQuizzes(await window.bjj.quizzes.list()), []);
+  const load = useCallback(async () => setQuizzes(await window.rolla.quizzes.list()), []);
   useEffect(() => { void load(); }, [load]);
-  useEffect(() => window.bjj.quizzes.onGenerationEvent(event => setGenerationStatus(event.status)), []);
+  useEffect(() => window.rolla.quizzes.onGenerationEvent(event => setGenerationStatus(event.status)), []);
 
   const openQuiz = async (id: string) => {
     const [nextDetail, nextAttempts] = await Promise.all([
-      window.bjj.quizzes.get(id),
-      window.bjj.quizzes.attempts(id),
+      window.rolla.quizzes.get(id),
+      window.rolla.quizzes.attempts(id),
     ]);
     if (!nextDetail) return;
     setDetail(nextDetail);
@@ -2832,7 +2834,7 @@ function Quizzes({
   };
   const begin = async () => {
     if (!detail) return;
-    const next = await window.bjj.quizzes.startAttempt(detail.quiz.id);
+    const next = await window.rolla.quizzes.startAttempt(detail.quiz.id);
     setAttempt(next);
     const answered = new Set(next.answers.map(answer => answer.questionId));
     setQuestionId(detail.questions.find(question => !answered.has(question.id))?.id ?? null);
@@ -2844,7 +2846,7 @@ function Quizzes({
   const generate = async () => {
     setGenerating(true); setError(""); setSuggestions([]); setGenerationStatus("Preparing quiz request");
     try {
-      const result = await window.bjj.quizzes.generate({ topic: topic.trim(), learningGoal: learningGoal.trim(), questionCount });
+      const result = await window.rolla.quizzes.generate({ topic: topic.trim(), learningGoal: learningGoal.trim(), questionCount });
       if (!result.feasible) {
         setError(result.reason); setSuggestions(result.suggestedGoals); setWizardStep(1); return;
       }
@@ -2858,15 +2860,15 @@ function Quizzes({
     setSelectedOption(optionId);
     setSubmittingAnswer(true);
     try {
-      const nextFeedback = await window.bjj.quizzes.submitAnswer(attempt.id, questionId, optionId);
+      const nextFeedback = await window.rolla.quizzes.submitAnswer(attempt.id, questionId, optionId);
       setFeedback(nextFeedback);
-      setAttempt(await window.bjj.quizzes.getAttempt(attempt.id));
+      setAttempt(await window.rolla.quizzes.getAttempt(attempt.id));
     } catch (nextError) { setError(nextError instanceof Error ? nextError.message : String(nextError)); }
     finally { setSubmittingAnswer(false); }
   };
   const nextQuestion = async () => {
     if (!attempt || !detail) return;
-    const refreshed = await window.bjj.quizzes.getAttempt(attempt.id);
+    const refreshed = await window.rolla.quizzes.getAttempt(attempt.id);
     if (!refreshed) return;
     setAttempt(refreshed);
     if (refreshed.status === "completed") {
@@ -3001,7 +3003,7 @@ function Videos({
   useEffect(() => {
     let disposed = false;
     const changes = new Map<string, FolderImportJob>();
-    const unsubscribe = window.bjj.library.onImport((job) => {
+    const unsubscribe = window.rolla.library.onImport((job) => {
       changes.set(job.id, job);
       setPausedImports((current) => {
         const matches = current.some((item) => item.id === job.id);
@@ -3010,7 +3012,7 @@ function Videos({
         return job.status === "paused" ? [...others, job] : others;
       });
     });
-    void window.bjj.library.imports().then((initial) => {
+    void window.rolla.library.imports().then((initial) => {
       if (disposed) return;
       const jobs = new Map(initial.map((job) => [job.id, job]));
       for (const [id, job] of changes) jobs.set(id, job);
@@ -3045,9 +3047,9 @@ function Videos({
       changedVideos.clear();
       try {
         const [nextLogs, nextJobs, nextInspections] = await Promise.all([
-          window.bjj.library.logs(),
-          window.bjj.library.jobs(),
-          fullLibrary ? window.bjj.library.inspections() : ids.length ? window.bjj.library.inspections(ids) : null,
+          window.rolla.library.logs(),
+          window.rolla.library.jobs(),
+          fullLibrary ? window.rolla.library.inspections() : ids.length ? window.rolla.library.inspections(ids) : null,
         ]);
         if (!disposed) {
           setLogs((current) => reuseShallowEqualArray(current, nextLogs));
@@ -3071,11 +3073,11 @@ function Videos({
       }
     };
     void refresh();
-    const progress = window.bjj.library.onProgress((video) => {
+    const progress = window.rolla.library.onProgress((video) => {
       if (["queued", "indexing", "ready", "failed", "warning", "cancelled"].includes(video.stage)) changedVideos.add(video.id);
       scheduleRefresh();
     });
-    const events = window.bjj.library.onJobEvent(scheduleRefresh);
+    const events = window.rolla.library.onJobEvent(scheduleRefresh);
     return () => {
       disposed = true;
       if (refreshTimer !== undefined) window.clearTimeout(refreshTimer);
@@ -3152,7 +3154,7 @@ function Videos({
       return next;
     });
     if (opening && sourceUrls[video.id] === undefined)
-      void window.bjj.media
+      void window.rolla.media
         .sourceUrl(video.id)
         .then((url) =>
           setSourceUrls((current) => ({ ...current, [video.id]: url })),
@@ -3171,8 +3173,8 @@ function Videos({
     setImporting("Reviewing selected media…");
     try {
       if (!paths.length) return;
-      const folders = await window.bjj.library.previewFolders(paths);
-      const media = await window.bjj.library.inspectFiles(paths);
+      const folders = await window.rolla.library.previewFolders(paths);
+      const media = await window.rolla.library.inspectFiles(paths);
       const looseMedia = media.videoPaths.length
         ? {
             title:
@@ -3204,7 +3206,7 @@ function Videos({
     }
   };
   const chooseImportItems = async () => {
-    const paths = await window.bjj.library.chooseImportItems();
+    const paths = await window.rolla.library.chooseImportItems();
     if (paths.length) await importPaths(paths);
   };
   const confirmFolders = async () => {
@@ -3216,12 +3218,12 @@ function Videos({
     setImportError(null);
     setImporting("Adding instructional videos…");
     try {
-      await window.bjj.library.queueFolders(selected);
+      await window.rolla.library.queueFolders(selected);
       setFolderDialog(null);
       if (pendingLooseMedia) setNameDialog(pendingLooseMedia);
       setPendingLooseMedia(null);
       await reload();
-      setLogs(await window.bjj.library.logs());
+      setLogs(await window.rolla.library.logs());
     } catch (error) {
       setImportError(error instanceof Error ? error.message : String(error));
     } finally {
@@ -3234,19 +3236,19 @@ function Videos({
     setImporting("Adding instructional videos…");
     try {
       const instructional = nameDialog.coverPath
-        ? await window.bjj.library.createInstructional(
+        ? await window.rolla.library.createInstructional(
             nameDialog.title.trim(),
             nameDialog.coverPath,
           )
         : await addInstructional(nameDialog.title.trim());
       if (nameDialog.paths.length)
-        await window.bjj.library.importFiles(
+        await window.rolla.library.importFiles(
           instructional.id,
           nameDialog.paths,
         );
       setNameDialog(null);
       await reload();
-      setLogs(await window.bjj.library.logs());
+      setLogs(await window.rolla.library.logs());
     } catch (error) {
       setImportError(error instanceof Error ? error.message : String(error));
     } finally {
@@ -3268,7 +3270,7 @@ function Videos({
         setDragging(false);
         void importPaths(
           Array.from(event.dataTransfer.files)
-            .map((file) => window.bjj.files.path(file))
+            .map((file) => window.rolla.files.path(file))
             .filter(Boolean),
         );
       }}
@@ -3337,7 +3339,7 @@ function Videos({
           {pausedImports.map((job) => (
             <p key={job.id}><strong>{job.title}</strong> — {job.error || "Import paused."}</p>
           ))}
-          <button type="button" onClick={() => void window.bjj.library.resumeImports().catch((error) => setImportError(String(error)))}>
+          <button type="button" onClick={() => void window.rolla.library.resumeImports().catch((error) => setImportError(String(error)))}>
             Retry paused imports
           </button>
         </div>
@@ -3369,10 +3371,10 @@ function Videos({
             onToggle={toggleInspection}
             onToggleOpen={() => toggleInstructional(item.id)}
             onAdd={() =>
-              void window.bjj.library.addVideos(item.id).then(reload)
+              void window.rolla.library.addVideos(item.id).then(reload)
             }
             onDelete={() =>
-              void window.bjj.library
+              void window.rolla.library
                 .deleteInstructional(item.id)
                 .then((deleted) => {
                   if (deleted) {
@@ -3780,7 +3782,7 @@ function InstructionalCard({
           )}
         </div>
         <div className="instructional-actions">
-          <button title="Re-transcribe local Whisper videos with the current BJJ terminology prompt; embedded subtitles are reindexed" onClick={() => void window.bjj.library.refreshTerminology()}><Languages size={16} /> Refresh terminology</button>
+          <button title="Re-transcribe local Whisper videos with the current BJJ terminology prompt; embedded subtitles are reindexed" onClick={() => void window.rolla.library.refreshTerminology()}><Languages size={16} /> Refresh terminology</button>
           <button
             className="instructional-toggle"
             aria-expanded={open}
@@ -3821,8 +3823,8 @@ function InstructionalCard({
 }
 function TerminologyReview({ videoId }: { videoId: string }): ReactElement | null {
   const [items, setItems] = useState<TerminologyReviewItem[] | null>(null);
-  useEffect(() => { void window.bjj.library.terminologyReview(videoId).then(setItems); }, [videoId]);
-  const resolve = async (item: TerminologyReviewItem, status: 'accepted'|'rejected') => { await window.bjj.library.reviewTerminology(item.id, status); setItems(current => current?.filter(value => value.id !== item.id) ?? null); };
+  useEffect(() => { void window.rolla.library.terminologyReview(videoId).then(setItems); }, [videoId]);
+  const resolve = async (item: TerminologyReviewItem, status: 'accepted'|'rejected') => { await window.rolla.library.reviewTerminology(item.id, status); setItems(current => current?.filter(value => value.id !== item.id) ?? null); };
   if (!items?.length) return null;
   return <section className="terminology-review"><h4>Terminology review <span>{items.length}</span></h4>{items.map(item => <div className="terminology-review-row" key={item.id}><div><strong>{item.canonicalName}</strong><small>{time(item.startMs)} · heard as “{item.matchedText}” · {Math.round(item.confidence * 100)}%</small><p>{item.text}</p></div><div><button onClick={() => void resolve(item, 'accepted')}>Accept</button><button className="delete" onClick={() => void resolve(item, 'rejected')}>Reject</button></div></div>)}</section>;
 }
@@ -3892,7 +3894,7 @@ function VideoRow({
           <button
             className="retry"
             title="Retry processing"
-            onClick={() => void window.bjj.library.retry(video.id)}
+            onClick={() => void window.rolla.library.retry(video.id)}
           >
             <RefreshCw size={15} />
           </button>
@@ -3989,7 +3991,7 @@ function VideoRow({
                   ? "Original file is unavailable"
                   : "Reveal the original file in Finder"
               }
-              onClick={() => void window.bjj.media.reveal(video.id)}
+              onClick={() => void window.rolla.media.reveal(video.id)}
             >
               <FolderOpen size={15} /> Show in folder
             </button>
@@ -4000,7 +4002,7 @@ function VideoRow({
                   ? "Original file is unavailable"
                   : "Open with the default video player"
               }
-              onClick={() => void window.bjj.media.play(video.id)}
+              onClick={() => void window.rolla.media.play(video.id)}
             >
               <Play size={15} /> Play externally
             </button>
