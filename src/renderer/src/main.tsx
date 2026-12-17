@@ -49,8 +49,14 @@ import {
   Video as VideoIcon,
   X,
 } from "lucide-react";
+import {
+  ANALYSIS_MODELS,
+  DEFAULT_ANALYSIS_MODEL,
+  DEFAULT_REASONING_EFFORT,
+} from "../../shared/models";
 import type {
   AnalysisModel,
+  ApiKeyCheck,
   ChatMessage,
   ChatSession,
   Citation,
@@ -221,10 +227,29 @@ function App(): ReactElement {
   const [active, setActive] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [prompt, setPrompt] = useState("");
-  const [model, setModel] = useState<AnalysisModel>("gpt-5.6-terra");
-  const [effort, setEffort] = useState<ReasoningEffort>("medium");
+  const [model, setModel] = useState<AnalysisModel>(DEFAULT_ANALYSIS_MODEL);
+  const [effort, setEffort] = useState<ReasoningEffort>(
+    DEFAULT_REASONING_EFFORT,
+  );
   const [keyOpen, setKeyOpen] = useState(false);
   const [apiKey, setApiKey] = useState("");
+  const [hasApiKey, setHasApiKey] = useState<boolean | null>(null);
+  const [keyCheck, setKeyCheck] = useState<ApiKeyCheck | null>(null);
+  const [checkingKey, setCheckingKey] = useState(false);
+  useEffect(() => {
+    void window.rolla.settings.hasApiKey().then(setHasApiKey);
+  }, []);
+  const verifyApiKey = async (value?: string) => {
+    setCheckingKey(true);
+    setKeyCheck(null);
+    try {
+      const result = await window.rolla.settings.checkApiKey(value);
+      setKeyCheck(result);
+      return result;
+    } finally {
+      setCheckingKey(false);
+    }
+  };
   const [busy, setBusy] = useState(false);
   const [startingAnalysis, setStartingAnalysis] = useState(false);
   const [enteringAnalysis, setEnteringAnalysis] = useState(false);
@@ -602,8 +627,15 @@ function App(): ReactElement {
             <Film /> Instructionals
           </button>
         </div>
-        <button className="nav key-button" onClick={() => setKeyOpen(true)}>
+        <button
+          className="nav key-button"
+          onClick={() => {
+            setKeyCheck(null);
+            setKeyOpen(true);
+          }}
+        >
           <KeyRound /> API key
+          {hasApiKey === false && <span className="key-missing">not set</span>}
         </button>
       </nav>
       <div className="workspace">
@@ -771,8 +803,11 @@ function App(): ReactElement {
                       }
                       disabled={busy}
                     >
-                      <option value="gpt-5.6-terra">Terra</option>
-                      <option value="gpt-5.6-luna">Luna</option>
+                      {ANALYSIS_MODELS.map((option) => (
+                        <option key={option.id} value={option.id}>
+                          {option.label}
+                        </option>
+                      ))}
                     </select>
                   </label>
                   <label className="composer-setting">
@@ -840,26 +875,58 @@ function App(): ReactElement {
             <KeyRound />
             <h2>OpenAI API key</h2>
             <p>
-              Your key is encrypted with macOS secure storage and stays on this
-              device. Analysis chat sends relevant transcript excerpts and
-              requested video stills to OpenAI.
+              Your key is encrypted with your operating system&apos;s secure
+              storage and stays on this device. Analysis chat sends relevant
+              transcript excerpts and requested video stills to OpenAI. Your
+              videos and audio never leave this computer.
             </p>
+            {hasApiKey && <p>A key is saved. Enter a new one to replace it.</p>}
             <input
               type="password"
               value={apiKey}
               onChange={(e) => setApiKey(e.target.value)}
               placeholder="sk-…"
             />
-            <button
-              className="new"
-              onClick={async () => {
-                await window.rolla.settings.saveApiKey(apiKey);
-                setApiKey("");
-                setKeyOpen(false);
-              }}
-            >
-              Save key
-            </button>
+            <div className="key-actions">
+              <button
+                className="new"
+                disabled={!apiKey.trim() || checkingKey}
+                onClick={async () => {
+                  try {
+                    await window.rolla.settings.saveApiKey(apiKey);
+                  } catch (error) {
+                    setKeyCheck({
+                      ok: false,
+                      message:
+                        error instanceof Error ? error.message : String(error),
+                      missingModels: [],
+                    });
+                    return;
+                  }
+                  setApiKey("");
+                  setHasApiKey(true);
+                  const result = await verifyApiKey();
+                  if (result.ok) setKeyOpen(false);
+                }}
+              >
+                Save key
+              </button>
+              <button
+                className="key-test"
+                disabled={(!apiKey.trim() && !hasApiKey) || checkingKey}
+                onClick={() => void verifyApiKey(apiKey)}
+              >
+                {checkingKey ? "Checking…" : "Test key"}
+              </button>
+            </div>
+            {keyCheck && (
+              <p
+                className={keyCheck.ok ? "key-status ok" : "key-status error"}
+                role="status"
+              >
+                {keyCheck.message}
+              </p>
+            )}
           </div>
         </div>
       )}

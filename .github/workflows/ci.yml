@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos:
+    name: macOS (Apple Silicon)
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # The Whisper runtime and model are pinned in scripts/lib/common.mjs, so key the cache on it.
+      - name: Cache Whisper
+        uses: actions/cache@v4
+        with:
+          path: resources/whisper
+          key: whisper-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/lib/common.mjs') }}
+
+      - name: Set up Whisper
+        run: npm run setup
+
+      - name: Doctor
+        run: npm run doctor
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Typecheck and build
+        run: npm run build
+
+      - name: Launch smoke test
+        run: npm run smoke
+
+      - name: End-to-end import and transcription
+        run: |
+          npm run demo
+          SMOKE_LIBRARY=local-data/demo-library npm run smoke

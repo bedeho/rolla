@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { whisperMissing, whisperPaths } from '../src/main/whisper'
 
 const temporary: string[] = []
-const project = () => { const dir = mkdtempSync(join(tmpdir(), 'whisper-paths-')); temporary.push(dir); mkdirSync(join(dir, 'out', 'main'), { recursive: true }); return dir }
+const project = () => { const dir = mkdtempSync(join(tmpdir(), 'whisper-paths-')); temporary.push(dir); mkdirSync(join(dir, 'out', 'main', 'chunks'), { recursive: true }); writeFileSync(join(dir, 'package.json'), '{}'); return dir }
 afterEach(() => { for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true }) })
 
 describe('whisperPaths', () => {
@@ -15,6 +15,11 @@ describe('whisperPaths', () => {
     expect(paths.root).toBe(join(root, 'resources', 'whisper'))
     expect(paths.binary).toBe(join(root, 'resources', 'whisper', 'source', 'main'))
     expect(paths.model).toBe(join(root, 'resources', 'whisper', 'models', 'ggml-small.bin'))
+  })
+
+  it('finds the project root from a bundler chunk folder', () => {
+    const root = project()
+    expect(whisperPaths({}, join(root, 'out', 'main', 'chunks')).root).toBe(join(root, 'resources', 'whisper'))
   })
 
   it('finds a CMake-built whisper-cli when there is no legacy main binary', () => {

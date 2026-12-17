@@ -1,0 +1,42 @@
+# Contributing to Rolla
+
+Thanks for helping. Rolla is a small, developer-oriented project; issues and pull requests are welcome.
+
+## Getting set up
+
+Follow the [quick start in the README](README.md#quick-start). If anything fails, run `npm run doctor` and include its output in your issue.
+
+Only **macOS on Apple Silicon** is officially supported so far. Reports and fixes for Linux, Windows and Intel Macs are very welcome; please say which platform you tested on.
+
+## Before you open a pull request
+
+```bash
+npm run check   # lint, tests, typecheck + production build, and a launch smoke test
+```
+
+- Keep pull requests focused on one change, and describe how you tested it.
+- Add or update tests in `tests/` for behaviour you change.
+- Never commit generated or large files: built output (`out/`), the Whisper runtime and model (`resources/whisper/`), rendered icons, sample videos, logs or databases. `.gitignore` covers these.
+- Don't commit API keys. Rolla stores the key encrypted in your app-data folder, not in the repo.
+- Don't add real instructional footage or transcripts to the repo or to issues; use `npm run demo` to make test videos.
+
+## Useful commands
+
+| Command | What it does |
+| --- | --- |
+| `npm run dev` | Run the app with hot reload |
+| `npm test` / `npm run test:watch` | Unit tests (run on Electron's Node, see `scripts/test.mjs`) |
+| `npm run typecheck`, `npm run lint` | Static checks |
+| `npm run build` then `npm run smoke` | Build, then launch it with a throwaway data folder |
+| `npm run demo` then `SMOKE_LIBRARY=local-data/demo-library npm run smoke` | End-to-end: import the sample library and wait for transcripts |
+| `npm run doctor` | Diagnose your environment |
+
+## Project layout
+
+- `src/main/`: Electron main process: library, processing jobs, OpenAI calls, IPC.
+- `src/preload/`: the `window.rolla` bridge exposed to the UI.
+- `src/renderer/`: the React UI.
+- `src/shared/`: types and logic shared by both sides; `models.ts` lists every OpenAI model the app uses.
+- `scripts/`: setup, doctor, demo, smoke test, test runner and brand assets.
+
+By contributing you agree that your contributions are licensed under the [MIT License](LICENSE).

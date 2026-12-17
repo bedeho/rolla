@@ -1,4 +1,11 @@
-@import url("https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap");
+/* Fonts are bundled with the app (no requests to Google Fonts). */
+@import "@fontsource/manrope/latin-400.css";
+@import "@fontsource/manrope/latin-500.css";
+@import "@fontsource/manrope/latin-600.css";
+@import "@fontsource/manrope/latin-700.css";
+@import "@fontsource/manrope/latin-800.css";
+@import "@fontsource/dm-mono/latin-400.css";
+@import "@fontsource/dm-mono/latin-500.css";
 .session-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 25px;
@@ -159,6 +166,41 @@ body,
 }
 .key-button {
   margin-left: auto;
+}
+.key-missing {
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #5b3b16;
+  color: #ffd79a;
+  font-size: 11px;
+  font-weight: 700;
+}
+.key-actions {
+  display: flex;
+  gap: 8px;
+}
+.key-actions button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.key-test {
+  border: 1px solid #4a5747;
+  border-radius: 9px;
+  background: transparent;
+  color: #dfe7dc;
+  font-weight: 700;
+  padding: 11px 14px;
+  cursor: pointer;
+}
+.modal .key-status {
+  margin: 0;
+}
+.modal .key-status.ok {
+  color: #b8f07a;
+}
+.modal .key-status.error {
+  color: #ff9d8a;
 }
 .workspace {
   display: flex;

@@ -4,6 +4,7 @@
 //   SMOKE_LIBRARY=local-data/demo-library npm run smoke
 //                                                   also import every instructional folder in that
 //                                                   library and wait until each video has a transcript
+//   SMOKE_SCREENSHOT=shot.png                       also save a PNG of the library view at the end
 //
 // It runs the real app (out/main/index.js) with a throwaway data folder, so it never
 // touches your own library or settings, and fails on renderer errors such as CSP violations.
@@ -32,11 +33,7 @@ process.on('uncaughtException', error => finish(1, `Main process error: ${error.
 
 app.on('browser-window-created', (_event, window) => {
   const contents = window.webContents
-  contents.on('console-message', (event, legacyLevel, legacyMessage) => {
-    const level = event.level ?? legacyLevel
-    const message = event.message ?? legacyMessage
-    if (level === 'error' || level === 3) rendererErrors.push(message)
-  })
+  contents.on('console-message', event => { if (event.level === 'error') rendererErrors.push(event.message) })
   contents.on('render-process-gone', (_e, details) => finish(1, `Renderer crashed: ${details.reason}`))
   contents.once('did-fail-load', (_e, code, description) => finish(1, `Renderer failed to load: ${code} ${description}`))
   contents.once('did-finish-load', async () => {
@@ -68,6 +65,14 @@ app.on('browser-window-created', (_event, window) => {
           console.log(`[smoke] All ${state.videos.length} videos transcribed: ${state.videos.map(v => `${v.title} (${v.origin}, ${v.segments} segments)`).join('; ')}`)
           break
         }
+      }
+
+      if (process.env.SMOKE_SCREENSHOT) {
+        // Show the library, then save a PNG of the window (used for README screenshots).
+        await evaluate("[...document.querySelectorAll('button.nav')].find(b => b.textContent.includes('Instructionals'))?.click()")
+        await new Promise(r => setTimeout(r, 1500))
+        require('node:fs').writeFileSync(resolve(process.env.SMOKE_SCREENSHOT), (await contents.capturePage()).toPNG())
+        console.log(`[smoke] Saved a screenshot to ${process.env.SMOKE_SCREENSHOT}`)
       }
 
       if (rendererErrors.length) return finish(1, `Renderer logged errors:\n  ${rendererErrors.join('\n  ')}`)

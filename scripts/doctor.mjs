@@ -5,7 +5,7 @@
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
-import { WHISPER, electronBinary, fail, ffmpegBinary, formatBytes, hint, nodeVersionProblem, ok, pkg, platformSupport, sha256, sqliteLoadsInElectron, warn, whisperPaths, whisperRuns, ROOT } from './lib/common.mjs'
+import { WHISPER, electronBinary, fail, ffmpegBinary, formatBytes, hint, nodeVersionProblem, ok, pkg, platformSupport, runInElectron, sha256, sqliteLoadsInElectron, warn, whisperPaths, whisperRuns, ROOT } from './lib/common.mjs'
 
 const full = process.argv.includes('--full')
 let problems = 0
@@ -28,7 +28,7 @@ const electron = electronBinary()
 if (!existsSync(join(ROOT, 'node_modules')) || !electron) problem('Dependencies are not installed.', 'Run `npm ci`.')
 else {
   ok('Dependencies installed')
-  const version = spawnSync(electron, ['--version'], { encoding: 'utf8', env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } }).stdout?.trim()
+  const version = runInElectron('process.stdout.write(process.versions.electron)').stdout?.trim()
   ok(`Electron ${version || '(version unknown)'}`)
   const sqlite = sqliteLoadsInElectron()
   if (sqlite) problem('The SQLite native module does not load in Electron.', sqlite, 'Run `npm run rebuild` (needs Xcode Command Line Tools or build-essential).')
