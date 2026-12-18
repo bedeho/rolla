@@ -12,7 +12,8 @@
 // already there.
 //
 // Per platform:
-//   macOS    the system's zlib, bzip2 and iconv; checked with otool to link nothing else.
+//   macOS    the system's zlib, bzip2 and iconv; checked with otool to link nothing else. Intel
+//            Macs need nasm for x264's assembly (`brew install nasm`).
 //   Linux    glibc's iconv and the system zlib (libz.so.1, on every desktop Linux); needs nasm
 //            and zlib's headers (`apt install nasm zlib1g-dev`).
 //   Windows  built in MSYS2's MINGW64 shell (set MSYS2_ROOT if it is not in C:\msys64; needs the
@@ -76,7 +77,8 @@ function checkTools() {
     for (const tool of ['make', 'gcc', 'nasm', 'tar']) if (!sh(`command -v ${tool}`, process.cwd(), { capture: true }).trim()) die(`\`${tool}\` was not found in MSYS2's MINGW64 shell.`, 'Run: pacman -S --needed make diffutils tar xz mingw-w64-x86_64-gcc mingw-w64-x86_64-nasm')
   } else {
     for (const tool of ['make', 'tar']) if (!commandWorks(tool)) die(`\`${tool}\` was not found; it is needed to build ffmpeg.`, MAC ? 'Run `xcode-select --install`.' : 'Install `build-essential`.')
-    if (LINUX && !commandWorks('nasm', ['-v'])) die('`nasm` was not found; x264 needs it for its fast assembly.', 'Run `sudo apt install nasm zlib1g-dev` (or your distribution\'s equivalent).')
+    // x264's x86 assembly needs nasm; on Apple Silicon it uses the system's assembler.
+    if ((LINUX || process.arch === 'x64') && !commandWorks('nasm', ['-v'])) die('`nasm` was not found; x264 needs it for its fast assembly.', LINUX ? 'Run `sudo apt install nasm zlib1g-dev` (or your distribution\'s equivalent).' : 'Run `brew install nasm`.')
   }
   if (!commandWorks('git')) die('`git` was not found; it is needed to fetch x264.')
 }

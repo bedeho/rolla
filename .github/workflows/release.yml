@@ -57,7 +57,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     strategy:
-      fail-fast: true
+      # A dry run carries on with the other platforms, so one run shows every problem.
+      fail-fast: ${{ github.event_name != 'pull_request' }}
       matrix:
         include:
           - { name: macOS (Apple Silicon), os: macos-15, target: darwin-arm64, unpacked: '' }
@@ -84,6 +85,11 @@ jobs:
       - name: Install Linux packages
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends xvfb cmake nasm zlib1g-dev
+
+      # x264's x86 assembly needs nasm (Apple Silicon uses the system's assembler).
+      - name: Install nasm
+        if: matrix.target == 'darwin-x64'
+        run: brew install nasm
 
       # ffmpeg is built with MSYS2's MinGW toolchain on Windows (scripts/build-ffmpeg.mjs).
       - name: Set up MSYS2
@@ -168,7 +174,7 @@ jobs:
             dist/*.tar.*
 
   release:
-    name: ${{ github.event_name == 'pull_request' && 'Gather the release files (dry run)' || 'Draft the release' }}
+    name: Release files
     needs: build
     runs-on: ubuntu-latest
     steps:

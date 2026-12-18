@@ -131,7 +131,7 @@ it('browses low-detail thumbnails, reusing stored storyboard frames and enforcin
   expect(last.filter(part => part.type === 'image')).toHaveLength(12)
   expect(last.at(-1)).toEqual({ type: 'text', text: expect.stringContaining('limit') })
   expect(await browse({})).toEqual([{ type: 'text', text: expect.stringContaining('limit') }])
-})
+}, 30_000) // runs ffmpeg several times, which takes longer than Vitest's 5 seconds on the Intel Mac runners
 
 it('gives text-only storyboard feedback for missing sources and invalid ranges', async () => {
   const { db, video } = library()
