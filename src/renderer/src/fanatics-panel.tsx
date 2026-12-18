@@ -125,10 +125,10 @@ export function FanaticsPanel({ onClose, onLibraryChanged }: { onClose: () => vo
   const products = library?.products ?? [];
   return (
     <div className="modal-backdrop fanatics-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-      <section className="modal fanatics-modal" role="dialog" aria-label="Add from BJJ Fanatics">
+      <section className="modal fanatics-modal" role="dialog" aria-label="Synchronize Your BJJ Fanatics Account">
         <header className="fanatics-header">
           <div>
-            <h2>Add from BJJ Fanatics</h2>
+            <h2>Synchronize Your BJJ Fanatics Account</h2>
             <p>Instructionals you bought on BJJ Fanatics, downloaded and added to your library with their chapters.</p>
           </div>
           <button type="button" className="fanatics-icon-button" onClick={onClose} aria-label="Close"><X size={18} /></button>

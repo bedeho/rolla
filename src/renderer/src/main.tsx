@@ -4148,7 +4148,7 @@ function Videos({
           onClick={() => setFanaticsOpen(true)}
           title="Add instructionals you bought on BJJ Fanatics"
         >
-          <ShoppingBag size={17} /> BJJ Fanatics
+          <ShoppingBag size={17} /> Synchronize Your BJJ Fanatics Account
         </button>
         <button
           className="import-media primary"
@@ -4260,7 +4260,7 @@ function Videos({
               className="setup-secondary"
               onClick={() => setFanaticsOpen(true)}
             >
-              <ShoppingBag size={17} /> Add from BJJ Fanatics
+              <ShoppingBag size={17} /> Synchronize Your BJJ Fanatics Account
             </button>
             <SampleButton pending={samplePending} onClick={onTrySample} />
           </div>
