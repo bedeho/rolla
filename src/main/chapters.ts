@@ -38,6 +38,11 @@ const TIME = /^\d{1,3}(?::\d{1,2}){1,2}$/
  * "4:08", "18:39:00", a range ":11 - 5:46" or "0 - :11", "12:45 - (3:20)", and with
  * typos such as "1::05".
  */
+/** The store's product number on a product page, the id Rolla's BJJ Fanatics links are kept under. */
+export function productIdFromPage(html: string): string | null {
+  return (html.match(/"product":\{"id":(\d+)/) ?? [])[1] ?? null
+}
+
 export function startTime(cell: string): string | null {
   if (!/\d/.test(cell) || !/:|^\s*\d+\s*[-–—]/.test(cell)) return null
   let start = cell.split(/\s*[-–—]\s*/)[0].replace(/[()\s]/g, '').replace(/:{2,}/g, ':')

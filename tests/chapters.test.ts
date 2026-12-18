@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { matchVolumes, parseCourseContent, resolveChapters, sameProduct, startTime, timeReadings, titleSimilarity, videoNumberings, volumeNumberFromLabel, type CourseSection } from '../src/main/chapters'
+import { matchVolumes, parseCourseContent, productIdFromPage, resolveChapters, sameProduct, startTime, timeReadings, titleSimilarity, videoNumberings, volumeNumberFromLabel, type CourseSection } from '../src/main/chapters'
 import { AppDatabase } from '../src/main/database'
 
 // The shape of a BJJ Fanatics product page: the stylesheet names the classes first,
@@ -87,6 +87,13 @@ describe('BJJ Fanatics course content', () => {
     expect(volumeNumberFromLabel('Vol. 12 - Rolling')).toBe(12)
     expect(volumeNumberFromLabel('Part 2')).toBe(2)
     expect(volumeNumberFromLabel('Bonus')).toBeNull()
+  })
+})
+
+describe('BJJ Fanatics product pages', () => {
+  it('reads the store\'s product number', () => {
+    expect(productIdFromPage('<script>var meta = {"product":{"id":3945774907490,"gid":"gid://shopify/Product/3945774907490"}};</script>')).toBe('3945774907490')
+    expect(productIdFromPage('<html>No product here</html>')).toBeNull()
   })
 })
 

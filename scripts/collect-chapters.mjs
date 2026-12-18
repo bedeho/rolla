@@ -2,14 +2,18 @@
 // Collects chapter outlines for the instructionals in a Rolla library from BJJ Fanatics
 // product pages, matches each volume to a local video, and (with --apply) stores them.
 //
-//   npm run chapters -- --out <folder> [--db <library.sqlite>] [--hints <folder>] [--apply]
+//   npm run chapters -- --out <folder> [--db <library.sqlite>] [--hints <folder>] [--apply [--links-only]]
 //
 // --out    where raw pages, extracted chapters and the report go (keep it outside the repo)
 // --db     the library database (default: ~/Library/Application Support/Rolla/library.sqlite)
 // --hints  a folder of <instructional-id>.json files with a `page_url` (from the cover search)
-// --apply  write the matched chapters into the database (quit Rolla first)
+// --apply  write the matched chapters into the database, and link every instructional matched to a
+//          product, which gives it the BJJ Fanatics label (quit Rolla first)
+// --links-only  with --apply, only link products; leave stored chapters as they are
 //
 // Edit <out>/handles.json to fix products: { "<instructional-id>": "<product-handle>" | null }.
+// Products found in an earlier run (<out>/summary.json) are reused, so a rerun asks the store only
+// about instructionals it has not matched yet.
 // Pages already saved under <out>/raw are reused. The store rate-limits, so requests go one at
 // a time with a pause between them, and the script stops at the first refusal.
 import { DatabaseSync } from 'node:sqlite'
@@ -17,15 +21,16 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { VIDEO_CHAPTERS_SQL, matchVolumes, parseCourseContent, sameProduct, titleSimilarity, titleWords } from '../src/main/chapters.ts'
+import { VIDEO_CHAPTERS_SQL, matchVolumes, parseCourseContent, productIdFromPage, sameProduct, titleSimilarity, titleWords } from '../src/main/chapters.ts'
 
 const args = process.argv.slice(2)
 const option = name => { const index = args.indexOf(name); return index >= 0 ? args[index + 1] : undefined }
-if (!option('--out')) { console.error('Usage: npm run chapters -- --out <folder> [--db <file>] [--hints <folder>] [--apply]'); process.exit(1) }
+if (!option('--out')) { console.error('Usage: npm run chapters -- --out <folder> [--db <file>] [--hints <folder>] [--apply [--links-only]]'); process.exit(1) }
 const out = resolve(option('--out'))
 const dbPath = resolve(option('--db') ?? join(homedir(), 'Library', 'Application Support', 'Rolla', 'library.sqlite'))
 const hints = option('--hints') && resolve(option('--hints'))
 const apply = args.includes('--apply')
+const linksOnly = args.includes('--links-only')
 const STORE = 'https://bjjfanatics.com'
 const PAUSE_MS = 3000
 const USER_AGENT = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36'
@@ -35,6 +40,8 @@ const OTHER_PUBLISHER = /\b(aoj|art of jiu ?jitsu|submeta|keenan|gracie (bullypr
 for (const folder of ['raw/pages', 'raw/search', 'extracted']) mkdirSync(join(out, folder), { recursive: true })
 const handlesFile = join(out, 'handles.json')
 const handles = existsSync(handlesFile) ? JSON.parse(readFileSync(handlesFile, 'utf8')) : {}
+const summaryFile = join(out, 'summary.json')
+const earlier = new Map((existsSync(summaryFile) ? JSON.parse(readFileSync(summaryFile, 'utf8')) : []).filter(result => result.handle).map(result => [result.id, result]))
 
 let lastRequest = 0
 async function get(url) {
@@ -67,6 +74,8 @@ async function findHandle(item) {
   if (item.id in handles) return { handle: handles[item.id], how: 'handles.json' }
   const hinted = hintedHandle(item.id)
   if (hinted) return { handle: hinted, how: 'cover search' }
+  const before = earlier.get(item.id)
+  if (before) return { handle: before.handle, how: before.how, candidates: before.candidates }
   if (OTHER_PUBLISHER.test(item.title)) return { handle: null, how: 'other publisher' }
   const file = join(out, 'raw', 'search', `${item.id}.json`)
   if (!existsSync(file)) {
@@ -86,7 +95,7 @@ const results = []
 let blocked = null
 for (const item of instructionals) {
   const videos = videosOf(item.id)
-  const result = { id: item.id, title: item.title, videos: videos.length, handle: null, how: '', productTitle: null, url: null, volumes: 0, matches: [], unsure: [], unusedVideos: [] }
+  const result = { id: item.id, title: item.title, videos: videos.length, handle: null, how: '', productId: null, productTitle: null, url: null, volumes: 0, matches: [], unsure: [], unusedVideos: [] }
   results.push(result)
   if (blocked) { result.how = 'not tried (blocked)'; continue }
   try {
@@ -102,6 +111,7 @@ for (const item of instructionals) {
     }
     const html = readFileSync(page, 'utf8')
     result.productTitle = (html.match(/<meta property="og:title" content="([^"]*)"/) ?? [])[1] ?? null
+    result.productId = productIdFromPage(html)
     const sections = parseCourseContent(html)
     result.volumes = sections.filter(section => section.rows.length).length
     const matched = matchVolumes(sections, videos)
@@ -112,7 +122,7 @@ for (const item of instructionals) {
     if (error.blocked) blocked = error
   }
 }
-writeFileSync(join(out, 'summary.json'), JSON.stringify(results, null, 2))
+writeFileSync(summaryFile, JSON.stringify(results, null, 2))
 
 const withChapters = results.filter(result => result.matches.length)
 const lines = [`# Chapter collection, ${new Date().toISOString().slice(0, 10)}`, '',
@@ -141,16 +151,26 @@ if (apply) {
   db.exec(VIDEO_CHAPTERS_SQL)
   const remove = db.prepare("DELETE FROM video_chapters WHERE video_id=? AND source='bjjfanatics'")
   const insert = db.prepare('INSERT INTO video_chapters (id, video_id, ordinal, title, start_ms, source, source_url, volume_label, created_at) VALUES (?,?,?,?,?,?,?,?,?)')
+  // A link marks the instructional as that product, as the BJJ Fanatics panel does when you link one
+  // by hand. Links the panel made (imported, linked, or downloading) are left as they are.
+  const linkedAlready = new Set(db.prepare("SELECT instructional_id FROM fanatics_links WHERE status IN ('imported','linked') AND instructional_id IS NOT NULL").all().map(row => row.instructional_id))
+  const link = db.prepare(`INSERT INTO fanatics_links (product_id, instructional_id, title, status, error, created_at, updated_at) VALUES (?,?,?,'linked',NULL,?,?)
+    ON CONFLICT(product_id) DO UPDATE SET instructional_id=excluded.instructional_id, title=excluded.title, status='linked', error=NULL, updated_at=excluded.updated_at
+    WHERE fanatics_links.status NOT IN ('imported','linked','downloading')`)
   const now = new Date().toISOString()
-  let rows = 0
+  let rows = 0, links = 0
   db.exec('BEGIN')
   try {
-    for (const result of withChapters) for (const match of result.matches) {
+    if (!linksOnly) for (const result of withChapters) for (const match of result.matches) {
       remove.run(match.videoId)
       match.chapters.forEach((chapter, ordinal) => { insert.run(randomUUID(), match.videoId, ordinal, chapter.title, chapter.startMs, 'bjjfanatics', result.url, match.label, now); rows++ })
+    }
+    for (const result of results) {
+      if (!result.productId || linkedAlready.has(result.id)) continue
+      links += Number(link.run(result.productId, result.id, result.productTitle ?? result.title, now, now).changes)
     }
     db.exec('COMMIT')
   } catch (error) { db.exec('ROLLBACK'); throw error }
   db.close()
-  console.log(`Stored ${rows} chapters. Backup of the database before this: ${backup}`)
+  console.log(`${linksOnly ? 'Left stored chapters as they are' : `Stored ${rows} chapters`}, linked ${links} instructionals to their BJJ Fanatics product. Backup of the database before this: ${backup}`)
 }
