@@ -86,7 +86,7 @@ jobs:
 
       - name: Install Linux packages
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends xvfb cmake nasm zlib1g-dev
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends xvfb cmake nasm zlib1g-dev espeak-ng
 
       # x264's x86 assembly needs nasm (Apple Silicon uses the system's assembler).
       - name: Install nasm

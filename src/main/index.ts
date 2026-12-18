@@ -61,7 +61,7 @@ async function importSampleInstructional(): Promise<FolderImportJob> {
   if (!sampleIsComplete(parent)) {
     if (!ffmpegPath) throw new Error('FFmpeg is missing, so the sample videos cannot be created.')
     // Narrate a lesson only when local Whisper can transcribe it; otherwise both get subtitles.
-    await createSampleInstructional(parent, { ffmpeg: ffmpegPath, speak: process.platform === 'darwin' && !whisperMissing() })
+    await createSampleInstructional(parent, { ffmpeg: ffmpegPath, speak: !whisperMissing() })
   }
   const job = db.createFolderImport(folder, SAMPLE_INSTRUCTIONAL_TITLE)
   folderImporter.enqueue(job.id)

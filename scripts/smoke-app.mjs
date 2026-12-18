@@ -34,7 +34,8 @@ let child = null
 const cleanup = () => {
   if (child && child.exitCode === null) child.kill()
   if (mountPoint) spawnSync('hdiutil', ['detach', mountPoint, '-quiet', '-force'])
-  rmSync(work, { recursive: true, force: true })
+  // The app may still be writing its data as it exits.
+  try { rmSync(work, { recursive: true, force: true, maxRetries: 5 }) } catch (error) { console.warn(`Could not remove ${work}: ${error.message}`) }
 }
 const finish = (code, message) => { (code ? fail : ok)(message); cleanup(); process.exit(code) }
 process.on('SIGINT', () => finish(130, 'Interrupted.'))
