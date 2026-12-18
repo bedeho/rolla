@@ -30,7 +30,7 @@ You can also write the sample instructional to a folder with `npm run demo` (it 
 
 | Setting | How |
 | --- | --- |
-| OpenAI models | Edit [`src/shared/models.ts`](../src/shared/models.ts). It is the only place model ids appear. **API key → Test key** reports any model your account can't use. |
+| OpenAI models | Edit [`src/shared/models.ts`](../src/shared/models.ts). It is the only place model ids appear. **AI access → Test key** (the AI access button at the right of the top bar) reports any model your account can't use. |
 | Rolla credit (free credit for new users) | Set `MAIN_VITE_ROLLA_CREDITS_URL` to the address of a deployed [credits server](../server/README.md) when running `npm run build` or `npm run dist`; it is built into the app. To try one from source, set `ROLLA_CREDITS_URL` instead. Without either, the app needs an API key. |
 | Use your own whisper.cpp | Set `WHISPER_CPP_BIN` (the `main` or `whisper-cli` binary) and optionally `WHISPER_CPP_MODEL` (a ggml model file) before `npm run dev`. |
 | Move the Whisper install | Set `WHISPER_CPP_ROOT` to a folder containing `source/` and `models/`. |
@@ -72,7 +72,7 @@ On macOS, if your videos are in iCloud Drive, give your terminal access to it. F
 | The app won't start after an interrupted install or test run | `npm run rebuild`, then `npm run doctor`. |
 | A video fails with *Local transcription is not set up* | Run `npm run setup`, then click the video's retry button. |
 | `npm run setup` reports a checksum mismatch | Run it again. If it keeps failing, the upstream file changed, so please open an issue. |
-| Chat says to add an API key, or the key test fails | Open **API key** and use **Test key**; the message says whether the key was rejected, rate-limited, out of credit or lacks access to a model. |
+| Chat says to set up AI access, or the key test fails | Open **AI access** from the top bar and use **Test key**; the message says whether the key was rejected, rate-limited, out of credit or lacks access to a model. |
 | Anything else | Run `npm run doctor` and include its output in an issue. |
 
 ## Platform support

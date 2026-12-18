@@ -58,7 +58,7 @@ const CONNECTION_TEXT = /api.?connection|connection.?error|connection.?timeout|n
 
 const MESSAGES: Record<Exclude<OpenAIFailureKind, 'other' | 'service-error'>, string> = {
   'no-credit': 'Your OpenAI account has no credit left. Add credit to your OpenAI account, then try again.',
-  'credit-used-up': 'Your free Rolla credit is used up. Add your OpenAI API key to keep going.',
+  'credit-used-up': 'Your free Rolla credit is used up. Click Free credit in the top bar to choose how to keep going.',
   'key-rejected': 'OpenAI rejected your API key. It may have been revoked. Add a new key, then try again.',
   'rate-limited': 'OpenAI is limiting how fast your account can send requests. Wait a minute, then try again.',
   'model-unavailable': 'Your OpenAI account cannot use the model this needs. Pick another model, or enable the model for your OpenAI project.',

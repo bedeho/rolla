@@ -38,7 +38,7 @@ function fakeCredit(): CreditSource & { requests: number; restarts: number } {
 describe('OpenAIAccess', () => {
   it('refuses to run with neither a key nor free credit, before any request is made', async () => {
     let calls = 0
-    await expect(new OpenAIAccess(() => null).run(async () => { calls += 1 })).rejects.toThrow(/Add your OpenAI API key/)
+    await expect(new OpenAIAccess(() => null).run(async () => { calls += 1 })).rejects.toThrow(/Set up AI access/)
     expect(calls).toBe(0)
   })
 

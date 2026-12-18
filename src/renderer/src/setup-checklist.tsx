@@ -1,5 +1,14 @@
 import { type ReactElement, type ReactNode } from "react";
-import { CircleCheck, KeyRound, LoaderCircle, MessageSquare, PlayCircle, Upload } from "lucide-react";
+import {
+  CircleCheck,
+  KeyRound,
+  Sparkles,
+  LoaderCircle,
+  MessageSquare,
+  PlayCircle,
+  Upload,
+} from "lucide-react";
+import { type ApiKeyFix } from "../../shared/api-key";
 
 function ProgressBar({
   value,
@@ -58,7 +67,7 @@ export function SetupChecklist({
   samplePending: boolean;
   sampleError: string;
   onShowLibrary: () => void;
-  keyAction: { label: string; onAction: () => void };
+  keyAction: { label: string; fix: ApiKeyFix; onAction: () => void };
   onFinish: () => void;
   onSkip: () => void;
 }): ReactElement {
@@ -128,20 +137,20 @@ export function SetupChecklist({
         setup.usingCredit && setup.hasKey
           ? "Start with free credit"
           : setup.keyProblem && !setup.usingCredit
-            ? "Fix your OpenAI API key"
-            : "Add your OpenAI API key",
+            ? "Fix your API key"
+            : "Turn on AI answers",
       detail:
         setup.usingCredit && setup.hasKey
-          ? "Rolla gives you free credit to ask questions, make quizzes and draw diagrams. When it runs low, add your own OpenAI API key."
+          ? "Rolla gives you free credit to ask questions, make quizzes and draw diagrams. When it runs low, you can switch to your own API key."
           : setup.hasKey
-            ? "Key saved and working."
-            : "Needed to ask questions, make quizzes and draw diagrams. OpenAI bills your account for each answer. You can create a key at platform.openai.com/api-keys.",
+            ? "Your API key is saved and working."
+            : "Questions, quizzes and diagrams use an AI model, and each answer costs a little. Use your own API key, and the AI company bills you for what you use. A Rolla plan with no key to manage is coming soon.",
       error: setup.keyProblem ?? undefined,
       action: setup.hasKey
         ? undefined
         : {
             label: keyAction.label,
-            icon: <KeyRound />,
+            icon: keyAction.fix === "set-up-access" ? <Sparkles /> : <KeyRound />,
             onClick: keyAction.onAction,
           },
     },

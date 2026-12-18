@@ -7,11 +7,11 @@ import { classifyOpenAIError } from './openai-failure'
 
 /**
  * Why a key cannot be used, if it cannot.
- * missing: no key. rejected: OpenAI refused it (401/403). no-credit: the account has no credit left.
+ * missing: no key. format: not shaped like a key Rolla can use, so it was not sent. rejected: OpenAI refused it (401/403). no-credit: the account has no credit left.
  * rate-limited: too many requests for now. unreachable: no answer from OpenAI. error: any other
  * failed response. models: some models are not available to the account.
  */
-export type ApiKeyProblem = 'missing' | 'rejected' | 'no-credit' | 'rate-limited' | 'unreachable' | 'error' | 'models'
+export type ApiKeyProblem = 'missing' | 'format' | 'rejected' | 'no-credit' | 'rate-limited' | 'unreachable' | 'error' | 'models'
 export interface ApiKeyCheck { ok: boolean; problem: ApiKeyProblem | null; message: string; missingModels: string[] }
 
 /** What the main process knows about the saved key. */
@@ -20,8 +20,12 @@ export type ApiKeyStatus =
   | { state: 'checking' }
   | { state: 'checked'; check: ApiKeyCheck; checkedAt: string }
 
-/** What to do about a key that cannot be used: give a new key, add credit to the account, or check the same key again. */
-export type ApiKeyFix = 'add-key' | 'replace-key' | 'add-credit' | 'check-again'
+/**
+ * What to do when answers cannot be paid for. set-up-access: choose how to pay (free credit is used
+ * up or missing, and no key is saved). The others are about a key already chosen: give a new key,
+ * add credit to the account, or check the same key again.
+ */
+export type ApiKeyFix = 'set-up-access' | 'replace-key' | 'add-credit' | 'check-again'
 export interface ApiAvailability {
   /** True when questions, quizzes and diagrams can be offered. */
   usable: boolean
@@ -34,6 +38,7 @@ export interface ApiAvailability {
   fix: ApiKeyFix | null
 }
 
+const NO_ACCESS = 'Questions, quizzes and diagrams need AI access.'
 const ALL_MODELS: AnalysisModel[] = ANALYSIS_MODELS.map(model => model.id)
 
 /**
@@ -58,26 +63,25 @@ export function apiAvailability(status: ApiKeyStatus, credit: CreditStatus = { s
     case 'no-credit': return { source: 'own-key', usable: false, models: [], message: 'Your OpenAI account has no credit left. Add credit to your OpenAI account to keep asking questions.', fix: 'add-credit' }
     case 'rate-limited': return { source: 'own-key', usable: false, models: [], message: 'OpenAI is limiting how fast your account can send requests. Wait a minute, then check again.', fix: 'check-again' }
     case 'unreachable': return { source: 'own-key', usable: false, models: [], message: 'Rolla could not reach OpenAI. Check your internet connection, then check again.', fix: 'check-again' }
-    case 'missing': return { source: 'own-key', usable: false, models: [], message: 'Add your OpenAI API key to ask questions, make quizzes and draw diagrams.', fix: 'add-key' }
+    case 'missing': return { source: 'own-key', usable: false, models: [], message: NO_ACCESS, fix: 'set-up-access' }
     default: return { source: 'own-key', usable: false, models: [], message: `${check.message} Check again in a moment.`, fix: 'check-again' }
   }
 }
 
-const ADD_KEY = 'Add your OpenAI API key to ask questions, make quizzes and draw diagrams.'
 
 function creditAvailability(credit: CreditStatus): ApiAvailability {
   switch (credit.state) {
-    case 'off': return { source: null, usable: false, models: [], message: ADD_KEY, fix: 'add-key' }
+    case 'off': return { source: null, usable: false, models: [], message: NO_ACCESS, fix: 'set-up-access' }
     // Free credit pays for the cheapest model only; the others need the user's own key.
     // Assume the credit is there while the server is first asked: a request sent meanwhile reports its own error.
     case 'starting': return { source: 'credit', usable: true, models: [CREDIT_MODEL], message: null, fix: null }
-    case 'unreachable': return { source: 'credit', usable: false, models: [], message: `${credit.message} Or add your own OpenAI API key.`, fix: 'check-again' }
-    case 'sign-in-required': return { source: 'credit', usable: false, models: [], message: `${credit.message} Or add your own OpenAI API key.`, fix: 'add-key' }
+    case 'unreachable': return { source: 'credit', usable: false, models: [], message: `${credit.message} Or use your own API key.`, fix: 'check-again' }
+    case 'sign-in-required': return { source: 'credit', usable: false, models: [], message: `${credit.message} Or choose another way to ask questions.`, fix: 'set-up-access' }
     case 'ready':
       if (credit.account.usable) return { source: 'credit', usable: true, models: [CREDIT_MODEL], message: null, fix: null }
       return credit.account.grantedMicros > 0
-        ? { source: 'credit', usable: false, models: [], message: 'Your free credit is used up. Add your OpenAI API key to keep asking questions.', fix: 'add-key' }
-        : { source: 'credit', usable: false, models: [], message: 'Free credit is not available on this Mac right now. Add your OpenAI API key to ask questions.', fix: 'add-key' }
+        ? { source: 'credit', usable: false, models: [], message: 'Your free credit is used up. Choose how to keep asking questions.', fix: 'set-up-access' }
+        : { source: 'credit', usable: false, models: [], message: 'Free credit is not available on this Mac right now. Choose another way to ask questions.', fix: 'set-up-access' }
   }
 }
 

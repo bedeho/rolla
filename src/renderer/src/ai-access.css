@@ -1,4 +1,4 @@
-/* Free Rolla credit: the meter, the low-credit notice and the free-credit part of the key dialog. */
+/* AI access: the free-credit meter, the low-credit notice, and the dialog with its two options. */
 .credit-bar {
   position: relative;
   display: inline-block;
@@ -52,14 +52,78 @@
 }
 .credit-panel h3 svg { width: 16px; height: 16px; }
 .credit-panel p { margin: 0; }
-.credit-panel .credit-privacy { font-size: 12px; color: #889285; }
-.credit-panel > button { align-self: flex-start; }
-.plan-coming {
+.modal.access-modal {
+  width: min(720px, calc(100vw - 36px));
+  max-height: calc(100vh - 36px);
+  overflow: auto;
+  align-items: stretch;
+}
+.modal.access-modal > p { margin: 0; }
+/* The two ways to pay, side by side, or one above the other in a narrow window. */
+.access-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px;
+}
+.access-option {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding-top: 10px;
-  border-top: 1px solid #3a4637;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid #3a4637;
+  border-radius: 10px;
+  background: #1a201a;
 }
-.plan-coming > button { align-self: flex-start; }
-.modal .key-heading { margin: 6px 0 0; font-size: 15px; }
+.access-option h3 {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  font-size: 15px;
+}
+.access-option h3 svg { width: 16px; height: 16px; }
+.access-option p { margin: 0; }
+.access-tag {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #2f3a1c;
+  color: #e4ff91;
+  font-size: 11px;
+  font-weight: 700;
+}
+.access-tag.soon { background: #2a3140; color: #b9cdf5; }
+.modal .access-option .plan-sent { color: #b8f07a; }
+.modal .access-privacy { font-size: 12px; color: #889285; }
+/* Which providers' keys work, and what the key being typed looks like. */
+.provider-list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: #889285;
+}
+.provider-chip {
+  padding: 2px 8px;
+  border: 1px solid #4a5747;
+  border-radius: 999px;
+  color: #dfe7dc;
+  font-weight: 700;
+}
+.modal .access-option .provider-pages { font-size: 12px; color: #889285; }
+.modal .access-option .key-format {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: -4px;
+  font-size: 12px;
+  line-height: 1.4;
+}
+.modal .key-format svg { flex: none; margin-top: 1px; }
+.modal .key-format.valid { color: #b8f07a; }
+.modal .key-format.unrecognized { color: #ffd79a; }
+.modal .key-format.invalid { color: #ff9d8a; }
+.provider-page { white-space: nowrap; color: #adb7aa; }

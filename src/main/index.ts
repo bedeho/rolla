@@ -25,7 +25,8 @@ import { deviceHash, RollaCredit } from './rolla-credit'
 import { randomUUID } from 'node:crypto'
 import { OPENAI_BILLING_URL } from '../shared/openai-failure'
 import { DISCORD_INVITE_URL } from '../shared/community'
-import { checkApiKey, fallbackSessionTitle } from './openai-check'
+import { checkApiKey, fallbackSessionTitle, formatProblem } from './openai-check'
+import { checkKeyFormat } from '../shared/api-key-format'
 import { ffmpegPath } from './ffmpeg'
 import { whisperMissing } from './whisper'
 import { createSampleInstructional, SAMPLE_INSTRUCTIONAL_TITLE, sampleInstructionalFolder, sampleIsComplete } from './sample-library'
@@ -353,9 +354,13 @@ async function bootstrap(): Promise<void> {
   // The check sends one tiny request too: a new OpenAI account often has a valid key and no credit.
   ipcMain.handle('settings:save-key', async (_, key: string) => {
     if (!(await safeStorage.isAsyncEncryptionAvailable())) throw new Error('Secure key storage is unavailable.')
-    const check = await checkApiKey(key.trim(), undefined, undefined, { probe: true })
+    // A key shaped wrong is refused here, without sending it to anyone.
+    const format = checkKeyFormat(String(key ?? ''))
+    if (format.state === 'empty') return checkApiKey('')
+    if (format.state === 'invalid') return formatProblem(format.message)
+    const check = await checkApiKey(format.key, undefined, undefined, { probe: true })
     if (check.problem === 'missing' || check.problem === 'rejected') return check
-    await saveApiKey(key.trim())
+    await saveApiKey(format.key)
     keyMonitor.saved(check)
     return check
   })
@@ -371,7 +376,9 @@ async function bootstrap(): Promise<void> {
   })
   // With a typed key, tests that key only; without, checks the saved key again and records the result.
   ipcMain.handle('settings:check-key', async (_, key?: string) => {
-    if (key?.trim()) return checkApiKey(key.trim(), undefined, undefined, { probe: true })
+    const format = checkKeyFormat(String(key ?? ''))
+    if (format.state === 'invalid') return formatProblem(format.message)
+    if (format.state !== 'empty') return checkApiKey(format.key, undefined, undefined, { probe: true })
     const status = await keyMonitor.refresh({ probe: true })
     return status.state === 'checked' ? status.check : checkApiKey('')
   })

@@ -9,11 +9,14 @@ import {
   type ReactElement,
 } from "react";
 import {
+  AlertTriangle,
   Bot,
+  CircleCheck,
   CircleHelp,
   Film,
   GitBranch,
   KeyRound,
+  Sparkles,
   LoaderCircle,
   ListChecks,
   MessageSquare,
@@ -48,7 +51,8 @@ import { closeTab, keepTabs, openTab, type TabState } from "../../shared/watch-t
 import { LabelsPage, useLabels } from "./labels";
 import rollaMark from "../../../resources/brand/rolla-mark.svg";
 import rollaWordmark from "../../../resources/brand/rolla-wordmark-bone.svg";
-import { CreditBadge, CreditPanel, LowCreditNotice } from "./ai-access";
+import { checkKeyFormat, SUPPORTED_PROVIDERS } from "../../shared/api-key-format";
+import { CreditBadge, CreditPanel, LowCreditNotice, PlanCard } from "./ai-access";
 import { RollaAccount } from "./rolla-account";
 import { CommunityButtons } from "./community";
 import { useFitTopbar } from "./topbar-fit";
@@ -68,7 +72,7 @@ const ANALYSIS_SPLASH_EXIT_MS = 300;
 const clampSessionListWidth = (width: number) =>
   Math.min(SESSION_LIST_MAX_WIDTH, Math.max(SESSION_LIST_MIN_WIDTH, width));
 const KEY_FIX_LABELS: Record<ApiKeyFix, string> = {
-  "add-key": "Add API key",
+  "set-up-access": "Set up AI access",
   "replace-key": "Replace API key",
   "add-credit": "Add credit at OpenAI",
   "check-again": "Check again",
@@ -129,6 +133,8 @@ export function App(): ReactElement {
   const [creditStatus, setCreditStatus] = useState<CreditStatus | null>(null);
   const [lowCreditDismissed, setLowCreditDismissed] = useState(false);
   const hasApiKey = keyStatus ? keyStatus.state !== "missing" : null;
+  // The shape of the key being typed, checked as it is typed and never sent anywhere.
+  const keyFormat = checkKeyFormat(apiKey);
   const availability: ApiAvailability | null = useMemo(
     () => (keyStatus && creditStatus ? apiAvailability(keyStatus, creditStatus) : null),
     [keyStatus, creditStatus],
@@ -441,7 +447,7 @@ export function App(): ReactElement {
       hasKey: availability?.usable === true,
       usingCredit: availability?.source === "credit",
       keyProblem:
-        availability && !availability.usable && (availability.fix !== "add-key" || availability.source === "credit")
+        availability && !availability.usable && (availability.fix !== "set-up-access" || availability.source === "credit")
           ? availability.message
           : null,
     };
@@ -487,8 +493,9 @@ export function App(): ReactElement {
     [sampleJobId],
   );
   // What fixes a key that cannot be used: a new key, or another check of the same one.
-  const keyFix = availability?.fix ?? "add-key";
+  const keyFix = availability?.fix ?? "set-up-access";
   const keyAction = {
+    fix: keyFix,
     label:
       keyFix === "check-again" && recheckingKey
         ? "Checking…"
@@ -521,7 +528,7 @@ export function App(): ReactElement {
       : !setup.hasKey
         ? {
             message:
-              setup.keyProblem ?? "Add your OpenAI API key to ask questions.",
+              setup.keyProblem ?? "Set up AI access to ask questions.",
             action: keyAction.label,
             onAction: keyAction.onAction,
           }
@@ -551,7 +558,7 @@ export function App(): ReactElement {
     setup.known && !setup.hasKey
       ? {
           message:
-            setup.keyProblem ?? "Add your OpenAI API key to make quizzes.",
+            setup.keyProblem ?? "Set up AI access to make quizzes.",
           action: keyAction.label,
           onAction: keyAction.onAction,
         }
@@ -784,17 +791,22 @@ export function App(): ReactElement {
         <button
           className="nav key-button"
           onClick={openKeyDialog}
-          title={availability?.source === "credit" ? "Free credit" : "API key"}
+          title="AI access"
         >
           {availability?.source === "credit" && creditStatus ? (
             <CreditBadge status={creditStatus} />
+          ) : hasApiKey ? (
+            <>
+              <KeyRound /> <span className="nav-label">Your key</span>
+            </>
           ) : (
-            <KeyRound />
+            // Until the key and credit are both known, the button only names itself, so nothing flashes.
+            <>
+              <Sparkles />{" "}
+              <span className="nav-label">{availability ? "Set up AI" : "AI access"}</span>
+            </>
           )}
-          {availability?.source === "credit" && creditStatus ? null : <span className="nav-label">API key</span>}
-          {availability?.source === "credit" ? null : hasApiKey === false ? (
-            <span className="key-missing">not set</span>
-          ) : availability && !availability.usable ? (
+          {availability?.source === "credit" || !hasApiKey ? null : availability && !availability.usable ? (
             <span className="key-missing">
               {availability.fix === "add-credit" ? "no credit" : "not working"}
             </span>
@@ -997,7 +1009,7 @@ export function App(): ReactElement {
               {!chatBlocker && creditAccount?.usable && creditAccount.low && !lowCreditDismissed && (
                 <LowCreditNotice
                   account={creditAccount}
-                  onAddKey={openKeyDialog}
+                  onShowOptions={openKeyDialog}
                   onDismiss={() => setLowCreditDismissed(true)}
                 />
               )}
@@ -1160,133 +1172,175 @@ export function App(): ReactElement {
       )}
       {keyOpen && (
         <div className="modal-backdrop">
-          <div className="modal">
+          <div className="modal access-modal" role="dialog" aria-labelledby="access-title">
             <button className="close" onClick={() => setKeyOpen(false)}>
               ×
             </button>
-            {!hasApiKey && creditStatus && creditStatus.state !== "off" ? (
-              <>
-                <h2>AI access</h2>
-                <CreditPanel status={creditStatus} />
-                <h3 className="key-heading">Your own OpenAI API key</h3>
-              </>
-            ) : (
-              <>
-                <KeyRound />
-                <h2>OpenAI API key</h2>
-              </>
-            )}
-            {creditStatus && <RollaAccount status={creditStatus} />}
+            <h2 id="access-title">AI access</h2>
             <p>
-              Your key is encrypted with your operating system&apos;s secure
-              storage and stays on this device. Analysis chat sends relevant
-              transcript excerpts and requested video stills to OpenAI. Your
-              videos and audio never leave this computer.
+              Questions, quizzes and diagrams use an AI model, and each answer
+              costs a little. Choose how that is paid for.
             </p>
-            {hasApiKey && <p>A key is saved. Enter a new one to replace it.</p>}
-            <input
-              type="password"
-              value={apiKey}
-              onChange={(e) => setApiKey(e.target.value)}
-              placeholder="sk-…"
-            />
-            <div className="key-actions">
-              <button
-                className="new"
-                disabled={!apiKey.trim() || checkingKey}
-                onClick={async () => {
-                  // The key is checked first, and one OpenAI refuses is not saved.
-                  setCheckingKey(true);
-                  setKeyCheck(null);
-                  try {
-                    const result =
-                      await window.rolla.settings.saveApiKey(apiKey);
-                    setKeyCheck(result);
-                    if (
-                      result.problem !== "rejected" &&
-                      result.problem !== "missing"
-                    )
-                      setApiKey("");
-                    if (result.ok) setKeyOpen(false);
-                  } catch (error) {
-                    setKeyCheck({
-                      ok: false,
-                      problem: "error",
-                      message:
-                        error instanceof Error ? error.message : String(error),
-                      missingModels: [],
-                    });
-                  } finally {
-                    setCheckingKey(false);
-                  }
-                }}
-              >
-                Save key
-              </button>
-              <button
-                className="key-test"
-                disabled={(!apiKey.trim() && !hasApiKey) || checkingKey}
-                onClick={() => void verifyApiKey(apiKey)}
-              >
-                {checkingKey ? "Checking…" : "Test key"}
-              </button>
-            </div>
-            {hasApiKey &&
-              (confirmRemoveKey ? (
-                <div className="key-remove-confirm" role="alert">
-                  <p>
-                    Remove the saved key from this Mac? Questions, quizzes and
-                    diagrams stay off until you add a key again.
-                  </p>
-                  <div className="key-actions">
-                    <button
-                      className="key-remove-confirm-button"
-                      disabled={checkingKey}
-                      onClick={async () => {
-                        try {
-                          await window.rolla.settings.removeApiKey();
-                          setConfirmRemoveKey(false);
-                          setKeyCheck(null);
-                        } catch (error) {
-                          setKeyCheck({
-                            ok: false,
-                            problem: "error",
-                            message:
-                              error instanceof Error
-                                ? error.message
-                                : String(error),
-                            missingModels: [],
-                          });
-                        }
-                      }}
-                    >
-                      Remove key
-                    </button>
-                    <button
-                      className="key-test"
-                      onClick={() => setConfirmRemoveKey(false)}
-                    >
-                      Cancel
-                    </button>
-                  </div>
+            {!hasApiKey && creditStatus && <CreditPanel status={creditStatus} />}
+            {creditStatus && <RollaAccount status={creditStatus} />}
+            <div className="access-options">
+              <PlanCard />
+              <section className="access-option" aria-labelledby="key-card-title">
+                <h3 id="key-card-title">
+                  <KeyRound /> Your own API key
+                  {hasApiKey && <span className="access-tag">In use</span>}
+                </h3>
+                <p>Pay the AI company directly for what you use.</p>
+                <div className="provider-list">
+                  <span>Works with</span>
+                  {SUPPORTED_PROVIDERS.map((provider) => (
+                    <span key={provider.id} className="provider-chip">
+                      {provider.name}
+                    </span>
+                  ))}
                 </div>
-              ) : (
-                <button
-                  className="key-remove"
-                  disabled={checkingKey}
-                  onClick={() => setConfirmRemoveKey(true)}
-                >
-                  Remove saved key
-                </button>
-              ))}
-            {keyCheck && (
-              <p
-                className={keyCheck.ok ? "key-status ok" : "key-status error"}
-                role="status"
-              >
-                {keyCheck.message}
-              </p>
-            )}
+                <p className="provider-pages">
+                  {SUPPORTED_PROVIDERS.map((provider) => (
+                    <span key={provider.id}>
+                      Get a key from {provider.name} at{" "}
+                      <span className="provider-page">{provider.keysPage}</span>.
+                    </span>
+                  ))}
+                </p>
+                {hasApiKey && <p>A key is saved. Enter a new one to replace it.</p>}
+                <input
+                  type="password"
+                  value={apiKey}
+                  onChange={(e) => {
+                    setApiKey(e.target.value);
+                    setKeyCheck(null);
+                  }}
+                  placeholder="Paste your API key"
+                  aria-label="API key"
+                  aria-invalid={keyFormat.state === "invalid"}
+                  aria-describedby="key-format"
+                />
+                {keyFormat.state !== "empty" && (
+                  <p id="key-format" className={`key-format ${keyFormat.state}`} role="status">
+                    {keyFormat.state === "valid" ? <CircleCheck size={14} /> : <AlertTriangle size={14} />}
+                    <span>{keyFormat.message}</span>
+                  </p>
+                )}
+                <div className="key-actions">
+                  <button
+                    className="new"
+                    disabled={
+                      keyFormat.state === "empty" ||
+                      keyFormat.state === "invalid" ||
+                      checkingKey
+                    }
+                    onClick={async () => {
+                      // The key is checked first, and one OpenAI refuses is not saved.
+                      setCheckingKey(true);
+                      setKeyCheck(null);
+                      try {
+                        const result =
+                          await window.rolla.settings.saveApiKey(apiKey);
+                        setKeyCheck(result);
+                        if (
+                          result.problem !== "rejected" &&
+                          result.problem !== "missing" &&
+                          result.problem !== "format"
+                        )
+                          setApiKey("");
+                        if (result.ok) setKeyOpen(false);
+                      } catch (error) {
+                        setKeyCheck({
+                          ok: false,
+                          problem: "error",
+                          message:
+                            error instanceof Error ? error.message : String(error),
+                          missingModels: [],
+                        });
+                      } finally {
+                        setCheckingKey(false);
+                      }
+                    }}
+                  >
+                    Save key
+                  </button>
+                  <button
+                    className="key-test"
+                    disabled={
+                      keyFormat.state === "invalid" ||
+                      (keyFormat.state === "empty" && !hasApiKey) ||
+                      checkingKey
+                    }
+                    onClick={() => void verifyApiKey(apiKey)}
+                  >
+                    {checkingKey ? "Checking…" : "Test key"}
+                  </button>
+                </div>
+                {hasApiKey &&
+                  (confirmRemoveKey ? (
+                    <div className="key-remove-confirm" role="alert">
+                      <p>
+                        Remove the saved key from this Mac? Questions, quizzes and
+                        diagrams stay off until you add a key again.
+                      </p>
+                      <div className="key-actions">
+                        <button
+                          className="key-remove-confirm-button"
+                          disabled={checkingKey}
+                          onClick={async () => {
+                            try {
+                              await window.rolla.settings.removeApiKey();
+                              setConfirmRemoveKey(false);
+                              setKeyCheck(null);
+                            } catch (error) {
+                              setKeyCheck({
+                                ok: false,
+                                problem: "error",
+                                message:
+                                  error instanceof Error
+                                    ? error.message
+                                    : String(error),
+                                missingModels: [],
+                              });
+                            }
+                          }}
+                        >
+                          Remove key
+                        </button>
+                        <button
+                          className="key-test"
+                          onClick={() => setConfirmRemoveKey(false)}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <button
+                      className="key-remove"
+                      disabled={checkingKey}
+                      onClick={() => setConfirmRemoveKey(true)}
+                    >
+                      Remove saved key
+                    </button>
+                  ))}
+                {keyCheck && (
+                  <p
+                    className={keyCheck.ok ? "key-status ok" : "key-status error"}
+                    role="status"
+                  >
+                    {keyCheck.message}
+                  </p>
+                )}
+              </section>
+            </div>
+            <p className="access-privacy">
+              Only transcript excerpts and the video stills Rolla asks for are
+              sent to the AI. Your videos and audio never leave this computer.
+              A key you add is encrypted with your system&apos;s secure storage
+              and stays on this device. With free credit, requests go through
+              the Rolla server, which keeps only what each request cost.
+            </p>
           </div>
         </div>
       )}

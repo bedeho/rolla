@@ -60,7 +60,7 @@ Only when you ask a question, make a quiz or draw a diagram does Rolla send anyt
 
 ## Install
 
-![Rolla's Get started page: add an instructional, let Rolla transcribe it, add your OpenAI API key](docs/get-started.png)
+![Rolla's Get started page: add an instructional, let Rolla transcribe it, turn on AI answers](docs/get-started.png)
 
 For Macs with Apple Silicon running macOS 12 or later.
 
@@ -73,7 +73,7 @@ Rolla's **Get started** page walks you through it:
 
 1. **Add an instructional.** Choose a folder of videos, or a folder of such folders, one per instructional. No videos to hand? Click **Try with a sample**: a tiny made-up instructional with two short videos (the picture is a test pattern, so ask about what's said, not what's shown).
 2. **Let Rolla transcribe it.** Videos with subtitles are ready in seconds; others are transcribed on your Mac, which can take a few minutes per video.
-3. **Add your OpenAI API key** (unless you have free credit). Click **Add API key**, paste a key from [platform.openai.com/api-keys](https://platform.openai.com/api-keys) and click **Save key**. Rolla checks that your account can use the models it needs.
+3. **Turn on AI answers** (unless you have free credit). Click **Set up AI access**, paste your own API key under **Your own API key** and click **Save key**. Rolla works with OpenAI keys for now: create one at [platform.openai.com/api-keys](https://platform.openai.com/api-keys). Rolla checks that your account can use the models it needs. A Rolla plan, with no key to manage, is coming soon.
 
 Then ask your first question, for example *"How do I set up the kimura from closed guard?"*, and click a clip in the answer to watch that moment.
 

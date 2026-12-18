@@ -48,7 +48,7 @@ export class OpenAIAccess {
       provider.current = new OpenAIProvider({ apiKey: session.token, baseURL: session.baseURL })
       return { kind: 'credit' }
     }
-    throw new Error('Add your OpenAI API key first: click API key in the top bar.')
+    throw new Error('Set up AI access first: click Set up AI in the top bar.')
   }
 
   /**
