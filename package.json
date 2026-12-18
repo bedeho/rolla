@@ -3,6 +3,11 @@
   "productName": "Rolla",
   "version": "0.1.0",
   "description": "Rolla: local-first analysis of BJJ instructionals",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/bedeho/rolla.git"
+  },
+  "homepage": "https://github.com/bedeho/rolla",
   "main": "./out/main/index.js",
   "scripts": {
     "dev": "electron-vite dev",

@@ -8,7 +8,7 @@ Rolla is a local-first desktop app for studying BJJ instructionals. Point it at 
 
 ## Install the Mac app
 
-For Macs with Apple Silicon running macOS 12 or later. Download `Rolla-<version>-arm64.dmg` from the [Releases page](https://github.com/bedeho/bjj_instructional_analyser/releases), open it and drag Rolla to Applications. Everything Rolla needs is inside, including local transcription (the download is about 600 MB).
+For Macs with Apple Silicon running macOS 12 or later. Download `Rolla-<version>-arm64.dmg` from the [Releases page](https://github.com/bedeho/rolla/releases), open it and drag Rolla to Applications. Everything Rolla needs is inside, including local transcription (the download is about 600 MB).
 
 The app is not yet signed with an Apple Developer ID, so macOS blocks it the first time:
 
@@ -27,7 +27,7 @@ You need:
 - an **OpenAI API key** for the chat, quiz and diagram features. Importing and transcribing videos works without one.
 
 ```bash
-git clone https://github.com/bedeho/bjj_instructional_analyser.git rolla
+git clone https://github.com/bedeho/rolla.git
 cd rolla
 nvm install          # or otherwise use Node 22
 npm ci               # dependencies (~3 min)
