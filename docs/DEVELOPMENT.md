@@ -42,6 +42,7 @@ You can also write the sample instructional to a folder with `npm run demo` (it 
 | --- | --- |
 | Library database, transcripts, thumbnails, logs, encrypted API key, and the sample instructional if you added it | `~/Library/Application Support/Rolla/` |
 | Whisper runtime and model (from source) | `resources/whisper/` in the repository (git-ignored) |
+| Store catalogue from `npm run catalog` | `resources/catalog/store-catalog.sqlite` (git-ignored; shipped inside the app) |
 | Sample library from `npm run demo` | `local-data/demo-library/` (git-ignored) |
 
 Your original videos are referenced where they are and are never copied.
@@ -102,11 +103,14 @@ npm run check        # lint + tests + typecheck + production build + launch smok
 
 ```bash
 npm run setup        # if you haven't already: the app bundles this Whisper build and model
+npm run catalog      # compile the store catalogue the app ships (about a minute)
 npm run dist         # → dist/Rolla-<version>-arm64.dmg
 npm run smoke:app -- dist/Rolla-<version>-arm64.dmg --library local-data/demo-library
 ```
 
 `npm run dist` builds the app's own ffmpeg the first time (about 5 minutes; see [Licenses](#licenses) for why), then packages the app with electron-builder. It needs a Mac with Apple Silicon. `npm run smoke:app` installs the DMG into a temporary folder the way a user would, imports the sample library from `npm run demo`, and checks transcription and video playback in the packaged app.
+
+`npm run catalog` reads BJJ Fanatics' public product list once (about 13 requests, spaced out, identified as an automated agent as its `agents.md` asks) and compiles it into a SQLite file with a ready-made search index. The app opens that file read-only: clients never contact the store. Run it before each release so the chat knows about the newest instructionals; `npm run dist` refuses to build without it. From source, the app uses the copy in `resources/catalog/` (or `ROLLA_STORE_CATALOG`); without one, the chat simply cannot suggest store instructionals.
 
 To publish a release, upload everything `npm run dist` lists: the DMG, the ffmpeg and x264 source archives, and `SHA256SUMS.txt`.
 

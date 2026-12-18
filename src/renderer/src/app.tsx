@@ -918,6 +918,8 @@ export function App(): ReactElement {
                     onOpenEvidence={setPlayingCitation}
                     onCompactifyDiagram={compactifyDiagram}
                     compactifyingDisabled={busy || chatLocked}
+                    instructionals={instructionals}
+                    onOpenInstructional={openWatch}
                   />
                 ))}
                 {draft && (
@@ -934,6 +936,8 @@ export function App(): ReactElement {
                     onOpenEvidence={setPlayingCitation}
                     onCompactifyDiagram={compactifyDiagram}
                     compactifyingDisabled
+                    instructionals={instructionals}
+                    onOpenInstructional={openWatch}
                   />
                 )}{" "}
                 {busy && (

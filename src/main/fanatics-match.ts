@@ -11,8 +11,20 @@
 // When the product's length is known, matching total length is strong evidence either way.
 import { displayTitle } from '../shared/instructional-title'
 import type { FanaticsMatch } from '../shared/bjjfanatics'
+import type { AppDatabase } from './database'
 
 export interface LocalInstructional { id: string; title: string; durationMs: number | null; videoCount: number; linkedProductId: string | null }
+
+/** Instructionals in the library, with their length and the BJJ Fanatics product each is linked to. */
+export function localInstructionals(db: Pick<AppDatabase, 'fanaticsLinks' | 'listVideos' | 'listInstructionals'>): LocalInstructional[] {
+  const links = new Map(db.fanaticsLinks().filter(row => row.instructionalId && (row.status === 'imported' || row.status === 'linked')).map(row => [row.instructionalId!, row.productId]))
+  const videos = db.listVideos()
+  return db.listInstructionals().map(item => {
+    const own = videos.filter(video => video.instructionalId === item.id)
+    const known = own.every(video => video.durationMs)
+    return { id: item.id, title: item.title, videoCount: own.length, durationMs: own.length && known ? own.reduce((sum, video) => sum + video.durationMs!, 0) : null, linkedProductId: links.get(item.id) ?? null }
+  })
+}
 export interface ProductFacts { id: string; title: string; durationMs?: number | null }
 
 const STOP = new Set(['by', 'the', 'and', 'of', 'a', 'an', 'to', 'in', 'on', 'for', 'from', 'with', 'vs', 'bjj', 'fanatics', 'vol', 'volume', 'volumes', 'part', 'instructional', 'series', 'complete', 'gi', 'nogi', 'no'])

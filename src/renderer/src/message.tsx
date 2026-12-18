@@ -2,8 +2,10 @@ import { useMemo, useState, type ReactElement, type ReactNode } from "react";
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { MoreHorizontal } from "lucide-react";
-import type { ChatMessage, Citation } from "../../shared/types";
+import type { ChatMessage, Citation, Instructional } from "../../shared/types";
 import { canonicalizeCitationLinks, consolidateCitations } from "../../shared/citations";
+import { LibraryInstructionalCard, StoreCard, useStoreProducts } from "./entity-cards";
+import { entityLink, storeKeysIn } from "../../shared/entity-links";
 import { MarkdownPre } from "./mermaid-diagram";
 import { CitationChip } from "./video-players";
 
@@ -98,18 +100,30 @@ function addLegacyCitationLinks(text: string, citations: Citation[]): string {
   return parts.join("");
 }
 
+/** The plain text of a rendered Markdown node, such as a link's text. */
+function nodeText(node: ReactNode): string {
+  if (typeof node === "string" || typeof node === "number") return String(node);
+  if (Array.isArray(node)) return node.map(nodeText).join("");
+  return "";
+}
+
 export function Message({
   message,
   streaming = false,
   onOpenEvidence,
   onCompactifyDiagram,
   compactifyingDisabled,
+  instructionals,
+  onOpenInstructional,
 }: {
   message: ChatMessage;
   streaming?: boolean;
   onOpenEvidence: (citation: Citation) => void;
   onCompactifyDiagram: (source: string) => void;
   compactifyingDisabled: boolean;
+  /** The library, for instructional cards. */
+  instructionals: Instructional[];
+  onOpenInstructional: (instructionalId: string) => void;
 }): ReactElement {
   const hasInlineCitations = /\]\(citation:[^)]+\)/.test(message.text);
   const consolidated = useMemo(
@@ -126,10 +140,17 @@ export function Message({
   // the paragraph with the strongest overlap with its saved transcript excerpt.
   const text = canonicalizeCitationLinks(
     addLegacyCitationLinks(
-      message.text.replace(/\[source:[^\]]+\]/g, ""),
+      // While streaming, card markers are still raw: they become links when the answer is saved.
+      (streaming ? message.text.replace(/\[(?:instructional|store):[^\]\n]*\]/g, "") : message.text)
+        .replace(/\[source:[^\]]+\]/g, ""),
       hasInlineCitations ? [] : consolidated.citations,
     ),
     citationsById,
+  );
+  const storeProducts = useStoreProducts(useMemo(() => storeKeysIn(text), [text]), !streaming);
+  const instructionalsById = useMemo(
+    () => new Map(instructionals.map((item) => [item.id, item])),
+    [instructionals],
   );
   const markdownComponents = useMemo(
     () => ({
@@ -142,7 +163,24 @@ export function Message({
           compactifyingDisabled={compactifyingDisabled}
         />
       ),
-      a: ({ href }: { href?: string }) => {
+      a: ({ href, children }: { href?: string; children?: ReactNode }) => {
+        const entity = entityLink(href);
+        if (entity?.kind === "instructional")
+          return (
+            <LibraryInstructionalCard
+              instructional={instructionalsById.get(entity.id)}
+              fallback={nodeText(children)}
+              onOpen={onOpenInstructional}
+            />
+          );
+        if (entity?.kind === "store")
+          return (
+            <StoreCard
+              product={storeProducts ? storeProducts.get(entity.id) : undefined}
+              fallback={nodeText(children)}
+              onOpenInstructional={onOpenInstructional}
+            />
+          );
         const citation = href?.startsWith("citation:")
           ? citationsById.get(href.slice("citation:".length))
           : undefined;
@@ -161,6 +199,9 @@ export function Message({
       streaming,
       onCompactifyDiagram,
       compactifyingDisabled,
+      instructionalsById,
+      storeProducts,
+      onOpenInstructional,
     ],
   );
   return (
@@ -179,7 +220,9 @@ export function Message({
               // one additional scheme and keep its normal URL sanitisation for
               // everything else.
               urlTransform={(url) =>
-                url.startsWith("citation:") ? url : defaultUrlTransform(url)
+                url.startsWith("citation:") || entityLink(url)
+                  ? url
+                  : defaultUrlTransform(url)
               }
             >
               {text}

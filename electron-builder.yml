@@ -22,6 +22,9 @@ extraResources:
     to: whisper/source/main
   - from: resources/whisper/models/ggml-small.bin
     to: whisper/models/ggml-small.bin
+  # The store catalogue, compiled by `npm run catalog` (scripts/dist.mjs checks it is there).
+  - from: resources/catalog/store-catalog.sqlite
+    to: catalog/store-catalog.sqlite
   - from: resources/whisper/source/LICENSE
     to: licenses/whisper.cpp-LICENSE
   - from: THIRD_PARTY_NOTICES.md

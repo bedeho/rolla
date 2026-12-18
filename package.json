@@ -30,7 +30,8 @@
     "smoke": "electron scripts/smoke.cjs",
     "smoke:app": "node scripts/smoke-app.mjs",
     "brand": "node scripts/brand.mjs",
-    "dist": "node scripts/dist.mjs"
+    "dist": "node scripts/dist.mjs",
+    "catalog": "node scripts/catalog.mjs"
   },
   "engines": {
     "node": ">=22.12 <23"

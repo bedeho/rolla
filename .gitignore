@@ -5,6 +5,7 @@ dist/
 *.sqlite-*
 .DS_Store
 resources/whisper/
+resources/catalog/
 resources/ffmpeg/
 resources/ffmpeg-sources/
 artifacts/

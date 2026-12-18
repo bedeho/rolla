@@ -41,6 +41,12 @@ if (!whisperRuns(whisper.binary) || stamp !== WHISPER_STAMP) die('Whisper is not
 if (!existsSync(whisper.model) || statSync(whisper.model).size !== WHISPER.modelBytes) die('The Whisper model is missing or incomplete.', 'Run `npm run setup`, then try again.')
 ok('Whisper is built and the model is in place')
 
+// The store catalogue the chat suggests instructionals from: compiled by us, shipped in the app.
+const catalog = join(ROOT, 'resources', 'catalog', 'store-catalog.sqlite')
+if (!existsSync(catalog)) die('The store catalogue is missing.', 'Run `npm run catalog` (about a minute), then try again.')
+const catalogDays = Math.floor((Date.now() - statSync(catalog).mtimeMs) / 86_400_000)
+ok(`Store catalogue (${formatBytes(statSync(catalog).size)}, compiled ${catalogDays ? `${catalogDays} day${catalogDays === 1 ? '' : 's'} ago` : 'today'}${catalogDays > 7 ? '; run `npm run catalog` for newer instructionals' : ''})`)
+
 const ffmpeg = await buildFfmpeg()
 
 if (!existsSync(join(ROOT, 'resources', 'icon.icns'))) { info('Rendering the app icons…'); run('npm', ['run', 'brand']) }

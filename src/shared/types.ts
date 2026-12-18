@@ -1,6 +1,7 @@
 import type { DiagramGraph, DiagramKind } from './diagram'
 import type { StillAnnotation } from './still-annotations'
 import type { FanaticsApi } from './bjjfanatics'
+import type { StoreCatalogStatus, StoreProductView } from './store-catalog'
 import type { LabelDefinition, LabelInput, LabelLibrary } from './labels'
 export type { LabelAssignment, LabelDefinition, LabelInput, LabelKind, LabelLibrary, LabelStatus } from './labels'
 export type { StillAnnotation } from './still-annotations'
@@ -107,5 +108,7 @@ export interface RollaApi {
   chapters: { forInstructional(instructionalId: string): Promise<VideoChapter[]> }
   labels: { library(): Promise<LabelLibrary>; set(instructionalId: string, labelId: string, applied: boolean): Promise<LabelLibrary>; create(input: LabelInput): Promise<LabelDefinition>; update(id: string, patch: { name?: string; description?: string }): Promise<LabelDefinition>; delete(id: string): Promise<boolean>; relabel(): Promise<LabelLibrary>; onChanged(listener: () => void): () => void }
   fanatics: FanaticsApi
+  /** The store catalogue, for store cards in chat (src/main/store-catalog.ts). */
+  catalog: { products(keys: string[]): Promise<StoreProductView[]>; open(key: string): Promise<void>; status(): Promise<StoreCatalogStatus> }
   media: { fileStates(videoIds: string[], download?: string[]): Promise<Record<string, VideoFileState>>; sourceUrl(videoId: string): Promise<string | null>; reveal(videoId: string): Promise<void>; play(videoId: string): Promise<void>; snippet(videoId: string, startMs: number, endMs: number): Promise<string | null>; statePreview(videoId: string, startMs: number, endMs: number): Promise<string | null>; frame(videoId: string, timestampMs: number): Promise<string | null>; citationCues(videoId: string, startMs: number, endMs: number): Promise<CitationCue[]> }
 }

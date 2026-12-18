@@ -12,7 +12,7 @@ import type { AppDatabase } from './database'
 import type { FanaticsDownload, FanaticsFailure, FanaticsImportStart, FanaticsLibrary, FanaticsMatch, FanaticsProduct, FanaticsResult } from '../shared/bjjfanatics'
 import { ACCOUNT_URL, apiRequest, bugReportUrl, FanaticsError, handleize, LibraryResponse, LOGIN_URL, parseProductLink, planVolumes, ProductJs, ProductResponse, requestError, STORE_ORIGIN, SyncResponse, toFailure, tokenFromAccountPage, type Fetch, type LibraryProduct } from './bjjfanatics-api'
 import { downloadInstructional, instructionalFolderName, type DownloadedVolume } from './fanatics-download'
-import { findMatches, type LocalInstructional } from './fanatics-match'
+import { findMatches, localInstructionals, type LocalInstructional } from './fanatics-match'
 
 const PARTITION = 'persist:bjjfanatics'
 
@@ -141,13 +141,7 @@ export class FanaticsService {
 
   /** Instructionals in the library, with their length and the product each is linked to. */
   private localLibrary(): LocalInstructional[] {
-    const links = new Map(this.deps.db.fanaticsLinks().filter(row => row.instructionalId && (row.status === 'imported' || row.status === 'linked')).map(row => [row.instructionalId!, row.productId]))
-    const videos = this.deps.db.listVideos()
-    return this.deps.db.listInstructionals().map(item => {
-      const own = videos.filter(video => video.instructionalId === item.id)
-      const known = own.every(video => video.durationMs)
-      return { id: item.id, title: item.title, videoCount: own.length, durationMs: own.length && known ? own.reduce((sum, video) => sum + video.durationMs!, 0) : null, linkedProductId: links.get(item.id) ?? null }
-    })
+    return localInstructionals(this.deps.db)
   }
 
   private downloadState(productId: string): FanaticsDownload | null {
