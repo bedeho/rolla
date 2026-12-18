@@ -124,8 +124,9 @@ jobs:
       - name: Unit tests
         run: npm test
 
+      # A dry run never signs with the real certificates: its builds are ad-hoc signed or unsigned.
       - name: Prepare macOS signing
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && env.DRY_RUN != 'true'
         env:
           MAC_CERTIFICATE_P12: ${{ secrets.MAC_CERTIFICATE_P12 }}
           MAC_CERTIFICATE_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
@@ -153,7 +154,9 @@ jobs:
           ROLLA_AZURE_ACCOUNT: ${{ secrets.ROLLA_AZURE_ACCOUNT }}
           ROLLA_AZURE_PROFILE: ${{ secrets.ROLLA_AZURE_PROFILE }}
           ROLLA_AZURE_PUBLISHER: ${{ secrets.ROLLA_AZURE_PUBLISHER }}
-        run: npm run dist
+        run: |
+          if [ "$DRY_RUN" = true ]; then unset AZURE_TENANT_ID AZURE_CLIENT_ID AZURE_CLIENT_SECRET ROLLA_AZURE_ENDPOINT ROLLA_AZURE_ACCOUNT ROLLA_AZURE_PROFILE ROLLA_AZURE_PUBLISHER; fi
+          npm run dist
 
       - name: Test the packaged app
         run: |

@@ -69,7 +69,9 @@ if (MAC) {
   signed = Boolean(process.env.CSC_NAME || process.env.CSC_LINK)
   // Signed builds need the hardened runtime for notarization. Unsigned builds get an ad-hoc
   // signature, and electron-builder must not pick some other certificate from the keychain.
-  if (signed) { builderArgs.push('-c.mac.hardenedRuntime=true'); delete env.CSC_IDENTITY_AUTO_DISCOVERY } else builderArgs.push('-c.mac.identity=-')
+  // An ad-hoc signature uses no secrets, so it is safe in a pull request's CI run, where
+  // electron-builder would otherwise skip signing and leave an app macOS refuses to open.
+  if (signed) { builderArgs.push('-c.mac.hardenedRuntime=true'); delete env.CSC_IDENTITY_AUTO_DISCOVERY } else { builderArgs.push('-c.mac.identity=-'); env.CSC_FOR_PULL_REQUEST = 'true' }
 } else if (WINDOWS) {
   const azure = ['ROLLA_AZURE_ENDPOINT', 'ROLLA_AZURE_ACCOUNT', 'ROLLA_AZURE_PROFILE', 'ROLLA_AZURE_PUBLISHER'].map(name => process.env[name])
   if (azure.every(Boolean)) {
