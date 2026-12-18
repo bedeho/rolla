@@ -56,6 +56,8 @@
   color: #ffb6a8;
 }
 :root {
+  /* Height of the top bar; overlays that start below it read this too. */
+  --topbar-height: 78px;
   font-family: Manrope, system-ui, sans-serif;
   color: #eff1ed;
   background: #111512;
@@ -110,33 +112,33 @@ body,
   overflow: hidden;
 }
 .topbar {
-  height: 64px;
+  height: var(--topbar-height);
   flex: none;
-  padding: 0 22px;
+  padding: 0 24px;
   border-bottom: 1px solid #293129;
   background: #101410;
   display: flex;
   align-items: center;
-  gap: 28px;
+  gap: 32px;
 }
 .brand {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 11px;
   font-weight: 800;
 }
 .mark {
   display: block;
-  width: 28px;
-  height: 28px;
+  width: 32px;
+  height: 32px;
 }
 .wordmark {
   display: block;
-  height: 19px;
+  height: 22px;
 }
 .view-switcher {
   display: flex;
-  gap: 3px;
+  gap: 6px;
 }
 .nav,
 .session,
@@ -149,15 +151,19 @@ body,
   cursor: pointer;
 }
 .nav {
-  padding: 9px 12px;
-  border-radius: 8px;
+  padding: 11px 16px;
+  border-radius: 10px;
   display: flex;
   align-items: center;
-  gap: 9px;
-  font-size: 13px;
+  gap: 10px;
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
 }
 .nav svg {
-  width: 16px;
+  width: 19px;
+  height: 19px;
+  flex: none;
 }
 .nav.selected,
 .nav:hover {
@@ -488,7 +494,7 @@ body,
 .diagram-drawer {
   position: absolute;
   z-index: 20;
-  top: 64px;
+  top: var(--topbar-height);
   right: 0;
   bottom: 0;
   width: min(760px, calc(100vw - var(--session-list-width)));
@@ -510,7 +516,7 @@ body,
   min-height: 100%;
   padding: 26px;
 }
-.diagram-drawer .diagram-editor { min-height: calc(100vh - 116px); }
+.diagram-drawer .diagram-editor { min-height: calc(100vh - var(--topbar-height) - 52px); }
 @keyframes diagram-drawer-in { from { transform: translateX(32px); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
 @keyframes diagram-drawer-out { from { transform: translateX(0); opacity: 1; } to { transform: translateX(32px); opacity: 0; } }
 .chat header,
@@ -940,7 +946,7 @@ body,
 .diagram-card { display: flex; align-items: center; gap: 11px; text-align: left; padding: 14px; border: 1px solid #354035; border-radius: 9px; background: #161d16; color: #eef4e9; cursor: pointer; }
 .diagram-card:hover { border-color: #93a37f; }
 .diagram-card > svg { color: #d6ff62; flex: none; }.diagram-card span { display: grid; gap: 4px; min-width: 0; }.diagram-card small { color: #aab5a2; }.diagram-card em { margin-left: auto; font-size: 11px; font-style: normal; text-transform: capitalize; }.diagram-status.failed { color: #ff9d94; }.diagram-status.generating { color: #ffd678; }
-.diagram-editor { display: flex; flex-direction: column; min-height: calc(100vh - 116px); }.back-link { display: inline-flex; align-items: center; padding: 0; border: 0; background: transparent; color: #d6ff62; cursor: pointer; font: inherit; }.back-link svg { width: 16px; }
+.diagram-editor { display: flex; flex-direction: column; min-height: calc(100vh - var(--topbar-height) - 52px); }.back-link { display: inline-flex; align-items: center; padding: 0; border: 0; background: transparent; color: #d6ff62; cursor: pointer; font: inherit; }.back-link svg { width: 16px; }
 .diagram-breadcrumb { display: flex; gap: 5px; align-items: center; margin-bottom: 10px; }.diagram-breadcrumb button { border: 0; background: transparent; padding: 3px; color: #d6ff62; cursor: pointer; }
 .diagram-toolbar { display: flex; gap: 9px; margin-bottom: 10px; }.diagram-toolbar label { position: relative; flex: 1; }.diagram-toolbar label svg { position: absolute; left: 8px; top: 9px; color: #93a37f; }.diagram-toolbar input { padding-left: 28px; }.diagram-toolbar select { width: 150px; }
 .diagram-canvas-layout { display: grid; grid-template-columns: minmax(0, 1fr) 270px; min-height: 590px; border: 1px solid #354035; border-radius: 10px; overflow: hidden; background: #101610; }.diagram-flow { min-width: 0; height: 590px; }.diagram-detail { padding: 15px; overflow: auto; border-left: 1px solid #354035; background: #171e17; }.diagram-detail h2 { margin: 0 0 10px; font-size: 17px; }.diagram-detail h3 { margin: 20px 0 7px; font-size: 13px; text-transform: uppercase; color: #aab5a2; }.diagram-detail p { color: #ccd5c6; }.diagram-detail dl { display: grid; grid-template-columns: 70px 1fr; gap: 7px; font-size: 13px; }.diagram-detail dt { color: #aab5a2; }.diagram-detail dd { margin: 0; }.diagram-detail label { display: grid; gap: 5px; margin: 12px 0; font-size: 12px; color: #bfc9b9; }.diagram-detail button { border: 1px solid #475445; border-radius: 5px; padding: 6px 8px; background: #202720; color: #e8eee4; cursor: pointer; }.review-item { border-left: 2px solid #ffd678; padding-left: 7px; font-size: 12px; }
@@ -1484,7 +1490,7 @@ body,
 .videos-page.dragging::after {
   position: fixed;
   z-index: 40;
-  inset: 64px 0 0;
+  inset: var(--topbar-height) 0 0;
   display: grid;
   place-items: center;
   border: 2px dashed #d6ff62;
