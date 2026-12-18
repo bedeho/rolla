@@ -199,7 +199,9 @@ export async function buildFfmpeg() {
     ok(`Built ffmpeg ${FFMPEG.version} with x264 → ${paths.binary}`)
     return paths
   } finally {
-    rmSync(work, { recursive: true, force: true })
+    // Windows can keep the new ffmpeg.exe locked for a moment (an antivirus scan), so retry, and
+    // leave the temporary folder behind rather than fail a finished build.
+    try { rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 }) } catch (error) { console.warn(`Could not remove the temporary folder ${work}: ${error.message}`) }
   }
 }
 
