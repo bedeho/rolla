@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { RunContext, setTracingDisabled } from '@openai/agents'
@@ -9,11 +9,12 @@ import { AnalysisService } from '../src/main/analysis'
 import { OpenAIAccess } from '../src/main/openai-access'
 import { AppDatabase } from '../src/main/database'
 import { browseStoryboardTool, inspectVisualRangeTool, storyboardTimes } from '../src/main/visual-tool'
+import { removeTemp } from './helpers/temp'
 
 const roots: string[] = []
 afterEach(() => {
   vi.unstubAllGlobals()
-  roots.splice(0).forEach(root => rmSync(root, { recursive: true, force: true }))
+  roots.splice(0).forEach(root => removeTemp(root))
 })
 
 function library() {

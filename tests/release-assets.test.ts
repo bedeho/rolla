@@ -1,12 +1,13 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import yaml from 'js-yaml'
 import { afterEach, describe, expect, it } from 'vitest'
 import { gather, mergeUpdateInfo } from '../scripts/release-assets.mjs'
+import { removeTemp } from './helpers/temp'
 
 const temporary: string[] = []
-afterEach(() => { for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true }) })
+afterEach(() => { for (const dir of temporary.splice(0)) removeTemp(dir) })
 const folder = () => { const dir = mkdtempSync(join(tmpdir(), 'release-assets-')); temporary.push(dir); return dir }
 const mac = (arch: string) => ({ version: '0.2.0', files: [{ url: `Rolla-0.2.0-mac-${arch}.zip`, sha512: arch, size: 1 }], path: `Rolla-0.2.0-mac-${arch}.zip`, sha512: arch, releaseDate: '2026-12-18T00:00:00.000Z' })
 

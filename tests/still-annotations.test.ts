@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTracingDisabled } from '@openai/agents'
@@ -10,11 +10,12 @@ import { OpenAIAccess } from '../src/main/openai-access'
 import { AppDatabase } from '../src/main/database'
 import { checkPrompt } from '../src/main/annotation-tool'
 import { jpegSize, stillAnnotationSvg, stillAnnotationsSchema, type StillAnnotation } from '../src/shared/still-annotations'
+import { removeTemp } from './helpers/temp'
 
 const roots: string[] = []
 afterEach(() => {
   vi.unstubAllGlobals()
-  roots.splice(0).forEach(root => rmSync(root, { recursive: true, force: true }))
+  roots.splice(0).forEach(root => removeTemp(root))
 })
 
 const grip: StillAnnotation[] = [

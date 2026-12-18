@@ -1,12 +1,13 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { captureConsole, fileLog } from '../src/main/main-log'
+import { removeTemp } from './helpers/temp'
 
 const dirs: string[] = []
 const tempDir = () => { const dir = mkdtempSync(join(tmpdir(), 'rolla-main-log-')); dirs.push(dir); return dir }
-afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }) })
+afterEach(() => { for (const dir of dirs.splice(0)) removeTemp(dir) })
 
 describe('fileLog', () => {
   it('creates the folder and appends timestamped lines', () => {

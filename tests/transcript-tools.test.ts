@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -7,9 +7,10 @@ import { resolveRef, shortIds } from '../src/main/source-ids'
 import { groupPassages } from '../src/main/transcript-blocks'
 import { transcriptTools } from '../src/main/transcript-tools'
 import type { TranscriptSegment } from '../src/shared/types'
+import { removeTemp } from './helpers/temp'
 
 const roots: string[] = []
-afterEach(() => roots.splice(0).forEach(root => rmSync(root, { recursive: true, force: true })))
+afterEach(() => roots.splice(0).forEach(root => removeTemp(root)))
 const library = () => {
   const root = mkdtempSync(join(tmpdir(), 'rolla-tools-')); roots.push(root)
   return new AppDatabase(join(root, 'library.sqlite'))

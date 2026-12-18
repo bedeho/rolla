@@ -1,11 +1,12 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { resolveFfmpegPath } from '../src/main/ffmpeg'
+import { removeTemp } from './helpers/temp'
 
 const temporary: string[] = []
-afterEach(() => { for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true }) })
+afterEach(() => { for (const dir of temporary.splice(0)) removeTemp(dir) })
 
 describe('resolveFfmpegPath', () => {
   it('prefers the ffmpeg bundled in the packaged app', () => {

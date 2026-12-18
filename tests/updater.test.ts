@@ -1,10 +1,11 @@
 import { EventEmitter } from 'node:events'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { AppUpdater, RELEASES_URL, updateMode, type Updater } from '../src/main/updater'
 import type { UpdateStatus } from '../src/shared/types'
+import { removeTemp } from './helpers/temp'
 
 class FakeUpdater extends EventEmitter {
   autoDownload = true; autoInstallOnAppQuit = true; logger: unknown = null; checks = 0; installs: unknown[][] = []
@@ -54,7 +55,7 @@ describe('AppUpdater', () => {
 
 describe('updateMode', () => {
   const dirs: string[] = []
-  afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }) })
+  afterEach(() => { for (const dir of dirs.splice(0)) removeTemp(dir) })
   const app = (pkg: object) => { const dir = mkdtempSync(join(tmpdir(), 'update-mode-')); dirs.push(dir); writeFileSync(join(dir, 'package.json'), JSON.stringify(pkg)); return dir }
   it('reads the mode dist recorded in package.json', () => {
     expect(updateMode(app({ rollaUpdates: 'notify' }))).toBe('notify')

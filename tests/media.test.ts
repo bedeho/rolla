@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import ffmpegPath from 'ffmpeg-static'
 import { extractAnalysisFrame, normalizeSrt } from '../src/main/media'
+import { removeTemp } from './helpers/temp'
 
 describe('normalizeSrt', () => {
   it('clips the final caption to the video and omits cues outside its runtime', () => {
@@ -29,7 +30,7 @@ describe('extractAnalysisFrame', () => {
       const frame = await extractAnalysisFrame(source, 11_500)
       expect(frame?.subarray(0, 2)).toEqual(Buffer.from([0xff, 0xd8]))
     } finally {
-      rmSync(directory, { recursive: true, force: true })
+      removeTemp(directory)
     }
   })
 })

@@ -1,12 +1,13 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { MODEL_DOWNLOADING_MESSAGE, whisperMissing, whisperMissingMessage, whisperPaths } from '../src/main/whisper'
+import { removeTemp } from './helpers/temp'
 
 const temporary: string[] = []
 const project = () => { const dir = mkdtempSync(join(tmpdir(), 'whisper-paths-')); temporary.push(dir); mkdirSync(join(dir, 'out', 'main', 'chunks'), { recursive: true }); writeFileSync(join(dir, 'package.json'), '{}'); return dir }
-afterEach(() => { for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true }) })
+afterEach(() => { for (const dir of temporary.splice(0)) removeTemp(dir) })
 
 describe('whisperPaths', () => {
   it('resolves from the bundle location, not the working directory', () => {

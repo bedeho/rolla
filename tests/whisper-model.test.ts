@@ -1,15 +1,16 @@
 import { createHash } from 'node:crypto'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { WHISPER as SETUP_MODEL } from '../scripts/lib/common.mjs'
 import { WHISPER_MODEL, WhisperModelDownload } from '../src/main/whisper-model'
 import type { SpeechModelStatus } from '../src/shared/types'
+import { removeTemp } from './helpers/temp'
 
 const temporary: string[] = []
 const folder = () => { const dir = mkdtempSync(join(tmpdir(), 'speech-model-')); temporary.push(dir); return dir }
-afterEach(() => { for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true }) })
+afterEach(() => { for (const dir of temporary.splice(0)) removeTemp(dir) })
 
 const content = Buffer.from('a small stand-in for the 466 MB model '.repeat(200))
 const model = { url: 'https://example.test/model.bin', sha256: createHash('sha256').update(content).digest('hex'), bytes: content.length }

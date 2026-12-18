@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -7,9 +7,10 @@ import { apiRequest, bugReportUrl, FanaticsError, handleize, LibraryResponse, pa
 import { durationFromFfmpeg, downloadInstructional, instructionalFolderName } from '../src/main/fanatics-download'
 import { compareTitles, findMatches, words, type LocalInstructional } from '../src/main/fanatics-match'
 import { ffmpegPath } from '../src/main/ffmpeg'
+import { removeTemp } from './helpers/temp'
 
 const temporary: string[] = []
-afterEach(() => { for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true }) })
+afterEach(() => { for (const dir of temporary.splice(0)) removeTemp(dir) })
 const tempDir = () => { const dir = mkdtempSync(join(tmpdir(), 'rolla-fanatics-')); temporary.push(dir); return dir }
 
 const TOKEN = '1797000000*someone@example.com*abcdef0123456789'

@@ -1,15 +1,19 @@
 import Database from 'better-sqlite3'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { PARTIAL_SUFFIX, copyVerified, isDataless, needsCopy, rebasePath, removePartials, repointPaths, scanTree } from '../src/main/library-copy'
+import { removeTemp } from './helpers/temp'
 
+// copy-library is a macOS tool for moving a library out of iCloud, which Windows does not have,
+// and the tests of how it finds and repoints paths write them the macOS way.
+const macOrLinux = process.platform === 'win32' ? describe.skip : describe
 const folders: string[] = []
 const scratch = () => { const folder = mkdtempSync(join(tmpdir(), 'rolla-copy-')); folders.push(folder); return folder }
-afterEach(() => { for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true }) })
+afterEach(() => { for (const folder of folders.splice(0)) removeTemp(folder) })
 
-describe('deciding what to copy', () => {
+macOrLinux('deciding what to copy', () => {
   it('copies a file that is missing, a different size, or older', () => {
     const source = { size: 100, mtimeMs: 1_700_000_000_000 }
     expect(needsCopy(source, null)).toBe(true)
@@ -76,7 +80,7 @@ describe('copying a file', () => {
   })
 })
 
-describe('pointing Rolla at the copies', () => {
+macOrLinux('pointing Rolla at the copies', () => {
   const ICLOUD = '/Users/me/Library/Mobile Documents/com~apple~CloudDocs/BJJ/Instructionals'
   const LOCAL = '/Volumes/DevSSD/Media/BJJ Instructionals'
 
