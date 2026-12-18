@@ -1,5 +1,6 @@
 // The Cloudflare Worker entry point: reads the settings, secrets and bindings, then hands over to app.ts.
 import { handle } from './app'
+import type { CatalogBucket } from './catalog'
 import { loadConfig, type Config, type ConfigEnv } from './config'
 import type { Database } from './db'
 
@@ -16,6 +17,9 @@ interface Env extends ConfigEnv {
   ALERT_EMAIL?: string
   EMAIL_FROM?: string
   RESEND_API_KEY?: string
+  /** The R2 bucket that holds the store catalogue, and the token that may upload to it. */
+  CATALOG?: CatalogBucket
+  CATALOG_PUBLISH_TOKEN?: string
 }
 
 // The settings are read once, when the first request arrives, and kept for the life of the server.
@@ -67,6 +71,7 @@ export default {
       ipHashSecret: env.IP_HASH_SECRET,
       sendAlert: (subject, text, options) => sendAlert(env, subject, text, options),
       sendEmail: (to, subject, text) => sendEmail(env, to, subject, text),
+      catalog: env.CATALOG ? { bucket: env.CATALOG, publishToken: env.CATALOG_PUBLISH_TOKEN } : undefined,
       fetch: (url, init) => fetch(url, init),
       waitUntil: work => context.waitUntil(work),
       now: () => Date.now()

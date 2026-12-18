@@ -62,7 +62,13 @@ database_name = "rolla-credits"
 database_id = "00000000-0000-0000-0000-000000000000"
 migrations_dir = "migrations"
 
+# The store catalogue the app downloads between releases (GET /catalog/v1). Create the bucket with
+# `npx wrangler r2 bucket create rolla-catalog`. Without this binding, the server offers no catalogue.
+[[r2_buckets]]
+binding = "CATALOG"
+bucket_name = "rolla-catalog"
+
 # Secrets are not kept in this file. Set each with `npx wrangler secret put NAME`:
-#   OPENAI_API_KEY, IP_HASH_SECRET, RESEND_API_KEY, EMAIL_FROM, ALERT_EMAIL
+#   OPENAI_API_KEY, IP_HASH_SECRET, RESEND_API_KEY, EMAIL_FROM, ALERT_EMAIL, CATALOG_PUBLISH_TOKEN
 # RESEND_API_KEY and EMAIL_FROM also send sign-in codes. Without them, codes are only logged.
 # For local development, put them in server/.dev.vars (git-ignored).
