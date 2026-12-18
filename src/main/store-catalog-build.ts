@@ -3,6 +3,9 @@
 //   npm run catalog                       → resources/catalog/store-catalog.sqlite
 //   npm run catalog -- --out <file>       somewhere else
 //   npm run catalog -- --force            replace a catalogue even if the new one is much smaller
+//   npm run catalog -- --publish          then upload it to the Rolla server (store-catalog-publish.ts)
+//   npm run catalog -- --publish-only     upload the catalogue already compiled, without reading the store
+//   npm run catalog -- --publish --replace   upload even if the server's copy is as new
 //
 // Run it before packaging a release (`npm run dist` refuses to build without it). It runs on our
 // machine, never in the app: clients only read the compiled file.
@@ -21,6 +24,7 @@ import { z } from 'zod'
 import { displayTitle } from '../shared/instructional-title'
 import { decodeHtml } from './chapters'
 import { CATALOG_FORMAT, CATALOG_SCHEMA, catalogPath, STORES, type CatalogRecord, type StoreSource } from './store-catalog'
+import { publishCatalog, publishTarget } from './store-catalog-publish'
 
 export type Fetch = (url: string, init?: RequestInit) => Promise<Response>
 
@@ -261,7 +265,16 @@ export async function compileCatalog(options: CompileOptions): Promise<Record<st
 export async function runCatalogCli(argv: string[]): Promise<void> {
   const outIndex = argv.indexOf('--out')
   const out = resolve(outIndex >= 0 && argv[outIndex + 1] ? argv[outIndex + 1] : catalogPath({}, process.cwd()))
-  const started = Date.now()
-  await compileCatalog({ out, fetch: (url, init) => fetch(url, init), force: argv.includes('--force'), log: message => console.log(message) })
-  console.log(`Wrote ${out} in ${Math.round((Date.now() - started) / 1000)} s.`)
+  const publishOnly = argv.includes('--publish-only')
+  // Checked first, so a missing token does not waste a run of the store.
+  const target = publishOnly || argv.includes('--publish') ? publishTarget() : null
+  if (!publishOnly) {
+    const started = Date.now()
+    await compileCatalog({ out, fetch: (url, init) => fetch(url, init), force: argv.includes('--force'), log: message => console.log(message) })
+    console.log(`Wrote ${out} in ${Math.round((Date.now() - started) / 1000)} s.`)
+  }
+  if (target) {
+    const manifest = await publishCatalog(out, { ...target, replace: argv.includes('--replace') })
+    console.log(`Published the catalogue compiled at ${manifest.compiledAt} (${Math.round(manifest.bytes / 1024)} KB) to ${target.url}/catalog/v${manifest.format}.`)
+  }
 }

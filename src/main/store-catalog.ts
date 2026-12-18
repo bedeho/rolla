@@ -7,6 +7,9 @@
 // searchable from the first launch with nothing to download or import. A build without the
 // file has an empty catalogue, and the analyst is told the catalogue is missing.
 //
+// Between releases the app may download a newer catalogue from the Rolla server into the user data
+// folder (store-catalog-update.ts), and uses whichever copy was compiled last.
+//
 // Store text is the store's own: the app shows only the title, instructor, price, cover and
 // tags, and gives the description to the analyst for searching and summarising.
 import Database from 'better-sqlite3'
@@ -80,11 +83,22 @@ export function ftsQuery(query: string, all: boolean): string | null {
 export interface CatalogSearch { query?: string; instructor?: string; limit?: number }
 
 export class StoreCatalog {
-  private db: Database.Database
+  private db!: Database.Database
   private info: { compiledAt: string | null; stores: Record<string, number> } = { compiledAt: null, stores: {} }
 
   /** Open a compiled catalogue read-only. A missing file, or one of another format, gives an empty catalogue. */
-  constructor(file: string, log: (message: string) => void = () => undefined) {
+  constructor(file: string, private log: (message: string) => void = () => undefined) { this.open(file) }
+
+  /** Switch to another compiled catalogue, such as a newer download. Queries are synchronous, so none is cut off. */
+  reopen(file: string): void {
+    const previous = this.db
+    this.info = { compiledAt: null, stores: {} }
+    this.open(file)
+    previous.close()
+  }
+
+  private open(file: string): void {
+    const log = this.log
     let db: Database.Database | null = null
     if (existsSync(file)) {
       try {

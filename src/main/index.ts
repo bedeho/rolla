@@ -30,7 +30,8 @@ import { ffmpegPath } from './ffmpeg'
 import { whisperMissing } from './whisper'
 import { createSampleInstructional, SAMPLE_INSTRUCTIONAL_TITLE, sampleInstructionalFolder, sampleIsComplete } from './sample-library'
 import { FanaticsService } from './bjjfanatics'
-import { catalogPath, StoreCatalog, STORES } from './store-catalog'
+import { CATALOG_FORMAT, catalogPath, StoreCatalog, STORES } from './store-catalog'
+import { CatalogUpdater, newestCatalog, removeOtherDownloads } from './store-catalog-update'
 import { localInstructionals } from './fanatics-match'
 import { LabelService } from './labels'
 import type { LabelInput } from '../shared/labels'
@@ -38,6 +39,7 @@ import type { DownloadedVolume } from './fanatics-download'
 
 let fanatics: FanaticsService
 let storeCatalog: StoreCatalog
+let catalogUpdates: CatalogUpdater | null = null
 let labels: LabelService
 let keyMonitor: ApiKeyMonitor
 let openai: OpenAIAccess
@@ -207,10 +209,24 @@ function importFanaticsDownload(input: { title: string; coverPath: string | null
   return instructional.id
 }
 async function importInstructionalRoot(root: string) { const results: Array<{ instructional: Instructional; videos: Video[]; ignored: string[] }> = []; for (const folder of instructionalFolders(root)) results.push(await importInstructionalFolder(folder)); return results }
+// The store catalogue: the one shipped in the app, or a newer one downloaded from the Rolla server.
+// ROLLA_STORE_CATALOG names a file to use as it is, with no downloads.
+function openStoreCatalog(): void {
+  const logCatalog = (message: string) => console.info(`[catalog] ${message}`)
+  const downloads = join(dataRoot(), 'catalog')
+  const pinned = Boolean(process.env.ROLLA_STORE_CATALOG)
+  const file = pinned ? catalogPath() : newestCatalog(catalogPath(), downloads, CATALOG_FORMAT)
+  storeCatalog = new StoreCatalog(file, logCatalog)
+  if (pinned) return
+  // Downloads older than the catalogue now in use, such as after an app update, are not needed.
+  removeOtherDownloads(downloads, file)
+  catalogUpdates = new CatalogUpdater({ url: CREDITS_URL, dir: downloads, format: CATALOG_FORMAT, current: () => storeCatalog.status().compiledAt, onUpdate: next => storeCatalog.reopen(next), log: logCatalog })
+  catalogUpdates.start()
+}
 async function bootstrap(): Promise<void> {
   await loadApiKey()
   db = new AppDatabase(join(dataRoot(), 'library.sqlite'))
-  storeCatalog = new StoreCatalog(catalogPath(), message => console.info(`[catalog] ${message}`))
+  openStoreCatalog()
   const rebased = rebaseLegacyDataPaths(db, app.getPath('appData'), dataRoot()); if (rebased) console.info(`[library] Pointed ${rebased} stored paths at the moved data folder.`)
   media = new MediaProcessor(db, join(dataRoot(), 'assets'), () => undefined); processor = new ProcessingJobManager(db, join(dataRoot(), 'assets'), join(dataRoot(), 'logs', 'jobs'), video => { log(`${video.title}: ${video.stage}${video.error ? ` — ${video.error}` : ''}`, video.id); sendToRenderer('library:progress', video); if (video.stage === 'ready' || video.stage === 'warning') labels.schedule() }, event => sendToRenderer('processing:event', event)); labels = new LabelService(db, () => sendToRenderer('labels:changed')); folderImporter = new FolderImportManager(db, job => { labels.schedule(); const instructional = db.listInstructionals().find(item => item.id === job.instructionalId); if (instructional) queueCoverThumbnail(instructional); sendToRenderer('library:import', job) }, videoId => processor.enqueue(videoId)); processor.recover(); folderImporter.recover(); keyMonitor = new ApiKeyMonitor(apiKey, status => sendToRenderer('settings:key-status', status)); void keyMonitor.refresh(); credit = new RollaCredit({ url: CREDITS_URL, device: () => deviceHash(installId), loadToken: loadCreditToken, saveToken: saveCreditToken, onChange: status => sendToRenderer('credit:status', status) }); if (!apiKey()) void credit.refresh(); openai = new OpenAIAccess(apiKey, error => { if (apiKey()) keyMonitor.noteFailure(error); else credit.noteFailure(error) }, credit); analysis = new AnalysisService(db, openai, renderAnnotatedFrame, storeCatalog); diagrams = new DiagramService(db, openai); quizzes = new QuizGenerationService(db, openai)
   protocol.handle('rolla-media', request => {
@@ -401,6 +417,7 @@ app.on('before-quit', event => {
   event.preventDefault()
   stopPlaybackStreams()
   fanatics?.shutdown()
+  catalogUpdates?.stop()
   void Promise.all([processor.shutdown(), folderImporter.shutdown()])
     .catch(error => console.error('[shutdown] Failed to stop background work:', error instanceof Error ? error.message : error))
     // Quit again on a later task. After SIGTERM or SIGINT, Electron emits before-quit from native code and runs promise

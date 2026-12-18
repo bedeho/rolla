@@ -117,6 +117,19 @@ describe('the compiled catalogue', () => {
     const db = new Database(old); db.prepare("UPDATE meta SET value='0' WHERE key='format'").run(); db.close()
     expect(open(old, log).count()).toBe(0)
   })
+  it('switches to a newer file while open, as when one is downloaded', () => {
+    const first = tempFile(); writeCatalog(first, [record(1, 'Old Guard')], new Date('2026-12-01T00:00:00Z'))
+    const second = tempFile(); writeCatalog(second, [record(1, 'Old Guard'), record(2, 'Berimbolo Basics')], new Date('2026-12-18T00:00:00Z'))
+    const catalog = open(first)
+    expect(catalog.status()).toMatchObject({ products: 1, compiledAt: '2026-12-01T00:00:00.000Z' })
+    catalog.reopen(second)
+    expect(catalog.status()).toMatchObject({ products: 2, compiledAt: '2026-12-18T00:00:00.000Z' })
+    expect(catalog.search({ query: 'berimbolo' }).map(item => item.key)).toEqual(['bjjfanatics:2'])
+    // The first file is closed, so a download it replaced can be deleted (Windows refuses open files).
+    rmSync(first); expect(existsSync(first)).toBe(false)
+    catalog.reopen(join(first, '..', 'missing.sqlite'))
+    expect(catalog.count()).toBe(0)
+  })
   it('is found in the packaged app, else in the checkout, unless ROLLA_STORE_CATALOG says otherwise', () => {
     expect(catalogPath({ ROLLA_STORE_CATALOG: '/tmp/x.sqlite' })).toBe('/tmp/x.sqlite')
     expect(catalogPath({}, join(process.cwd(), 'out', 'main'))).toBe(join(process.cwd(), 'resources', 'catalog', 'store-catalog.sqlite'))
