@@ -75,3 +75,25 @@ jobs:
         run: |
           npm run demo
           SMOKE_LIBRARY=local-data/demo-library ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}npm run smoke
+
+      # A picture of the window as the system draws it, title bar and window buttons included,
+      # kept with the run. Linux uses GNOME's window manager, as Ubuntu does (on X11).
+      - name: Picture of the window
+        if: runner.os != 'macOS'
+        continue-on-error: true
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            sudo apt-get install -y --no-install-recommends mutter imagemagick
+            xvfb-run -a -s "-screen 0 1600x1000x24" dbus-run-session -- bash -c 'mutter --x11 --replace & sleep 5; node scripts/screenshot-window.mjs window-linux.png'
+          else
+            powershell -NoProfile -Command 'try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { Write-Host "Could not change the screen size: $_" }'
+            node scripts/screenshot-window.mjs window-windows.png
+          fi
+
+      - name: Keep the picture of the window
+        if: runner.os != 'macOS'
+        uses: actions/upload-artifact@v4
+        with:
+          name: window-${{ runner.os }}
+          path: window-*.png
+          if-no-files-found: ignore

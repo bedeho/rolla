@@ -17,10 +17,12 @@ const api: RollaApi = {
 }
 contextBridge.exposeInMainWorld('rolla', api)
 
-// On macOS the window has no title bar: the page's top bar makes room for the window buttons
-// (styles.css .inset-title-bar), except in full screen, where macOS hides them.
-if (process.platform === 'darwin') {
-  const frame = (fullScreen: boolean) => { document.documentElement.classList.add('inset-title-bar'); document.documentElement.classList.toggle('full-screen', fullScreen) }
+// On macOS and Windows the window has no title bar: the page's top bar makes room for the window
+// buttons, at its left on macOS and its right on Windows (styles.css .inset-title-bar), except in
+// full screen, where the system hides them. Linux keeps the desktop's title bar (main/window-frame.ts).
+const windowButtons = process.platform === 'darwin' ? 'left' : process.platform === 'win32' ? 'right' : null
+if (windowButtons) {
+  const frame = (fullScreen: boolean) => { document.documentElement.classList.add('inset-title-bar', `window-buttons-${windowButtons}`); document.documentElement.classList.toggle('full-screen', fullScreen) }
   window.addEventListener('DOMContentLoaded', () => { frame(false); void ipcRenderer.invoke('window:is-full-screen').then(value => frame(Boolean(value))) })
   ipcRenderer.on('window:full-screen', (_, fullScreen: boolean) => frame(Boolean(fullScreen)))
 }

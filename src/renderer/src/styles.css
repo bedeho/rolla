@@ -172,14 +172,16 @@ body,
 .key-button {
   margin-left: auto;
 }
-/* macOS, with the native title bar hidden (see the preload script): the top bar moves the window
-   and leaves room at its left for the window buttons, which macOS hides in full screen. */
+/* macOS and Windows, with the system's title bar hidden (see the preload script): the top bar moves
+   the window and leaves room for the window buttons, which the system hides in full screen. macOS
+   puts them at its left; Windows at its right, as wide as the env() variables say they are. */
 .inset-title-bar .topbar {
-  padding-left: 100px;
   -webkit-app-region: drag;
   user-select: none;
 }
-.inset-title-bar.full-screen .topbar { padding-left: 24px; }
+.window-buttons-left:not(.full-screen) .topbar { padding-left: 100px; }
+.window-buttons-right:not(.full-screen) .topbar,
+.window-buttons-right:not(.full-screen) .topbar[data-compact] { padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, calc(100vw - 138px)) + 16px); }
 .inset-title-bar .topbar :is(button, a, input, select, [role="tab"]) { -webkit-app-region: no-drag; }
 /* Dialogs and overlays drawn over the top bar must take clicks there, not move the window. */
 .inset-title-bar :is(.modal-backdrop, .diagram-modal, .player-backdrop, .diagram-frame-backdrop, .floating-video-player) { -webkit-app-region: no-drag; }

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, protocol, safeStorage, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, protocol, safeStorage, shell } from 'electron'
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, statSync } from 'node:fs'
 import { extname, join, resolve } from 'node:path'
 import { AppDatabase } from './database'
@@ -29,7 +29,8 @@ import { checkApiKey, fallbackSessionTitle } from './openai-check'
 import { ffmpegPath } from './ffmpeg'
 import { whisperMissing } from './whisper'
 import { WhisperModelDownload } from './whisper-model'
-import { AppUpdater, updateMode } from './updater'
+import { AppUpdater, RELEASES_URL, updateMode } from './updater'
+import { appMenuTemplate, windowFrameOptions, windowShortcut } from './window-frame'
 import { autoUpdater } from 'electron-updater'
 import { createSampleInstructional, SAMPLE_INSTRUCTIONAL_TITLE, sampleInstructionalFolder, sampleIsComplete } from './sample-library'
 import { FanaticsService } from './bjjfanatics'
@@ -156,10 +157,23 @@ function installId(): string {
 }
 // The Rolla credits server: set at build time, or with ROLLA_CREDITS_URL when running from source.
 const CREDITS_URL = process.env.ROLLA_CREDITS_URL || import.meta.env.MAIN_VITE_ROLLA_CREDITS_URL || null
-// On macOS the native title bar is hidden and Rolla's own top bar takes its place, with the
-// window buttons drawn over its left end, centred in its height (styles.css --topbar-height).
-// Elsewhere the window keeps its native frame; its menu bar (File, Edit…) shows only when Alt is pressed.
-const MAC_TITLE_BAR: Electron.BrowserWindowConstructorOptions = process.platform === 'darwin' ? { titleBarStyle: 'hidden', trafficLightPosition: { x: 24, y: 32 }, backgroundColor: '#101410' } : { autoHideMenuBar: true, backgroundColor: '#101410' }
+// Outside macOS: Rolla's own menu, and on Windows, where the window has no menu bar, the View
+// menu's shortcuts (see window-frame.ts). The system's title bar on Linux, and the dialogs and
+// menus everywhere, are told that Rolla is dark (nativeTheme, set before the window opens).
+function setUpWindowFrame(target: BrowserWindow): void {
+  if (process.platform === 'darwin') return
+  const showAbout = () => void dialog.showMessageBox(target, { type: 'info', title: 'About Rolla', message: `Rolla ${app.getVersion()}`, detail: `Electron ${process.versions.electron} · ${process.platform} ${process.arch}` })
+  Menu.setApplicationMenu(Menu.buildFromTemplate(appMenuTemplate({ openReleaseNotes: () => void shell.openExternal(RELEASES_URL), showAbout }, !app.isPackaged)))
+  if (process.platform !== 'win32') return
+  target.webContents.on('before-input-event', (event, input) => {
+    const shortcut = windowShortcut(input)
+    if (!shortcut) return
+    event.preventDefault()
+    const contents = target.webContents
+    if (shortcut === 'full-screen') target.setFullScreen(!target.isFullScreen())
+    else contents.setZoomLevel(shortcut === 'zoom-reset' ? 0 : contents.getZoomLevel() + (shortcut === 'zoom-in' ? 0.5 : -0.5))
+  })
+}
 // The packaged app downloads the Whisper model on first launch and updates itself (see whisper-model.ts
 // and updater.ts). Neither runs from source, where `npm run setup` provides the model.
 let speechModel: WhisperModelDownload | null = null
@@ -403,7 +417,7 @@ else {
     if (window.isMinimized()) window.restore()
     window.focus()
   })
-  app.whenReady().then(async () => { const icon = appIconPath(); if (icon && process.platform === 'darwin') app.dock?.setIcon(icon); await bootstrap(); const rootArg = process.argv.find(value => value.startsWith('--import-instructionals-root=')); if (rootArg) { const root = rootArg.slice('--import-instructionals-root='.length); const imports = await importInstructionalRoot(root); console.info(`[import] Imported ${imports.length} instructionals from ${root}.`); app.quit(); return } window = new BrowserWindow({ width: 1440, height: 900, minWidth: 1100, minHeight: 700, icon: appIconPath(), ...MAC_TITLE_BAR, webPreferences: { preload: join(__dirname, '../preload/index.js'), contextIsolation: true, nodeIntegration: false, sandbox: true } }); window.webContents.on('console-message', event => console.error(`[renderer:${event.level}] ${event.sourceId}:${event.lineNumber} ${event.message}`)); window.webContents.on('did-fail-load', (_event, code, description, url) => console.error(`[renderer] Failed to load ${url}: ${code} ${description}`)); window.once('closed', () => { window = null }); window.on('enter-full-screen', () => sendToRenderer('window:full-screen', true)); window.on('leave-full-screen', () => sendToRenderer('window:full-screen', false)); if (process.env.ELECTRON_RENDERER_URL) void window.loadURL(process.env.ELECTRON_RENDERER_URL); else void window.loadFile(join(__dirname, '../renderer/index.html')); backfillCoverThumbnails(); startPackagedServices(); labels.schedule(3000); const thumbnailRetry = setInterval(backfillCoverThumbnails, 5 * 60_000); thumbnailRetry.unref(); if (process.env.ELECTRON_RENDERER_URL) window.webContents.openDevTools({ mode: 'detach' }); app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) void bootstrap() }) }).catch(error => { console.error('[import] Failed:', error instanceof Error ? error.message : error); app.exit(1) })
+  app.whenReady().then(async () => { const icon = appIconPath(); if (icon && process.platform === 'darwin') app.dock?.setIcon(icon); await bootstrap(); const rootArg = process.argv.find(value => value.startsWith('--import-instructionals-root=')); if (rootArg) { const root = rootArg.slice('--import-instructionals-root='.length); const imports = await importInstructionalRoot(root); console.info(`[import] Imported ${imports.length} instructionals from ${root}.`); app.quit(); return } if (process.platform !== 'darwin') nativeTheme.themeSource = 'dark'; window = new BrowserWindow({ width: 1440, height: 900, minWidth: 1100, minHeight: 700, icon: appIconPath(), ...windowFrameOptions(process.platform), webPreferences: { preload: join(__dirname, '../preload/index.js'), contextIsolation: true, nodeIntegration: false, sandbox: true } }); window.webContents.on('console-message', event => console.error(`[renderer:${event.level}] ${event.sourceId}:${event.lineNumber} ${event.message}`)); window.webContents.on('did-fail-load', (_event, code, description, url) => console.error(`[renderer] Failed to load ${url}: ${code} ${description}`)); window.once('closed', () => { window = null }); setUpWindowFrame(window); window.on('enter-full-screen', () => sendToRenderer('window:full-screen', true)); window.on('leave-full-screen', () => sendToRenderer('window:full-screen', false)); if (process.env.ELECTRON_RENDERER_URL) void window.loadURL(process.env.ELECTRON_RENDERER_URL); else void window.loadFile(join(__dirname, '../renderer/index.html')); backfillCoverThumbnails(); startPackagedServices(); labels.schedule(3000); const thumbnailRetry = setInterval(backfillCoverThumbnails, 5 * 60_000); thumbnailRetry.unref(); if (process.env.ELECTRON_RENDERER_URL) window.webContents.openDevTools({ mode: 'detach' }); app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) void bootstrap() }) }).catch(error => { console.error('[import] Failed:', error instanceof Error ? error.message : error); app.exit(1) })
 }
 let quitting = false
 app.on('before-quit', event => {
