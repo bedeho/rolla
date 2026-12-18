@@ -1,17 +1,6 @@
-// Reads a signed-in BJJ Fanatics account: its purchased instructionals, and for one of them the
-// volumes, chapters and video files. None of this is a public API. It is what the members area
-// at bjjfanatics.com/account uses (bjjfanatics-app-react…vercel.app/members-area.umd.js):
-//
-// - The account page, when signed in, renders `<bjjfanatics-members-area uid="…">`. The uid is a
-//   signed token ("<number>*<email>*<hash>"). Signed out, /account redirects to /account/login.
-// - https://vapi.bjjfanatics.com/api/v1 takes that token as the Authorization header (with no
-//   "Bearer " prefix when it contains "@") plus `X-Auth-Source: shopify-account`:
-//     GET  library/products        → { products: [{ id, title, image, … }] }
-//     POST library/purchase-sync   → picks up recent purchases (the "Sync Purchases" button)
-//     GET  library/products/<id>   → { product: { bunnyNetVideos, videoList, … } }, 403 if not owned
-//   Errors look like { error: { code, message, requestId } }.
-// - Each chapter is its own video on Bunny Stream, served without sign-in from
-//   https://<pullZoneId>/<videoId>/play_720p.mp4 (and playlist.m3u8).
+// Reads the signed-in person's own BJJ Fanatics account: the instructionals they bought, and for
+// one of them the volumes and chapters. This is not a public API: it is what the store's own
+// members area uses, read with the person's session after they sign in to the store in Rolla.
 //
 // Because BJJ Fanatics can change any of this without notice, every response is validated, and
 // anything unexpected becomes an 'integration' failure that asks the user to report it.

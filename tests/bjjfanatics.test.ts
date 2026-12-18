@@ -21,28 +21,28 @@ const fetching = (answer: (url: string, init?: RequestInit) => Response | Promis
 const thrown = (work: () => unknown): FanaticsError | null => { try { work() } catch (error) { return error as FanaticsError } return null }
 const failure = async (promise: Promise<unknown>) => { try { await promise } catch (error) { return error as FanaticsError } throw new Error('expected a failure') }
 
-// The shape of library/products/<id>, trimmed from a real answer.
+// The shape of library/products/<id>, with made-up hosts and ids.
 const product = (overrides: Record<string, unknown> = {}) => ({
   product: {
     id: 6581802434658,
     title: 'Modern 50/50 Fundamentals: Guard',
     image: 'https://cdn.shopify.com/s/files/1/1800/2299/products/cover.jpg',
     bunnyNetVideos: {
-      pullZoneId: 'vz-06ca9ab2-0c7.b-cdn.net',
-      bundlePullZonesIds: ['vz-06ca9ab2-0c7.b-cdn.net'],
-      libraryId: 514890,
+      pullZoneId: 'vz-0000test-000.b-cdn.net',
+      bundlePullZonesIds: ['vz-0000test-000.b-cdn.net'],
+      libraryId: 100,
       collections: [{ id: 'col-1', name: '1' }, { id: 'col-2', name: '2' }],
       videos: [
-        { id: 'f717facc-a041-4be0-b949-ac4c5831c157', title: ' Intro', chapter: 1, collectionId: 'col-1', time: '00:00:58', resolution: '720p', status: 4 },
-        { id: 'c451b1ef-8646-4737-b68f-13b293276f68', title: ' Show Weight Distribution', chapter: 2, collectionId: 'col-1', time: '00:02:31' },
-        { id: 'e196d2b1-5591-4b31-a556-fa1146565cf0', title: ' Kick Out', chapter: 1, collectionId: 'col-2', time: '00:09:45' },
+        { id: '11111111-1111-4111-8111-111111111111', title: ' Intro', chapter: 1, collectionId: 'col-1', time: '00:00:58', resolution: '720p', status: 4 },
+        { id: '22222222-2222-4222-8222-222222222222', title: ' Show Weight Distribution', chapter: 2, collectionId: 'col-1', time: '00:02:31' },
+        { id: '33333333-3333-4333-8333-333333333333', title: ' Kick Out', chapter: 1, collectionId: 'col-2', time: '00:09:45' },
       ],
     },
     videoList: {
       volumeCount: 2,
       volumes: [
-        { title: 'Modern 5050 Fundamentals Guard 1', vendorData: { bunnyLibraryId: 'col-1' }, videos: [{ id: 'f717facc-a041-4be0-b949-ac4c5831c157', title: 'Intro', duration: 58 }, { id: 'c451b1ef-8646-4737-b68f-13b293276f68', title: 'Show Weight Distribution', duration: 151 }] },
-        { title: 'Modern 5050 Fundamentals Guard 2', vendorData: { bunnyLibraryId: 'col-2' }, videos: [{ id: 'e196d2b1-5591-4b31-a556-fa1146565cf0', title: 'Kick Out', duration: 585 }] },
+        { title: 'Modern 5050 Fundamentals Guard 1', vendorData: { bunnyLibraryId: 'col-1' }, videos: [{ id: '11111111-1111-4111-8111-111111111111', title: 'Intro', duration: 58 }, { id: '22222222-2222-4222-8222-222222222222', title: 'Show Weight Distribution', duration: 151 }] },
+        { title: 'Modern 5050 Fundamentals Guard 2', vendorData: { bunnyLibraryId: 'col-2' }, videos: [{ id: '33333333-3333-4333-8333-333333333333', title: 'Kick Out', duration: 585 }] },
       ],
     },
     ...overrides,
@@ -119,7 +119,7 @@ describe('planning volumes', () => {
   it('lists each volume’s chapter clips in playing order with their host', () => {
     const volumes = planVolumes(ProductResponse.parse(product()).product)
     expect(volumes.map(volume => volume.label)).toEqual(['Volume 1', 'Volume 2'])
-    expect(volumes[0].clips.map(clip => [clip.title, clip.durationMs, clip.host])).toEqual([['Intro', 58_000, 'vz-06ca9ab2-0c7.b-cdn.net'], ['Show Weight Distribution', 151_000, 'vz-06ca9ab2-0c7.b-cdn.net']])
+    expect(volumes[0].clips.map(clip => [clip.title, clip.durationMs, clip.host])).toEqual([['Intro', 58_000, 'vz-0000test-000.b-cdn.net'], ['Show Weight Distribution', 151_000, 'vz-0000test-000.b-cdn.net']])
   })
   it('falls back to collections when there is no volume list, and finds bundle hosts', () => {
     const base = product().product
