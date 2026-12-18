@@ -1,5 +1,6 @@
 import Database from 'better-sqlite3'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -78,7 +79,9 @@ describe('copying a file', () => {
 
 describe('pointing Rolla at the copies', () => {
   const ICLOUD = '/Users/me/Library/Mobile Documents/com~apple~CloudDocs/BJJ/Instructionals'
-  const LOCAL = '/Volumes/DevSSD/Media/BJJ Instructionals'
+  // Under a folder nothing creates, so the last test can check repointPaths makes no folders,
+  // whatever is on the machine running the tests.
+  const LOCAL = join(tmpdir(), `rolla-copy-never-created-${randomUUID()}`, 'BJJ Instructionals')
 
   it('moves a path only from inside the source folder', () => {
     expect(rebasePath(`${ICLOUD}/Passing/Part 1.mp4`, ICLOUD, LOCAL)).toBe(`${LOCAL}/Passing/Part 1.mp4`)
