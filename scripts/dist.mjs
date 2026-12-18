@@ -1,27 +1,36 @@
 #!/usr/bin/env node
-// Builds the Mac app as a DMG.
+// Packages Rolla for the machine it runs on.
 //
-//   npm run dist                      → dist/Rolla-<version>-arm64.dmg
-//   npm run dist -- --out <folder>    write the DMG somewhere else (or set ROLLA_DIST_DIR)
+//   npm run dist                      → dist/ (see below)
+//   npm run dist -- --out <folder>    write the packages somewhere else (or set ROLLA_DIST_DIR)
 //
-// Needs `npm run setup` first (it builds Whisper and downloads the model, which the app
-// bundles). Builds the app's own ffmpeg the first time (about 5 minutes), renders the icons
-// if they are missing, builds the app and packages it.
+//   macOS    Rolla-<version>-mac-<arch>.dmg, plus a .zip and latest-mac.yml for the auto-updater
+//   Windows  Rolla-<version>-windows-x64-setup.exe, plus latest.yml
+//   Linux    Rolla-<version>-linux-x64.AppImage and .deb, plus latest-linux.yml
 //
-// Signing: by default the app gets an ad-hoc signature, so people who download it must allow
-// it once in System Settings → Privacy & Security. To sign and notarize for normal
-// double-click installs, set CSC_NAME to your "Developer ID Application" certificate's name
-// (or CSC_LINK + CSC_KEY_PASSWORD) and APPLE_API_KEY, APPLE_API_KEY_ID and APPLE_API_ISSUER
-// (or APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD and APPLE_TEAM_ID); electron-builder does the rest.
-import { copyFileSync, existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+// Needs `npm run setup` first (it builds Whisper, which the app bundles; the Whisper model is
+// downloaded by the app itself on first launch). Builds the app's own ffmpeg the first time (about
+// 5 minutes, longer on Windows), renders the icons if they are missing, builds the app and
+// packages it. CI does this on each platform for every release (.github/workflows/release.yml).
+//
+// Signing is optional. Without it everything still works, but people see a warning on first launch
+// and, on macOS, the app can only tell them about updates rather than install them.
+//   macOS    set CSC_NAME to your "Developer ID Application" certificate's name (or CSC_LINK +
+//            CSC_KEY_PASSWORD) and APPLE_API_KEY, APPLE_API_KEY_ID and APPLE_API_ISSUER (or
+//            APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD and APPLE_TEAM_ID) to sign and notarize.
+//   Windows  set AZURE_TENANT_ID, AZURE_CLIENT_ID, AZURE_CLIENT_SECRET and ROLLA_AZURE_ENDPOINT,
+//            ROLLA_AZURE_ACCOUNT, ROLLA_AZURE_PROFILE and ROLLA_AZURE_PUBLISHER to sign with Azure
+//            Artifact Signing; or CSC_LINK + CSC_KEY_PASSWORD for a certificate file.
+import { copyFileSync, existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { join, resolve } from 'node:path'
 import { buildFfmpeg } from './build-ffmpeg.mjs'
-import { WHISPER, WHISPER_STAMP, fail, formatBytes, hint, info, ok, pkg, platformSupport, sha256, whisperPaths, whisperRuns, ROOT } from './lib/common.mjs'
+import { TARGET, WHISPER_STAMP, fail, formatBytes, hint, info, ok, pkg, platformSupport, sha256, whisperPaths, whisperRuns, ROOT } from './lib/common.mjs'
 
 function die(message, ...hints) { fail(message); for (const line of hints) hint(line); process.exit(1) }
 function run(command, args, options = {}) {
-  const result = spawnSync(command, args, { stdio: 'inherit', cwd: ROOT, ...options })
+  // npm and npx are .cmd scripts on Windows, which only start through a shell.
+  const result = spawnSync(command, args, { stdio: 'inherit', cwd: ROOT, shell: process.platform === 'win32', ...options })
   if (result.error) die(`Could not run ${command}: ${result.error.message}`)
   if (result.status !== 0) die(`\`${command} ${args.join(' ')}\` exited with code ${result.status}.`)
 }
@@ -32,47 +41,67 @@ const out = resolve(outIndex >= 0 && argv[outIndex + 1] ? argv[outIndex + 1] : p
 
 console.log(`\nPackaging Rolla ${pkg.version}\n`)
 const platform = platformSupport()
-if (!platform.supported) die(`The Mac app can only be built on a Mac with Apple Silicon (this is ${platform.label}).`)
+if (!platform.supported) die(`Rolla cannot be packaged on ${platform.label}.`)
+ok(`Packaging for ${platform.label}`)
+const MAC = process.platform === 'darwin'
+const WINDOWS = process.platform === 'win32'
 
-// Whisper: the packaged app needs the self-contained build (Metal shaders compiled in).
+// Whisper: the packaged app needs the self-contained build that `npm run setup` makes.
 const whisper = whisperPaths({})
 const stamp = existsSync(whisper.stamp) ? readFileSync(whisper.stamp, 'utf8').trim() : null
 if (!whisperRuns(whisper.binary) || stamp !== WHISPER_STAMP) die('Whisper is not built, or was built by an older setup.', 'Run `npm run setup`, then try again.')
-if (!existsSync(whisper.model) || statSync(whisper.model).size !== WHISPER.modelBytes) die('The Whisper model is missing or incomplete.', 'Run `npm run setup`, then try again.')
-ok('Whisper is built and the model is in place')
+ok('Whisper is built')
 
 const ffmpeg = await buildFfmpeg()
 
-if (!existsSync(join(ROOT, 'resources', 'icon.icns'))) { info('Rendering the app icons…'); run('npm', ['run', 'brand']) }
+const icon = join(ROOT, 'resources', MAC ? 'icon.icns' : WINDOWS ? 'icon.ico' : 'icon.png')
+if (!existsSync(icon)) { info('Rendering the app icons…'); run('npm', ['run', 'brand']) }
+if (!existsSync(icon)) die(`Rendering the icons did not produce ${icon}.`)
 ok('App icons')
 
 info('Building the app…')
 run('npm', ['run', 'build'])
 
-info('Packaging the DMG…')
-const signing = Boolean(process.env.CSC_NAME || process.env.CSC_LINK)
-const builderArgs = ['electron-builder', '--mac', 'dmg', '--arm64', '--publish', 'never', `-c.directories.output=${out}`]
-const env = { ...process.env }
-// Signed builds need the hardened runtime for notarization. Unsigned builds get an ad-hoc
-// signature, and electron-builder must not pick some other certificate from the keychain.
-if (signing) builderArgs.push('-c.mac.hardenedRuntime=true')
-else { builderArgs.push('-c.mac.identity=-'); env.CSC_IDENTITY_AUTO_DISCOVERY = 'false' }
+const env = { ...process.env, CSC_IDENTITY_AUTO_DISCOVERY: 'false' }
+const builderArgs = ['electron-builder', MAC ? '--mac' : WINDOWS ? '--win' : '--linux', `--${process.arch}`, '--publish', 'never', `-c.directories.output=${out}`]
+let signed = false
+if (MAC) {
+  signed = Boolean(process.env.CSC_NAME || process.env.CSC_LINK)
+  // Signed builds need the hardened runtime for notarization. Unsigned builds get an ad-hoc
+  // signature, and electron-builder must not pick some other certificate from the keychain.
+  if (signed) { builderArgs.push('-c.mac.hardenedRuntime=true'); delete env.CSC_IDENTITY_AUTO_DISCOVERY } else builderArgs.push('-c.mac.identity=-')
+} else if (WINDOWS) {
+  const azure = ['ROLLA_AZURE_ENDPOINT', 'ROLLA_AZURE_ACCOUNT', 'ROLLA_AZURE_PROFILE', 'ROLLA_AZURE_PUBLISHER'].map(name => process.env[name])
+  if (azure.every(Boolean)) {
+    const [endpoint, account, profile, publisher] = azure
+    builderArgs.push(`-c.win.azureSignOptions.endpoint=${endpoint}`, `-c.win.azureSignOptions.codeSigningAccountName=${account}`, `-c.win.azureSignOptions.certificateProfileName=${profile}`, `-c.win.azureSignOptions.publisherName=${publisher}`)
+    signed = true
+  } else signed = Boolean(process.env.CSC_LINK)
+}
+// macOS only installs an update signed by the same Developer ID as the running app, so an
+// unsigned Mac build tells people about updates instead (src/main/updater.ts reads this).
+builderArgs.push(`-c.extraMetadata.rollaUpdates=${MAC && !signed ? 'notify' : 'install'}`)
+
+info('Packaging…')
 run('npx', builderArgs, { env })
 
-const dmgName = `Rolla-${pkg.version}-arm64.dmg`
-const dmg = join(out, dmgName)
-if (!existsSync(dmg)) die(`electron-builder finished, but ${dmg} is missing.`)
-const app = join(out, 'mac-arm64', 'Rolla.app')
-run('codesign', ['--verify', '--deep', '--strict', app])
-ok('The app\'s code signature is valid')
+if (MAC) {
+  const app = join(out, process.arch === 'arm64' ? 'mac-arm64' : 'mac', 'Rolla.app')
+  run('codesign', ['--verify', '--deep', '--strict', app])
+  ok('The app\'s code signature is valid')
+}
 
-// GPL: publish the exact ffmpeg and x264 sources next to the DMG.
-const published = [dmgName]
+// Everything to upload: the installers, the auto-updater's files and, for the GPL, the exact
+// ffmpeg and x264 (and on Windows zlib) sources.
+const prefix = `Rolla-${pkg.version}-`
+const published = readdirSync(out).filter(name => (name.startsWith(prefix) && !name.endsWith('.yaml')) || /^latest.*\.yml$/.test(name))
+if (!published.some(name => /\.(dmg|exe|AppImage)$/.test(name))) die(`electron-builder finished, but no installer is in ${out}.`)
 for (const name of readdirSync(ffmpeg.sources)) { copyFileSync(join(ffmpeg.sources, name), join(out, name)); published.push(name) }
 const sums = []
 for (const name of published) sums.push(`${await sha256(join(out, name))}  ${name}`)
-writeFileSync(join(out, 'SHA256SUMS.txt'), `${sums.join('\n')}\n`)
+writeFileSync(join(out, `SHA256SUMS-${TARGET}.txt`), `${sums.join('\n')}\n`)
 
-ok(`Built ${dmg} (${formatBytes(statSync(dmg).size)})`)
-hint(`Upload these together: ${[...published, 'SHA256SUMS.txt'].join(', ')}`)
-if (!signing) hint('The app is ad-hoc signed: on first launch people need to allow it in System Settings → Privacy & Security.')
+for (const name of published.filter(name => /\.(dmg|exe|AppImage|deb)$/.test(name))) ok(`Built ${join(out, name)} (${formatBytes(statSync(join(out, name)).size)})`)
+hint(`Files to publish: ${[...published, `SHA256SUMS-${TARGET}.txt`].join(', ')}`)
+if (!signed && MAC) hint('The app is ad-hoc signed: on first launch people need to allow it in System Settings → Privacy & Security, and it can only tell them about updates.')
+if (!signed && WINDOWS) hint('The installer is not signed: Windows SmartScreen warns on first launch (More info → Run anyway).')

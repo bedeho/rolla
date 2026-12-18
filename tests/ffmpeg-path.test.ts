@@ -11,7 +11,14 @@ describe('resolveFfmpegPath', () => {
   it('prefers the ffmpeg bundled in the packaged app', () => {
     const resources = mkdtempSync(join(tmpdir(), 'ffmpeg-path-')); temporary.push(resources)
     mkdirSync(join(resources, 'ffmpeg')); writeFileSync(join(resources, 'ffmpeg', 'ffmpeg'), '')
-    expect(resolveFfmpegPath(resources, '/dev/ffmpeg-static/ffmpeg')).toBe(join(resources, 'ffmpeg', 'ffmpeg'))
+    expect(resolveFfmpegPath(resources, '/dev/ffmpeg-static/ffmpeg', 'darwin')).toBe(join(resources, 'ffmpeg', 'ffmpeg'))
+  })
+
+  it('looks for ffmpeg.exe on Windows', () => {
+    const resources = mkdtempSync(join(tmpdir(), 'ffmpeg-path-')); temporary.push(resources)
+    mkdirSync(join(resources, 'ffmpeg')); writeFileSync(join(resources, 'ffmpeg', 'ffmpeg.exe'), '')
+    expect(resolveFfmpegPath(resources, null, 'win32')).toBe(join(resources, 'ffmpeg', 'ffmpeg.exe'))
+    expect(resolveFfmpegPath(resources, null, 'linux')).toBeNull()
   })
 
   it('uses ffmpeg-static when running from a checkout', () => {
@@ -19,7 +26,8 @@ describe('resolveFfmpegPath', () => {
   })
 
   it('points into app.asar.unpacked, since a binary cannot run from inside an archive', () => {
-    expect(resolveFfmpegPath(undefined, '/App/Resources/app.asar/node_modules/ffmpeg-static/ffmpeg')).toBe('/App/Resources/app.asar.unpacked/node_modules/ffmpeg-static/ffmpeg')
+    const asar = join('/App', 'Resources', 'app.asar', 'node_modules', 'ffmpeg-static', 'ffmpeg')
+    expect(resolveFfmpegPath(undefined, asar)).toBe(join('/App', 'Resources', 'app.asar.unpacked', 'node_modules', 'ffmpeg-static', 'ffmpeg'))
   })
 
   it('returns null when there is no ffmpeg at all', () => {

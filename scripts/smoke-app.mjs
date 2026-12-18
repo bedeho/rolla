@@ -1,26 +1,32 @@
 #!/usr/bin/env node
-// End-to-end check of the packaged Mac app, the way someone who downloads it would run it.
+// End-to-end check of the packaged app, the way someone who downloads it would run it.
 //
-//   npm run smoke:app -- dist/Rolla-0.1.0-arm64.dmg               launch, render the UI, quit
-//   npm run smoke:app -- dist/Rolla-0.1.0-arm64.dmg --library local-data/demo-library
+//   npm run smoke:app -- dist/Rolla-0.1.0-mac-arm64.dmg           launch, render the UI, quit
+//   npm run smoke:app -- dist/Rolla-0.1.0-mac-arm64.dmg --library local-data/demo-library
 //                                     also import that library (`npm run demo` makes one), wait
 //                                     for every transcript, and stream a video, which exercises
-//                                     the bundled ffmpeg, Whisper and model
+//                                     the bundled ffmpeg and Whisper
+//   npm run smoke:app -- dist/win-unpacked             Windows: the folder the installer installs
+//   npm run smoke:app -- dist/linux-unpacked           Linux: the files the AppImage and .deb contain
 //
-// Accepts a .dmg (mounted read-only and copied out, like dragging to Applications) or a
-// Rolla.app. Uses a throwaway data folder, so it never touches your own library, and fails on
-// renderer errors. It drives the app through the Chrome DevTools Protocol.
+// Accepts a .dmg (mounted read-only and copied out, like dragging to Applications), a Rolla.app,
+// or the unpacked app folder electron-builder leaves next to the Windows and Linux packages. Uses a
+// throwaway data folder, so it never touches your own library, and fails on renderer errors. It
+// drives the app through the Chrome DevTools Protocol. The packaged app downloads the Whisper model
+// on first launch; when `npm run setup` has put one in resources/whisper, the app uses that instead
+// (WHISPER_CPP_MODEL), so the test does not download 466 MB.
 import { cpSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { spawn, spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { fail, ok, info } from './lib/common.mjs'
+import { existsSync } from 'node:fs'
+import { fail, ok, info, whisperPaths } from './lib/common.mjs'
 
 const argv = process.argv.slice(2)
 const libraryIndex = argv.indexOf('--library')
 const library = libraryIndex >= 0 ? resolve(argv[libraryIndex + 1]) : null
 const target = argv.find((value, index) => !value.startsWith('--') && index !== libraryIndex + 1)
-if (!target) { fail('Pass the path to a Rolla .dmg or Rolla.app.'); process.exit(1) }
+if (!target) { fail('Pass the path to a Rolla .dmg, Rolla.app or unpacked app folder.'); process.exit(1) }
 
 const work = mkdtempSync(join(tmpdir(), 'rolla-smoke-app-'))
 let mountPoint = null
@@ -48,11 +54,25 @@ if (app.endsWith('.dmg')) {
   spawnSync('hdiutil', ['detach', mountPoint, '-quiet']); mountPoint = null
   app = join(work, bundle)
 }
-const verify = spawnSync('codesign', ['--verify', '--deep', '--strict', app], { encoding: 'utf8' })
-if (verify.status !== 0) finish(1, `The app's code signature is invalid: ${verify.stderr}`)
+let executable
+if (app.endsWith('.app')) {
+  const verify = spawnSync('codesign', ['--verify', '--deep', '--strict', app], { encoding: 'utf8' })
+  if (verify.status !== 0) finish(1, `The app's code signature is invalid: ${verify.stderr}`)
+  executable = join(app, 'Contents', 'MacOS', readdirSync(join(app, 'Contents', 'MacOS'))[0])
+} else {
+  executable = [join(app, 'Rolla.exe'), join(app, 'rolla')].find(path => existsSync(path))
+  if (!executable) finish(1, `No Rolla executable in ${app}.`)
+  const resources = join(app, 'resources')
+  for (const name of process.platform === 'win32' ? ['ffmpeg/ffmpeg.exe', 'whisper/source/main.exe'] : ['ffmpeg/ffmpeg', 'whisper/source/main']) if (!existsSync(join(resources, name))) finish(1, `The app is missing resources/${name}.`)
+  if (!existsSync(join(resources, 'app-update.yml'))) finish(1, 'The app is missing resources/app-update.yml, which the auto-updater reads.')
+}
 
-const executable = join(app, 'Contents', 'MacOS', readdirSync(join(app, 'Contents', 'MacOS'))[0])
-child = spawn(executable, ['--remote-debugging-port=0'], { env: { ...process.env, ROLLA_USER_DATA_DIR: join(work, 'data') }, stdio: ['ignore', 'pipe', 'pipe'] })
+const env = { ...process.env, ROLLA_USER_DATA_DIR: join(work, 'data'), ROLLA_DISABLE_UPDATES: '1' }
+const localModel = whisperPaths().model
+if (!env.WHISPER_CPP_MODEL && existsSync(localModel)) env.WHISPER_CPP_MODEL = localModel
+// Chromium's sandbox needs a setuid helper that an unpacked folder (and CI) does not have.
+const args = ['--remote-debugging-port=0', ...(process.platform === 'linux' ? ['--no-sandbox'] : [])]
+child = spawn(executable, args, { env, stdio: ['ignore', 'pipe', 'pipe'] })
 child.on('exit', code => finish(1, `The app exited early (code ${code}).`))
 let output = ''
 const port = await new Promise(resolvePort => {
@@ -93,6 +113,8 @@ try {
   for (let i = 0; i < 50 && !rendered; i++) { await new Promise(r => setTimeout(r, 200)); rendered = await evaluate("document.getElementById('root')?.childElementCount ?? 0") }
   if (!rendered) finish(1, 'The window opened but the UI did not render.')
   if (!(await evaluate("typeof window.rolla === 'object'"))) finish(1, 'The preload API (window.rolla) is missing.')
+  const status = await evaluate('window.rolla.app.status()')
+  if (!status.speechModel && !env.WHISPER_CPP_MODEL) finish(1, 'The packaged app did not start its speech model download.')
   ok('The packaged app starts and renders')
 
   if (library) {

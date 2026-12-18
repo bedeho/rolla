@@ -1,5 +1,6 @@
-# Packaging for the Mac app. Run `npm run dist` (scripts/dist.mjs), not electron-builder directly:
-# the script builds the bundled ffmpeg, checks Whisper and passes the signing options.
+# Packaging for macOS, Windows and Linux. Run `npm run dist` (scripts/dist.mjs), not electron-builder
+# directly: the script builds the bundled ffmpeg, checks Whisper, picks the platform and passes the
+# signing options. Releases are built by .github/workflows/release.yml.
 appId: io.github.bedeho.rolla
 productName: Rolla
 copyright: Copyright © 2026 Bedeho Mender
@@ -13,15 +14,11 @@ files:
   # Development-only binary; the app ships its own ffmpeg (see extraResources).
   - '!node_modules/ffmpeg-static/ffmpeg'
   - '!node_modules/ffmpeg-static/ffmpeg.*'
+# The Whisper model is not bundled: the app downloads it on first launch (src/main/whisper-model.ts),
+# which keeps installers and updates small.
 extraResources:
-  - from: resources/ffmpeg/ffmpeg
-    to: ffmpeg/ffmpeg
   - from: resources/ffmpeg/licenses
     to: licenses/ffmpeg
-  - from: resources/whisper/source/main
-    to: whisper/source/main
-  - from: resources/whisper/models/ggml-small.bin
-    to: whisper/models/ggml-small.bin
   - from: resources/whisper/source/LICENSE
     to: licenses/whisper.cpp-LICENSE
   - from: THIRD_PARTY_NOTICES.md
@@ -29,19 +26,56 @@ extraResources:
   - from: LICENSE
     to: licenses/Rolla-LICENSE
 npmRebuild: true
+# Where the auto-updater looks (electron-updater reads the app-update.yml this produces). The
+# release workflow uploads the files itself, so electron-builder never publishes (--publish never).
+publish:
+  provider: github
+  owner: bedeho
+  repo: rolla
 mac:
-  target:
-    - target: dmg
-      arch: arm64
+  # zip is what the auto-updater downloads; the DMG is for first installs.
+  target: [dmg, zip]
   category: public.app-category.education
   icon: resources/icon.icns
   minimumSystemVersion: '12.0'
+  artifactName: Rolla-${version}-mac-${arch}.${ext}
   # scripts/dist.mjs picks the signing: ad-hoc by default, Developer ID when one is configured.
   hardenedRuntime: false
   extendInfo:
     NSHumanReadableCopyright: Copyright © 2026 Bedeho Mender. MIT licence.
+  extraResources:
+    - from: resources/ffmpeg/ffmpeg
+      to: ffmpeg/ffmpeg
+    - from: resources/whisper/source/main
+      to: whisper/source/main
 dmg:
   title: Rolla ${version}
-  artifactName: Rolla-${version}-arm64.${ext}
+  artifactName: Rolla-${version}-mac-${arch}.${ext}
   writeUpdateInfo: false
-publish: null
+win:
+  target: [nsis]
+  icon: resources/icon.ico
+  artifactName: Rolla-${version}-windows-${arch}-setup.${ext}
+  extraResources:
+    - from: resources/ffmpeg/ffmpeg.exe
+      to: ffmpeg/ffmpeg.exe
+    - from: resources/whisper/source/main.exe
+      to: whisper/source/main.exe
+nsis:
+  # One click, per user: no administrator prompt, and updates install silently.
+  oneClick: true
+  perMachine: false
+  deleteAppDataOnUninstall: false
+linux:
+  # AppImage updates itself; the .deb is updated by the app too (it asks for the password).
+  target: [AppImage, deb]
+  category: Education
+  icon: resources/icon.png
+  synopsis: Local-first analysis of BJJ instructionals
+  maintainer: Bedeho Mender <437292+bedeho@users.noreply.github.com>
+  artifactName: Rolla-${version}-linux-${arch}.${ext}
+  extraResources:
+    - from: resources/ffmpeg/ffmpeg
+      to: ffmpeg/ffmpeg
+    - from: resources/whisper/source/main
+      to: whisper/source/main

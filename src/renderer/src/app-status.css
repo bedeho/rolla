@@ -1,0 +1,25 @@
+/* The packaged app's notices in the top bar (app-status.tsx). They sit just left of the key button. */
+.app-status {
+  margin-left: auto;
+  border: 1px solid #3a4636;
+  color: #c9d3c6;
+  white-space: nowrap;
+}
+.app-status.ready {
+  border-color: #4f5f3a;
+  color: #d6ff62;
+}
+.app-status.failed {
+  border-color: #6b4a1f;
+  color: #ffd79a;
+}
+span.app-status { cursor: default; }
+.app-status-count {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #222a20;
+  font: 600 11px "DM Mono", monospace;
+}
+.app-status + :is(.setup-pill, .key-button) {
+  margin-left: 8px;
+}

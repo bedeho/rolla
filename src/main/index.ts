@@ -15,7 +15,7 @@ import { ProcessingJobManager } from './job-manager'
 import { FolderImportManager } from './folder-import-manager'
 import { migrateLegacyDataFolder, rebaseLegacyDataPaths } from './legacy-data'
 import { captureConsole, fileLog } from './main-log'
-import type { AnalysisEvent, AnalysisModel, Diagram, DiagramAnnotation, DiagramKind, FolderImportJob, FolderImportPreview, Instructional, ProcessingLogEntry, QuizGenerationInput, ReasoningEffort, Video } from '../shared/types'
+import type { AnalysisEvent, AppStatus, AnalysisModel, Diagram, DiagramAnnotation, DiagramKind, FolderImportJob, FolderImportPreview, Instructional, ProcessingLogEntry, QuizGenerationInput, ReasoningEffort, Video } from '../shared/types'
 import { mediaPathFromUrl, mediaUrl } from '../shared/media-url'
 import { DEFAULT_ANALYSIS_MODEL, DEFAULT_REASONING_EFFORT, isAnalysisModel, isReasoningEffort, QUIZ_MODEL, TITLE_MODEL } from '../shared/models'
 import { apiAvailability, usableModel, type ApiAvailability } from '../shared/api-key'
@@ -28,6 +28,9 @@ import { DISCORD_INVITE_URL } from '../shared/community'
 import { checkApiKey, fallbackSessionTitle } from './openai-check'
 import { ffmpegPath } from './ffmpeg'
 import { whisperMissing } from './whisper'
+import { WhisperModelDownload } from './whisper-model'
+import { AppUpdater, updateMode } from './updater'
+import { autoUpdater } from 'electron-updater'
 import { createSampleInstructional, SAMPLE_INSTRUCTIONAL_TITLE, sampleInstructionalFolder, sampleIsComplete } from './sample-library'
 import { FanaticsService } from './bjjfanatics'
 import { LabelService } from './labels'
@@ -78,6 +81,8 @@ process.on('uncaughtExceptionMonitor', (error, origin) => console.error(`[main] 
 process.on('warning', warning => console.warn('[main] Warning:', warning.stack ?? warning.message))
 app.on('render-process-gone', (_event, contents, details) => console.error(`[renderer] Process gone (${details.reason}, exit code ${details.exitCode}) at ${contents.getURL()}`))
 app.on('child-process-gone', (_event, details) => console.error(`[process] ${details.name ?? details.type} gone (${details.reason}, exit code ${details.exitCode})`))
+// Where the packaged app keeps the model it downloads. Set before any worker starts: they inherit it.
+if (app.isPackaged && !process.env.ROLLA_WHISPER_MODEL_DIR) process.env.ROLLA_WHISPER_MODEL_DIR = join(app.getPath('userData'), 'whisper')
 const processingLog: ProcessingLogEntry[] = []
 const dataRoot = () => app.getPath('userData'); const settingsPath = () => join(dataRoot(), 'settings.json')
 const processorLogPath = () => join(dataRoot(), 'logs', 'processor.log')
@@ -153,7 +158,28 @@ function installId(): string {
 const CREDITS_URL = process.env.ROLLA_CREDITS_URL || import.meta.env.MAIN_VITE_ROLLA_CREDITS_URL || null
 // On macOS the native title bar is hidden and Rolla's own top bar takes its place, with the
 // window buttons drawn over its left end, centred in its height (styles.css --topbar-height).
-const MAC_TITLE_BAR: Electron.BrowserWindowConstructorOptions = process.platform === 'darwin' ? { titleBarStyle: 'hidden', trafficLightPosition: { x: 24, y: 32 }, backgroundColor: '#101410' } : {}
+// Elsewhere the window keeps its native frame; its menu bar (File, Edit…) shows only when Alt is pressed.
+const MAC_TITLE_BAR: Electron.BrowserWindowConstructorOptions = process.platform === 'darwin' ? { titleBarStyle: 'hidden', trafficLightPosition: { x: 24, y: 32 }, backgroundColor: '#101410' } : { autoHideMenuBar: true, backgroundColor: '#101410' }
+// The packaged app downloads the Whisper model on first launch and updates itself (see whisper-model.ts
+// and updater.ts). Neither runs from source, where `npm run setup` provides the model.
+let speechModel: WhisperModelDownload | null = null
+let updater: AppUpdater | null = null
+const appStatus = (): AppStatus => ({ speechModel: speechModel?.status() ?? null, update: updater?.status() ?? null })
+function startPackagedServices(): void {
+  if (!app.isPackaged) return
+  if (!process.env.WHISPER_CPP_MODEL && process.env.ROLLA_WHISPER_MODEL_DIR) {
+    speechModel = new WhisperModelDownload({ dir: process.env.ROLLA_WHISPER_MODEL_DIR!, onStatus: status => { sendToRenderer('app:status', appStatus()); if (status.state === 'ready') transcribeWaitingVideos() } })
+    void speechModel.ensure()
+  }
+  if (!process.env.ROLLA_DISABLE_UPDATES) {
+    updater = new AppUpdater(autoUpdater, updateMode(app.getAppPath()), () => sendToRenderer('app:status', appStatus()), url => shell.openExternal(url))
+    updater.start()
+  }
+}
+/** Videos that could not be transcribed while the model was downloading get another go. */
+function transcribeWaitingVideos(): void {
+  for (const video of db.listVideos()) if (video.stage === 'failed' && video.error?.startsWith('WHISPER_MISSING')) processor.enqueue(video.id)
+}
 function sendToRenderer(channel: string, ...args: unknown[]): void {
   if (!window || window.isDestroyed() || window.webContents.isDestroyed()) return
   window.webContents.send(channel, ...args)
@@ -316,6 +342,10 @@ async function bootstrap(): Promise<void> {
   ipcMain.handle('credit:refresh', () => credit.refresh())
   ipcMain.handle('window:is-full-screen', () => window?.isFullScreen() ?? false)
   ipcMain.handle('feedback:send', (_, message: unknown, email: unknown) => credit.sendFeedback({ message: typeof message === 'string' ? message : '', email: typeof email === 'string' ? email : '', appVersion: app.getVersion(), platform: `${process.platform} ${process.arch}` }))
+  ipcMain.handle('app:status', () => appStatus())
+  ipcMain.handle('app:install-update', () => updater?.install())
+  ipcMain.handle('app:open-update-page', () => updater?.openPage())
+  ipcMain.handle('app:retry-speech-model', async () => { await speechModel?.ensure() })
   ipcMain.handle('community:open-discord', () => DISCORD_INVITE_URL ? shell.openExternal(DISCORD_INVITE_URL) : undefined)
   ipcMain.handle('credit:ask-plan', (_, email: unknown) => credit.askForPlan(typeof email === 'string' ? email : ''))
   // A key is checked before it is saved, and one OpenAI refuses is not saved, so a typo never replaces a working key.
@@ -373,7 +403,7 @@ else {
     if (window.isMinimized()) window.restore()
     window.focus()
   })
-  app.whenReady().then(async () => { const icon = appIconPath(); if (icon && process.platform === 'darwin') app.dock?.setIcon(icon); await bootstrap(); const rootArg = process.argv.find(value => value.startsWith('--import-instructionals-root=')); if (rootArg) { const root = rootArg.slice('--import-instructionals-root='.length); const imports = await importInstructionalRoot(root); console.info(`[import] Imported ${imports.length} instructionals from ${root}.`); app.quit(); return } window = new BrowserWindow({ width: 1440, height: 900, minWidth: 1100, minHeight: 700, icon: appIconPath(), ...MAC_TITLE_BAR, webPreferences: { preload: join(__dirname, '../preload/index.js'), contextIsolation: true, nodeIntegration: false, sandbox: true } }); window.webContents.on('console-message', event => console.error(`[renderer:${event.level}] ${event.sourceId}:${event.lineNumber} ${event.message}`)); window.webContents.on('did-fail-load', (_event, code, description, url) => console.error(`[renderer] Failed to load ${url}: ${code} ${description}`)); window.once('closed', () => { window = null }); window.on('enter-full-screen', () => sendToRenderer('window:full-screen', true)); window.on('leave-full-screen', () => sendToRenderer('window:full-screen', false)); void window.loadURL(process.env.ELECTRON_RENDERER_URL || `file://${join(__dirname, '../renderer/index.html')}`); backfillCoverThumbnails(); labels.schedule(3000); const thumbnailRetry = setInterval(backfillCoverThumbnails, 5 * 60_000); thumbnailRetry.unref(); if (process.env.ELECTRON_RENDERER_URL) window.webContents.openDevTools({ mode: 'detach' }); app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) void bootstrap() }) }).catch(error => { console.error('[import] Failed:', error instanceof Error ? error.message : error); app.exit(1) })
+  app.whenReady().then(async () => { const icon = appIconPath(); if (icon && process.platform === 'darwin') app.dock?.setIcon(icon); await bootstrap(); const rootArg = process.argv.find(value => value.startsWith('--import-instructionals-root=')); if (rootArg) { const root = rootArg.slice('--import-instructionals-root='.length); const imports = await importInstructionalRoot(root); console.info(`[import] Imported ${imports.length} instructionals from ${root}.`); app.quit(); return } window = new BrowserWindow({ width: 1440, height: 900, minWidth: 1100, minHeight: 700, icon: appIconPath(), ...MAC_TITLE_BAR, webPreferences: { preload: join(__dirname, '../preload/index.js'), contextIsolation: true, nodeIntegration: false, sandbox: true } }); window.webContents.on('console-message', event => console.error(`[renderer:${event.level}] ${event.sourceId}:${event.lineNumber} ${event.message}`)); window.webContents.on('did-fail-load', (_event, code, description, url) => console.error(`[renderer] Failed to load ${url}: ${code} ${description}`)); window.once('closed', () => { window = null }); window.on('enter-full-screen', () => sendToRenderer('window:full-screen', true)); window.on('leave-full-screen', () => sendToRenderer('window:full-screen', false)); if (process.env.ELECTRON_RENDERER_URL) void window.loadURL(process.env.ELECTRON_RENDERER_URL); else void window.loadFile(join(__dirname, '../renderer/index.html')); backfillCoverThumbnails(); startPackagedServices(); labels.schedule(3000); const thumbnailRetry = setInterval(backfillCoverThumbnails, 5 * 60_000); thumbnailRetry.unref(); if (process.env.ELECTRON_RENDERER_URL) window.webContents.openDevTools({ mode: 'detach' }); app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) void bootstrap() }) }).catch(error => { console.error('[import] Failed:', error instanceof Error ? error.message : error); app.exit(1) })
 }
 let quitting = false
 app.on('before-quit', event => {
@@ -381,6 +411,7 @@ app.on('before-quit', event => {
   event.preventDefault()
   stopPlaybackStreams()
   fanatics?.shutdown()
+  speechModel?.stop(); updater?.stop()
   void Promise.all([processor.shutdown(), folderImporter.shutdown()])
     .catch(error => console.error('[shutdown] Failed to stop background work:', error instanceof Error ? error.message : error))
     // Quit again on a later task. After SIGTERM or SIGINT, Electron emits before-quit from native code and runs promise

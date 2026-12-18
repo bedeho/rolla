@@ -108,6 +108,7 @@ import rollaWordmark from "../../../resources/brand/rolla-wordmark-bone.svg";
 import "./styles.css";
 import { CreditBadge, CreditPanel, LowCreditNotice } from "./ai-access";
 import { CommunityButtons } from "./community";
+import { AppStatusPill } from "./app-status";
 import type { CreditStatus } from "../../shared/credit";
 
 const time = (ms: number) => {
@@ -1098,6 +1099,7 @@ function App(): ReactElement {
           onSelect={openWatch}
           onClose={closeWatch}
         />
+        <AppStatusPill />
         {chatLocked && !setupOpen && (
           <button
             type="button"
@@ -4004,7 +4006,7 @@ function Videos({
         ? {
             title:
               media.videoPaths[0]
-                .split("/")
+                .split(/[\\/]/)
                 .pop()
                 ?.replace(/\.[^.]+$/, "") || "New instructional",
             paths: media.videoPaths,
@@ -4435,7 +4437,7 @@ function Videos({
                   <option value="">No cover image</option>
                   {nameDialog.coverPaths.map((path) => (
                     <option key={path} value={path}>
-                      {path.split("/").pop()}
+                      {path.split(/[\\/]/).pop()}
                     </option>
                   ))}
                 </select>

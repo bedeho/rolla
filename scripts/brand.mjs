@@ -138,7 +138,13 @@ try {
   writeFileSync(join(ROOT, 'resources', 'icon.png'), readFileSync(master))
 
   const iconset = join(work, 'icon.iconset'); mkdirSync(iconset)
-  const sized = size => { const out = join(work, `icon-${size}.png`); run('sips', ['-z', String(size), String(size), master, '--out', out]); return out }
+  // Each size is drawn from the SVG itself (sharper than scaling the 1024 px master, and the same on
+  // every platform).
+  const rendered = new Map()
+  const sized = size => {
+    if (!rendered.has(size)) { const out = join(work, `icon-${size}.png`); run(electron, [join(ROOT, 'scripts', 'brand-render.cjs'), join(brandDir, 'rolla-app-icon.svg'), out, String(size)]); rendered.set(size, out) }
+    return rendered.get(size)
+  }
   for (const base of [16, 32, 128, 256, 512]) {
     writeFileSync(join(iconset, `icon_${base}x${base}.png`), readFileSync(sized(base)))
     writeFileSync(join(iconset, `icon_${base}x${base}@2x.png`), readFileSync(base * 2 === 1024 ? master : sized(base * 2)))
