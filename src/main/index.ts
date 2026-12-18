@@ -97,7 +97,27 @@ async function requireOpenAI(): Promise<ApiAvailability> {
   if (!availability.usable) throw new Error(availability.message ?? 'OpenAI is not available.')
   return availability
 }
-function apiKey(): string | null { try { const encrypted = JSON.parse(readFileSync(settingsPath(), 'utf8')).apiKey; return encrypted ? safeStorage.decryptString(Buffer.from(encrypted, 'base64')) : null } catch { return null } }
+// The saved key, decrypted once at startup (decryption is async), so the services can read it synchronously.
+let savedKey: string | null = null
+function apiKey(): string | null { return savedKey }
+function readSettings(): Record<string, unknown> { try { return JSON.parse(readFileSync(settingsPath(), 'utf8')) } catch { return {} } }
+async function loadApiKey(): Promise<void> {
+  savedKey = null
+  const encrypted = readSettings().apiKey
+  if (typeof encrypted !== 'string' || !encrypted) return
+  try {
+    const { result, shouldReEncrypt } = await safeStorage.decryptStringAsync(Buffer.from(encrypted, 'base64'))
+    savedKey = result
+    if (shouldReEncrypt) await saveApiKey(result)
+  } catch (error) { console.error('[settings] Could not decrypt the saved API key; enter it again in Settings:', error instanceof Error ? error.message : error) }
+}
+// Keeps anything else the settings file holds. The key is decrypted again before it is written, so a format the next start cannot read never replaces a working one.
+async function saveApiKey(key: string): Promise<void> {
+  const encrypted = await safeStorage.encryptStringAsync(key)
+  if ((await safeStorage.decryptStringAsync(encrypted)).result !== key) throw new Error('The encrypted key did not decrypt to the same key.')
+  writeFileSync(settingsPath(), JSON.stringify({ ...readSettings(), apiKey: encrypted.toString('base64') }), { mode: 0o600 })
+  savedKey = key
+}
 function sendToRenderer(channel: string, ...args: unknown[]): void {
   if (!window || window.isDestroyed() || window.webContents.isDestroyed()) return
   window.webContents.send(channel, ...args)
@@ -149,6 +169,7 @@ function importFanaticsDownload(input: { title: string; coverPath: string | null
 }
 async function importInstructionalRoot(root: string) { const results: Array<{ instructional: Instructional; videos: Video[]; ignored: string[] }> = []; for (const folder of instructionalFolders(root)) results.push(await importInstructionalFolder(folder)); return results }
 async function bootstrap(): Promise<void> {
+  await loadApiKey()
   db = new AppDatabase(join(dataRoot(), 'library.sqlite'))
   const rebased = rebaseLegacyDataPaths(db, app.getPath('appData'), dataRoot()); if (rebased) console.info(`[library] Pointed ${rebased} stored paths at the moved data folder.`)
   media = new MediaProcessor(db, join(dataRoot(), 'assets'), () => undefined); processor = new ProcessingJobManager(db, join(dataRoot(), 'assets'), join(dataRoot(), 'logs', 'jobs'), video => { log(`${video.title}: ${video.stage}${video.error ? ` — ${video.error}` : ''}`, video.id); sendToRenderer('library:progress', video); if (video.stage === 'ready' || video.stage === 'warning') labels.schedule() }, event => sendToRenderer('processing:event', event)); labels = new LabelService(db, () => sendToRenderer('labels:changed')); folderImporter = new FolderImportManager(db, job => { labels.schedule(); const instructional = db.listInstructionals().find(item => item.id === job.instructionalId); if (instructional) queueCoverThumbnail(instructional); sendToRenderer('library:import', job) }, videoId => processor.enqueue(videoId)); processor.recover(); folderImporter.recover(); keyMonitor = new ApiKeyMonitor(apiKey, status => sendToRenderer('settings:key-status', status)); void keyMonitor.refresh(); analysis = new AnalysisService(db, apiKey, renderAnnotatedFrame); diagrams = new DiagramService(db, apiKey); quizzes = new QuizGenerationService(db, apiKey)
@@ -254,18 +275,18 @@ async function bootstrap(): Promise<void> {
   ipcMain.handle('settings:refresh-key', () => keyMonitor.refresh())
   // A key is checked before it is saved, and one OpenAI refuses is not saved, so a typo never replaces a working key.
   ipcMain.handle('settings:save-key', async (_, key: string) => {
-    if (!safeStorage.isEncryptionAvailable()) throw new Error('Secure key storage is unavailable.')
+    if (!(await safeStorage.isAsyncEncryptionAvailable())) throw new Error('Secure key storage is unavailable.')
     const check = await checkApiKey(key.trim())
     if (check.problem === 'missing' || check.problem === 'rejected') return check
-    writeFileSync(settingsPath(), JSON.stringify({ apiKey: safeStorage.encryptString(key.trim()).toString('base64') }), { mode: 0o600 })
+    await saveApiKey(key.trim())
     keyMonitor.saved(check)
     return check
   })
   // Removes only the key, keeping anything else the settings file holds.
   ipcMain.handle('settings:remove-key', () => {
-    let settings: Record<string, unknown> = {}
-    try { settings = JSON.parse(readFileSync(settingsPath(), 'utf8')) } catch { /* no settings file: nothing to remove */ }
+    const settings = readSettings()
     if ('apiKey' in settings) { delete settings.apiKey; writeFileSync(settingsPath(), JSON.stringify(settings), { mode: 0o600 }) }
+    savedKey = null
     keyMonitor.removed()
     return keyMonitor.current()
   })
