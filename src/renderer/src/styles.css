@@ -183,12 +183,18 @@ body,
 .inset-title-bar .topbar :is(button, a, input, select, [role="tab"]) { -webkit-app-region: no-drag; }
 /* Dialogs and overlays drawn over the top bar must take clicks there, not move the window. */
 .inset-title-bar :is(.modal-backdrop, .diagram-modal, .player-backdrop, .diagram-frame-backdrop, .floating-video-player) { -webkit-app-region: no-drag; }
-/* The narrowest window, with the setup pill and a key warning both showing. */
-@media (max-width: 1260px) {
-  .topbar { gap: 16px; padding: 0 18px; }
-  .view-switcher { gap: 2px; }
-  .nav { padding: 10px 11px; gap: 8px; font-size: 14px; }
-}
+/* Compact layouts of the top bar, applied one step at a time until its contents fit (see
+   topbar-fit.ts): first the Feedback and Discord labels go, then everything tightens and the setup
+   pill keeps only its count, then the page buttons and the key keep only their icons, which
+   carry their names as titles, and last the wordmark leaves only the mark. */
+.topbar[data-compact="1"] { gap: 24px; }
+.topbar:is([data-compact="2"], [data-compact="3"], [data-compact="4"]) { gap: 14px; padding-right: 18px; }
+.topbar:is([data-compact="2"], [data-compact="3"], [data-compact="4"]) .view-switcher { gap: 2px; }
+.topbar:is([data-compact="2"], [data-compact="3"], [data-compact="4"]) .nav { padding: 10px 11px; gap: 8px; font-size: 14px; }
+.topbar:is([data-compact="2"], [data-compact="3"], [data-compact="4"]) .setup-pill .nav-label { display: none; }
+.topbar:is([data-compact="2"], [data-compact="3"], [data-compact="4"]) .setup-pill .setup-count { margin-left: 0; }
+.topbar:is([data-compact="3"], [data-compact="4"]) :is(.view-switcher, .key-button) .nav-label { display: none; }
+.topbar[data-compact="4"] .wordmark { display: none; }
 .key-missing {
   margin-left: 6px;
   padding: 1px 7px;
@@ -367,23 +373,17 @@ body,
   flex-direction: column;
   overflow: hidden;
 }
-.chat.new-analysis .composer {
-  position: absolute;
-  z-index: 1;
-  top: 50%;
-  left: 50%;
-  margin: 0;
-  transform: translate(-50%, -50%);
+/* A new analysis: the welcome sits in the middle of the message area and the chat box stays
+   docked at the bottom, where it is in every analysis. Auto margins rather than centring keep
+   the welcome's top reachable by scrolling when the window is too short for it. */
+.chat.new-analysis .messages {
+  display: flex;
+  flex-direction: column;
 }
 .chat.new-analysis .empty {
-  position: absolute;
-  bottom: calc(50% + 56px);
-  left: 30px;
-  right: 30px;
-  margin: 0 auto;
+  margin: auto;
 }
-.chat.starting-analysis .empty,
-.chat.starting-analysis .composer {
+.chat.starting-analysis .empty {
   pointer-events: none;
   animation: analysis-splash-exit 260ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
 }
@@ -423,20 +423,10 @@ body,
 .chat.starting-analysis .empty {
   animation-delay: 20ms;
 }
- .chat.new-analysis.starting-analysis .composer {
-  animation-name: analysis-composer-exit;
-}
 @keyframes analysis-splash-exit {
   to {
     opacity: 0;
     transform: translateY(-12px) scale(0.98);
-    filter: blur(2px);
-  }
-}
-@keyframes analysis-composer-exit {
-  to {
-    opacity: 0;
-    transform: translate(-50%, calc(-50% - 12px)) scale(0.98);
     filter: blur(2px);
   }
 }
@@ -447,12 +437,8 @@ body,
   }
 }
 .chat.entering-analysis .messages,
-.chat.entering-analysis .composer,
 .chat.entering-analysis .session-id {
   animation: analysis-chat-enter 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-.chat.entering-analysis .composer {
-  animation-delay: 55ms;
 }
 .chat.entering-analysis .session-id {
   animation-delay: 85ms;
@@ -471,10 +457,8 @@ body,
 }
 @media (prefers-reduced-motion: reduce) {
   .chat.starting-analysis .empty,
-  .chat.starting-analysis .composer,
   .analysis-start-loader,
   .chat.entering-analysis .messages,
-  .chat.entering-analysis .composer,
   .chat.entering-analysis .session-id {
     animation-duration: 1ms;
   }
@@ -561,8 +545,12 @@ body,
   border-radius: 20px;
   padding: 6px 9px;
 }
+/* The conversation runs in the same centred column as the chat box below it, up to 960px. The
+   scrollbar's 12px always comes out of the right padding, so the edges line up either way. */
 .messages {
-  padding: 30px;
+  --chat-gutter: max(30px, calc((100% - 960px) / 2));
+  padding: 30px calc(var(--chat-gutter) - 12px) 30px var(--chat-gutter);
+  scrollbar-gutter: stable;
   min-height: 0;
   overflow: auto;
   flex: 1;
@@ -1551,7 +1539,8 @@ body,
 .quiz-wizard textarea { min-height: 125px; line-height: 1.5; }
 .quiz-wizard input:focus, .quiz-wizard textarea:focus { outline: 2px solid #829b52; outline-offset: 1px; border-color: #aacc53; }
 .quiz-wizard input[type="number"] { width: 130px; }
-.quiz-blocker { width: auto; margin: 0 0 18px; }
+/* Over the quiz library, so its width and margins follow the library, not the chat box. */
+.composer-blocker.quiz-blocker { width: auto; max-width: 1120px; margin: 0 auto 18px; }
 .quiz-error { display: flex; gap: 12px; padding: 14px; border: 1px solid #70463d; border-radius: 10px; background: #33231f; color: #ffb6a8; }
 .quiz-error p { margin: 4px 0 0; line-height: 1.45; }
 .quiz-suggestions { display: grid; gap: 8px; }
@@ -1825,7 +1814,7 @@ body,
   border: 1px solid #4f5f3a;
   color: #d6ff62;
 }
-.setup-pill span {
+.setup-pill .setup-count {
   margin-left: 6px;
   padding: 1px 7px;
   border-radius: 999px;

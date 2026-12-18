@@ -108,6 +108,7 @@ import rollaWordmark from "../../../resources/brand/rolla-wordmark-bone.svg";
 import "./styles.css";
 import { CreditBadge, CreditPanel, LowCreditNotice } from "./ai-access";
 import { CommunityButtons } from "./community";
+import { useFitTopbar } from "./topbar-fit";
 import type { CreditStatus } from "../../shared/credit";
 
 const time = (ms: number) => {
@@ -548,6 +549,8 @@ function App(): ReactElement {
   });
   const [resizingSessionList, setResizingSessionList] = useState(false);
   const messagesRef = useRef<HTMLDivElement>(null);
+  const topbarRef = useRef<HTMLElement>(null);
+  useFitTopbar(topbarRef, 4);
   const promptRef = useRef<HTMLTextAreaElement>(null);
   const pinnedToBottomRef = useRef(true);
   const messageScrollPositionsRef = useRef(new Map<string, number>());
@@ -1061,7 +1064,7 @@ function App(): ReactElement {
         { "--session-list-width": `${sessionListWidth}px` } as CSSProperties
       }
     >
-      <nav className="topbar">
+      <nav className="topbar" ref={topbarRef}>
         <div className="brand">
           <img className="mark" src={rollaMark} alt="" />
           <img className="wordmark" src={rollaWordmark} alt="Rolla" />
@@ -1070,26 +1073,30 @@ function App(): ReactElement {
           <button
             className={!setupOpen && !watching && view === "analyses" ? "nav selected" : "nav"}
             onClick={() => showView("analyses")}
+            title="Analyses"
           >
-            <MessageSquare /> Analyses
+            <MessageSquare /> <span className="nav-label">Analyses</span>
           </button>
           <button
             className={!setupOpen && !watching && view === "quizzes" ? "nav selected" : "nav"}
             onClick={() => showView("quizzes")}
+            title="Quizzes"
           >
-            <CircleHelp /> Quizzes
+            <CircleHelp /> <span className="nav-label">Quizzes</span>
           </button>
           <button
             className={!setupOpen && !watching && view === "videos" ? "nav selected" : "nav"}
             onClick={() => showView("videos")}
+            title="Instructionals"
           >
-            <Film /> Instructionals
+            <Film /> <span className="nav-label">Instructionals</span>
           </button>
           <button
             className={!setupOpen && !watching && view === "labels" ? "nav selected" : "nav"}
             onClick={() => showView("labels")}
+            title="Labels"
           >
-            <Tag /> Labels
+            <Tag /> <span className="nav-label">Labels</span>
           </button>
         </div>
         <InstructionalTabStrip
@@ -1107,20 +1114,21 @@ function App(): ReactElement {
               leaveWatch();
             }}
           >
-            <ListChecks /> Finish setup
-            <span>{setupStepsDone}/3</span>
+            <ListChecks /> <span className="nav-label">Finish setup</span>
+            <span className="setup-count">{setupStepsDone}/3</span>
           </button>
         )}
         <button
           className="nav key-button"
           onClick={openKeyDialog}
+          title={availability?.source === "credit" ? "Free credit" : "API key"}
         >
           {availability?.source === "credit" && creditStatus ? (
             <CreditBadge status={creditStatus} />
           ) : (
             <KeyRound />
           )}
-          {availability?.source === "credit" && creditStatus ? null : " API key"}
+          {availability?.source === "credit" && creditStatus ? null : <span className="nav-label">API key</span>}
           {availability?.source === "credit" ? null : hasApiKey === false ? (
             <span className="key-missing">not set</span>
           ) : availability && !availability.usable ? (

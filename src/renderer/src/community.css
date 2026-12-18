@@ -1,10 +1,8 @@
 /* The Feedback and Discord buttons at the right of the top bar, and the feedback dialog. */
 .community-buttons { display: flex; align-items: center; gap: 2px; margin-left: -20px; }
-/* Narrow windows keep only the icons; the title says what each does. */
-@media (max-width: 1260px) {
-  .community-buttons { margin-left: -8px; }
-  .community-buttons .community-label { display: none; }
-}
+/* A crowded top bar keeps only the icons (see topbar-fit.ts); the title says what each does. */
+.topbar:not([data-compact="0"]) .community-buttons { margin-left: -8px; }
+.topbar:not([data-compact="0"]) .community-buttons .community-label { display: none; }
 
 .feedback-backdrop { z-index: 900; }
 .modal.feedback-modal { width: min(460px, calc(100vw - 36px)); align-items: stretch; }

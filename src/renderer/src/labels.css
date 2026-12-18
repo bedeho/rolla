@@ -101,3 +101,8 @@
 .label-form-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
 .label-form-actions > span { margin-right: auto; color: #8e9b8c; font-size: 11px; }
 .label-form-actions .label-secondary, .label-form-actions .new { padding: 8px 12px; font-size: 12px; }
+
+/* The kind and category filters on the Labels page. */
+.phase-filters { display: flex; flex-wrap: wrap; gap: 6px; }
+.phase-filters button { border: 1px solid #3b473a; border-radius: 999px; padding: 7px 10px; background: #1b221b; color: #aeb9aa; font: 600 11px Manrope, sans-serif; cursor: pointer; }
+.phase-filters button:hover, .phase-filters button.selected { border-color: #b6dd66; background: #33402d; color: #edffd0; }
