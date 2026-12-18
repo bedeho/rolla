@@ -1,5 +1,8 @@
 /* Instructional tabs in the top bar, after the app's own pages. */
-.instructional-tabs { display: flex; flex: 0 1 auto; gap: 4px; min-width: 0; padding-left: 14px; overflow-x: auto; border-left: 1px solid #293129; scrollbar-width: none; }
+/* The strip shrinks before anything else in the bar, but always keeps room for one tab, or two
+   when more are open; the rest scroll. The bar compacts around it to make that room. */
+.instructional-tabs { display: flex; flex: 0 1 auto; gap: 4px; min-width: 124px; padding-left: 14px; overflow-x: auto; border-left: 1px solid #293129; scrollbar-width: none; }
+.instructional-tabs:has(> :nth-child(2)) { min-width: 238px; }
 .instructional-tabs::-webkit-scrollbar { display: none; }
 .instructional-tab { display: flex; flex: 0 1 200px; align-items: center; min-width: 110px; border: 1px solid transparent; border-radius: 10px; color: #aeb7ad; }
 .instructional-tab:hover { background: #1c231c; color: #f6f8f3; }

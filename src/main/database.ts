@@ -1,5 +1,5 @@
 import Database from 'better-sqlite3'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { dirname, sep } from 'node:path'
 import { RE2 } from 're2-wasm'
@@ -9,6 +9,7 @@ import { validateDiagramGraph } from '../shared/diagram'
 import { BJJ_TERMS, findTermMatches, TERMINOLOGY_VERSION, expandBjjQuery } from '../shared/terminology'
 import { VIDEO_CHAPTERS_SQL } from './chapters'
 import type { LabelAssignment, LabelDefinition, LabelInput, LabelKind } from '../shared/labels'
+import { SHORT_REF } from './source-ids'
 
 const now = () => new Date().toISOString()
 /** `status` is 'downloading', 'failed', 'imported' or 'linked'; `error` holds a FanaticsFailure as JSON. */
@@ -22,7 +23,10 @@ const TRANSCRIPT_TOTALS_SQL = `UPDATE transcripts SET
 const natural = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 
 type TranscriptSearchMode = 'fts' | 'regex'
-type SearchCursor = { query: string; matchMode: TranscriptSearchMode; videoIds: string[]; videoIndex: number; offset: number }
+// `scope` is a hash of the searched videos. Carrying the IDs themselves made a
+// cursor for a whole-library search over 100,000 characters long.
+type SearchCursor = { query: string; matchMode: TranscriptSearchMode; scope: string; videoIndex: number; offset: number }
+const searchScope = (videoIds: string[]) => createHash('sha256').update(videoIds.join('\u0000')).digest('base64url').slice(0, 16)
 type ReadCursor = { videoId: string; endMs: number | null; lastStartMs: number; lastId: string }
 const cursor = (value: SearchCursor | ReadCursor) => Buffer.from(JSON.stringify(value)).toString('base64url')
 function decodeCursor<T>(value: string): T {
@@ -350,6 +354,14 @@ export class AppDatabase {
   private canonicalVideoId(id: string): string {
     return (this.db.prepare('SELECT video_id FROM video_aliases WHERE id=?').pluck().get(id) as string | undefined) ?? id
   }
+  /** The video a full ID, a historic ID or a short ID prefix (see source-ids.ts) refers to. */
+  resolveVideoRef(ref: string): string | undefined {
+    const exact = this.getVideo(ref); if (exact) return exact.id
+    if (!SHORT_REF.test(ref)) return undefined
+    const rows = this.db.prepare('SELECT id FROM videos WHERE lower(id) LIKE ? LIMIT 2').pluck().all(`${ref.toLowerCase()}%`) as string[]
+    return rows.length === 1 ? rows[0] : undefined
+  }
+  videoIds(): string[] { return this.db.prepare('SELECT id FROM videos').pluck().all() as string[] }
   getVideo(id: string): Video | undefined {
     return this.db.prepare(`SELECT id,instructional_id as instructionalId,title,source_path as sourcePath,duration_ms as durationMs,availability,stage,progress,error,transcript_origin as transcriptOrigin,created_at as createdAt
       FROM videos WHERE id=?`).get(this.canonicalVideoId(id)) as Video | undefined
@@ -440,11 +452,12 @@ export class AppDatabase {
     const videos = this.transcriptCatalogue().filter(video => videoIds.includes(video.videoId))
     if (!videos.length) return { hits: [], nextCursor: null }
     const resolvedVideoIds = videos.map(video => video.videoId)
-    const state = nextCursor ? decodeCursor<SearchCursor>(nextCursor) : { query: requested, matchMode, videoIds: resolvedVideoIds, videoIndex: 0, offset: 0 }
-    if (state.query !== requested || state.matchMode !== matchMode || !Array.isArray(state.videoIds) || state.videoIds.join('\u0000') !== resolvedVideoIds.join('\u0000') || state.videoIndex < 0 || state.offset < 0) throw new Error('This search cursor does not match the query, search mode, or source scope.')
+    const scope = searchScope(resolvedVideoIds)
+    const state = nextCursor ? decodeCursor<SearchCursor>(nextCursor) : { query: requested, matchMode, scope, videoIndex: 0, offset: 0 }
+    if (state.query !== requested || state.matchMode !== matchMode || state.scope !== scope || state.videoIndex < 0 || state.offset < 0) throw new Error('This search cursor does not match the query, search mode, or source scope.')
     const limit = Math.max(1, Math.min(pageSize, 48)); const hits: TranscriptSegment[] = []
     let videoIndex = state.videoIndex; let offset = state.offset
-    const next = () => cursor({ query: requested, matchMode, videoIds: resolvedVideoIds, videoIndex, offset })
+    const next = () => cursor({ query: requested, matchMode, scope, videoIndex, offset })
     if (matchMode === 'regex') {
       let expression: RE2
       try { expression = new RE2(requested, 'iu') }

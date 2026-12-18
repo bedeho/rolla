@@ -25,6 +25,7 @@
 // Options:
 //   --parallel N      files to fetch at once (default 2)
 //   --first TEXT      copy paths containing TEXT before the rest (repeatable)
+//   --only TEXT       copy only paths containing TEXT (repeatable), e.g. for a trial run
 //   --keep-local      don't hand downloaded files back to iCloud after copying them
 //   --reserve-gb N    free space to leave on the Mac's own disk (default 20)
 //   --min-speed-kbps N  slowest iCloud download, in kB/s, to wait for before retrying (default 250)
@@ -47,7 +48,7 @@ const GB = 1e9
 
 const argv = process.argv.slice(2)
 const command = argv[0] && !argv[0].startsWith('--') ? argv.shift() : 'copy'
-const options = { first: [] }
+const options = { first: [], only: [] }
 for (let i = 0; i < argv.length; i++) {
   const name = argv[i]
   const value = () => { const next = argv[++i]; if (next === undefined) fail(`${name} needs a value`); return next }
@@ -57,6 +58,7 @@ for (let i = 0; i < argv.length; i++) {
     case '--db': options.db = value(); break
     case '--parallel': options.parallel = Number(value()); break
     case '--first': options.first.push(value().toLowerCase()); break
+    case '--only': options.only.push(value().toLowerCase()); break
     case '--reserve-gb': options.reserveGb = Number(value()); break
     case '--min-speed-kbps': options.minSpeed = Number(value()); break
     case '--keep-local': options.keepLocal = true; break
@@ -79,7 +81,7 @@ const STATE = join(TO, STATE_DIR)
 
 function usage(code) {
   const lines = readFileSync(new URL(import.meta.url), 'utf8').split('\n').slice(1).filter(line => line.startsWith('//')).map(line => line.slice(3))
-  console.log(lines.slice(0, lines.indexOf('Options:') + 9).join('\n'))
+  console.log(lines.slice(0, lines.indexOf('Options:') + 10).join('\n'))
   process.exit(code)
 }
 function fail(message, code = 1) { console.error(`\n${message}\n`); process.exit(code) }
@@ -218,7 +220,9 @@ function takeLock() {
 // ---- Plan ------------------------------------------------------------------------
 
 async function plan() {
-  const { files, skipped } = await scanTree(FROM)
+  const scanned = await scanTree(FROM)
+  const { skipped } = scanned
+  const files = options.only.length ? scanned.files.filter(file => options.only.some(text => file.rel.toLowerCase().includes(text))) : scanned.files
   const pending = [], done = []
   for (const file of files) (needsCopy(file, await statOrNull(join(TO, file.rel))) ? pending : done).push(file)
   const priority = file => (options.first.some(text => file.rel.toLowerCase().includes(text)) ? 0 : 1)
@@ -258,6 +262,9 @@ async function copy() {
   const failed = []
   const started = Date.now()
   let copiedBytes = 0, copiedFiles = 0, inFlight = 0, failuresInRow = 0, pausedUntil = 0, fatal = null
+  // Files already on the Mac copy at disk speed; the rest wait on the internet line. Time left is
+  // judged from iCloud files alone, so the fast local ones at the start don't skew it.
+  let cloudLeft = sum(state.pending.filter(file => file.cloud)), cloudBytes = 0, cloudStarted = 0
 
   const attempt = async item => {
     const { file } = item
@@ -271,6 +278,7 @@ async function copy() {
     let waited = 0
     if (wasInCloud) {
       await waitForLocalSpace(source)
+      cloudStarted ||= Date.now()
       requestDownload(file.path)
       waited = await waitForDownload(source)
     }
@@ -279,10 +287,12 @@ async function copy() {
     appendFileSync(join(STATE, 'copied.jsonl'), JSON.stringify({ rel: file.rel, size: source.size, mtimeMs: source.mtimeMs, sha256, copiedAt: new Date().toISOString() }) + '\n')
     if (wasInCloud && !options.keepLocal) await evict(file.path)
     copiedBytes += source.size; copiedFiles++
-    const elapsed = Date.now() - started
-    const rate = copiedBytes / (elapsed / 1000)
-    // Speed and time left mean little until a few minutes or a good share of the work are behind.
-    const pace = elapsed > 3 * 60_000 || copiedBytes > total / 20 ? ` · ${(rate / 1e6).toFixed(1)} MB/s · about ${duration(((total - copiedBytes) / rate) * 1000)} left` : ''
+    if (file.cloud) cloudLeft -= file.size
+    if (wasInCloud) cloudBytes += source.size
+    // Speed and time left mean little until a few minutes or a good share of the downloads are behind.
+    const cloudElapsed = cloudStarted ? Date.now() - cloudStarted : 0
+    const rate = cloudElapsed ? cloudBytes / (cloudElapsed / 1000) : 0
+    const pace = rate && (cloudElapsed > 10 * 60_000 || cloudBytes > cloudLeft / 20) ? ` · iCloud ${(rate * 8 / 1e6).toFixed(0)} Mbit/s · about ${duration((cloudLeft / rate) * 1000)} left` : ''
     log(`[${copiedFiles}/${state.pending.length}] ${gb(copiedBytes)} of ${gb(total)}${pace} · ${file.rel}${wasInCloud ? ` (iCloud ${duration(waited)}, copy ${duration(Date.now() - copyStart)})` : ''}`)
   }
 

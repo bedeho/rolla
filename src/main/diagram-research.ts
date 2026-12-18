@@ -5,7 +5,7 @@ import type { AnalysisModel, Citation, ReasoningEffort, TranscriptSegment } from
 import type { OpenAIAccess } from './openai-access'
 
 const RESEARCH_TURNS = 32
-const instructions = `You gather the smallest useful transcript packet for a BJJ diagram request. Use the transcript tools flexibly: catalogue sources when needed, search literal text, and read surrounding or continuing passages to understand the requested exchange. Do not try to create the diagram. When finished, return only source markers in the form [source:E1], one per selected passage. Select only passages that materially help the diagram builder. Never claim retrieval was truncated or incomplete.`
+const instructions = `You gather the smallest useful transcript packet for a BJJ diagram request. Use the transcript tools flexibly: list_instructionals and list_parts show the chosen instructionals, their parts and their chapters; when a chapter title matches the exchange, read from its startMs to the next chapter's. search_transcript finds literal text, one line per hit; read_transcript returns passages of up to about 30 seconds, each tagged [E# startMs-endMs]. Read around useful hits to understand the requested exchange. Do not try to create the diagram. When finished, return only source markers in the form [source:E1], one per selected passage. Select only passages that materially help the diagram builder. Never claim retrieval was truncated or incomplete.`
 
 export async function researchDiagramSources(input: {
   database: AppDatabase; openai: OpenAIAccess; prompt: string; instructionalIds: string[]; model: AnalysisModel; effort: ReasoningEffort
@@ -15,7 +15,7 @@ export async function researchDiagramSources(input: {
     const found = [...evidence.entries()].find(([, citation]) => citation.videoId === segment.videoId && citation.startMs === segment.startMs && citation.endMs === segment.endMs)
     if (found) return found[0]
     const id = `E${++evidenceNo}`
-    evidence.set(id, { id, kind: 'transcript', videoId: segment.videoId, startMs: segment.startMs, endMs: segment.endMs, excerpt: segment.text.slice(0, 500) })
+    evidence.set(id, { id, kind: 'transcript', videoId: segment.videoId, startMs: segment.startMs, endMs: segment.endMs, excerpt: segment.text.slice(0, 800) })
     return id
   }
   const trace = async <T>(_name: string, _args: unknown, fn: () => T | Promise<T>): Promise<T> => fn()

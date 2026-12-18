@@ -6,7 +6,7 @@ import { extractAnalysisFrame } from './media'
 import type { TranscriptToolOptions } from './transcript-tools'
 
 interface VisualToolOptions {
-  database: Pick<AppDatabase, 'getVideo'>
+  database: Pick<AppDatabase, 'getVideo' | 'resolveVideoRef'>
   addFrameEvidence: (videoId: string, timestampMs: number) => string
   trace: TranscriptToolOptions['trace']
   onStatus: (text: string) => void
@@ -16,7 +16,7 @@ export function inspectVisualRangeTool({ database, addFrameEvidence, trace, onSt
   let framesRemaining = 12
   return tool({
     name: 'inspect_visual_range',
-    description: 'Inspect a detail the transcript leaves unclear or retrieve a still the reader wants to see. Supply a catalogue videoId and the start and end in milliseconds. Each JPEG follows its own frame ID and timestamp. Return [clip:E#|Short heading] with that frame ID to display the image as the answer or beside an explanation. Equal start and end times request a single still. Narrow the interval for a closer look.',
+    description: 'Inspect a detail the transcript leaves unclear or retrieve a still the reader wants to see. Supply a part id (videoId) and the start and end in milliseconds. Each JPEG follows its own frame ID and timestamp. Return [clip:E#|Short heading] with that frame ID to display the image as the answer or beside an explanation. Equal start and end times request a single still. Narrow the interval for a closer look.',
     parameters: z.object({ videoId: z.string(), startMs: z.number().int().nonnegative(), endMs: z.number().int().nonnegative() }),
     execute: async (input) => {
       const { videoId, startMs, endMs } = input
@@ -24,7 +24,7 @@ export function inspectVisualRangeTool({ database, addFrameEvidence, trace, onSt
       // Record only the summary in the local tool audit. The SDK receives the
       // image parts themselves and encodes them as Responses API image inputs.
       const summary = await trace('inspect_visual_range', input, async () => {
-        const video = database.getVideo(videoId)
+        const video = findVideo(database, videoId)
         if (!video) return 'That video is not in the instructional library.'
         if (endMs < startMs) return 'The end of the passage must be at or after its start.'
         if (video.durationMs !== null && startMs >= video.durationMs) return 'The passage starts outside this video.'
@@ -41,7 +41,7 @@ export function inspectVisualRangeTool({ database, addFrameEvidence, trace, onSt
             content.push({ type: 'text', text: `No frame could be decoded at ${timestampMs} ms.` })
             continue
           }
-          const id = addFrameEvidence(videoId, timestampMs)
+          const id = addFrameEvidence(video.id, timestampMs)
           const label = `${id} · ${timestampMs} ms`
           content.push({ type: 'text', text: label }, { type: 'image', image: `data:image/jpeg;base64,${jpeg.toString('base64')}`, detail: 'high' })
         }
@@ -54,7 +54,7 @@ export function inspectVisualRangeTool({ database, addFrameEvidence, trace, onSt
 }
 
 interface StoryboardToolOptions {
-  database: Pick<AppDatabase, 'getVideo' | 'visualFrames'>
+  database: Pick<AppDatabase, 'getVideo' | 'resolveVideoRef' | 'visualFrames'>
   trace: TranscriptToolOptions['trace']
   onStatus: (text: string) => void
 }
@@ -78,12 +78,12 @@ export function browseStoryboardTool({ database, trace, onStatus }: StoryboardTo
   let framesRemaining = STORYBOARD_FRAMES_PER_ANSWER
   return tool({
     name: 'browse_storyboard',
-    description: `Find where something happens on screen. Returns up to ${STORYBOARD_FRAMES_PER_CALL} small, low-detail thumbnails spread evenly across a catalogue video, each after its timestamp. Omit startMs and endMs to scan the whole video, then pass a narrower range around a candidate to sample it more densely. Thumbnails are for locating moments only: they cannot be shown to the reader and are too small for grips or hand positions. Call inspect_visual_range on the located moment before describing a detail or showing it.`,
+    description: `Find where something happens on screen. Returns up to ${STORYBOARD_FRAMES_PER_CALL} small, low-detail thumbnails spread evenly across a part (videoId), each after its timestamp. Omit startMs and endMs to scan the whole video, then pass a narrower range around a candidate to sample it more densely. Thumbnails are for locating moments only: they cannot be shown to the reader and are too small for grips or hand positions. Call inspect_visual_range on the located moment before describing a detail or showing it.`,
     parameters: z.object({ videoId: z.string(), startMs: z.number().int().nonnegative().optional(), endMs: z.number().int().nonnegative().optional() }),
     execute: async (input) => {
       const content: Array<ToolOutputText | ToolOutputImage> = []
       const summary = await trace('browse_storyboard', input, async () => {
-        const video = database.getVideo(input.videoId)
+        const video = findVideo(database, input.videoId)
         if (!video) return 'That video is not in the instructional library.'
         const lastMs = video.durationMs === null ? null : Math.max(0, video.durationMs - 1)
         const startMs = input.startMs ?? 0
@@ -129,6 +129,12 @@ export function browseStoryboardTool({ database, trace, onStatus }: StoryboardTo
       return content.length ? content : [{ type: 'text', text: summary }]
     },
   })
+}
+
+/** A video by full ID or by the short ID the research tools show. */
+function findVideo(database: Pick<AppDatabase, 'getVideo' | 'resolveVideoRef'>, ref: string) {
+  const id = database.resolveVideoRef(ref)
+  return id ? database.getVideo(id) : undefined
 }
 
 async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
