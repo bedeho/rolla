@@ -41,7 +41,9 @@ function run(args: string[]): Promise<{ code: number | null; output: string }> {
     const timeout = setTimeout(() => { child.kill(); reject(new Error('Timed out while checking media.')) }, 30_000)
     child.stderr.on('data', chunk => { output = `${output}${chunk}`.slice(-16_000) })
     child.once('error', error => { clearTimeout(timeout); reject(error) })
-    child.once('exit', finish)
+    // 'close', not 'exit': ffmpeg can exit before the last of its output has been read, and that
+    // last part holds the frame count.
+    child.once('close', finish)
   })
 }
 
