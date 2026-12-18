@@ -21,7 +21,9 @@
     "doctor": "node scripts/doctor.mjs",
     "demo": "node scripts/demo.mjs",
     "smoke": "electron scripts/smoke.cjs",
-    "brand": "node scripts/brand.mjs"
+    "smoke:app": "node scripts/smoke-app.mjs",
+    "brand": "node scripts/brand.mjs",
+    "dist": "node scripts/dist.mjs"
   },
   "engines": {
     "node": ">=22.12 <23"
@@ -51,6 +53,7 @@
     "@types/react-dom": "^19.0.2",
     "@vitejs/plugin-react": "^4.3.4",
     "electron": "45.8.1",
+    "electron-builder": "^26.18.0",
     "electron-vite": "^3.0.0",
     "eslint": "^9.17.0",
     "eslint-plugin-react-hooks": "^5.1.0",

@@ -5,7 +5,7 @@
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
-import { WHISPER, electronBinary, fail, ffmpegBinary, formatBytes, hint, nodeVersionProblem, ok, pkg, platformSupport, runInElectron, sha256, sqliteLoadsInElectron, warn, whisperPaths, whisperRuns, ROOT } from './lib/common.mjs'
+import { WHISPER, WHISPER_STAMP, electronBinary, fail, ffmpegBinary, formatBytes, hint, nodeVersionProblem, ok, pkg, platformSupport, runInElectron, sha256, sqliteLoadsInElectron, warn, whisperPaths, whisperRuns, ROOT } from './lib/common.mjs'
 
 const full = process.argv.includes('--full')
 let problems = 0
@@ -41,7 +41,7 @@ else {
 const paths = whisperPaths()
 if (whisperRuns(paths.binary)) {
   const stamp = existsSync(paths.stamp) ? readFileSync(paths.stamp, 'utf8').trim() : null
-  ok(`whisper.cpp runs: ${paths.binary}${stamp && stamp !== WHISPER.commit ? ' (built from a different version; run `npm run setup` to update)' : ''}`)
+  ok(`whisper.cpp runs: ${paths.binary}${stamp && stamp !== WHISPER_STAMP ? ' (built from a different version; run `npm run setup` to update)' : ''}`)
 } else {
   warn('Local Whisper is not set up. Videos with embedded subtitles work; others will not get a transcript.')
   hint('Run `npm run setup`, or set WHISPER_CPP_BIN to an existing whisper.cpp binary.')

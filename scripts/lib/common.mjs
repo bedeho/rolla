@@ -25,6 +25,33 @@ export const WHISPER = {
   modelBytes: 487601967
 }
 
+// On macOS the Metal shaders are compiled into the binary (WHISPER_METAL_EMBED_LIBRARY), so the
+// executable runs from any folder, including inside the packaged app. The stamp records the
+// commit and that flag, so an older build without it is rebuilt by `npm run setup`.
+// Binaries target the oldest macOS that Electron supports, so the packaged app runs there too.
+export const MACOS_DEPLOYMENT_TARGET = '12.0'
+export const nativeBuildEnv = () => (process.platform === 'darwin' ? { ...process.env, MACOSX_DEPLOYMENT_TARGET: MACOS_DEPLOYMENT_TARGET } : process.env)
+export const WHISPER_MAKE_FLAGS = process.platform === 'darwin' ? ['WHISPER_METAL_EMBED_LIBRARY=1'] : []
+export const WHISPER_STAMP = [WHISPER.commit, ...WHISPER_MAKE_FLAGS, ...(process.platform === 'darwin' ? [`macOS>=${MACOS_DEPLOYMENT_TARGET}`] : [])].join(' ')
+
+// The ffmpeg shipped inside the packaged app (`npm run dist`), built from these exact sources:
+// FFmpeg's release tarball and x264's stable branch at a fixed commit. GPL build, no nonfree parts.
+export const FFMPEG = {
+  version: '9.0.3',
+  tarballUrl: 'https://ffmpeg.org/releases/ffmpeg-9.0.3.tar.xz',
+  tarballSha256: 'ca9648b3add91f598ae8fecdddc18d8e58adc210efff22fd14a3ed39664aa7da'
+}
+export const X264 = {
+  repository: 'https://code.videolan.org/videolan/x264.git',
+  commit: 'b35605ace3ddf7c1a5d67a2eb553f034aef41d55'
+}
+export const FFMPEG_STAMP = `ffmpeg ${FFMPEG.version} ${FFMPEG.tarballSha256} x264 ${X264.commit}`
+export function ffmpegBuildPaths() {
+  const root = join(ROOT, 'resources', 'ffmpeg')
+  // `sources` holds the exact source archives; they are published next to the DMG, not inside it.
+  return { root, binary: join(root, 'ffmpeg'), stamp: join(root, '.rolla-ffmpeg-build'), licenses: join(root, 'licenses'), sources: join(ROOT, 'resources', 'ffmpeg-sources') }
+}
+
 /** Mirrors src/main/whisper.ts so the scripts and the app look in the same places. */
 export function whisperPaths(env = process.env) {
   const root = env.WHISPER_CPP_ROOT || join(ROOT, 'resources', 'whisper')

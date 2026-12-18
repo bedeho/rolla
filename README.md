@@ -6,7 +6,18 @@ Rolla is a local-first desktop app for studying BJJ instructionals. Point it at 
 
 > **Status:** an early, developer-oriented project. It is tested on **macOS with Apple Silicon**; other platforms may work but are not supported yet (see [Platform support](#platform-support)).
 
-## Quick start
+## Install the Mac app
+
+For Macs with Apple Silicon running macOS 12 or later. Download `Rolla-<version>-arm64.dmg` from the [Releases page](https://github.com/bedeho/bjj_instructional_analyser/releases), open it and drag Rolla to Applications. Everything Rolla needs is inside, including local transcription (the download is about 600 MB).
+
+The app is not yet signed with an Apple Developer ID, so macOS blocks it the first time:
+
+1. Open Rolla. macOS says it can't verify the app. Click **Done**.
+2. Open **System Settings → Privacy & Security**, scroll down to the message about Rolla and click **Open Anyway**, then confirm.
+
+After that it opens normally. Then follow [your first analysis in five minutes](#your-first-analysis-in-five-minutes).
+
+## Quick start (from source)
 
 You need:
 
@@ -24,7 +35,7 @@ npm run setup        # builds local Whisper and downloads its model (~490 MB, a 
 npm run dev          # launches the app
 ```
 
-`npm run setup` is safe to re-run. It shows download progress and verifies checksums. If you only want to try the app quickly, `npm run setup -- --skip-whisper` skips Whisper: videos with embedded subtitles still get transcripts.
+`npm run setup` is safe to re-run. It shows download progress and verifies checksums. If you only want to try the app quickly from source, `npm run setup -- --skip-whisper` skips Whisper: videos with embedded subtitles still get transcripts.
 
 If anything goes wrong, run `npm run doctor`. It checks each part of your setup and tells you how to fix what it finds.
 
@@ -115,6 +126,22 @@ npm run check        # lint + tests + typecheck + production build + launch smok
 
 `npm run smoke` launches the production build with a throwaway data folder and fails on any renderer error. `SMOKE_LIBRARY=local-data/demo-library npm run smoke` additionally imports the sample library and waits until every video has a transcript. CI runs both.
 
+## Building the Mac app
+
+```bash
+npm run setup        # if you haven't already: the app bundles this Whisper build and model
+npm run dist         # → dist/Rolla-<version>-arm64.dmg
+npm run smoke:app -- dist/Rolla-<version>-arm64.dmg --library local-data/demo-library
+```
+
+`npm run dist` builds the app's own ffmpeg the first time (about 5 minutes; see [Licenses](#licenses) for why), then packages the app with electron-builder. It needs a Mac with Apple Silicon. `npm run smoke:app` installs the DMG into a temporary folder the way a user would, imports the sample library from `npm run demo`, and checks transcription and video playback in the packaged app.
+
+To publish a release, upload everything `npm run dist` lists: the DMG, the ffmpeg and x264 source archives, and `SHA256SUMS.txt`.
+
+Without a certificate the app gets an ad-hoc signature, which is why people have to click **Open Anyway** once. To sign and notarize, join the Apple Developer Program and create a **Developer ID Application** certificate. Then set `CSC_NAME` to its name, plus `APPLE_API_KEY`, `APPLE_API_KEY_ID` and `APPLE_API_ISSUER` (or `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD` and `APPLE_TEAM_ID`) before running `npm run dist`. This signed path is not tested yet.
+
 ## Licenses
 
-Rolla is released under the [MIT License](LICENSE). It uses whisper.cpp (MIT) and the OpenAI Whisper model weights (MIT), downloaded by `npm run setup`. It also uses an FFmpeg binary from [`ffmpeg-static`](https://github.com/eugeneware/ffmpeg-static), which is licensed under the GPL. That is fine for running Rolla from source; if you distribute packaged builds, you take on FFmpeg's GPL obligations. The Manrope and DM Mono fonts are bundled under the SIL Open Font License.
+Rolla is released under the [MIT License](LICENSE). It uses whisper.cpp (MIT) and the OpenAI Whisper model weights (MIT). The Manrope and DM Mono fonts are bundled under the SIL Open Font License.
+
+FFmpeg is GPL software. When you run from source, Rolla uses the development binary from [`ffmpeg-static`](https://github.com/eugeneware/ffmpeg-static). That build reports itself as not legally redistributable, so the Mac app never includes it. Instead, `npm run dist` builds FFmpeg with x264 from pinned, unmodified sources ([scripts/build-ffmpeg.mjs](scripts/build-ffmpeg.mjs)) and publishes those sources next to each DMG. [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) lists everything the app contains.

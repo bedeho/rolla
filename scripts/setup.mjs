@@ -7,11 +7,11 @@
 //   npm run setup                  everything
 //   npm run setup -- --skip-whisper  only the checks; the app still runs, but
 //                                  videos without embedded subtitles won't be transcribed
-import { cpus, tmpdir } from 'node:os'
+import { cpus } from 'node:os'
 import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync, readFileSync, renameSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { dirname, join } from 'node:path'
-import { WHISPER, commandWorks, download, electronBinary, fail, formatBytes, hint, info, nodeVersionProblem, ok, platformSupport, sha256, sqliteLoadsInElectron, warn, whisperPaths, whisperRuns, ROOT } from './lib/common.mjs'
+import { WHISPER, WHISPER_MAKE_FLAGS, WHISPER_STAMP, commandWorks, nativeBuildEnv, download, electronBinary, fail, formatBytes, hint, info, nodeVersionProblem, ok, platformSupport, sha256, sqliteLoadsInElectron, warn, whisperPaths, whisperRuns, ROOT } from './lib/common.mjs'
 
 const args = new Set(process.argv.slice(2))
 const skipWhisper = args.has('--skip-whisper')
@@ -58,7 +58,7 @@ if (skipWhisper) {
   if (process.env.WHISPER_CPP_BIN) {
     if (!whisperRuns(paths.binary)) die(`WHISPER_CPP_BIN is set to ${paths.binary}, but it does not run.`)
     ok(`Using your whisper.cpp binary: ${paths.binary}`)
-  } else if (whisperRuns(paths.binary) && (!existsSync(paths.stamp) || readFileSync(paths.stamp, 'utf8').trim() === WHISPER.commit)) {
+  } else if (whisperRuns(paths.binary) && existsSync(paths.stamp) && readFileSync(paths.stamp, 'utf8').trim() === WHISPER_STAMP) {
     ok(`whisper.cpp ${WHISPER.version} already built`)
   } else {
     if (!commandWorks('make')) die('`make` was not found; it is needed to build whisper.cpp.', 'macOS: run `xcode-select --install`.  Linux: install `build-essential`.', 'Or skip it with `npm run setup -- --skip-whisper`.')
@@ -66,7 +66,10 @@ if (skipWhisper) {
     if (!commandWorks('tar')) die('`tar` was not found; it is needed to unpack whisper.cpp.')
 
     info(`Downloading whisper.cpp ${WHISPER.version}…`)
-    const work = mkdtempSync(join(tmpdir(), 'rolla-whisper-'))
+    // Unpack next to the destination: a rename across disks (the system temp folder is often on
+    // another volume than the checkout) fails with EXDEV.
+    mkdirSync(dirname(paths.source), { recursive: true })
+    const work = mkdtempSync(join(dirname(paths.source), '.download-'))
     try {
       const tarball = join(work, 'whisper.tar.gz')
       await download(WHISPER.tarballUrl, tarball, { sha256: WHISPER.tarballSha256, label: `whisper.cpp ${WHISPER.version}` })
@@ -80,10 +83,10 @@ if (skipWhisper) {
       rmSync(work, { recursive: true, force: true })
     }
     info('Building whisper.cpp (about a minute)…')
-    run('make', ['-C', paths.source, `-j${Math.max(2, Math.min(8, cpus().length))}`, 'main'])
+    run('make', ['-C', paths.source, `-j${Math.max(2, Math.min(8, cpus().length))}`, ...WHISPER_MAKE_FLAGS, 'main'], { env: nativeBuildEnv() })
     const built = whisperPaths()
     if (!whisperRuns(built.binary)) die(`The build finished but ${built.binary} does not run.`)
-    writeFileSync(built.stamp, `${WHISPER.commit}\n`)
+    writeFileSync(built.stamp, `${WHISPER_STAMP}\n`)
     ok(`Built whisper.cpp ${WHISPER.version}`)
   }
 

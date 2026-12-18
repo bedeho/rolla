@@ -1,6 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain, protocol, safeStorage, shell } from 'electron'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, statSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { AppDatabase } from './database'
 import { mediaResponse } from './media-response'
 import { playbackStream, stopPlaybackStreams } from './playback-stream'
@@ -21,6 +21,8 @@ let db: AppDatabase; let processor: ProcessingJobManager; let folderImporter: Fo
 const thumbnailJobs = new Set<string>()
 let thumbnailQueue = Promise.resolve()
 protocol.registerSchemesAsPrivileged([{ scheme: 'rolla-media', privileges: { standard: true, stream: true } }])
+// Keep all data in another folder (tests, or a second profile). Set before anything reads userData.
+if (process.env.ROLLA_USER_DATA_DIR) app.setPath('userData', resolve(process.env.ROLLA_USER_DATA_DIR))
 // Must run before anything touches userData (the single-instance lock creates it).
 const legacyAppRunning = migrateLegacyDataFolder(app.getPath('appData'), app.getPath('userData')) === 'legacy-app-running'
 if (legacyAppRunning) dialog.showErrorBox('Quit the old app first', 'The app under its old name (BJJ Analyst) is still open. Quit it, then open Rolla again so your library can move over.')

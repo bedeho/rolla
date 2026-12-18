@@ -5,6 +5,8 @@ dist/
 *.sqlite-*
 .DS_Store
 resources/whisper/
+resources/ffmpeg/
+resources/ffmpeg-sources/
 artifacts/
 local-data/
 electron.vite.config.*.mjs

@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process'
 import { readdirSync, statSync } from 'node:fs'
 import { open, stat } from 'node:fs/promises'
 import { basename, extname, join } from 'node:path'
-import ffmpegPath from 'ffmpeg-static'
+import { ffmpegPath } from './ffmpeg'
 
 export type ImportedFile = { path: string; size: number; mtimeMs: number }
 export type FolderContents = { videos: ImportedFile[]; coverPath: string | null; ignored: string[] }

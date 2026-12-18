@@ -1,0 +1,47 @@
+# Packaging for the Mac app. Run `npm run dist` (scripts/dist.mjs), not electron-builder directly:
+# the script builds the bundled ffmpeg, checks Whisper and passes the signing options.
+appId: io.github.bedeho.rolla
+productName: Rolla
+copyright: Copyright © 2026 Bedeho Mender
+directories:
+  output: dist
+  buildResources: resources
+files:
+  - out/**
+  - package.json
+  - '!**/*.map'
+  # Development-only binary; the app ships its own ffmpeg (see extraResources).
+  - '!node_modules/ffmpeg-static/ffmpeg'
+  - '!node_modules/ffmpeg-static/ffmpeg.*'
+extraResources:
+  - from: resources/ffmpeg/ffmpeg
+    to: ffmpeg/ffmpeg
+  - from: resources/ffmpeg/licenses
+    to: licenses/ffmpeg
+  - from: resources/whisper/source/main
+    to: whisper/source/main
+  - from: resources/whisper/models/ggml-small.bin
+    to: whisper/models/ggml-small.bin
+  - from: resources/whisper/source/LICENSE
+    to: licenses/whisper.cpp-LICENSE
+  - from: THIRD_PARTY_NOTICES.md
+    to: licenses/THIRD_PARTY_NOTICES.md
+  - from: LICENSE
+    to: licenses/Rolla-LICENSE
+npmRebuild: true
+mac:
+  target:
+    - target: dmg
+      arch: arm64
+  category: public.app-category.education
+  icon: resources/icon.icns
+  minimumSystemVersion: '12.0'
+  # scripts/dist.mjs picks the signing: ad-hoc by default, Developer ID when one is configured.
+  hardenedRuntime: false
+  extendInfo:
+    NSHumanReadableCopyright: Copyright © 2026 Bedeho Mender. MIT licence.
+dmg:
+  title: Rolla ${version}
+  artifactName: Rolla-${version}-arm64.${ext}
+  writeUpdateInfo: false
+publish: null

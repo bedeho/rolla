@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { Readable } from 'node:stream'
-import ffmpegPath from 'ffmpeg-static'
+import { ffmpegPath } from './ffmpeg'
 import { videoSeekArgs } from './media'
 
 const playing = new Set<ChildProcess>()
