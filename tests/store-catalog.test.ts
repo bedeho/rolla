@@ -10,11 +10,12 @@ import { ProductRefs, storeTools } from '../src/main/store-tools'
 import { forOpenAIAgents } from '../src/main/agent-tools'
 import { entityLink, linkEntityMarkers, storeKeysIn } from '../src/shared/entity-links'
 import type { LocalInstructional } from '../src/main/fanatics-match'
+import { removeTemp } from './helpers/temp'
 
 const store = STORES[0]
 const roots: string[] = []
 const catalogs: StoreCatalog[] = []
-afterEach(() => { catalogs.splice(0).forEach(catalog => catalog.close()); roots.splice(0).forEach(root => rmSync(root, { recursive: true, force: true })) })
+afterEach(() => { catalogs.splice(0).forEach(catalog => catalog.close()); roots.splice(0).forEach(removeTemp) })
 const tempFile = () => { const root = mkdtempSync(join(tmpdir(), 'rolla-catalog-')); roots.push(root); return join(root, 'store-catalog.sqlite') }
 const open = (file: string, log?: (message: string) => void) => { const catalog = new StoreCatalog(file, log); catalogs.push(catalog); return catalog }
 /** A compiled catalogue holding these products, opened the way the app opens it. */
@@ -106,7 +107,8 @@ describe('the compiled catalogue', () => {
     writeCatalog(out, Array.from({ length: 200 }, (_, i) => record(i + 1, `Title ${i}`)))
     await expect(compileCatalog({ out, fetch: async () => json({}, 500), sleep: async () => undefined })).rejects.toThrow(/500/)
     await expect(compileCatalog({ out, fetch: pages([product(1, 'Only by Ana Example')]), sleep: async () => undefined })).rejects.toThrow(/down from 200/)
-    expect(open(out).count()).toBe(200)
+    // Closed before compiling again: Windows refuses to replace a file that is open.
+    const kept = new StoreCatalog(out); expect(kept.count()).toBe(200); kept.close()
     await compileCatalog({ out, fetch: pages([product(1, 'Only by Ana Example')]), sleep: async () => undefined, force: true })
     expect(open(out).count()).toBe(1)
   })
