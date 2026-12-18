@@ -199,9 +199,13 @@ export class AppDatabase {
       .run(instructionalId, labelId, applied ? 'user' : 'rejected', applied ? 1000 : 0, now())
   }
   /** What automatic labelling reads for one instructional, apart from its transcripts. */
-  labelSources(): Array<{ instructionalId: string; title: string; videos: Array<{ title: string; sourcePath: string; transcriptLines: number }>; chapterTitles: string[]; fromFanatics: boolean }> {
-    const fanatics = new Set((this.db.prepare("SELECT instructional_id FROM fanatics_links WHERE status IN ('imported','linked') AND instructional_id IS NOT NULL").all() as Array<{ instructional_id: string }>).map(row => row.instructional_id))
-    const items = new Map((this.db.prepare('SELECT id,title FROM instructionals').all() as Array<{ id: string; title: string }>).map(row => [row.id, { instructionalId: row.id, title: row.title, videos: [] as Array<{ title: string; sourcePath: string; transcriptLines: number }>, chapterTitles: [] as string[], fromFanatics: fanatics.has(row.id) }]))
+  labelSources(): Array<{ instructionalId: string; title: string; videos: Array<{ title: string; sourcePath: string; transcriptLines: number }>; chapterTitles: string[]; fanatics: string | null }> {
+    // Why we know an instructional is a BJJ Fanatics product: it was downloaded or linked from
+    // the store, or its chapters were taken from its product page (scripts/collect-chapters.mjs).
+    const fanatics = new Map<string, string>()
+    for (const row of this.db.prepare("SELECT DISTINCT v.instructional_id as id FROM video_chapters c JOIN videos v ON v.id=c.video_id WHERE c.source='bjjfanatics'").all() as Array<{ id: string }>) fanatics.set(row.id, 'Chapters from its BJJ Fanatics page')
+    for (const row of this.db.prepare("SELECT instructional_id as id, status FROM fanatics_links WHERE status IN ('imported','linked') AND instructional_id IS NOT NULL").all() as Array<{ id: string; status: string }>) fanatics.set(row.id, row.status === 'imported' ? 'Imported from BJJ Fanatics' : 'Linked to its BJJ Fanatics product')
+    const items = new Map((this.db.prepare('SELECT id,title FROM instructionals').all() as Array<{ id: string; title: string }>).map(row => [row.id, { instructionalId: row.id, title: row.title, videos: [] as Array<{ title: string; sourcePath: string; transcriptLines: number }>, chapterTitles: [] as string[], fanatics: fanatics.get(row.id) ?? null }]))
     for (const row of this.db.prepare('SELECT v.instructional_id as instructionalId,v.title,v.source_path as sourcePath,coalesce(t.segment_count,0) as transcriptLines FROM videos v LEFT JOIN transcripts t ON t.video_id=v.id ORDER BY v.id').all() as Array<{ instructionalId: string; title: string; sourcePath: string; transcriptLines: number }>) items.get(row.instructionalId)?.videos.push(row)
     for (const row of this.db.prepare('SELECT v.instructional_id as instructionalId,c.title FROM video_chapters c JOIN videos v ON v.id=c.video_id ORDER BY c.video_id,c.ordinal').all() as Array<{ instructionalId: string; title: string }>) items.get(row.instructionalId)?.chapterTitles.push(row.title)
     return [...items.values()]

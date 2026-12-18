@@ -31,7 +31,7 @@ export const INSTRUCTORS: BuiltinInstructor[] = [
   { id: 'mikey-musumeci', name: 'Mikey Musumeci', aliases: ['Mikey Musumeci Jr', 'Mike Musumeci', 'Mikey'], description: 'Multiple-time IBJJF world champion and ONE champion. Known for the berimbolo, open guard and his leg lock systems.' },
   { id: 'tammi-musumeci', name: 'Tammi Musumeci', description: 'IBJJF world champion and sister of Mikey Musumeci. Known for technical open guard.' },
   { id: 'nicholas-meregali', name: 'Nicholas Meregali', aliases: ['Nick Meregali', 'Meregali'], description: 'Multiple-time IBJJF world champion who moved to no-gi. Known for collar-sleeve guard and a heavy top game.' },
-  { id: 'keenan-cornelius', name: 'Keenan Cornelius', aliases: ['Keenan Online'], description: 'World champion and founder of Legion AJJ. Known for lapel guards, especially the worm guard.' },
+  { id: 'keenan-cornelius', name: 'Keenan Cornelius', description: 'World champion and founder of Legion AJJ. Known for lapel guards, especially the worm guard.' },
   { id: 'kade-ruotolo', name: 'Kade Ruotolo', description: 'ADCC champion from the Atos team. Known for fast scrambles, leg entanglements and aggressive submissions.' },
   { id: 'tye-ruotolo', name: 'Tye Ruotolo', description: 'Atos competitor and ONE champion, twin brother of Kade Ruotolo. Known for scrambles and front headlock attacks.' },
   { id: 'mica-galvao', name: 'Mica Galvão', aliases: ['Mica Galvao'], description: 'Young multiple-time world and ADCC champion. Known for back takes and fast passing.' },

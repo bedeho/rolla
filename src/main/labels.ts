@@ -101,13 +101,13 @@ export class LabelService {
     let updated = 0
     for (const source of this.db.labelSources()) {
       const folders = source.videos.map(video => basename(dirname(video.sourcePath)))
-      const fingerprint = createHash('sha1').update(JSON.stringify([library, source.title, source.videos, source.chapterTitles, source.fromFanatics])).digest('hex')
+      const fingerprint = createHash('sha1').update(JSON.stringify([library, source.title, source.videos, source.chapterTitles, source.fanatics])).digest('hex')
       if (runs.get(source.instructionalId) === fingerprint) continue
       const hasTranscript = source.videos.some(video => video.transcriptLines > 0)
       const result = autoLabels({
         title: source.title, folders, videoTitles: source.videos.map(video => video.title), chapterTitles: source.chapterTitles,
         transcript: hasTranscript ? this.db.transcriptLines(source.instructionalId) : undefined,
-        known: source.fromFanatics ? [{ labelId: 'academy:bjj-fanatics', evidence: 'Imported from BJJ Fanatics', score: 95 }] : [],
+        known: source.fanatics ? [{ labelId: 'academy:bjj-fanatics', evidence: source.fanatics, score: 95 }] : [],
       }, labels, matcher)
       this.db.saveAutoLabels(source.instructionalId, fingerprint, result)
       updated += 1

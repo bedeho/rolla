@@ -72,6 +72,18 @@ describe('labels in the library', () => {
     expect(statusOf(service, course.id, 'academy:bjj-fanatics')).toBe('auto')
   })
 
+  it('knows an instructional is on BJJ Fanatics from chapters taken from its product page', async () => {
+    const { db, service } = setup()
+    const course = db.createInstructional('Gordon Ryan - Systematizing Closed Guard')
+    const video = db.createVideo({ instructionalId: course.id, title: 'Volume 1', sourcePath: '/Library/Closed Guard/1.mp4', sourceSize: 1, sourceMtimeMs: 1 })
+    await service.refresh()
+    expect(statusOf(service, course.id, 'academy:bjj-fanatics')).toBeUndefined()
+    db.replaceVideoChapters(video.id, 'bjjfanatics', [{ title: 'Introduction', startMs: 0 }], { sourceUrl: 'https://bjjfanatics.com/products/systemizing-closed-guard-by-gordon-ryan' })
+    await service.refresh()
+    const label = service.library().assignments.find(item => item.instructionalId === course.id && item.labelId === 'academy:bjj-fanatics')
+    expect(label?.evidence).toBe('Chapters from its BJJ Fanatics page')
+  })
+
   it('forgets labels with their instructional', async () => {
     const { db, service } = setup()
     const course = db.createInstructional('Kimura trap')

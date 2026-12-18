@@ -11,6 +11,8 @@ export interface BuiltinAcademy {
   name: string
   description: string
   aliases?: string[]
+  /** Full label ids this one implies, such as the instructor whose own platform it is. */
+  implies?: string[]
 }
 
 export const ACADEMIES: BuiltinAcademy[] = [
@@ -22,6 +24,7 @@ export const ACADEMIES: BuiltinAcademy[] = [
   { id: 'because-jiujitsu', name: 'Because Jiu Jitsu', aliases: ['because jiujitsu', 'becausejiujitsu'], description: 'Online jiu-jitsu instruction platform.' },
   { id: 'flograppling', name: 'FloGrappling', aliases: ['flo grappling'], description: 'Grappling media platform with competition footage and technique videos.' },
   { id: 'jiu-jitsu-brotherhood', name: 'Jiu Jitsu Brotherhood', aliases: ['jj brotherhood', 'the jiu jitsu brotherhood'], description: 'Nicolas Gregoriades\'s school and online platform, known for fundamentals and connection.' },
+  { id: 'keenan-online', name: 'Keenan Online', implies: ['instructor:keenan-cornelius'], description: 'Keenan Cornelius\'s own online platform for his instructionals.' },
   { id: 'bjj-globetrotters', name: 'BJJ Globetrotters', aliases: ['globetrotters'], description: 'Christian Graugart\'s international network of academies and camps.' },
 
   // Academies and teams

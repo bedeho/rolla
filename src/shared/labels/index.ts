@@ -69,7 +69,7 @@ export const BUILTIN_LABELS: LabelDefinition[] = [
   })),
   ...ACADEMIES.map((item): LabelDefinition => ({
     id: `academy:${item.id}`, kind: 'academy', name: item.name, description: item.description, category: null,
-    aliases: item.aliases ?? [], titleAliases: [], implies: [], titlesOnly: true, builtin: true,
+    aliases: item.aliases ?? [], titleAliases: [], implies: item.implies ?? [], titlesOnly: true, builtin: true,
   })),
   ...TECHNIQUES.map((item): LabelDefinition => ({
     id: `technique:${item.id}`, kind: 'technique', name: item.name, description: item.description, category: item.category,

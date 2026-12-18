@@ -95,6 +95,7 @@ describe('academy labels', () => {
     expect(labelsFor({ title: 'Gracie Bullyproof – Parent Preparation' })).toContain('academy:gracie-university')
     expect(labelsFor({ title: 'Keymaster by Nick Salles (JiuJitsuX) 720p' })).toContain('academy:jiujitsux')
     expect(labelsFor({ title: 'Guard', chapterTitles: ['Drilling at Atos', 'Atos warm up'] })).not.toContain('academy:atos')
+    expect(labelsFor({ title: 'Keenan Online - Mastering the Back' })).toEqual(expect.arrayContaining(['academy:keenan-online', 'instructor:keenan-cornelius']))
   })
   it('adds labels known from elsewhere, such as an import from BJJ Fanatics', () => {
     const result = autoLabels({ title: 'Mount', folders: [], videoTitles: [], chapterTitles: [], known: [{ labelId: 'academy:bjj-fanatics', evidence: 'Imported from BJJ Fanatics', score: 95 }] }, BUILTIN_LABELS)
