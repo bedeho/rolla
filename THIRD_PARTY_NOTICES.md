@@ -11,7 +11,7 @@ each under its own licence. In the app, these files are in
 | OpenAI Whisper "small" model, in ggml format | MIT | The weights whisper.cpp uses. |
 | [Electron](https://www.electronjs.org) and Chromium | MIT and others | Their notices are in `Rolla.app/Contents/Resources/LICENSE` and `LICENSES.chromium.html`. |
 | [Manrope](https://fonts.google.com/specimen/Manrope) and [DM Mono](https://fonts.google.com/specimen/DM+Mono) fonts | SIL Open Font License 1.1 | Bundled through `@fontsource`. |
-| JavaScript libraries (React, Mermaid, React Flow, better-sqlite3, the OpenAI Agents SDK and their dependencies) | MIT, Apache 2.0, ISC, BSD and similar | Each package's licence is included with it inside the app (`app.asar`, under `node_modules`). |
+| JavaScript libraries (React, Mermaid, React Flow, better-sqlite3, the OpenAI Agents SDK, the Vercel AI SDK and their dependencies) | MIT, Apache 2.0, ISC, BSD and similar | Each package's licence is included with it inside the app (`app.asar`, under `node_modules`). |
 
 When you run Rolla from source instead, `npm ci` downloads a development copy of ffmpeg
 through the `ffmpeg-static` package. That build is only for use on your own machine; it is

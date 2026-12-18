@@ -97,15 +97,34 @@
 .access-tag.soon { background: #2a3140; color: #b9cdf5; }
 .modal .access-option .plan-sent { color: #b8f07a; }
 .modal .access-privacy { font-size: 12px; color: #889285; }
-/* Which providers' keys work, and what the key being typed looks like. */
-.provider-list {
+/* Which providers' keys work, the keys saved, and what the key being typed looks like. */
+.provider-list, .saved-keys {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+  flex-direction: column;
   gap: 6px;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
   font-size: 12px;
   color: #889285;
 }
+.provider-list li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
+.saved-keys li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  padding: 8px 10px;
+  border: 1px solid #3a4637;
+  border-radius: 8px;
+}
+.saved-keys .key-remove-confirm { flex: 1; }
+.saved-key-name { color: #dfe7dc; font-weight: 700; }
+.saved-key-state.ok { color: #b8f07a; }
+.saved-key-state.error { color: #ff9d8a; flex-basis: 100%; order: 3; }
+.saved-key-actions { display: flex; gap: 10px; margin-left: auto; }
+.saved-key-actions .key-remove { font-size: 12px; color: #adb7aa; }
 .provider-chip {
   padding: 2px 8px;
   border: 1px solid #4a5747;
@@ -113,7 +132,6 @@
   color: #dfe7dc;
   font-weight: 700;
 }
-.modal .access-option .provider-pages { font-size: 12px; color: #889285; }
 .modal .access-option .key-format {
   display: flex;
   align-items: flex-start;

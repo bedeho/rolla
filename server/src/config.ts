@@ -1,7 +1,7 @@
 // Every number that tunes the server comes from an environment variable (wrangler.toml [vars], or
 // the Cloudflare dashboard). None has a default in code: a missing or malformed one stops the
 // server with a message naming it, so a typo cannot silently change what people are charged.
-import type { ModelPrice } from './money'
+import type { ModelPrice, Rates } from './money'
 
 export interface Config {
   /** Free credit a new account starts with, in micro-dollars (1 USD = 1,000,000). */
@@ -12,7 +12,7 @@ export interface Config {
   freeCreditDailyBudgetMicros: number
   /** At or below this share of the credit given, the app warns that it is running low. */
   lowCreditPercent: number
-  /** Added on top of OpenAI's price when an account is charged, in percent. */
+  /** Added on top of the provider's price when an account is charged, in percent. */
   markupPercent: number
   /** A request is refused when less than this is left. */
   minBalanceMicros: number
@@ -24,7 +24,7 @@ export interface Config {
   maxRequestBytes: number
   /** How long a running request holds its place if it never finishes. */
   requestHoldMs: number
-  /** Request bytes counted as one input token when OpenAI's own count never arrives. */
+  /** Request bytes counted as one input token when the provider's own count never arrives. */
   estimateBytesPerToken: number
   /** Times one network address may start a session, per hour. */
   startsPerIpPerHour: number
@@ -44,7 +44,7 @@ export interface Config {
   emailCodesPerIpPerHour: number
   /** A session's "last used" time is written at most this often. */
   sessionTouchMs: number
-  /** What OpenAI charges for each model the server may call. Any other model is refused. */
+  /** What the provider charges for each model the server may call. Any other model is refused. */
   prices: ModelPrice[]
 }
 
@@ -100,20 +100,36 @@ export function loadConfig(env: ConfigEnv): Config {
   return config
 }
 
-/** Reads {"model": {"input": 2, "cachedInput": 0.2, "output": 12}}: US dollars per million tokens. */
+/**
+ * Reads {"model": {"input": 2, "cachedInput": 0.2, "output": 12}}: US dollars per million tokens.
+ * Two more fields are optional: "cacheWrite", the price of writing the prompt cache (Anthropic
+ * charges for it; it defaults to the input price), and "longPrompt", a second rate card with its
+ * own "aboveTokens", for prompts longer than that.
+ */
 function prices(raw: unknown, problems: string[]): ModelPrice[] {
   let parsed: unknown = raw
   if (typeof raw === 'string') {
     try { parsed = JSON.parse(raw) } catch { problems.push('MODEL_PRICES_USD_PER_MTOK is not valid JSON'); return [] }
   }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || !Object.keys(parsed).length) { problems.push('MODEL_PRICES_USD_PER_MTOK must name at least one model'); return [] }
-  return Object.entries(parsed as Record<string, unknown>).map(([model, value]) => {
+  const rates = (name: string, value: unknown): Rates => {
     const price = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>
     const micros = (field: string) => {
       const amount = Number(price[field])
-      if (typeof price[field] !== 'number' || !Number.isFinite(amount) || amount < 0) problems.push(`MODEL_PRICES_USD_PER_MTOK: ${model}.${field} must be a number of dollars`)
+      if (typeof price[field] !== 'number' || !Number.isFinite(amount) || amount < 0) problems.push(`MODEL_PRICES_USD_PER_MTOK: ${name}.${field} must be a number of dollars`)
       return Math.round(amount * MICROS_PER_USD)
     }
-    return { model, input_micros_per_mtok: micros('input'), cached_input_micros_per_mtok: micros('cachedInput'), output_micros_per_mtok: micros('output') }
+    const input = micros('input')
+    return { input_micros_per_mtok: input, cached_input_micros_per_mtok: micros('cachedInput'), cache_write_micros_per_mtok: price.cacheWrite === undefined ? input : micros('cacheWrite'), output_micros_per_mtok: micros('output') }
+  }
+  return Object.entries(parsed as Record<string, unknown>).map(([model, value]): ModelPrice => {
+    const price: ModelPrice = { model, ...rates(model, value) }
+    const long = (value && typeof value === 'object' ? (value as Record<string, unknown>).longPrompt : undefined) as Record<string, unknown> | undefined
+    if (long !== undefined) {
+      const above = Number(long?.aboveTokens)
+      if (typeof long?.aboveTokens !== 'number' || !Number.isInteger(above) || above < 1) problems.push(`MODEL_PRICES_USD_PER_MTOK: ${model}.longPrompt.aboveTokens must be a whole number of tokens`)
+      price.long_prompt = { above_tokens: above, ...rates(`${model}.longPrompt`, long) }
+    }
+    return price
   }).sort((a, b) => a.model.localeCompare(b.model))
 }

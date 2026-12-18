@@ -11,7 +11,12 @@ describe('settings', () => {
     const config = loadConfig(shippedEnv())
     expect(config).toMatchObject({ freeCreditMicros: 500_000, freeCreditDailyBudgetMicros: 10_000_000, lowCreditPercent: 20, markupPercent: 0, minBalanceMicros: 1000, requestHoldMs: 900_000 })
     expect(config.prices).toEqual([
-      { model: 'gpt-5.6-luna', input_micros_per_mtok: 200_000, cached_input_micros_per_mtok: 20_000, output_micros_per_mtok: 1_200_000 }
+      {
+        model: 'claude-haiku-5-5', input_micros_per_mtok: 100_000, cached_input_micros_per_mtok: 10_000, cache_write_micros_per_mtok: 125_000, output_micros_per_mtok: 500_000,
+        long_prompt: { above_tokens: 100_000, input_micros_per_mtok: 500_000, cached_input_micros_per_mtok: 50_000, cache_write_micros_per_mtok: 625_000, output_micros_per_mtok: 2_500_000 }
+      },
+      // Without a cacheWrite price, writing the cache costs what input does.
+      { model: 'gpt-5.6-luna', input_micros_per_mtok: 200_000, cached_input_micros_per_mtok: 20_000, cache_write_micros_per_mtok: 200_000, output_micros_per_mtok: 1_200_000 }
     ])
   })
 
@@ -22,6 +27,7 @@ describe('settings', () => {
     expect(() => loadConfig({ ...shippedEnv(), MAX_CONCURRENT_REQUESTS: '0', MARKUP_PERCENT: 'lots' })).toThrow(/MARKUP_PERCENT is missing or not a number; MAX_CONCURRENT_REQUESTS must be at least 1/)
     expect(() => loadConfig({ ...shippedEnv(), MODEL_PRICES_USD_PER_MTOK: '{"gpt-x": {"input": 1}}' })).toThrow(/gpt-x.cachedInput/)
     expect(() => loadConfig({ ...shippedEnv(), MODEL_PRICES_USD_PER_MTOK: 'not json' })).toThrow(/not valid JSON/)
+    expect(() => loadConfig({ ...shippedEnv(), MODEL_PRICES_USD_PER_MTOK: '{"claude-x": {"input": 1, "cachedInput": 0.1, "output": 5, "longPrompt": {"input": 2, "cachedInput": 0.2, "output": 10}}}' })).toThrow(/claude-x.longPrompt.aboveTokens/)
   })
 })
 

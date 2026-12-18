@@ -6,6 +6,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { AnalysisService } from '../src/main/analysis'
 import { OpenAIAccess } from '../src/main/openai-access'
 import { AppDatabase } from '../src/main/database'
+import { responsesStream } from './fake-responses'
 
 const roots: string[] = []
 afterEach(() => {
@@ -35,13 +36,7 @@ it('stores the summed API usage of every request an answer makes, cached input i
   setTracingDisabled(true)
   vi.stubGlobal('fetch', async () => {
     const reply = replies[requests++]
-    const response = { id: `resp_${requests}`, status: 'completed', output: [reply.output], usage: reply.usage }
-    const { text } = reply
-    const events = [
-      ...(text ? [{ type: 'response.output_text.delta', item_id: 'msg_test', output_index: 0, delta: text }] : []),
-      { type: 'response.completed', response },
-    ]
-    return new Response(events.map(event => `data: ${JSON.stringify(event)}\n\n`).join(''), { headers: { 'Content-Type': 'text/event-stream' } })
+    return responsesStream({ id: `resp_${requests}`, output: [reply.output as never], usage: reply.usage })
   })
 
   const service = new AnalysisService(db, new OpenAIAccess(() => 'test-key'))

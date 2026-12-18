@@ -9,9 +9,7 @@ import {
   type ReactElement,
 } from "react";
 import {
-  AlertTriangle,
   Bot,
-  CircleCheck,
   CircleHelp,
   Film,
   GitBranch,
@@ -27,10 +25,16 @@ import {
   Send,
   Trash2,
 } from "lucide-react";
-import { ANALYSIS_MODELS, DEFAULT_ANALYSIS_MODEL, DEFAULT_REASONING_EFFORT } from "../../shared/models";
+import {
+  ANALYSIS_MODELS,
+  CLAUDE_ANALYSIS_MODELS,
+  DEFAULT_ANALYSIS_MODEL,
+  DEFAULT_REASONING_EFFORT,
+  isAnalysisModel,
+  isClaudeAnalysisModel,
+  type PickableModel,
+} from "../../shared/models";
 import type {
-  AnalysisModel,
-  ApiKeyCheck,
   ChatMessage,
   ChatSession,
   Citation,
@@ -40,6 +44,7 @@ import type {
 } from "../../shared/types";
 import {
   apiAvailability,
+  claudeAvailability,
   usableModel,
   type ApiAvailability,
   type ApiKeyFix,
@@ -51,7 +56,7 @@ import { closeTab, keepTabs, openTab, type TabState } from "../../shared/watch-t
 import { LabelsPage, useLabels } from "./labels";
 import rollaMark from "../../../resources/brand/rolla-mark.svg";
 import rollaWordmark from "../../../resources/brand/rolla-wordmark-bone.svg";
-import { checkKeyFormat, SUPPORTED_PROVIDERS } from "../../shared/api-key-format";
+import { OwnKeyCard } from "./own-key-card";
 import { CreditBadge, CreditPanel, LowCreditNotice, PlanCard } from "./ai-access";
 import { RollaAccount } from "./rolla-account";
 import { CommunityButtons } from "./community";
@@ -119,22 +124,18 @@ export function App(): ReactElement {
   const [active, setActive] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [prompt, setPrompt] = useState("");
-  const [model, setModel] = useState<AnalysisModel>(DEFAULT_ANALYSIS_MODEL);
+  const [model, setModel] = useState<PickableModel>(DEFAULT_ANALYSIS_MODEL);
   const [effort, setEffort] = useState<ReasoningEffort>(
     DEFAULT_REASONING_EFFORT,
   );
   const [keyOpen, setKeyOpen] = useState(false);
-  const [apiKey, setApiKey] = useState("");
   // What the main process knows about the saved OpenAI key; null until it has answered.
   const [keyStatus, setKeyStatus] = useState<ApiKeyStatus | null>(null);
   const [recheckingKey, setRecheckingKey] = useState(false);
-  const [confirmRemoveKey, setConfirmRemoveKey] = useState(false);
   // Free Rolla credit, which pays for answers while no key is saved; null until the main process has answered.
   const [creditStatus, setCreditStatus] = useState<CreditStatus | null>(null);
   const [lowCreditDismissed, setLowCreditDismissed] = useState(false);
   const hasApiKey = keyStatus ? keyStatus.state !== "missing" : null;
-  // The shape of the key being typed, checked as it is typed and never sent anywhere.
-  const keyFormat = checkKeyFormat(apiKey);
   const availability: ApiAvailability | null = useMemo(
     () => (keyStatus && creditStatus ? apiAvailability(keyStatus, creditStatus) : null),
     [keyStatus, creditStatus],
@@ -142,13 +143,33 @@ export function App(): ReactElement {
   // The credit account while free credit pays for answers: for the meter and the low-credit notice.
   const creditAccount =
     availability?.source === "credit" && creditStatus?.state === "ready" ? creditStatus.account : null;
-  // Offer only models the account can use: move off one it cannot.
+  // What the main process knows about the saved Anthropic key, for Claude models; null until it has answered.
+  const [anthropicStatus, setAnthropicStatus] = useState<ApiKeyStatus | null>(null);
   useEffect(() => {
-    if (availability?.usable && !availability.models.includes(model))
-      setModel(usableModel(model, availability));
-  }, [availability, model]);
-  const [keyCheck, setKeyCheck] = useState<ApiKeyCheck | null>(null);
-  const [checkingKey, setCheckingKey] = useState(false);
+    void window.rolla.settings.anthropicStatus().then(setAnthropicStatus);
+    return window.rolla.settings.onAnthropicStatus(setAnthropicStatus);
+  }, []);
+  const hasAnthropicKey = anthropicStatus ? anthropicStatus.state !== "missing" : null;
+  const claude = useMemo(
+    () => (anthropicStatus && creditStatus ? claudeAvailability(anthropicStatus, creditStatus) : null),
+    [anthropicStatus, creditStatus],
+  );
+  // Quizzes and diagrams use OpenAI models only: with Claude picked for chat, they use the OpenAI default.
+  const openaiModel = isAnalysisModel(model)
+    ? model
+    : availability
+      ? usableModel(DEFAULT_ANALYSIS_MODEL, availability)
+      : DEFAULT_ANALYSIS_MODEL;
+  // Offer only models the account can use: move off one it cannot, to the other provider if need be.
+  useEffect(() => {
+    if (!availability || !claude) return;
+    if (isClaudeAnalysisModel(model)) {
+      if (claude.usable && !claude.models.includes(model)) setModel(claude.models[0]);
+      else if (!claude.usable && availability.usable) setModel(usableModel(DEFAULT_ANALYSIS_MODEL, availability));
+    } else if (availability.usable) {
+      if (!availability.models.includes(model)) setModel(usableModel(model, availability));
+    } else if (claude.usable) setModel(claude.models[0]);
+  }, [availability, claude, model]);
   const [libraryLoaded, setLibraryLoaded] = useState(false);
   const [importRequested, setImportRequested] = useState(false);
   // The sample instructional: pending from the click until its first video shows up.
@@ -181,17 +202,6 @@ export function App(): ReactElement {
     window.addEventListener("online", onOnline);
     return () => window.removeEventListener("online", onOnline);
   }, []);
-  const verifyApiKey = async (value?: string) => {
-    setCheckingKey(true);
-    setKeyCheck(null);
-    try {
-      const result = await window.rolla.settings.checkApiKey(value);
-      setKeyCheck(result);
-      return result;
-    } finally {
-      setCheckingKey(false);
-    }
-  };
   const [busy, setBusy] = useState(false);
   const [startingAnalysis, setStartingAnalysis] = useState(false);
   const [enteringAnalysis, setEnteringAnalysis] = useState(false);
@@ -439,12 +449,13 @@ export function App(): ReactElement {
       ["warning", "failed", "cancelled"].includes(video.stage),
     ).length;
     return {
-      known: libraryLoaded && availability !== null,
+      known: libraryLoaded && availability !== null && claude !== null,
       total: videos.length,
       ready,
       attention,
       processing: videos.length - ready - attention,
-      hasKey: availability?.usable === true,
+      // Chat works with either provider; quizzes check for OpenAI on their own.
+      hasKey: availability?.usable === true || claude?.usable === true,
       usingCredit: availability?.source === "credit",
       keyProblem:
         availability && !availability.usable && (availability.fix !== "set-up-access" || availability.source === "credit")
@@ -452,11 +463,7 @@ export function App(): ReactElement {
           : null,
     };
   }, [videos, libraryLoaded, availability]);
-  const openKeyDialog = () => {
-    setKeyCheck(null);
-    setConfirmRemoveKey(false);
-    setKeyOpen(true);
-  };
+  const openKeyDialog = () => setKeyOpen(true);
   const openImport = () => {
     showView("videos");
     setImportRequested(true);
@@ -555,10 +562,13 @@ export function App(): ReactElement {
       : null;
   // Quizzes need a working key too; they check for ready transcripts themselves.
   const quizBlocker: ChatBlocker | null =
-    setup.known && !setup.hasKey
+    setup.known && !availability?.usable
       ? {
           message:
-            setup.keyProblem ?? "Set up AI access to make quizzes.",
+            setup.keyProblem ??
+            (claude?.usable
+              ? "Quizzes use OpenAI models. Add an OpenAI key to make them."
+              : "Set up AI access to make quizzes."),
           action: keyAction.label,
           onAction: keyAction.onAction,
         }
@@ -646,7 +656,7 @@ export function App(): ReactElement {
       try {
         let sessionId = active;
         if (!sessionId) {
-          const session = await window.rolla.sessions.start(text);
+          const session = await window.rolla.sessions.start(text, model);
           sessionId = session.id;
           setSessions((current) => [session, ...current]);
           const remainingExitTime = Math.max(
@@ -1053,15 +1063,14 @@ export function App(): ReactElement {
                     <select
                       value={model}
                       onChange={(event) =>
-                        setModel(event.target.value as AnalysisModel)
+                        setModel(event.target.value as PickableModel)
                       }
                       disabled={busy}
                     >
                       {ANALYSIS_MODELS.map((option) => {
-                        const unavailable = Boolean(
-                          availability?.usable &&
-                            !availability.models.includes(option.id),
-                        );
+                        const unavailable = availability?.usable
+                          ? !availability.models.includes(option.id)
+                          : claude?.usable === true;
                         return (
                           <option
                             key={option.id}
@@ -1070,13 +1079,38 @@ export function App(): ReactElement {
                           >
                             {option.label}
                             {unavailable
-                              ? availability?.source === "credit"
-                                ? " (needs your own API key)"
-                                : " (not on your account)"
+                              ? !availability?.usable
+                                ? " (needs an OpenAI key)"
+                                : availability.source === "credit"
+                                  ? " (needs your own API key)"
+                                  : " (not on your account)"
                               : ""}
                           </option>
                         );
                       })}
+                      <optgroup label="Claude">
+                        {CLAUDE_ANALYSIS_MODELS.map((option) => {
+                          const unavailable = !claude?.usable || !claude.models.includes(option.id);
+                          return (
+                            <option
+                              key={option.id}
+                              value={option.id}
+                              disabled={unavailable}
+                            >
+                              {option.label}
+                              {unavailable
+                                ? claude?.usable
+                                  ? claude.source === "credit"
+                                    ? " (needs your own API key)"
+                                    : " (not on your account)"
+                                  : claude?.source === "own-key"
+                                    ? " (Anthropic key not working)"
+                                    : " (needs an Anthropic key)"
+                                : ""}
+                            </option>
+                          );
+                        })}
+                      </optgroup>
                     </select>
                   </label>
                   <label className="composer-setting">
@@ -1165,7 +1199,7 @@ export function App(): ReactElement {
           open={diagramDrawerOpen}
           session={sessions.find((session) => session.id === active) ?? null}
           instructionals={instructionals}
-          model={model}
+          model={openaiModel}
           effort={effort}
           onClose={() => setDiagramDrawerOpen(false)}
         />
@@ -1181,165 +1215,22 @@ export function App(): ReactElement {
               Questions, quizzes and diagrams use an AI model, and each answer
               costs a little. Choose how that is paid for.
             </p>
-            {!hasApiKey && creditStatus && <CreditPanel status={creditStatus} />}
+            {!(hasApiKey && hasAnthropicKey) && creditStatus && <CreditPanel status={creditStatus} />}
             {creditStatus && <RollaAccount status={creditStatus} />}
             <div className="access-options">
               <PlanCard />
-              <section className="access-option" aria-labelledby="key-card-title">
-                <h3 id="key-card-title">
-                  <KeyRound /> Your own API key
-                  {hasApiKey && <span className="access-tag">In use</span>}
-                </h3>
-                <p>Pay the AI company directly for what you use.</p>
-                <div className="provider-list">
-                  <span>Works with</span>
-                  {SUPPORTED_PROVIDERS.map((provider) => (
-                    <span key={provider.id} className="provider-chip">
-                      {provider.name}
-                    </span>
-                  ))}
-                </div>
-                <p className="provider-pages">
-                  {SUPPORTED_PROVIDERS.map((provider) => (
-                    <span key={provider.id}>
-                      Get a key from {provider.name} at{" "}
-                      <span className="provider-page">{provider.keysPage}</span>.
-                    </span>
-                  ))}
-                </p>
-                {hasApiKey && <p>A key is saved. Enter a new one to replace it.</p>}
-                <input
-                  type="password"
-                  value={apiKey}
-                  onChange={(e) => {
-                    setApiKey(e.target.value);
-                    setKeyCheck(null);
-                  }}
-                  placeholder="Paste your API key"
-                  aria-label="API key"
-                  aria-invalid={keyFormat.state === "invalid"}
-                  aria-describedby="key-format"
-                />
-                {keyFormat.state !== "empty" && (
-                  <p id="key-format" className={`key-format ${keyFormat.state}`} role="status">
-                    {keyFormat.state === "valid" ? <CircleCheck size={14} /> : <AlertTriangle size={14} />}
-                    <span>{keyFormat.message}</span>
-                  </p>
-                )}
-                <div className="key-actions">
-                  <button
-                    className="new"
-                    disabled={
-                      keyFormat.state === "empty" ||
-                      keyFormat.state === "invalid" ||
-                      checkingKey
-                    }
-                    onClick={async () => {
-                      // The key is checked first, and one OpenAI refuses is not saved.
-                      setCheckingKey(true);
-                      setKeyCheck(null);
-                      try {
-                        const result =
-                          await window.rolla.settings.saveApiKey(apiKey);
-                        setKeyCheck(result);
-                        if (
-                          result.problem !== "rejected" &&
-                          result.problem !== "missing" &&
-                          result.problem !== "format"
-                        )
-                          setApiKey("");
-                        if (result.ok) setKeyOpen(false);
-                      } catch (error) {
-                        setKeyCheck({
-                          ok: false,
-                          problem: "error",
-                          message:
-                            error instanceof Error ? error.message : String(error),
-                          missingModels: [],
-                        });
-                      } finally {
-                        setCheckingKey(false);
-                      }
-                    }}
-                  >
-                    Save key
-                  </button>
-                  <button
-                    className="key-test"
-                    disabled={
-                      keyFormat.state === "invalid" ||
-                      (keyFormat.state === "empty" && !hasApiKey) ||
-                      checkingKey
-                    }
-                    onClick={() => void verifyApiKey(apiKey)}
-                  >
-                    {checkingKey ? "Checking…" : "Test key"}
-                  </button>
-                </div>
-                {hasApiKey &&
-                  (confirmRemoveKey ? (
-                    <div className="key-remove-confirm" role="alert">
-                      <p>
-                        Remove the saved key from this Mac? Questions, quizzes and
-                        diagrams stay off until you add a key again.
-                      </p>
-                      <div className="key-actions">
-                        <button
-                          className="key-remove-confirm-button"
-                          disabled={checkingKey}
-                          onClick={async () => {
-                            try {
-                              await window.rolla.settings.removeApiKey();
-                              setConfirmRemoveKey(false);
-                              setKeyCheck(null);
-                            } catch (error) {
-                              setKeyCheck({
-                                ok: false,
-                                problem: "error",
-                                message:
-                                  error instanceof Error
-                                    ? error.message
-                                    : String(error),
-                                missingModels: [],
-                              });
-                            }
-                          }}
-                        >
-                          Remove key
-                        </button>
-                        <button
-                          className="key-test"
-                          onClick={() => setConfirmRemoveKey(false)}
-                        >
-                          Cancel
-                        </button>
-                      </div>
-                    </div>
-                  ) : (
-                    <button
-                      className="key-remove"
-                      disabled={checkingKey}
-                      onClick={() => setConfirmRemoveKey(true)}
-                    >
-                      Remove saved key
-                    </button>
-                  ))}
-                {keyCheck && (
-                  <p
-                    className={keyCheck.ok ? "key-status ok" : "key-status error"}
-                    role="status"
-                  >
-                    {keyCheck.message}
-                  </p>
-                )}
-              </section>
+              <OwnKeyCard
+                statuses={{ openai: keyStatus, anthropic: anthropicStatus }}
+                onSaved={() => setKeyOpen(false)}
+              />
             </div>
             <p className="access-privacy">
               Only transcript excerpts and the video stills Rolla asks for are
-              sent to the AI. Your videos and audio never leave this computer.
-              A key you add is encrypted with your system&apos;s secure storage
-              and stays on this device. With free credit, requests go through
-              the Rolla server, which keeps only what each request cost.
+              sent to the AI: OpenAI, or Anthropic when you pick a Claude model.
+              Your videos and audio never leave this computer. Keys you add are
+              encrypted with your system&apos;s secure storage and stay on this
+              device. With free credit, requests go through the Rolla server,
+              which keeps only what each request cost.
             </p>
           </div>
         </div>

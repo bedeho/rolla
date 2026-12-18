@@ -48,7 +48,7 @@ export function testServer(overrides: Partial<Deps> = {}, env: ConfigEnv = {}) {
   const background: Promise<unknown>[] = []
   /** Emails sent to people who use Rolla, such as sign-in codes. */
   const emails: Array<{ to: string; subject: string; text: string }> = []
-  /** Requests the server sent out, to OpenAI or Stripe. */
+  /** Requests the server sent out, to OpenAI, Anthropic or Stripe. */
   const sent: Array<{ url: string; init: RequestInit }> = []
   let upstream: (url: string, init: RequestInit) => Response | Promise<Response> = () => new Response('{}', { status: 500 })
   const deps: Deps = {
@@ -56,6 +56,8 @@ export function testServer(overrides: Partial<Deps> = {}, env: ConfigEnv = {}) {
     config: loadConfig({ ...shippedEnv(), ...env }),
     openaiKey: 'sk-server-key',
     openaiBaseUrl: 'https://api.openai.com',
+    anthropicKey: 'sk-ant-server-key',
+    anthropicBaseUrl: 'https://api.anthropic.com',
     ipHashSecret: 'pepper',
     sendAlert: async (subject, text, options) => { alerts.push({ subject, text, ...options }) },
     sendEmail: async (to, subject, text) => { emails.push({ to, subject, text }) },
@@ -83,7 +85,7 @@ export function testServer(overrides: Partial<Deps> = {}, env: ConfigEnv = {}) {
     deps, raw, alerts, emails, sent, call, startDevice,
     /** The code in the latest email sent to an address. */
     codeFor: (to: string) => /\b(\d{6})\b/.exec(emails.filter(email => email.to === to).at(-1)?.subject ?? '')?.[1] ?? '',
-    /** Sets what OpenAI and Stripe answer. */
+    /** Sets what OpenAI, Anthropic and Stripe answer. */
     respond(handler: typeof upstream) { upstream = handler },
     /** Waits for work the server left running after it replied, such as charging a stream. */
     async settle() { await Promise.all(background.splice(0)) },
@@ -98,4 +100,10 @@ export function testServer(overrides: Partial<Deps> = {}, env: ConfigEnv = {}) {
 export const openaiReply = (usage: { input: number; cached?: number; output: number }, id = 'resp_1') => new Response(JSON.stringify({
   id, status: 'completed', output: [],
   usage: { input_tokens: usage.input, input_tokens_details: { cached_tokens: usage.cached ?? 0 }, output_tokens: usage.output, total_tokens: usage.input + usage.output }
+}), { headers: { 'Content-Type': 'application/json' } })
+
+/** An Anthropic Messages API reply that is not streamed. */
+export const anthropicReply = (usage: { input: number; cacheRead?: number; cacheWrite?: number; output: number }, id = 'msg_1') => new Response(JSON.stringify({
+  id, type: 'message', role: 'assistant', model: 'claude-haiku-5-5', content: [{ type: 'text', text: 'OK' }], stop_reason: 'end_turn',
+  usage: { input_tokens: usage.input, cache_read_input_tokens: usage.cacheRead ?? 0, cache_creation_input_tokens: usage.cacheWrite ?? 0, output_tokens: usage.output }
 }), { headers: { 'Content-Type': 'application/json' } })

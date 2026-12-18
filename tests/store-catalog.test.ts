@@ -7,6 +7,7 @@ import { existsSync } from 'node:fs'
 import { catalogPath, ftsQuery, ownedCopy, StoreCatalog, STORES, type CatalogRecord } from '../src/main/store-catalog'
 import { categoriesFromTags, compileCatalog, downloadStore, htmlToText, parseProductsPage, summarize, writeCatalog, type Fetch } from '../src/main/store-catalog-build'
 import { ProductRefs, storeTools } from '../src/main/store-tools'
+import { forOpenAIAgents } from '../src/main/agent-tools'
 import { entityLink, linkEntityMarkers, storeKeysIn } from '../src/shared/entity-links'
 import type { LocalInstructional } from '../src/main/fanatics-match'
 
@@ -203,7 +204,7 @@ describe('store tools', () => {
       instructionalRef: id => id.slice(0, 5),
       trace: async (_name, _args, fn) => fn(),
     })
-    return (name: string, input: object) => list.find(item => item.name === name)!.invoke({} as never, JSON.stringify(input)) as unknown as Promise<string>
+    return (name: string, input: object) => forOpenAIAgents(list.find(item => item.name === name)!).invoke({} as never, JSON.stringify(input)) as unknown as Promise<string>
   }
   it('lists products with references, says which are owned, and reads a description', async () => {
     const catalog = catalogOf([

@@ -2,7 +2,7 @@
 // product's description. Like the transcript tools they answer in plain text. Each product gets
 // a short reference for this answer (P1, P2, …), which the analyst writes as [store:P1] to show
 // the product as a card; see src/shared/entity-links.ts.
-import { tool } from '@openai/agents'
+import { defineTool } from './agent-tools'
 import { z } from 'zod'
 import type { LocalInstructional } from './fanatics-match'
 import { ownedCopy, type CatalogRecord, type StoreCatalog } from './store-catalog'
@@ -55,7 +55,7 @@ export function storeTools(options: StoreToolOptions) {
   const empty = () => !catalog.count()
 
   return [
-    tool({
+    defineTool({
       name: 'search_store',
       description: 'Search the catalogue of instructionals sold in online stores (currently BJJ Fanatics), including ones the user does not own. Pass plain words or "quoted phrases" about the technique, position or problem; products with every word come first, then those with some. Optionally pass instructor (a name or surname) to list or narrow to one instructor. Each result has a short product reference (P1, P2, …) for [store:P#], its instructor, price, gi/no-gi, the store\'s technique tags, release month, whether it is already in the library, and the start of its description.',
       parameters: z.object({ query: z.string().max(240).optional(), instructor: z.string().max(80).optional(), limit: z.number().int().min(1).max(12).optional() }),
@@ -76,7 +76,7 @@ export function storeTools(options: StoreToolOptions) {
         })
       },
     }),
-    tool({
+    defineTool({
       name: 'read_store_product',
       description: 'Read the store\'s full description of one product from search_store, which often lists its volumes and chapters. Pass the product reference, such as P1.',
       parameters: z.object({ product: z.string().min(1).max(12) }),

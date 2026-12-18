@@ -38,7 +38,7 @@ export async function admit(db: Database, accountId: string, limits: { minBalanc
   return { admitted: false, reason: account && account.credit_micros >= limits.minBalanceMicros ? 'too-many-requests' : 'no-credit' }
 }
 
-/** Removes the hold of a request that cost nothing, such as one OpenAI refused. */
+/** Removes the hold of a request that cost nothing, such as one the provider refused. */
 export async function release(db: Database, holdId: string): Promise<void> {
   await db.prepare('DELETE FROM holds WHERE id = ?').bind(holdId).run()
 }
@@ -64,8 +64,8 @@ export async function charge(db: Database, accountId: string, input: Charge, now
     db.prepare("INSERT INTO ledger (id, account_id, created_at, kind, delta_micros, ref, note) VALUES (?, ?, ?, 'usage', ?, ?, ?)")
       .bind(newId('led'), accountId, now, -amount, `usage:${usageId}`, input.model),
     db.prepare('UPDATE accounts SET credit_micros = credit_micros - ? WHERE id = ?').bind(amount, accountId),
-    db.prepare('INSERT INTO usage (id, account_id, created_at, model, input_tokens, cached_tokens, output_tokens, cost_micros, charged_micros, response_id, estimated) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .bind(usageId, accountId, now, input.model, input.usage.inputTokens, input.usage.cachedTokens, input.usage.outputTokens, input.costMicros, amount, input.responseId, input.estimated ? 1 : 0),
+    db.prepare('INSERT INTO usage (id, account_id, created_at, model, input_tokens, cached_tokens, cache_write_tokens, output_tokens, cost_micros, charged_micros, response_id, estimated) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .bind(usageId, accountId, now, input.model, input.usage.inputTokens, input.usage.cachedTokens, input.usage.cacheWriteTokens, input.usage.outputTokens, input.costMicros, amount, input.responseId, input.estimated ? 1 : 0),
     db.prepare('DELETE FROM holds WHERE id = ?').bind(input.holdId)
   ])
 }
