@@ -1,94 +1,227 @@
-/* Instructional tabs in the top bar, after the app's own pages. */
-/* The strip shrinks before anything else in the bar, but always keeps room for one tab, or two
-   when more are open; the rest scroll. The bar compacts around it to make that room. */
-.instructional-tabs { display: flex; flex: 0 1 auto; gap: 4px; min-width: 124px; padding-left: 14px; overflow-x: auto; border-left: 1px solid #293129; scrollbar-width: none; }
-.instructional-tabs:has(> :nth-child(2)) { min-width: 238px; }
-.instructional-tabs::-webkit-scrollbar { display: none; }
-.instructional-tab { display: flex; flex: 0 1 200px; align-items: center; min-width: 110px; border: 1px solid transparent; border-radius: 10px; color: #aeb7ad; }
-.instructional-tab:hover { background: #1c231c; color: #f6f8f3; }
-.instructional-tab.selected { border-color: #3d4a37; background: #252d25; color: #f6f8f3; box-shadow: inset 0 -2px 0 #d6ff62; }
+/* The Watch page's top row: every open instructional as a tab, scrolling sideways when there are
+   many. The tab in front is lighter and joins the row of its clips below it. */
+.instructional-tabs { flex: none; display: flex; align-items: flex-end; gap: 3px; padding: 8px 16px 0; overflow-x: auto; border-bottom: 1px solid #2c362c; background: #080a08; scrollbar-width: thin; scrollbar-color: #2c362c transparent; }
+.instructional-tab { position: relative; display: flex; flex: 0 1 250px; align-items: center; min-width: 185px; margin-bottom: -1px; border: 1px solid #1a201a; border-bottom-color: #2c362c; border-radius: 10px 10px 0 0; background: #111611; color: #8f9b8c; transition: background .12s, color .12s; }
+.instructional-tab:hover { background: #171e17; color: #e6ede1; }
+.instructional-tab.selected { border-color: #344033; border-bottom-color: #171e17; background: #171e17; color: #fff; }
 .instructional-tab > button { border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
-.instructional-tab > button[role="tab"] { display: flex; flex: 1; align-items: center; gap: 9px; min-width: 0; padding: 7px 4px 7px 8px; font-size: 13.5px; font-weight: 600; text-align: left; }
-.instructional-tab img, .instructional-tab svg[aria-hidden] { flex: none; width: 24px; height: 30px; border-radius: 4px; object-fit: cover; }
-.instructional-tab svg[aria-hidden] { width: 18px; height: 18px; padding: 0 3px; }
+.instructional-tab > button[role="tab"] { display: flex; flex: 1; align-items: center; gap: 10px; min-width: 0; padding: 8px 8px 8px 9px; font-size: 14px; font-weight: 600; text-align: left; }
+.instructional-tab > button[role="tab"]:focus-visible { outline: 2px solid rgba(255, 255, 255, .6); outline-offset: -2px; border-radius: 9px 9px 0 0; }
+.instructional-tab img, .instructional-tab svg[aria-hidden] { flex: none; width: 26px; height: 34px; border-radius: 5px; object-fit: cover; opacity: .6; }
+.instructional-tab.selected img, .instructional-tab:hover img { opacity: 1; }
+.instructional-tab svg[aria-hidden] { width: 18px; height: 18px; padding: 0 4px; }
 .instructional-tab span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.instructional-tab-close { display: grid; flex: none; place-items: center; width: 24px; height: 24px; margin-right: 5px; border-radius: 6px; opacity: .6; }
-.instructional-tab-close:hover { background: #333d33; opacity: 1; }
+.instructional-tab-close { display: grid; flex: none; place-items: center; width: 24px; height: 24px; margin-right: 9px; border-radius: 6px; opacity: .5; }
+.instructional-tab-close:hover { background: rgba(255, 255, 255, .12); opacity: 1; }
+.instructional-tab.selected .instructional-tab-close { opacity: .8; }
 
-/* The open instructionals, laid over the app's pages below the top bar. The pages stay
-   where they were underneath, so going back finds them as they were left. */
-.watch-area { position: absolute; inset: var(--topbar-height) 0 0; display: flex; flex-direction: column; }
+/* Nothing open: say where instructionals come from. */
+.watch-empty-page { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 40px; background: #0d110e; color: #e6ede1; text-align: center; }
+.watch-empty-page svg { color: #8e9b8c; margin-bottom: 4px; }
+.watch-empty-page strong { font-size: 17px; }
+.watch-empty-page span { max-width: 380px; color: #8e9b8c; font-size: 13.5px; line-height: 1.5; }
+.watch-empty-page button { display: inline-flex; align-items: center; gap: 8px; margin-top: 10px; padding: 9px 16px; border: 1px solid #3a4639; border-radius: 9px; background: #1b221b; color: #fff; font: 600 13.5px inherit; cursor: pointer; }
+.watch-empty-page button:hover { background: #263026; }
+
+/* The Watch page, laid over the app's other pages below the top bar. Those stay where they
+   were underneath, so going back finds them as they were left. */
+.watch-area { position: absolute; inset: var(--topbar-height) 0 0; display: flex; flex-direction: column; background: #0d110e; }
 .watch-area[hidden] { display: none; }
 .workspace.behind-watch { visibility: hidden; }
 
-/* Watch mode: the player beside the instructional's outline, with its open parts as tabs. */
+/* One instructional: its clips and their player on the left, its outline down the right, with a
+   line between them that can be dragged. Both sit on the colour of the instructional's tab. */
 .watch-view { flex: 1; min-height: 0; display: flex; flex-direction: column; background: #0d110e; color: #eff1ed; }
 .watch-view[hidden] { display: none; }
-.watch-header { display: flex; align-items: flex-end; gap: 14px; padding: 10px 20px 0; border-bottom: 1px solid #263027; background: #101410; }
-.watch-summary { flex: none; margin: 0 0 11px auto; color: #8e9b8c; font: 500 11px "DM Mono", monospace; }
-.watch-parts { display: flex; align-items: flex-end; gap: 3px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.watch-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 1px clamp(260px, var(--outline-width, 360px), 60%); }
+.watch-body.wide { grid-template-columns: minmax(0, 1fr); }
+.watch-body.resizing { cursor: col-resize; user-select: none; }
+.watch-body.resizing .player { pointer-events: none; }
+.watch-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+
+/* The line between player and outline, with a wider grip than it looks. */
+.watch-splitter { position: relative; z-index: 3; background: #263027; cursor: col-resize; touch-action: none; transition: background .12s .08s, box-shadow .12s .08s; }
+.watch-splitter::after { content: ""; position: absolute; inset: 0 -5px; }
+.watch-splitter:hover, .watch-splitter:focus-visible, .watch-body.resizing .watch-splitter { background: #8e9b8c; box-shadow: 0 0 0 1px #8e9b8c; outline: none; }
+
+/* The clips open in the instructional, above the player. Each clip is a chip; the one playing is lighter. */
+.watch-header { flex: none; display: flex; align-items: center; gap: 14px; min-height: 52px; padding: 7px 16px; border-bottom: 1px solid #263027; background: #171e17; }
+.watch-parts { display: flex; align-items: center; gap: 4px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .watch-parts::-webkit-scrollbar { display: none; }
-.watch-part { display: flex; flex: 0 1 220px; align-items: center; min-width: 120px; margin-bottom: -1px; border: 1px solid transparent; border-bottom: 0; border-radius: 9px 9px 0 0; color: #9eaa9a; }
-.watch-part:hover { background: #161c17; color: #e6ede1; }
-.watch-part.selected { border-color: #263027; background: #0d110e; color: #f6f8f3; }
+.watch-part { position: relative; display: flex; flex: 0 1 260px; align-items: center; min-width: 150px; border: 1px solid transparent; border-radius: 9px; color: #9aa697; transition: background .12s, color .12s; }
+.watch-part:hover { background: rgba(255, 255, 255, .06); color: #e6ede1; }
+.watch-part.selected { border-color: #435142; background: #2c362b; color: #fff; }
 .watch-part > button { border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
-.watch-part > button[role="tab"] { display: grid; flex: 1; min-width: 0; padding: 7px 6px 8px 12px; text-align: left; }
-.watch-part small { overflow: hidden; color: #8e9b8c; font: 500 10px "DM Mono", monospace; white-space: nowrap; text-overflow: ellipsis; }
-.watch-part.selected small { color: #d6ff62; }
-.watch-part span { overflow: hidden; font-size: 13px; font-weight: 600; white-space: nowrap; text-overflow: ellipsis; }
-.watch-part-close { display: grid; flex: none; place-items: center; width: 22px; height: 22px; margin-right: 6px; border-radius: 6px; opacity: .6; }
-.watch-part-close:hover { background: #263027; opacity: 1; }
-.watch-part-new { display: grid; flex: none; place-items: center; width: 30px; height: 30px; margin: 0 0 7px 4px; border: 1px solid #303831; border-radius: 8px; background: #151a16; color: #c8d3c6; cursor: pointer; }
-.watch-part-new:hover { background: #293129; color: #fff; }
-.watch-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 380px); }
-.watch-stage { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 18px 18px 14px 20px; gap: 12px; }
-.watch-frame { position: relative; flex: 1; min-height: 0; display: grid; place-items: center; overflow: hidden; border-radius: 12px; background: #000; }
-.watch-frame video { width: 100%; height: 100%; object-fit: contain; cursor: pointer; }
-.watch-loading { position: absolute; inset: 0; display: grid; place-items: center; color: #d6ff62; pointer-events: none; }
+.watch-part > button[role="tab"] { display: grid; flex: 1; gap: 1px; min-width: 0; padding: 6px 14px; text-align: left; }
+/* The close button keeps the room on the right; without one the title keeps its own. */
+.watch-part:has(.watch-part-close) > button[role="tab"] { padding-right: 6px; }
+.watch-part > button[role="tab"]:focus-visible { outline: 2px solid rgba(255, 255, 255, .6); outline-offset: -2px; border-radius: 8px; }
+.watch-part small { overflow: hidden; color: #6f7c6d; font: 500 10.5px "DM Mono", monospace; white-space: nowrap; text-overflow: ellipsis; }
+.watch-part.selected small { color: #b9c4b6; }
+.watch-part span { overflow: hidden; font-size: 13.5px; font-weight: 600; white-space: nowrap; text-overflow: ellipsis; }
+.watch-part-close { display: grid; flex: none; place-items: center; width: 24px; height: 24px; margin-right: 8px; border-radius: 6px; opacity: .55; }
+.watch-part-close:hover { background: rgba(255, 255, 255, .12); opacity: 1; }
+
+.watch-stage { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 14px 16px 16px; }
+.watch-body.wide .watch-stage { padding: 12px 16px 14px; }
+
+/* The player: the video with its controls laid over it. They fade while the video plays and the
+   pointer rests, and the subtitles move down into the room they leave. */
+.player { position: relative; flex: 1; min-height: 0; display: grid; place-items: center; overflow: hidden; border-radius: 12px; background: #000; color: #f3f6f0; user-select: none; }
+.player > * { grid-area: 1 / 1; }
+.player.fullscreen { border-radius: 0; }
+.player video { width: 100%; height: 100%; object-fit: contain; cursor: pointer; }
+.player:not(.controls-shown) { cursor: none; }
+.player:not(.controls-shown) video { cursor: none; }
+.watch-loading { position: absolute; inset: 0; display: grid; place-items: center; color: #e6ede1; pointer-events: none; }
 .watch-empty { display: flex; align-items: center; gap: 8px; color: #c8d3c6; padding: 20px; text-align: center; }
+.watch-error { position: relative; z-index: 1; border-radius: 10px; background: rgba(0, 0, 0, .75); }
 .watch-downloading { flex-direction: column; max-width: 420px; gap: 6px; line-height: 1.45; }
-.watch-downloading svg { color: #d6ff62; animation: watch-pulse 1.6s ease-in-out infinite; }
+.watch-downloading svg { color: #e6ede1; animation: watch-pulse 1.6s ease-in-out infinite; }
 .watch-downloading span { color: #8e9b8c; font-size: 13px; }
 @keyframes watch-pulse { 50% { opacity: .45; } }
-.watch-volume-title time { display: inline-flex; align-items: center; gap: 5px; }
-.watch-controls { display: grid; gap: 8px; }
-.watch-now { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
-.watch-now strong { overflow: hidden; font-size: 15px; white-space: nowrap; text-overflow: ellipsis; }
-.watch-now span { overflow: hidden; color: #8e9b8c; font: 500 11px "DM Mono", monospace; white-space: nowrap; text-overflow: ellipsis; }
-.watch-timeline { position: relative; height: 22px; }
-.watch-markers { position: absolute; inset: 0 8px; pointer-events: none; }
-.watch-markers span { position: absolute; top: 3px; width: 2px; height: 16px; margin-left: -1px; border-radius: 1px; background: #475445; }
-.watch-markers span.current { background: #d6ff62; }
-.watch-timeline input { position: relative; width: 100%; height: 22px; margin: 0; accent-color: #d6ff62; background: transparent; cursor: pointer; }
-.watch-buttons { display: flex; align-items: center; gap: 6px; }
-.watch-buttons button { display: grid; place-items: center; width: 34px; height: 30px; border: 1px solid #303831; border-radius: 8px; background: #151a16; color: #dce9d1; cursor: pointer; }
-.watch-buttons button:hover { background: #293129; }
-.watch-time { margin-left: 8px; color: #aeb7ad; font: 500 12px "DM Mono", monospace; }
-.watch-outline { overflow-y: auto; border-left: 1px solid #263027; background: #111512; padding: 12px 10px 24px; }
+
+.player-top, .player-controls { position: absolute; left: 0; right: 0; z-index: 2; transition: opacity .22s ease; }
+.player:not(.controls-shown) :is(.player-top, .player-controls) { opacity: 0; pointer-events: none; }
+.player-top { top: 0; display: flex; align-items: baseline; gap: 10px; min-width: 0; padding: 14px 18px 36px; background: linear-gradient(rgba(0, 0, 0, .72), transparent); pointer-events: none; }
+.player-top strong { overflow: hidden; font-size: 15px; white-space: nowrap; text-overflow: ellipsis; text-shadow: 0 1px 3px rgba(0, 0, 0, .6); }
+.player-top span { flex: none; color: #b7c2b4; font: 500 11px "DM Mono", monospace; }
+.player.fullscreen .player-top { padding: 22px 28px 44px; }
+.player.fullscreen .player-top strong { font-size: 19px; }
+.player-controls { bottom: 0; padding: 40px 12px 8px; background: linear-gradient(transparent, rgba(0, 0, 0, .55) 40%, rgba(0, 0, 0, .85)); }
+.player.fullscreen .player-controls { padding: 60px 24px 16px; }
+
+/* The timeline: played, loaded, chapter breaks, and a tip naming the time and chapter under the pointer. */
+.player-timeline { position: relative; height: 18px; margin: 0 6px 2px; cursor: pointer; touch-action: none; }
+.player-timeline[aria-disabled="true"] { cursor: default; }
+.player-track { position: absolute; left: 0; right: 0; top: 7px; height: 4px; overflow: hidden; border-radius: 3px; background: rgba(255, 255, 255, .22); transition: top .12s, height .12s; }
+.player-timeline:hover .player-track, .player-timeline.scrubbing .player-track { top: 6px; height: 6px; }
+.player-buffered { position: absolute; top: 0; bottom: 0; background: rgba(255, 255, 255, .32); }
+.player-played { position: absolute; top: 0; bottom: 0; left: 0; background: #f3f6f0; }
+.player-marker { position: absolute; top: 0; bottom: 0; width: 3px; margin-left: -1.5px; background: rgba(0, 0, 0, .75); }
+.player-thumb { position: absolute; top: 3px; width: 13px; height: 13px; margin-left: -6.5px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .5); transform: scale(0); transition: transform .12s; }
+.player-timeline:hover .player-thumb, .player-timeline.scrubbing .player-thumb { transform: scale(1); }
+.player-tip { position: absolute; bottom: 22px; display: grid; justify-items: center; gap: 2px; max-width: 260px; padding: 6px 10px; border: 1px solid rgba(255, 255, 255, .12); border-radius: 8px; background: rgba(9, 12, 9, .94); transform: translateX(-50%); pointer-events: none; white-space: nowrap; }
+.player-tip span { max-width: 240px; overflow: hidden; font-size: 12px; font-weight: 600; text-overflow: ellipsis; }
+.player-tip small { color: #8e9b8c; font-size: 11px; }
+.player-tip time { color: #c8d3c6; font: 500 12px "DM Mono", monospace; }
+
+.player-buttons { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.player-buttons button, .player-volume button { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 4px; min-width: 36px; height: 36px; padding: 0 8px; border: 0; border-radius: 8px; background: transparent; color: #eef3ea; font: inherit; cursor: pointer; }
+.player-buttons button:hover:not(:disabled) { background: rgba(255, 255, 255, .13); }
+.player-buttons button:focus-visible { outline: 2px solid rgba(255, 255, 255, .6); outline-offset: -2px; }
+.player-buttons button:disabled { cursor: default; opacity: .4; }
+.player-buttons button.on { background: rgba(255, 255, 255, .14); }
+.player-buttons .player-play { min-width: 42px; height: 40px; }
+.player-spacer { flex: 1; }
+.player-time { color: #f3f6f0 !important; font: 500 12.5px "DM Mono", monospace !important; white-space: nowrap; }
+.player-time span { color: #a7b2a4; }
+.player-rate small { font: 600 11px "DM Mono", monospace; }
+
+/* Volume: the slider opens out from the speaker while the pointer is over it. */
+.player-volume { display: flex; align-items: center; }
+.player-volume input { width: 0; height: 4px; margin: 0; border-radius: 2px; background: linear-gradient(90deg, #f3f6f0 var(--level), rgba(255, 255, 255, .28) var(--level)); opacity: 0; appearance: none; cursor: pointer; transition: width .16s, opacity .16s, margin .16s; }
+.player-volume:hover input, .player-volume:focus-within input { width: 76px; margin: 0 8px 0 2px; opacity: 1; }
+.player-volume input::-webkit-slider-thumb { width: 12px; height: 12px; border-radius: 50%; background: #fff; appearance: none; }
+
+/* Settings: speed and subtitle size. */
+.player-menu-anchor { position: relative; }
+.player-menu { position: absolute; right: 0; bottom: 44px; z-index: 3; width: 268px; padding: 12px; border: 1px solid #2d372d; border-radius: 12px; background: rgba(14, 18, 14, .97); box-shadow: 0 14px 40px rgba(0, 0, 0, .5); }
+.player-menu p { margin: 2px 2px 8px; color: #8e9b8c; font: 600 10.5px "DM Mono", monospace; letter-spacing: .06em; text-transform: uppercase; }
+.player-chips { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-bottom: 14px; }
+.player-chips:has(> :nth-child(3):last-child) { grid-template-columns: repeat(3, 1fr); }
+.player-menu .player-chips button { min-width: 0; height: 30px; padding: 0; border: 1px solid #2a332a; border-radius: 7px; background: #161c16; color: #dce5d8; font: 500 12px "DM Mono", monospace; }
+.player-menu .player-chips button:hover { border-color: #3b4a39; background: #1f281f; }
+.player-menu .player-chips button.on { border-color: #f3f6f0; background: #f3f6f0; color: #0d110e; }
+.player-menu .player-menu-link { width: 100%; justify-content: flex-start; gap: 8px; height: 32px; padding: 0 8px; border-top: 1px solid #222a22; border-radius: 0 0 6px 6px; color: #c8d3c6; font-size: 12.5px; }
+.player-menu-link kbd { margin-left: auto; padding: 1px 6px; border: 1px solid #3b4a39; border-radius: 4px; font: 500 11px "DM Mono", monospace; }
+
+/* Subtitles from the transcript, above the controls while they show. */
+.player-subtitle { position: absolute; left: 50%; bottom: 26px; z-index: 1; width: max-content; max-width: min(82%, 980px); transform: translateX(-50%); text-align: center; pointer-events: none; transition: bottom .22s ease; }
+.player.controls-shown .player-subtitle { bottom: 96px; }
+.player.fullscreen.controls-shown .player-subtitle { bottom: 124px; }
+.player-subtitle span { padding: 3px 10px; border-radius: 6px; background: rgba(0, 0, 0, .74); color: #fff; font-weight: 600; line-height: 1.55; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.player-subtitle.small span { font-size: 14px; }
+.player-subtitle.medium span { font-size: 18px; }
+.player-subtitle.large span { font-size: 24px; }
+.player.fullscreen .player-subtitle.small span { font-size: clamp(16px, 1.6vw, 26px); }
+.player.fullscreen .player-subtitle.medium span { font-size: clamp(20px, 2.2vw, 36px); }
+.player.fullscreen .player-subtitle.large span { font-size: clamp(26px, 3vw, 48px); }
+
+/* A short note in the middle of the video for what a key just did. */
+.player-flash { position: absolute; top: 50%; left: 50%; z-index: 2; padding: 10px 18px; border-radius: 12px; background: rgba(0, 0, 0, .68); color: #fff; font: 600 16px "DM Mono", monospace; transform: translate(-50%, -50%); pointer-events: none; animation: player-flash .75s ease forwards; }
+@keyframes player-flash { 0% { opacity: 0; transform: translate(-50%, -50%) scale(.92); } 15% { opacity: 1; transform: translate(-50%, -50%) scale(1); } 70% { opacity: 1; } 100% { opacity: 0; } }
+
+.player-help { position: absolute; inset: 0; z-index: 4; display: grid; place-items: center; background: rgba(0, 0, 0, .62); }
+.player-help > div { width: min(460px, 90%); max-height: 86%; overflow-y: auto; padding: 16px 18px 12px; border: 1px solid #2d372d; border-radius: 14px; background: #111611; }
+.player-help header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.player-help header button { display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 7px; background: transparent; color: #c8d3c6; cursor: pointer; }
+.player-help header button:hover { background: #222a22; }
+.player-help dl { display: grid; gap: 2px; margin: 0; }
+.player-help dl > div { display: grid; grid-template-columns: 170px 1fr; gap: 12px; padding: 5px 2px; border-top: 1px solid #1c231c; font-size: 13px; }
+.player-help dt { color: #fff; font: 500 12px "DM Mono", monospace; }
+.player-help dd { margin: 0; color: #dce5d8; }
+
+/* The outline: a filter, then each volume, which opens and closes its chapter list. */
+.watch-outline { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: #171e17; }
+.watch-outline[hidden] { display: none; }
 .watch-outline ol { margin: 0; padding: 0; list-style: none; }
-.watch-note { display: flex; align-items: center; gap: 6px; margin: 4px 8px 12px; color: #8e9b8c; font-size: 12px; }
-.watch-volume { margin-bottom: 6px; }
+.watch-outline-head { flex: none; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 10px 12px 12px 14px; border-bottom: 1px solid #263027; }
+.watch-outline-title { display: flex; align-items: center; gap: 10px; min-height: 30px; }
+.watch-outline-title strong { flex: none; color: #dce5d8; font: 600 11.5px "DM Mono", monospace; letter-spacing: .08em; text-transform: uppercase; }
+.watch-outline-title > span { flex: 1; min-width: 0; overflow: hidden; color: #7f8b7c; font: 500 11.5px "DM Mono", monospace; white-space: nowrap; text-overflow: ellipsis; }
+.watch-outline-title button { display: inline-flex; flex: none; align-items: center; gap: 5px; height: 28px; padding: 0 10px; border: 1px solid #2c362c; border-radius: 7px; background: transparent; color: #b4c0b1; font-family: inherit; font-size: 12.5px; cursor: pointer; }
+.watch-outline-title button:hover { border-color: #3b4a39; background: #222a22; color: #fff; }
+.watch-filter { display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 6px 0 11px; border: 1px solid #2c362c; border-radius: 9px; background: #0f140f; color: #7f8b7c; cursor: text; }
+.watch-filter:focus-within { border-color: #6f7c6d; color: #dce5d8; }
+.watch-filter input { flex: 1; min-width: 0; padding: 0; border: 0; background: none; color: #f3f6f0; font-family: inherit; font-size: 14.5px; outline: none; }
+.watch-filter input::placeholder { color: #6f7c6d; }
+.watch-filter input::-webkit-search-cancel-button { display: none; appearance: none; }
+.watch-filter small { color: #8e9b8c; font: 500 12px "DM Mono", monospace; }
+.watch-filter button { display: grid; flex: none; place-items: center; width: 26px; height: 26px; border: 0; border-radius: 6px; background: transparent; color: #b4c0b1; cursor: pointer; }
+.watch-filter button:hover { background: #263027; color: #fff; }
+.watch-filter kbd { margin-right: 4px; padding: 0 7px; border: 1px solid #2c362c; border-radius: 5px; color: #7f8b7c; font: 500 11.5px/20px "DM Mono", monospace; }
+.watch-outline-list { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 8px 28px; scrollbar-width: thin; scrollbar-color: #2c362c transparent; }
+.watch-outline mark { border-radius: 3px; background: rgba(255, 255, 255, .2); box-shadow: 0 0 0 1px rgba(255, 255, 255, .2); color: #fff; }
+.watch-note { display: flex; align-items: center; gap: 6px; margin: 6px 8px 12px; color: #8e9b8c; font-size: 13.5px; line-height: 1.45; }
+
+.watch-volume { margin-bottom: 4px; border-radius: 10px; }
+.watch-volume.open { background: #131913; }
 .watch-volume button { width: 100%; border: 0; background: transparent; color: inherit; text-align: left; cursor: pointer; font: inherit; }
 .watch-volume button:disabled { cursor: not-allowed; opacity: .45; }
-.watch-volume-title { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 8px 8px; border-radius: 8px; }
-.watch-volume-title:hover:not(:disabled) { background: #1a201b; }
-.watch-volume-title span { display: grid; min-width: 0; }
-.watch-volume-title strong { font-size: 13px; }
-.watch-volume-title small { overflow: hidden; color: #8e9b8c; font-size: 11px; white-space: nowrap; text-overflow: ellipsis; }
-.watch-volume-title time, .watch-chapters time { color: #8e9b8c; font: 500 11px "DM Mono", monospace; }
-.watch-volume.playing > .watch-volume-title { color: #d6ff62; }
-.watch-volume-title.active, .watch-chapters button.active { background: #263027; box-shadow: inset 3px 0 0 #d6ff62; }
-.watch-chapters { margin: 0 0 4px 24px !important; border-left: 1px solid #263027; }
-.watch-chapter { position: relative; }
-/* Shown on hover: open this chapter in a new part. Specific enough to beat the chapter button rules. */
-.watch-chapters .watch-chapter-new { position: absolute; top: 3px; right: 4px; display: grid; place-items: center; width: 24px; height: 22px; padding: 0; border-radius: 6px; background: #1a201b; color: #9eaa9a; opacity: 0; }
+.watch-volume-head { display: flex; align-items: center; gap: 2px; border-radius: 9px; }
+.watch-volume-head:hover { background: #222a22; }
+.watch-volume-head.active { background: #2a3429; }
+.watch-volume-title { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 10px 8px 10px 10px; border-radius: 9px; }
+.watch-volume-title:focus-visible, .watch-volume-play:focus-visible, .watch-chapters button:focus-visible { outline: 2px solid rgba(255, 255, 255, .6); outline-offset: -2px; }
+.watch-volume-chevron { color: #8e9b8c; transition: transform .15s ease; }
+.watch-volume.open .watch-volume-chevron { transform: rotate(90deg); color: #dce5d8; }
+.watch-volume-title span { display: grid; gap: 1px; min-width: 0; }
+.watch-volume-title strong { font-size: 15px; }
+.watch-volume-title small { display: flex; align-items: center; gap: 5px; overflow: hidden; color: #8e9b8c; font-size: 12.5px; white-space: nowrap; text-overflow: ellipsis; }
+.watch-volume-title small svg { flex: none; }
+.watch-volume.playing .watch-volume-title small { color: #c8d3c6; }
+.watch-volume.playing .watch-volume-title strong { color: #fff; }
+.watch-volume-title time { display: inline-flex; align-items: center; gap: 7px; color: #8e9b8c; font: 500 12px "DM Mono", monospace; }
+.watch-volume-title time em { color: #667263; font-style: normal; }
+.watch-volume .watch-volume-play { display: grid; flex: none; place-items: center; width: 32px; height: 32px; margin-right: 4px; border-radius: 7px; color: #8e9b8c; }
+.watch-volume .watch-volume-play:hover { background: #33402f; color: #fff; }
+
+/* A chapter: the button that opens it in a new tab first, shown on hover, then its time and title. */
+.watch-chapters { margin: 0 0 8px 6px !important; padding-bottom: 4px !important; }
+.watch-chapter { display: grid; grid-template-columns: 30px minmax(0, 1fr); align-items: start; border-radius: 8px; }
+.watch-chapter:hover { background: #222a22; }
+.watch-chapter.active { background: #2a3429; }
+.watch-chapters .watch-chapter-new { display: grid; place-items: center; width: 26px; height: 26px; margin: 5px 0 0 4px; padding: 0; border-radius: 6px; color: #9eaa9a; opacity: 0; }
 .watch-chapter:hover .watch-chapter-new, .watch-chapters .watch-chapter-new:focus-visible { opacity: 1; }
-.watch-chapters .watch-chapter-new:hover:not(:disabled) { background: #263027; color: #d6ff62; }
-.watch-chapters button { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 6px; padding: 5px 8px; border-radius: 0 7px 7px 0; font-size: 12.5px; line-height: 1.35; color: #c8d3c6; }
-.watch-chapters button:hover:not(:disabled) { background: #1a201b; color: #fff; }
-.watch-chapters button.active { color: #fff; }
-.watch-chapters button.active time { color: #d6ff62; }
+.watch-chapters .watch-chapter-new:hover { background: #33402f; color: #fff; }
+.watch-chapters .watch-chapter-play { display: grid; grid-template-columns: 62px minmax(0, 1fr); gap: 8px; padding: 8px 10px 8px 2px; border-radius: 8px; color: #c8d3c6; font-size: 14px; line-height: 1.4; }
+.watch-chapter-play time { padding-top: 2px; color: #8e9b8c; font: 500 12px "DM Mono", monospace; }
+.watch-chapter:hover .watch-chapter-play, .watch-chapter.active .watch-chapter-play { color: #fff; }
+.watch-chapter.active .watch-chapter-play time { color: #e6ede1; }
 @media (max-width: 900px) {
-  .watch-body { grid-template-columns: 1fr; grid-template-rows: minmax(240px, 1fr) minmax(200px, 40%); }
-  .watch-outline { border-left: 0; border-top: 1px solid #263027; }
+  .watch-body:not(.wide) { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(260px, 1fr) minmax(200px, 40%); }
+  .watch-splitter { display: none; }
+  .watch-outline { border-top: 1px solid #263027; }
+  .player-buttons > button:is([aria-label="Back 10 seconds"], [aria-label="Forward 10 seconds"]) { display: none; }
 }

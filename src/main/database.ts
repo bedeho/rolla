@@ -10,6 +10,7 @@ import { BJJ_TERMS, findTermMatches, TERMINOLOGY_VERSION, expandBjjQuery } from 
 import { VIDEO_CHAPTERS_SQL } from './chapters'
 import type { LabelAssignment, LabelDefinition, LabelInput, LabelKind } from '../shared/labels'
 import { SHORT_REF } from './source-ids'
+import { addWatchRange, parseWatchRanges, watchedTotal } from '../shared/watch-ranges'
 
 const now = () => new Date().toISOString()
 /** `status` is 'downloading', 'failed', 'imported' or 'linked'; `error` holds a FanaticsFailure as JSON. */
@@ -102,6 +103,8 @@ export class AppDatabase {
     `)
     // BJJ Fanatics products downloaded into (or linked to) an instructional; see src/main/bjjfanatics.ts.
     this.db.exec('CREATE TABLE IF NOT EXISTS fanatics_links (product_id TEXT PRIMARY KEY, instructional_id TEXT, title TEXT NOT NULL, status TEXT NOT NULL, error TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)')
+    // The stretches of each video that have been watched in the player; see src/shared/watch-ranges.ts.
+    this.db.exec('CREATE TABLE IF NOT EXISTS watch_ranges (video_id TEXT PRIMARY KEY, ranges TEXT NOT NULL, watched_ms INTEGER NOT NULL, updated_at TEXT NOT NULL)')
     try { this.db.exec('ALTER TABLE instructionals ADD COLUMN cover_path TEXT') } catch { /* existing database already has the column */ }
     try { this.db.exec('ALTER TABLE instructionals ADD COLUMN cover_thumbnail_path TEXT') } catch { /* existing database already has the column */ }
     try { this.db.exec('ALTER TABLE sessions ADD COLUMN conversation_id TEXT') } catch { /* existing database already has the column */ }
@@ -526,6 +529,28 @@ export class AppDatabase {
     const last = segments[segments.length - 1]
     return { segments, nextCursor: rows.length > segments.length ? cursor({ videoId, endMs: state.endMs, lastStartMs: last.startMs, lastId: last.id }) : null }
   }
+  /** Add a stretch of a video that played in the player. Returns how much of the video has been watched in all. */
+  recordWatched(videoId: string, startMs: number, endMs: number): number {
+    const id = this.canonicalVideoId(videoId)
+    const row = this.db.prepare('SELECT ranges FROM watch_ranges WHERE video_id=?').get(id) as { ranges: string } | undefined
+    const video = this.db.prepare('SELECT duration_ms as durationMs FROM videos WHERE id=?').get(id) as { durationMs: number | null } | undefined
+    if (!video) return 0
+    const ranges = addWatchRange(parseWatchRanges(row?.ranges), startMs, endMs)
+    const watched = watchedTotal(ranges, video.durationMs)
+    this.db.prepare('INSERT INTO watch_ranges (video_id,ranges,watched_ms,updated_at) VALUES (?,?,?,?) ON CONFLICT(video_id) DO UPDATE SET ranges=excluded.ranges, watched_ms=excluded.watched_ms, updated_at=excluded.updated_at').run(id, JSON.stringify(ranges), watched, new Date().toISOString())
+    return watched
+  }
+  /** How much of each video has been watched. */
+  watchedByVideo(): Record<string, number> {
+    const rows = this.db.prepare('SELECT video_id as videoId, watched_ms as watchedMs FROM watch_ranges').all() as Array<{ videoId: string; watchedMs: number }>
+    return Object.fromEntries(rows.map((row) => [row.videoId, row.watchedMs]))
+  }
+  /** Forget what has been watched of an instructional's videos. */
+  clearWatched(instructionalId: string): void {
+    this.db.prepare('DELETE FROM watch_ranges WHERE video_id IN (SELECT id FROM videos WHERE instructional_id=?)').run(instructionalId)
+  }
+  /** Every line of a video's transcript, in order, for the player's subtitles. */
+  subtitles(videoId: string): Array<{ startMs: number; endMs: number; text: string }> { return this.db.prepare('SELECT start_ms as startMs,end_ms as endMs,text FROM transcript_segments WHERE video_id=? ORDER BY start_ms').all(this.canonicalVideoId(videoId)) as Array<{ startMs: number; endMs: number; text: string }> }
   transcriptRange(videoId: string, startMs: number, endMs: number): TranscriptSegment[] { const start = Math.max(0, startMs); const end = Math.min(Math.max(start, endMs), start + 30_000); const rows = this.db.prepare('SELECT id,video_id as videoId,start_ms as startMs,end_ms as endMs,text,language FROM transcript_segments WHERE video_id=? AND end_ms>=? AND start_ms<=? ORDER BY start_ms LIMIT 24').all(this.canonicalVideoId(videoId), start, end) as TranscriptSegment[]; let size = 0; return rows.filter(row => (size += row.text.length) <= 4_000) }
   listQuizzes(): QuizSummary[] {
     return this.db.prepare(`

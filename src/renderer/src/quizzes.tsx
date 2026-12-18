@@ -21,10 +21,13 @@ function QuizBlocker({ blocker }: { blocker: ChatBlocker }): ReactElement {
 export function Quizzes({
   onOpenClip,
   blocker,
+  onCount,
 }: {
   onOpenClip: (citation: Citation) => void;
   /** Why quizzes cannot be created now, if they cannot. */
   blocker: ChatBlocker | null;
+  /** Told how many quizzes there are each time they load. */
+  onCount?: (count: number) => void;
 }): ReactElement {
   const [page, setPage] = useState<QuizPage>("library");
   const [quizzes, setQuizzes] = useState<QuizSummary[]>([]);
@@ -44,7 +47,11 @@ export function Quizzes({
   const [error, setError] = useState("");
   const [suggestions, setSuggestions] = useState<string[]>([]);
 
-  const load = useCallback(async () => setQuizzes(await window.rolla.quizzes.list()), []);
+  const load = useCallback(async () => {
+    const list = await window.rolla.quizzes.list();
+    setQuizzes(list);
+    onCount?.(list.length);
+  }, [onCount]);
   useEffect(() => { void load(); }, [load]);
   useEffect(() => window.rolla.quizzes.onGenerationEvent(event => setGenerationStatus(event.status)), []);
 

@@ -172,6 +172,17 @@ body,
 .key-button {
   margin-left: auto;
 }
+/* How many items each page holds (open instructionals for Watch). */
+.nav-count {
+  min-width: 20px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #2e382d;
+  color: #e6ede1;
+  font: 600 11px "DM Mono", monospace;
+  text-align: center;
+}
+.nav.selected .nav-count { background: #3d4a3c; }
 /* macOS, with the native title bar hidden (see the preload script): the top bar moves the window
    and leaves room at its left for the window buttons, which macOS hides in full screen. */
 .inset-title-bar .topbar {
@@ -1941,6 +1952,10 @@ body,
 .instructional-chip.offline { color: #c9d4c2; }
 .instructional-progress { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: #0d120e; }
 .instructional-progress i { display: block; height: 100%; background: #c8ed66; transition: width 0.25s ease; }
+/* How much has been watched: a white bar along the bottom of the cover. */
+.instructional-watched { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(0, 0, 0, .6); }
+.instructional-watched i { display: block; height: 100%; background: #f3f6f0; }
+.instructional-watched-label { position: absolute; right: 8px; bottom: 12px; padding: 3px 7px; border-radius: 6px; background: rgba(0, 0, 0, .74); color: #f3f6f0; font: 500 11px "DM Mono", monospace; pointer-events: none; }
 .instructional-hover {
   position: absolute;
   inset: 0;

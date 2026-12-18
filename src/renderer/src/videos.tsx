@@ -11,6 +11,7 @@ import {
   ChevronDown,
   ChevronRight,
   CloudOff,
+  EyeOff,
   Film,
   ImageOff,
   ImagePlus,
@@ -53,6 +54,8 @@ import {
 import { FanaticsPanel } from "./fanatics-panel";
 import { reuseShallowEqualArray } from "./ui-helpers";
 import { SampleButton } from "./setup-checklist";
+import { clearWatched, useWatched } from "./watch-progress";
+import { watchedPercent } from "../../shared/watch-ranges";
 
 type LibraryPhase = "processing" | "ready" | "attention" | "empty";
 type LibraryLayout = "grid" | "list";
@@ -986,6 +989,8 @@ function InstructionalCard({
     (total, video) => total + (video.durationMs ?? 0),
     0,
   );
+  // How much of it has been watched in the player, over the length of all its videos.
+  const watched = watchedPercent(item.videos, useWatched());
   const progress = count
     ? item.videos.reduce(
         (total, video) =>
@@ -1019,6 +1024,8 @@ function InstructionalCard({
   const meta = [
     `${count} video${count === 1 ? "" : "s"}`,
     duration ? runtimeLabel(duration) : null,
+    // On a card the cover says it; a row's cover is too small to.
+    row && watched ? `${watched}% watched` : null,
   ].filter(Boolean).join(" · ");
 
   useEffect(() => {
@@ -1063,6 +1070,14 @@ function InstructionalCard({
             </div>
           )}
           {!row && chipNode}
+          {processingVideos.length === 0 && watched > 0 && (
+            <div className="instructional-watched" role="progressbar" aria-label={`Watched ${watched}% of ${item.title}`} aria-valuenow={watched} aria-valuemin={0} aria-valuemax={100}>
+              <i style={{ width: `${watched}%` }} />
+            </div>
+          )}
+          {processingVideos.length === 0 && watched > 0 && !row && (
+            <span className="instructional-watched-label" aria-hidden="true">{watched === 100 ? "Watched" : `${watched}% watched`}</span>
+          )}
           {processingVideos.length > 0 && (
             <div className="instructional-progress" role="progressbar" aria-label={`Processing progress for ${item.title}`} aria-valuenow={Math.round(progress)} aria-valuemin={0} aria-valuemax={100}>
               <i style={{ width: `${progress}%` }} />
@@ -1118,6 +1133,11 @@ function InstructionalCard({
                 onClick={menuAction(() => void window.rolla.library.refreshTerminology(item.id).then(onChanged))}
               >
                 <Languages size={15} /> Refresh transcripts
+              </button>
+            )}
+            {watched > 0 && (
+              <button role="menuitem" title="Forget what you have watched of it, so it shows 0% watched" onClick={menuAction(() => clearWatched(item.id, item.videos.map((video) => video.id)))}>
+                <EyeOff size={15} /> Mark as unwatched
               </button>
             )}
             <hr />

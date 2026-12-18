@@ -17,6 +17,7 @@ import {
   LoaderCircle,
   ListChecks,
   MessageSquare,
+  MonitorPlay,
   Plus,
   RefreshCw,
   Tag,
@@ -42,6 +43,7 @@ import {
   type ApiKeyStatus,
 } from "../../shared/api-key";
 import { InstructionalTabStrip, InstructionalWatch } from "./watch-view";
+import { forgetClips, loadWatchTabs, saveWatchTabs } from "./watch-session";
 import { closeTab, keepTabs, openTab, type TabState } from "../../shared/watch-tabs";
 import { LabelsPage, useLabels } from "./labels";
 import rollaMark from "../../../resources/brand/rolla-mark.svg";
@@ -72,6 +74,11 @@ const KEY_FIX_LABELS: Record<ApiKeyFix, string> = {
   "check-again": "Check again",
 };
 
+/** A page button's count, left out while there is nothing to count. */
+function NavCount({ count }: { count: number }): ReactElement | null {
+  return count > 0 ? <span className="nav-count">{count.toLocaleString()}</span> : null;
+}
+
 export function App(): ReactElement {
   const [view, setView] = useState<"analyses" | "quizzes" | "videos" | "labels">("analyses");
   const labels = useLabels();
@@ -79,17 +86,29 @@ export function App(): ReactElement {
   const [labelFilter, setLabelFilter] = useState<string[]>([]);
   // The Get started page: shown in place of the current view, not as a tab of its own.
   const [setupOpen, setSetupOpen] = useState(false);
-  // Instructionals open in watch mode, as tabs after the app's pages; none is in front while a page is.
-  const [watchTabs, setWatchTabs] = useState<TabState>({ tabs: [], active: null });
-  const watching = watchTabs.active;
-  const leaveWatch = () => setWatchTabs((current) => ({ ...current, active: null }));
-  const openWatch = (id: string) => setWatchTabs((current) => openTab(current, id));
-  const closeWatch = (id: string) => setWatchTabs((current) => closeTab(current, id));
+  // The Watch page, and the instructionals open on it as tabs. The one in front stays in front
+  // while another page is shown, so coming back to Watch finds it as it was.
+  // The instructionals open on the Watch page, kept from one session to the next.
+  const [watchTabs, setWatchTabs] = useState<TabState>(loadWatchTabs);
+  useEffect(() => saveWatchTabs(watchTabs), [watchTabs]);
+  const [watching, setWatching] = useState(false);
+  const leaveWatch = () => setWatching(false);
+  const showWatch = () => { setSetupOpen(false); setWatching(true); };
+  const openWatch = (id: string) => { setWatchTabs((current) => openTab(current, id)); showWatch(); };
+  const closeWatch = (id: string) => { forgetClips(id); setWatchTabs((current) => closeTab(current, id)); };
   const showView = (next: typeof view) => {
     setSetupOpen(false);
     leaveWatch();
     setView(next);
   };
+  // How many quizzes there are, for the Quizzes button; the Quizzes page updates it as it loads them.
+  const [quizCount, setQuizCount] = useState(0);
+  useEffect(() => { void window.rolla.quizzes.list().then((list) => setQuizCount(list.length)); }, []);
+  // How many labels the Labels page lists at first: those in use, and every label of your own.
+  const labelCount = useMemo(() => {
+    const used = new Set([...labels.applied.values()].flat().map((item) => item.labelId));
+    return (labels.library?.labels ?? []).filter((label) => used.has(label.id) || !label.builtin).length;
+  }, [labels.library, labels.applied]);
   const [instructionals, setInstructionals] = useState<Instructional[]>([]);
   const [videos, setVideos] = useState<Video[]>([]);
   const [sessions, setSessions] = useState<ChatSession[]>([]);
@@ -714,6 +733,7 @@ export function App(): ReactElement {
             title="Analyses"
           >
             <MessageSquare /> <span className="nav-label">Analyses</span>
+            <NavCount count={sessions.length} />
           </button>
           <button
             className={!setupOpen && !watching && view === "quizzes" ? "nav selected" : "nav"}
@@ -721,6 +741,7 @@ export function App(): ReactElement {
             title="Quizzes"
           >
             <CircleHelp /> <span className="nav-label">Quizzes</span>
+            <NavCount count={quizCount} />
           </button>
           <button
             className={!setupOpen && !watching && view === "videos" ? "nav selected" : "nav"}
@@ -728,6 +749,15 @@ export function App(): ReactElement {
             title="Instructionals"
           >
             <Film /> <span className="nav-label">Instructionals</span>
+            <NavCount count={grouped.length} />
+          </button>
+          <button
+            className={!setupOpen && watching ? "nav selected" : "nav"}
+            onClick={showWatch}
+            title={watchTabs.tabs.length ? `Watch (${watchTabs.tabs.length} open)` : "Watch"}
+          >
+            <MonitorPlay /> <span className="nav-label">Watch</span>
+            <NavCount count={watchTabs.tabs.length} />
           </button>
           <button
             className={!setupOpen && !watching && view === "labels" ? "nav selected" : "nav"}
@@ -735,14 +765,9 @@ export function App(): ReactElement {
             title="Labels"
           >
             <Tag /> <span className="nav-label">Labels</span>
+            <NavCount count={labelCount} />
           </button>
         </div>
-        <InstructionalTabStrip
-          items={watchTabs.tabs.flatMap((id) => grouped.find((item) => item.id === id) ?? [])}
-          active={watching}
-          onSelect={openWatch}
-          onClose={closeWatch}
-        />
         {chatLocked && !setupOpen && (
           <button
             type="button"
@@ -777,7 +802,7 @@ export function App(): ReactElement {
         </button>
         <CommunityButtons />
       </nav>
-      <div className={`workspace${watching ? " behind-watch" : ""}`}>
+      <div className={`workspace${watching && !setupOpen ? " behind-watch" : ""}`}>
         {setupOpen ? (
           <div className="start-page">
             <SetupChecklist
@@ -1083,7 +1108,7 @@ export function App(): ReactElement {
             </section>
           </>
         ) : view === "quizzes" ? (
-          <Quizzes onOpenClip={setPlayingCitation} blocker={quizBlocker} />
+          <Quizzes onOpenClip={setPlayingCitation} blocker={quizBlocker} onCount={setQuizCount} />
         ) : view === "labels" ? (
           <LabelsPage
             state={labels}
@@ -1109,15 +1134,20 @@ export function App(): ReactElement {
           />
         )}{" "}
       </div>
-      {watchTabs.tabs.length > 0 && (
-        // Every open instructional stays mounted, so each keeps its parts while another is in front.
-        <div className="watch-area" hidden={!watching}>
-          {watchTabs.tabs.map((id) => {
-            const item = grouped.find((entry) => entry.id === id);
-            return item ? <InstructionalWatch key={id} instructional={item} videos={item.videos} active={id === watching} /> : null;
-          })}
-        </div>
-      )}
+      {/* Every open instructional stays mounted, so each keeps its parts while another is in front. */}
+      <div className="watch-area" hidden={!watching || setupOpen}>
+        <InstructionalTabStrip
+          items={watchTabs.tabs.flatMap((id) => grouped.find((item) => item.id === id) ?? [])}
+          active={watchTabs.active}
+          onSelect={openWatch}
+          onClose={closeWatch}
+          onBrowse={() => showView("videos")}
+        />
+        {watchTabs.tabs.map((id) => {
+          const item = grouped.find((entry) => entry.id === id);
+          return item ? <InstructionalWatch key={id} instructional={item} videos={item.videos} active={watching && !setupOpen && id === watchTabs.active} /> : null;
+        })}
+      </div>
       {active && !watching && diagramCount > 0 && (
         <DiagramDrawer
           open={diagramDrawerOpen}
