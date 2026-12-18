@@ -1,0 +1,59 @@
+// The Cloudflare Worker entry point: reads the settings, secrets and bindings, then hands over to app.ts.
+import { handle } from './app'
+import { loadConfig, type Config, type ConfigEnv } from './config'
+import type { Database } from './db'
+
+interface Env extends ConfigEnv {
+  DB: Database
+  /** The OpenAI key that pays for everyone's requests. */
+  OPENAI_API_KEY: string
+  /** Any long random text. */
+  IP_HASH_SECRET: string
+  /** Where OpenAI is reached. */
+  OPENAI_BASE_URL: string
+  /** Where alerts for the owner are sent, and through which Resend account. */
+  ALERT_EMAIL?: string
+  EMAIL_FROM?: string
+  RESEND_API_KEY?: string
+}
+
+// The settings are read once, when the first request arrives, and kept for the life of the server.
+let loaded: { env: Env; config: Config } | null = null
+function configFor(env: Env): Config {
+  if (loaded?.env !== env) loaded = { env, config: loadConfig(env) }
+  return loaded.config
+}
+
+async function sendAlert(env: Env, subject: string, text: string): Promise<void> {
+  if (!env.RESEND_API_KEY || !env.EMAIL_FROM || !env.ALERT_EMAIL) {
+    console.log(`[alert, not emailed: RESEND_API_KEY, EMAIL_FROM or ALERT_EMAIL is not set] ${subject}\n${text}`)
+    return
+  }
+  const response = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ from: env.EMAIL_FROM, to: [env.ALERT_EMAIL], subject, text })
+  })
+  if (!response.ok) throw new Error(`Resend refused the email (HTTP ${response.status}): ${(await response.text()).slice(0, 300)}`)
+}
+
+export default {
+  async fetch(request: Request, env: Env, context: { waitUntil(work: Promise<unknown>): void }): Promise<Response> {
+    let config: Config
+    try { config = configFor(env) } catch (error) {
+      console.error('[server]', error instanceof Error ? error.message : error)
+      return new Response(JSON.stringify({ error: { message: 'The Rolla server is not set up correctly.', type: 'server_error', code: 'server_error', param: null } }), { status: 500, headers: { 'Content-Type': 'application/json' } })
+    }
+    return handle(request, {
+      db: env.DB,
+      config,
+      openaiKey: env.OPENAI_API_KEY,
+      openaiBaseUrl: env.OPENAI_BASE_URL,
+      ipHashSecret: env.IP_HASH_SECRET,
+      sendAlert: (subject, text) => sendAlert(env, subject, text),
+      fetch: (url, init) => fetch(url, init),
+      waitUntil: work => context.waitUntil(work),
+      now: () => Date.now()
+    })
+  }
+}

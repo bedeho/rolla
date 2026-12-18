@@ -11,6 +11,8 @@ export type AnalysisModel = (typeof ANALYSIS_MODELS)[number]['id']
 
 /** Used for chat, diagrams and quizzes unless the user picks another model. */
 export const DEFAULT_ANALYSIS_MODEL: AnalysisModel = 'gpt-5.6-terra'
+/** The only model free Rolla credit pays for: the cheapest, so the credit covers the most questions. */
+export const CREDIT_MODEL: AnalysisModel = 'gpt-5.6-luna'
 /** Short session titles. Optional: if it fails, the session is named from the first question. */
 export const TITLE_MODEL: AnalysisModel = 'gpt-5.6-luna'
 export const QUIZ_MODEL: AnalysisModel = DEFAULT_ANALYSIS_MODEL

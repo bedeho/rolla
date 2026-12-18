@@ -20,3 +20,6 @@ coverage/
 resources/icon.png
 resources/icon.icns
 resources/icon.ico
+# Credits server: local secrets and the local Cloudflare state
+.dev.vars
+.wrangler/

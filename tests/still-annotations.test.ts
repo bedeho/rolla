@@ -6,6 +6,7 @@ import { setTracingDisabled } from '@openai/agents'
 import ffmpeg from 'ffmpeg-static'
 import { afterEach, expect, it, vi } from 'vitest'
 import { AnalysisService } from '../src/main/analysis'
+import { OpenAIAccess } from '../src/main/openai-access'
 import { AppDatabase } from '../src/main/database'
 import { checkPrompt } from '../src/main/annotation-tool'
 import { jpegSize, stillAnnotationSvg, stillAnnotationsSchema, type StillAnnotation } from '../src/shared/still-annotations'
@@ -110,7 +111,7 @@ it('lets the analyst mark up an inspected still, see the result and show it', as
   })
   const rendered: StillAnnotation[][] = []
   const render = async (jpeg: Buffer, annotations: StillAnnotation[]) => { rendered.push(annotations); return jpeg }
-  const result = await new AnalysisService(db, () => 'test-key', render).answer(session.id, 'Show me where his grip is.', () => {}, () => {}, () => {})
+  const result = await new AnalysisService(db, new OpenAIAccess(() => 'test-key'), render).answer(session.id, 'Show me where his grip is.', () => {}, () => {}, () => {})
 
   const output = (index: number) => requests[index].input.filter(item => item.type === 'function_call_output').at(-1)!.output!
   const text = (index: number) => { const out = output(index); return typeof out === 'string' ? out : out.map(part => part.text ?? '').join('\n') }

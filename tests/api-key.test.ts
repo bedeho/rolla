@@ -18,7 +18,8 @@ describe('apiAvailability', () => {
 
   it('turns features off for a key that does not work, with the right fix', () => {
     expect(apiAvailability(checked({ problem: 'rejected' }))).toMatchObject({ usable: false, fix: 'replace-key' })
-    expect(apiAvailability(checked({ problem: 'limited' }))).toMatchObject({ usable: false, fix: 'check-again' })
+    expect(apiAvailability(checked({ problem: 'rate-limited' }))).toMatchObject({ usable: false, fix: 'check-again' })
+    expect(apiAvailability(checked({ problem: 'no-credit' }))).toMatchObject({ usable: false, fix: 'add-credit', message: expect.stringContaining('no credit') })
     expect(apiAvailability(checked({ problem: 'unreachable' }))).toMatchObject({ usable: false, fix: 'check-again' })
     expect(apiAvailability(checked({ problem: 'error', message: 'OpenAI returned HTTP 500.' }))).toMatchObject({ usable: false, fix: 'check-again', message: expect.stringContaining('HTTP 500') })
   })
@@ -97,6 +98,35 @@ describe('ApiKeyMonitor', () => {
     const monitor = new ApiKeyMonitor(() => 'sk-a', () => undefined, async () => { calls++; return ok })
     monitor.noteFailure(new Error('Diagram validation failed')); expect(calls).toBe(0)
     monitor.noteFailure({ status: 401 }); await monitor.refresh(); expect(calls).toBe(1)
+  })
+
+  it('records a request that failed for lack of credit at once, without a check', async () => {
+    let calls = 0
+    const monitor = new ApiKeyMonitor(() => 'sk-a', () => undefined, async () => { calls++; return ok })
+    monitor.noteFailure({ status: 429, code: 'insufficient_quota', message: 'You exceeded your current quota.' })
+    expect(monitor.current()).toMatchObject({ state: 'checked', check: { ok: false, problem: 'no-credit' } })
+    expect(calls).toBe(0)
+  })
+
+  it('does not let a check that was running hide a lack of credit seen meanwhile', async () => {
+    let finish: (check: ApiKeyCheck) => void = () => undefined
+    const monitor = new ApiKeyMonitor(() => 'sk-a', () => undefined, () => new Promise(resolve => { finish = resolve }))
+    const pending = monitor.refresh()
+    monitor.noteFailure({ status: 429, code: 'insufficient_quota' })
+    finish(ok); await pending
+    expect(monitor.current()).toMatchObject({ state: 'checked', check: { problem: 'no-credit' } })
+  })
+
+  it('sends a test request only when asked to, or when the account was last seen without credit', async () => {
+    const probes: boolean[] = []
+    const monitor = new ApiKeyMonitor(() => 'sk-a', () => undefined, async (_key, probe) => { probes.push(probe); return ok })
+    await monitor.refresh()
+    await monitor.refresh({ probe: true })
+    monitor.noteFailure({ status: 429, code: 'insufficient_quota' })
+    await monitor.refresh()
+    await monitor.refresh()
+    expect(probes).toEqual([false, true, true, false])
+    expect(monitor.current()).toMatchObject({ state: 'checked', check: { ok: true } })
   })
 
   it('turns a failing check into an error result', async () => {

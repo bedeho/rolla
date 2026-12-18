@@ -1,4 +1,4 @@
-import { Agent, Runner, run, setDefaultOpenAIKey } from '@openai/agents'
+import { Agent, Runner, run } from '@openai/agents'
 import type { AppDatabase } from './database'
 import type { AnalysisModel, Citation, ReasoningEffort, TranscriptSegment } from '../shared/types'
 import { DEFAULT_ANALYSIS_MODEL, DEFAULT_REASONING_EFFORT, TITLE_MODEL } from '../shared/models'
@@ -7,7 +7,7 @@ import { transcriptTools } from './transcript-tools'
 import { browseStoryboardTool, inspectVisualRangeTool } from './visual-tool'
 import { annotateStillTool, type AnnotatedFrameRenderer } from './annotation-tool'
 import { validateMermaidStateClips } from '../shared/mermaid-clips'
-import { runWithOpenAIRetry } from './openai-retry'
+import type { OpenAIAccess } from './openai-access'
 
 const MAX_AGENT_TURNS = 48
 const INSTRUCTIONS = `You are Rolla, an analyst of BJJ instructionals.
@@ -79,17 +79,15 @@ Before finalizing a BJJ state-machine diagram, validate that: (1) the perspectiv
 After each such diagram, add a concise model note giving the perspective, scope, state meaning, branching rule, actor-label convention, and material simplifications.`
 
 export class AnalysisService {
-  constructor(private database: AppDatabase, private key: () => string | null, private renderAnnotatedFrame?: AnnotatedFrameRenderer) {}
-  private configure(key: string): void { setDefaultOpenAIKey(key) }
+  constructor(private database: AppDatabase, private openai: OpenAIAccess, private renderAnnotatedFrame?: AnnotatedFrameRenderer) {}
   async titleFor(prompt: string): Promise<string> {
-    const key = this.key(); if (!key) throw new Error('Add your OpenAI API key before starting an analysis: click API key in the top bar.')
-    this.configure(key); const agent = new Agent({ name: 'Analysis title writer', model: TITLE_MODEL, modelSettings: { reasoning: { effort: 'low' } }, instructions: 'Return only a short 2-7 word BJJ analysis title.' })
-    const result = await runWithOpenAIRetry(() => run(agent, prompt)); return String(result.finalOutput ?? '').replace(/[\r\n]+/g, ' ').replace(/[.?!]+$/, '').trim().slice(0, 80) || 'New analysis'
+    const agent = new Agent({ name: 'Analysis title writer', model: TITLE_MODEL, modelSettings: { reasoning: { effort: 'low' } }, instructions: 'Return only a short 2-7 word BJJ analysis title.' })
+    const result = await this.openai.run(() => run(agent, prompt)); return String(result.finalOutput ?? '').replace(/[\r\n]+/g, ' ').replace(/[.?!]+$/, '').trim().slice(0, 80) || 'New analysis'
   }
   async answer(sessionId: string, question: string, onDelta: (value: string) => void, onTool: (value: string) => void, onReplace: (value: string) => void, model: AnalysisModel = DEFAULT_ANALYSIS_MODEL, effort: ReasoningEffort = DEFAULT_REASONING_EFFORT): Promise<{ text: string; citations: Citation[] }> {
     const session = this.database.listSessions().find(x => x.id === sessionId); if (!session) throw new Error('Analysis session not found')
     const retained = this.database.retainedTokens(sessionId)
-    const key = this.key(); if (!key) throw new Error('Add your OpenAI API key before starting an analysis: click API key in the top bar.'); this.configure(key)
+    await this.openai.use()
     const turn = this.database.createTurn(sessionId, model, retained); const evidence = new Map<string, Citation>(); let evidenceNo = 0; let sequence = 0
     const addEvidence = (citation: Citation) => {
       const marks = JSON.stringify(citation.annotations ?? null)
@@ -121,9 +119,9 @@ export class AnalysisService {
       return `${m.role}: ${m.text.slice(0, 1500)}${priorClips}`
     }).join('\n')
     const started = Date.now(); try {
-      onTool('Reviewing instructional library'); const result = await runWithOpenAIRetry(
+      onTool('Reviewing instructional library'); const result = await this.openai.run(
         () => runner.run(agent, `${history ? `Recent local conversation:\n${history}\n\n` : ''}User question: ${question}`, { stream: true, maxTurns: MAX_AGENT_TURNS }),
-        (attempt, delayMs) => onTool(`OpenAI connection failed. Retrying ${attempt}/4 in ${Math.ceil(delayMs / 1000)} seconds…`),
+        onTool,
       )
       let output = result
       let raw = ''; for await (const chunk of result.toTextStream()) { raw += chunk; onDelta(chunk) }; await result.completed
@@ -131,7 +129,7 @@ export class AnalysisService {
       let clipValidation = validateMermaidStateClips(raw, new Set(evidence.keys()))
       if (!clipValidation.valid) {
         onTool('Repairing diagram clip markers')
-        const repair = await runWithOpenAIRetry(() => runner.run(agent, `Rewrite your previous answer below as a complete replacement. Keep its researched content, but correct every Mermaid issue. Each rectangular state must be exactly ID["… [clip:E#|short heading]"] using one of the retrieved IDs listed below; decision diamonds and transitions must not contain clip markers. Return only the replacement answer.\n\nRetrieved clip IDs: ${[...evidence.keys()].join(', ')}\n\nValidation errors: ${clipValidation.errors.join(' ')}\n\nPrevious answer:\n${raw}`, { stream: true, maxTurns: 2 }))
+        const repair = await this.openai.run(() => runner.run(agent, `Rewrite your previous answer below as a complete replacement. Keep its researched content, but correct every Mermaid issue. Each rectangular state must be exactly ID["… [clip:E#|short heading]"] using one of the retrieved IDs listed below; decision diamonds and transitions must not contain clip markers. Return only the replacement answer.\n\nRetrieved clip IDs: ${[...evidence.keys()].join(', ')}\n\nValidation errors: ${clipValidation.errors.join(' ')}\n\nPrevious answer:\n${raw}`, { stream: true, maxTurns: 2 }))
         raw = ''
         onReplace('')
         for await (const chunk of repair.toTextStream()) { raw += chunk; onDelta(chunk) }

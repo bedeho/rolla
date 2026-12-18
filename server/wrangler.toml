@@ -1,0 +1,55 @@
+# Cloudflare Worker settings for the Rolla credits server. See README.md for the setup steps.
+name = "rolla-credits"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+
+# Every number that tunes the server is here. The server reads them when it starts and refuses to
+# run if one is missing or malformed. Change a value and run `npx wrangler deploy` to apply it.
+[vars]
+# Free credit a new device starts with, in US dollars of model cost.
+FREE_CREDIT_USD = "0.50"
+# New devices from one network address that get free credit, per day.
+FREE_CREDIT_PER_IP_PER_DAY = "3"
+# The most free credit handed out in any 24 hours, across everyone. This caps what abuse can cost.
+FREE_CREDIT_DAILY_BUDGET_USD = "10"
+# The app warns that credit is running low at or below this percent of what was given.
+LOW_CREDIT_PERCENT = "20"
+# Added on top of OpenAI's price when an account is charged, in percent.
+MARKUP_PERCENT = "0"
+# A request is refused when less than this is left, in US dollars.
+MIN_BALANCE_USD = "0.001"
+# Requests one account may have running at once.
+MAX_CONCURRENT_REQUESTS = "3"
+# The most output tokens one request may ask for.
+MAX_OUTPUT_TOKENS = "32000"
+# The largest request body accepted, in bytes.
+MAX_REQUEST_BYTES = "8000000"
+# How long a running request holds its place if it never finishes, in seconds.
+REQUEST_HOLD_SECONDS = "900"
+# Request bytes counted as one input token when OpenAI's own count never arrives.
+ESTIMATE_BYTES_PER_TOKEN = "4"
+# Times one network address may start a session, per hour.
+STARTS_PER_IP_PER_HOUR = "20"
+# Accounts from one network address that may ask for the paid plan, per day.
+PLAN_INTEREST_PER_IP_PER_DAY = "5"
+# A session's "last used" time is written at most this often, in seconds.
+SESSION_TOUCH_SECONDS = "3600"
+# The models free credit pays for, with OpenAI's standard prices in US dollars per million tokens,
+# as published in December 2026. Check them against https://developers.openai.com/api/docs/pricing
+# before going live. Any model not listed here is refused. Only Luna, the cheapest, so the credit
+# covers the most questions; the app sends nothing else. To allow Terra as well, add:
+#   "gpt-5.6-terra": {"input": 2.00, "cachedInput": 0.20, "output": 12.00}
+MODEL_PRICES_USD_PER_MTOK = '{"gpt-5.6-luna": {"input": 0.20, "cachedInput": 0.02, "output": 1.20}}'
+# Where OpenAI is reached.
+OPENAI_BASE_URL = "https://api.openai.com"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "rolla-credits"
+# Replace with the id printed by `npx wrangler d1 create rolla-credits`.
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"
+
+# Secrets are not kept in this file. Set each with `npx wrangler secret put NAME`:
+#   OPENAI_API_KEY, IP_HASH_SECRET, RESEND_API_KEY, EMAIL_FROM, ALERT_EMAIL
+# For local development, put them in server/.dev.vars (git-ignored).

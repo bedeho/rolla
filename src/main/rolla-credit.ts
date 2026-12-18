@@ -1,0 +1,167 @@
+import { execFile } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import type { CreditAccount, CreditStatus } from '../shared/credit'
+import { classifyOpenAIError } from '../shared/openai-failure'
+
+type Fetch = (url: string, init: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal }) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>
+
+export interface CreditSession { baseURL: string; token: string }
+
+export interface RollaCreditOptions {
+  /** The Rolla credits server. Null turns free credit off. */
+  url: string | null
+  /** A hash that names this Mac, the same after a reinstall. */
+  device: () => Promise<string>
+  /** The saved session token, kept encrypted by the caller. */
+  loadToken: () => Promise<string | null>
+  saveToken: (token: string | null) => Promise<void>
+  onChange: (status: CreditStatus) => void
+  fetch?: Fetch
+  timeoutMs?: number
+}
+
+/** The server's error message, or a plain one with the status. */
+async function serverError(response: { status: number; json(): Promise<unknown> }): Promise<Error & { status: number; code?: string }> {
+  const body = await response.json().catch(() => null) as { error?: { message?: unknown; code?: unknown } } | null
+  const error = new Error(typeof body?.error?.message === 'string' ? body.error.message : `The Rolla server answered HTTP ${response.status}.`) as Error & { status: number; code?: string }
+  error.status = response.status
+  if (typeof body?.error?.code === 'string') error.code = body.error.code
+  return error
+}
+
+/**
+ * Free Rolla credit for this Mac: starts a session with the Rolla server, keeps its token, and
+ * keeps the credit left up to date for the meter. The model requests themselves go through
+ * OpenAIAccess, which asks session() where to send them. It has no Electron imports.
+ */
+export class RollaCredit {
+  private status: CreditStatus
+  private token: string | null = null
+  private tokenLoaded = false
+  private starting: Promise<CreditSession> | null = null
+  private refreshing: Promise<CreditStatus> | null = null
+  private readonly fetch: Fetch
+  private readonly timeoutMs: number
+  private readonly url: string | null
+
+  constructor(private options: RollaCreditOptions) {
+    this.url = options.url ? options.url.replace(/\/+$/, '') : null
+    this.status = this.url ? { state: 'starting' } : { state: 'off' }
+    this.fetch = options.fetch ?? (fetch as unknown as Fetch)
+    this.timeoutMs = options.timeoutMs ?? 15_000
+  }
+
+  enabled(): boolean { return this.url !== null }
+  current(): CreditStatus { return this.status }
+
+  /** Where model requests go and the token to send, starting a session the first time. */
+  async session(): Promise<CreditSession> {
+    if (!this.url) throw new Error('This copy of Rolla has no free credit.')
+    if (!this.tokenLoaded) { this.token = await this.options.loadToken(); this.tokenLoaded = true }
+    if (this.token) return { baseURL: `${this.url}/v1`, token: this.token }
+    return this.start()
+  }
+
+  /** Starts a new session, replacing a token the server no longer accepts. */
+  restart(): Promise<CreditSession> {
+    this.token = null; this.tokenLoaded = true
+    return this.start()
+  }
+
+  private start(): Promise<CreditSession> {
+    if (this.starting) return this.starting
+    this.starting = (async () => {
+      if (this.status.state !== 'ready') this.set({ state: 'starting' })
+      try {
+        const response = await this.request('POST', '/start', { device: await this.options.device() })
+        if (!response.ok) throw await serverError(response)
+        const body = await response.json() as { token?: unknown; account?: CreditAccount }
+        if (typeof body.token !== 'string' || !body.account) throw new Error('The Rolla server sent an answer the app does not understand.')
+        this.token = body.token
+        await this.options.saveToken(body.token)
+        this.ready(body.account)
+        return { baseURL: `${this.url}/v1`, token: body.token }
+      } catch (error) {
+        this.unreachable(error)
+        throw error
+      }
+    })().finally(() => { this.starting = null })
+    return this.starting
+  }
+
+  /** Asks the server how much credit is left. Calls made while one runs share it. */
+  refresh(): Promise<CreditStatus> {
+    if (!this.url) return Promise.resolve(this.status)
+    if (this.refreshing) return this.refreshing
+    this.refreshing = (async () => {
+      try {
+        const { token } = await this.session()
+        let response = await this.request('GET', '/account', undefined, token)
+        if (response.status === 401) response = await this.request('GET', '/account', undefined, (await this.restart()).token)
+        if (!response.ok) throw await serverError(response)
+        this.ready(await response.json() as CreditAccount)
+      } catch (error) {
+        // A session that failed to start has already said why.
+        if (this.status.state !== 'unreachable') this.unreachable(error)
+      }
+      return this.status
+    })().finally(() => { this.refreshing = null })
+    return this.refreshing
+  }
+
+  /** After a model request through the server: updates the meter. */
+  noteRequest(): void { if (this.url && this.token) void this.refresh() }
+
+  /** After a failed model request: a used-up credit becomes the status at once. */
+  noteFailure(error: unknown): void {
+    if (this.status.state === 'ready' && classifyOpenAIError(error).kind === 'credit-used-up') {
+      this.ready({ ...this.status.account, remainingMicros: 0, usable: false, low: true })
+    }
+    this.noteRequest()
+  }
+
+  /** Tells the server this person wants the paid plan, with an email address if they gave one. */
+  async askForPlan(email: string): Promise<void> {
+    const { token } = await this.session()
+    let response = await this.request('POST', '/plan/interest', { email: email.trim() }, token)
+    if (response.status === 401) response = await this.request('POST', '/plan/interest', { email: email.trim() }, (await this.restart()).token)
+    if (!response.ok) throw await serverError(response)
+  }
+
+
+  private request(method: string, path: string, body?: unknown, token?: string) {
+    return this.fetch(`${this.url}${path}`, {
+      method,
+      headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(this.timeoutMs)
+    })
+  }
+
+  private ready(account: CreditAccount): void { this.set({ state: 'ready', account, checkedAt: new Date().toISOString() }) }
+
+  private unreachable(error: unknown): void {
+    const value = error as { status?: unknown } | null
+    const message = typeof value?.status === 'number' && error instanceof Error
+      ? error.message
+      : 'Rolla could not reach its server for free credit. Check your internet connection.'
+    this.set({ state: 'unreachable', message })
+  }
+
+  private set(status: CreditStatus): void { this.status = status; this.onChangeSafe(status) }
+  private onChangeSafe(status: CreditStatus): void { try { this.options.onChange(status) } catch (error) { console.error('[credit] Status listener failed:', error) } }
+}
+
+/**
+ * A hash that names this Mac: its hardware UUID on macOS, else an id saved on first run. Only the
+ * hash leaves the Mac, mixed with Rolla's name so it matches no other app's.
+ */
+export async function deviceHash(fallbackId: () => string): Promise<string> {
+  const uuid = await new Promise<string | null>(resolve => {
+    if (process.platform !== 'darwin') { resolve(null); return }
+    execFile('/usr/sbin/ioreg', ['-rd1', '-c', 'IOPlatformExpertDevice'], { timeout: 5000 }, (error, stdout) => {
+      resolve(error ? null : /"IOPlatformUUID" = "([0-9A-Fa-f-]{36})"/.exec(stdout)?.[1] ?? null)
+    })
+  })
+  return createHash('sha256').update(`rolla-device:${uuid ?? fallbackId()}`).digest('hex')
+}

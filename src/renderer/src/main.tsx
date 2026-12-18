@@ -106,6 +106,8 @@ import { FanaticsPanel } from "./fanatics-panel";
 import rollaMark from "../../../resources/brand/rolla-mark.svg";
 import rollaWordmark from "../../../resources/brand/rolla-wordmark-bone.svg";
 import "./styles.css";
+import { CreditBadge, CreditPanel, LowCreditNotice } from "./ai-access";
+import type { CreditStatus } from "../../shared/credit";
 
 const time = (ms: number) => {
   const totalSeconds = Math.max(0, Math.floor(ms / 1000));
@@ -214,15 +216,26 @@ type SetupState = {
   ready: number;
   attention: number;
   processing: number;
-  /** A key is saved and works (or is being checked). */
+  /** Answers can be paid for: a key is saved and works (or is being checked), or free credit is left. */
   hasKey: boolean;
-  /** Why a saved key does not work; null when it works or none is saved. */
+  /** Free Rolla credit pays for answers, because no key is saved. */
+  usingCredit: boolean;
+  /** Why answers cannot be paid for; null when they can, or when only a key is missing. */
   keyProblem: string | null;
 };
 type ChatBlocker = { message: string; action: string; onAction: () => void };
+/** An error from the main process, without the wrapper Electron puts around its message. */
+const ipcErrorMessage = (error: unknown) =>
+  error instanceof Error
+    ? error.message.replace(
+        /^Error invoking remote method '[^']+': (Error: )?/,
+        "",
+      )
+    : String(error);
 const KEY_FIX_LABELS: Record<ApiKeyFix, string> = {
   "add-key": "Add API key",
   "replace-key": "Replace API key",
+  "add-credit": "Add credit at OpenAI",
   "check-again": "Check again",
 };
 
@@ -309,12 +322,18 @@ function SetupChecklist({
     },
     {
       done: setup.hasKey,
-      title: setup.keyProblem
-        ? "Fix your OpenAI API key"
-        : "Add your OpenAI API key",
-      detail: setup.hasKey
-        ? "Key saved and working."
-        : "Needed only to ask questions, make quizzes and draw diagrams. OpenAI bills your account for each answer. You can create a key at platform.openai.com/api-keys.",
+      title:
+        setup.usingCredit && setup.hasKey
+          ? "Start with free credit"
+          : setup.keyProblem && !setup.usingCredit
+            ? "Fix your OpenAI API key"
+            : "Add your OpenAI API key",
+      detail:
+        setup.usingCredit && setup.hasKey
+          ? "Rolla gives you free credit to ask questions, make quizzes and draw diagrams. When it runs low, add your own OpenAI API key."
+          : setup.hasKey
+            ? "Key saved and working."
+            : "Needed to ask questions, make quizzes and draw diagrams. OpenAI bills your account for each answer. You can create a key at platform.openai.com/api-keys.",
       error: setup.keyProblem ?? undefined,
       action: setup.hasKey
         ? undefined
@@ -447,11 +466,17 @@ function App(): ReactElement {
   const [keyStatus, setKeyStatus] = useState<ApiKeyStatus | null>(null);
   const [recheckingKey, setRecheckingKey] = useState(false);
   const [confirmRemoveKey, setConfirmRemoveKey] = useState(false);
+  // Free Rolla credit, which pays for answers while no key is saved; null until the main process has answered.
+  const [creditStatus, setCreditStatus] = useState<CreditStatus | null>(null);
+  const [lowCreditDismissed, setLowCreditDismissed] = useState(false);
   const hasApiKey = keyStatus ? keyStatus.state !== "missing" : null;
   const availability: ApiAvailability | null = useMemo(
-    () => (keyStatus ? apiAvailability(keyStatus) : null),
-    [keyStatus],
+    () => (keyStatus && creditStatus ? apiAvailability(keyStatus, creditStatus) : null),
+    [keyStatus, creditStatus],
   );
+  // The credit account while free credit pays for answers: for the meter and the low-credit notice.
+  const creditAccount =
+    availability?.source === "credit" && creditStatus?.state === "ready" ? creditStatus.account : null;
   // Offer only models the account can use: move off one it cannot.
   useEffect(() => {
     if (availability?.usable && !availability.models.includes(model))
@@ -469,17 +494,25 @@ function App(): ReactElement {
     void window.rolla.settings.keyStatus().then(setKeyStatus);
     return window.rolla.settings.onKeyStatus(setKeyStatus);
   }, []);
+  useEffect(() => {
+    void window.rolla.settings.creditStatus().then(setCreditStatus);
+    return window.rolla.settings.onCreditStatus(setCreditStatus);
+  }, []);
   const recheckKey = async () => {
     setRecheckingKey(true);
     try {
-      await window.rolla.settings.refreshKey();
+      if (availability?.source === "credit") await window.rolla.settings.refreshCredit();
+      else await window.rolla.settings.refreshKey();
     } finally {
       setRecheckingKey(false);
     }
   };
   // A check that failed for lack of a connection may pass once the Mac is back online.
   useEffect(() => {
-    const onOnline = () => void window.rolla.settings.refreshKey();
+    const onOnline = () => {
+      void window.rolla.settings.refreshKey();
+      void window.rolla.settings.refreshCredit();
+    };
     window.addEventListener("online", onOnline);
     return () => window.removeEventListener("online", onOnline);
   }, []);
@@ -745,8 +778,9 @@ function App(): ReactElement {
       attention,
       processing: videos.length - ready - attention,
       hasKey: availability?.usable === true,
+      usingCredit: availability?.source === "credit",
       keyProblem:
-        availability && !availability.usable && availability.fix !== "add-key"
+        availability && !availability.usable && (availability.fix !== "add-key" || availability.source === "credit")
           ? availability.message
           : null,
     };
@@ -799,8 +833,20 @@ function App(): ReactElement {
         ? "Checking…"
         : KEY_FIX_LABELS[keyFix],
     onAction:
-      keyFix === "check-again" ? () => void recheckKey() : openKeyDialog,
+      keyFix === "check-again"
+        ? () => void recheckKey()
+        : keyFix === "add-credit"
+          ? () => void window.rolla.settings.openBilling()
+          : openKeyDialog,
   };
+  // Credit is added in the browser. Coming back to Rolla checks the account again, so the
+  // features turn on without another click.
+  useEffect(() => {
+    if (keyFix !== "add-credit") return;
+    const onFocus = () => void window.rolla.settings.refreshKey();
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [keyFix]);
   // Why the chat can't be used yet, in the order a new user meets the steps.
   // Null while the library and key status are still loading, so nothing flashes.
   const chatBlocker: ChatBlocker | null = !setup.known
@@ -832,6 +878,13 @@ function App(): ReactElement {
               }
           : null;
   const chatLocked = chatBlocker !== null;
+  // A question with no answer after it: the request failed, or the app closed while it ran.
+  // Error notes are shown as system messages and are not answers.
+  const lastExchange = messages.findLast((message) => message.role !== "system");
+  const unanswered =
+    !busy && lastExchange?.role === "user" && lastExchange.sessionId === active
+      ? lastExchange
+      : null;
   // Quizzes need a working key too; they check for ready transcripts themselves.
   const quizBlocker: ChatBlocker | null =
     setup.known && !setup.hasKey
@@ -906,10 +959,12 @@ function App(): ReactElement {
     await load();
     return instructional;
   };
+  // retry: the question is already in the chat and got no answer; ask it again without adding it.
   const send = useCallback(
-    async (textOverride?: string) => {
+    async (textOverride?: string, retry = false) => {
       const text = (textOverride ?? prompt).trim();
       if (!text || busy || chatLocked) return;
+      let sentTo: string | null = null;
       const isNewAnalysis = !active;
       const splashExitStartedAt = isNewAnalysis ? performance.now() : 0;
       // Naming a session involves a model call. Begin the transition before that
@@ -938,21 +993,40 @@ function App(): ReactElement {
           setStartingAnalysis(false);
           setEnteringAnalysis(true);
         }
-        setMessages((current) => [
-          ...current,
-          {
-            id: crypto.randomUUID(),
-            sessionId: sessionId!,
-            role: "user",
-            text,
-            citations: [],
-            createdAt: new Date().toISOString(),
-          },
-        ]);
+        if (!retry)
+          setMessages((current) => [
+            ...current,
+            {
+              id: crypto.randomUUID(),
+              sessionId: sessionId!,
+              role: "user",
+              text,
+              citations: [],
+              createdAt: new Date().toISOString(),
+            },
+          ]);
         setPendingUserScroll(true);
-        await window.rolla.sessions.send(sessionId, text, model, effort);
+        sentTo = sessionId;
+        await window.rolla.sessions.send(sessionId, text, model, effort, retry);
       } catch (error) {
-        setStartError(error instanceof Error ? error.message : String(error));
+        const message = ipcErrorMessage(error);
+        // In an open chat the reason goes under the question, which stays there to ask again.
+        if (sentTo)
+          setMessages((current) => [
+            ...current,
+            {
+              id: crypto.randomUUID(),
+              sessionId: sentTo!,
+              role: "system",
+              text: message,
+              citations: [],
+              createdAt: new Date().toISOString(),
+            },
+          ]);
+        else {
+          setStartError(message);
+          if (!textOverride) setPrompt(text);
+        }
         setStartingAnalysis(false);
         setEnteringAnalysis(false);
         setBusy(false);
@@ -1040,11 +1114,18 @@ function App(): ReactElement {
           className="nav key-button"
           onClick={openKeyDialog}
         >
-          <KeyRound /> API key
-          {hasApiKey === false ? (
+          {availability?.source === "credit" && creditStatus ? (
+            <CreditBadge status={creditStatus} />
+          ) : (
+            <KeyRound />
+          )}
+          {availability?.source === "credit" && creditStatus ? null : " API key"}
+          {availability?.source === "credit" ? null : hasApiKey === false ? (
             <span className="key-missing">not set</span>
           ) : availability && !availability.usable ? (
-            <span className="key-missing">not working</span>
+            <span className="key-missing">
+              {availability.fix === "add-credit" ? "no credit" : "not working"}
+            </span>
           ) : null}
         </button>
       </nav>
@@ -1236,6 +1317,24 @@ function App(): ReactElement {
                   </button>
                 </div>
               )}
+              {!chatBlocker && creditAccount?.usable && creditAccount.low && !lowCreditDismissed && (
+                <LowCreditNotice
+                  account={creditAccount}
+                  onAddKey={openKeyDialog}
+                  onDismiss={() => setLowCreditDismissed(true)}
+                />
+              )}
+              {active && !chatBlocker && unanswered && (
+                <div className="composer-blocker" role="status">
+                  <span>Your last question was not answered.</span>
+                  <button
+                    type="button"
+                    onClick={() => void send(unanswered.text, true)}
+                  >
+                    Try again
+                  </button>
+                </div>
+              )}
               <form
                 className="composer"
                 onSubmit={(event) => {
@@ -1281,7 +1380,11 @@ function App(): ReactElement {
                             disabled={unavailable}
                           >
                             {option.label}
-                            {unavailable ? " (not on your account)" : ""}
+                            {unavailable
+                              ? availability?.source === "credit"
+                                ? " (needs your own API key)"
+                                : " (not on your account)"
+                              : ""}
                           </option>
                         );
                       })}
@@ -1379,8 +1482,18 @@ function App(): ReactElement {
             <button className="close" onClick={() => setKeyOpen(false)}>
               ×
             </button>
-            <KeyRound />
-            <h2>OpenAI API key</h2>
+            {!hasApiKey && creditStatus && creditStatus.state !== "off" ? (
+              <>
+                <h2>AI access</h2>
+                <CreditPanel status={creditStatus} />
+                <h3 className="key-heading">Your own OpenAI API key</h3>
+              </>
+            ) : (
+              <>
+                <KeyRound />
+                <h2>OpenAI API key</h2>
+              </>
+            )}
             <p>
               Your key is encrypted with your operating system&apos;s secure
               storage and stays on this device. Analysis chat sends relevant
@@ -3522,7 +3635,7 @@ function Quizzes({
       }
       setDetail(result.quiz); setAttempts([]); setPage("detail"); await load();
     } catch (nextError) {
-      setError(nextError instanceof Error ? nextError.message : String(nextError));
+      setError(ipcErrorMessage(nextError));
     } finally { setGenerating(false); setGenerationStatus(""); }
   };
   const submit = async (optionId: string) => {

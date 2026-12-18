@@ -20,6 +20,10 @@ import { mediaPathFromUrl, mediaUrl } from '../shared/media-url'
 import { DEFAULT_ANALYSIS_MODEL, DEFAULT_REASONING_EFFORT, isAnalysisModel, isReasoningEffort, QUIZ_MODEL, TITLE_MODEL } from '../shared/models'
 import { apiAvailability, usableModel, type ApiAvailability } from '../shared/api-key'
 import { ApiKeyMonitor } from './api-key-monitor'
+import { OpenAIAccess } from './openai-access'
+import { deviceHash, RollaCredit } from './rolla-credit'
+import { randomUUID } from 'node:crypto'
+import { OPENAI_BILLING_URL } from '../shared/openai-failure'
 import { checkApiKey, fallbackSessionTitle } from './openai-check'
 import { ffmpegPath } from './ffmpeg'
 import { whisperMissing } from './whisper'
@@ -32,6 +36,8 @@ import type { DownloadedVolume } from './fanatics-download'
 let fanatics: FanaticsService
 let labels: LabelService
 let keyMonitor: ApiKeyMonitor
+let openai: OpenAIAccess
+let credit: RollaCredit
 let db: AppDatabase; let processor: ProcessingJobManager; let folderImporter: FolderImportManager; let media: MediaProcessor; let analysis: AnalysisService; let diagrams: DiagramService; let quizzes: QuizGenerationService; let window: BrowserWindow | null = null
 const thumbnailJobs = new Set<string>()
 let sampleImport: Promise<FolderImportJob> | null = null
@@ -80,20 +86,25 @@ const MAX_PROCESSOR_LOG_BYTES = 5 * 1024 * 1024
 // A generated title is a nicety: never let a slow or failing title call stop a conversation from starting.
 async function sessionTitle(firstPrompt: string): Promise<string> {
   // Skip the title call when the key or the title model cannot be used: it would only fail.
-  if (!apiKey() || !apiAvailability(keyMonitor.current()).models.includes(TITLE_MODEL)) return fallbackSessionTitle(firstPrompt)
+  if (!currentAvailability().models.includes(TITLE_MODEL)) return fallbackSessionTitle(firstPrompt)
   let timer: NodeJS.Timeout | undefined
   const timeout = new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), 10_000) })
   try { return (await Promise.race([analysis.titleFor(firstPrompt), timeout])) || fallbackSessionTitle(firstPrompt) }
-  catch (error) { console.warn(`[analysis] Title generation failed; using the question instead: ${error instanceof Error ? error.message : error}`); return fallbackSessionTitle(firstPrompt) }
+  catch (error) { keyMonitor.noteFailure(error); console.warn(`[analysis] Title generation failed; using the question instead: ${error instanceof Error ? error.message : error}`); return fallbackSessionTitle(firstPrompt) }
   finally { clearTimeout(timer) }
 }
 /**
  * Refuses an OpenAI request the saved key cannot serve, with a message saying why. A failure that
- * may have passed (no connection, rate limit) is checked again first, so a stale result never blocks.
+ * may have passed (no connection, rate limit, no credit) is checked again first, so a stale result
+ * never blocks. An account seen without credit moments ago is not asked again: no one adds credit that fast.
  */
+function currentAvailability(): ApiAvailability { return apiAvailability(keyMonitor.current(), credit.current()) }
 async function requireOpenAI(): Promise<ApiAvailability> {
-  let availability = apiAvailability(keyMonitor.current())
-  if (!availability.usable && availability.fix === 'check-again') availability = apiAvailability(await keyMonitor.refresh())
+  const status = keyMonitor.current()
+  let availability = currentAvailability()
+  const justChecked = status.state === 'checked' && Date.now() - Date.parse(status.checkedAt) < 10_000
+  if (!availability.usable && availability.source === 'credit') { await credit.refresh(); availability = currentAvailability() }
+  else if (!availability.usable && (availability.fix === 'check-again' || (availability.fix === 'add-credit' && !justChecked))) availability = apiAvailability(await keyMonitor.refresh(), credit.current())
   if (!availability.usable) throw new Error(availability.message ?? 'OpenAI is not available.')
   return availability
 }
@@ -118,6 +129,27 @@ async function saveApiKey(key: string): Promise<void> {
   writeFileSync(settingsPath(), JSON.stringify({ ...readSettings(), apiKey: encrypted.toString('base64') }), { mode: 0o600 })
   savedKey = key
 }
+// The Rolla credit session token, kept encrypted in the settings file like the API key.
+async function loadCreditToken(): Promise<string | null> {
+  const encrypted = readSettings().creditToken
+  if (typeof encrypted !== 'string' || !encrypted) return null
+  try { return (await safeStorage.decryptStringAsync(Buffer.from(encrypted, 'base64'))).result } catch { return null }
+}
+async function saveCreditToken(token: string | null): Promise<void> {
+  const settings = readSettings()
+  if (token) settings.creditToken = (await safeStorage.encryptStringAsync(token)).toString('base64'); else delete settings.creditToken
+  writeFileSync(settingsPath(), JSON.stringify(settings), { mode: 0o600 })
+}
+// An id for this install, used to name the Mac only when its hardware id cannot be read.
+function installId(): string {
+  const settings = readSettings()
+  if (typeof settings.installId === 'string') return settings.installId
+  const id = randomUUID()
+  writeFileSync(settingsPath(), JSON.stringify({ ...settings, installId: id }), { mode: 0o600 })
+  return id
+}
+// The Rolla credits server: set at build time, or with ROLLA_CREDITS_URL when running from source.
+const CREDITS_URL = process.env.ROLLA_CREDITS_URL || import.meta.env.MAIN_VITE_ROLLA_CREDITS_URL || null
 function sendToRenderer(channel: string, ...args: unknown[]): void {
   if (!window || window.isDestroyed() || window.webContents.isDestroyed()) return
   window.webContents.send(channel, ...args)
@@ -172,7 +204,7 @@ async function bootstrap(): Promise<void> {
   await loadApiKey()
   db = new AppDatabase(join(dataRoot(), 'library.sqlite'))
   const rebased = rebaseLegacyDataPaths(db, app.getPath('appData'), dataRoot()); if (rebased) console.info(`[library] Pointed ${rebased} stored paths at the moved data folder.`)
-  media = new MediaProcessor(db, join(dataRoot(), 'assets'), () => undefined); processor = new ProcessingJobManager(db, join(dataRoot(), 'assets'), join(dataRoot(), 'logs', 'jobs'), video => { log(`${video.title}: ${video.stage}${video.error ? ` — ${video.error}` : ''}`, video.id); sendToRenderer('library:progress', video); if (video.stage === 'ready' || video.stage === 'warning') labels.schedule() }, event => sendToRenderer('processing:event', event)); labels = new LabelService(db, () => sendToRenderer('labels:changed')); folderImporter = new FolderImportManager(db, job => { labels.schedule(); const instructional = db.listInstructionals().find(item => item.id === job.instructionalId); if (instructional) queueCoverThumbnail(instructional); sendToRenderer('library:import', job) }, videoId => processor.enqueue(videoId)); processor.recover(); folderImporter.recover(); keyMonitor = new ApiKeyMonitor(apiKey, status => sendToRenderer('settings:key-status', status)); void keyMonitor.refresh(); analysis = new AnalysisService(db, apiKey, renderAnnotatedFrame); diagrams = new DiagramService(db, apiKey); quizzes = new QuizGenerationService(db, apiKey)
+  media = new MediaProcessor(db, join(dataRoot(), 'assets'), () => undefined); processor = new ProcessingJobManager(db, join(dataRoot(), 'assets'), join(dataRoot(), 'logs', 'jobs'), video => { log(`${video.title}: ${video.stage}${video.error ? ` — ${video.error}` : ''}`, video.id); sendToRenderer('library:progress', video); if (video.stage === 'ready' || video.stage === 'warning') labels.schedule() }, event => sendToRenderer('processing:event', event)); labels = new LabelService(db, () => sendToRenderer('labels:changed')); folderImporter = new FolderImportManager(db, job => { labels.schedule(); const instructional = db.listInstructionals().find(item => item.id === job.instructionalId); if (instructional) queueCoverThumbnail(instructional); sendToRenderer('library:import', job) }, videoId => processor.enqueue(videoId)); processor.recover(); folderImporter.recover(); keyMonitor = new ApiKeyMonitor(apiKey, status => sendToRenderer('settings:key-status', status)); void keyMonitor.refresh(); credit = new RollaCredit({ url: CREDITS_URL, device: () => deviceHash(installId), loadToken: loadCreditToken, saveToken: saveCreditToken, onChange: status => sendToRenderer('credit:status', status) }); if (!apiKey()) void credit.refresh(); openai = new OpenAIAccess(apiKey, error => { if (apiKey()) keyMonitor.noteFailure(error); else credit.noteFailure(error) }, credit); analysis = new AnalysisService(db, openai, renderAnnotatedFrame); diagrams = new DiagramService(db, openai); quizzes = new QuizGenerationService(db, openai)
   protocol.handle('rolla-media', request => {
     const url = new URL(request.url)
     if (url.host === 'playback') {
@@ -243,10 +275,11 @@ async function bootstrap(): Promise<void> {
     return true
   })
   ipcMain.handle('sessions:list', () => db.listSessions()); ipcMain.handle('sessions:create', (_, title?: string) => db.createSession(title)); ipcMain.handle('sessions:start', async (_, firstPrompt: string) => db.createSession(await sessionTitle(firstPrompt))); ipcMain.handle('sessions:delete', (_, id: string) => db.deleteSession(id)); ipcMain.handle('sessions:messages', (_, id: string) => db.messages(id)); ipcMain.handle('sessions:turns', (_, id: string) => db.turns(id)); ipcMain.handle('sessions:audit', (_, id: string) => db.audit(id))
-  ipcMain.handle('sessions:send', async (_, sessionId: string, text: string, model: AnalysisModel = DEFAULT_ANALYSIS_MODEL, effort: ReasoningEffort = DEFAULT_REASONING_EFFORT) => { if (!isAnalysisModel(model)) throw new Error('Unsupported analysis model.'); if (!isReasoningEffort(effort)) throw new Error('Unsupported reasoning effort.'); const availability = await requireOpenAI(); model = usableModel(model, availability); db.addMessage(sessionId, 'user', text); try { send({ type: 'tool', text: 'Reviewing your instructional library' }); const result = await analysis.answer(sessionId, text, value => send({ type: 'delta', text: value }), value => send({ type: 'tool', text: value }), value => send({ type: 'replace', text: value }), model, effort); const message = db.addMessage(sessionId, 'assistant', result.text, result.citations); send({ type: 'complete', message }) } catch (error) { keyMonitor.noteFailure(error); send({ type: 'error', text: error instanceof Error ? error.message : String(error) }) } })
+  // retry: the question was sent before and got no answer, so it is saved only if it is not already the last message.
+  ipcMain.handle('sessions:send', async (_, sessionId: string, text: string, model: AnalysisModel = DEFAULT_ANALYSIS_MODEL, effort: ReasoningEffort = DEFAULT_REASONING_EFFORT, retry = false) => { if (!isAnalysisModel(model)) throw new Error('Unsupported analysis model.'); if (!isReasoningEffort(effort)) throw new Error('Unsupported reasoning effort.'); const availability = await requireOpenAI(); model = usableModel(model, availability); const last = retry ? db.messages(sessionId).at(-1) : undefined; if (!(last?.role === 'user' && last.text === text)) db.addMessage(sessionId, 'user', text); try { send({ type: 'tool', text: 'Reviewing your instructional library' }); const result = await analysis.answer(sessionId, text, value => send({ type: 'delta', text: value }), value => send({ type: 'tool', text: value }), value => send({ type: 'replace', text: value }), model, effort); const message = db.addMessage(sessionId, 'assistant', result.text, result.citations); send({ type: 'complete', message }) } catch (error) { send({ type: 'error', text: openai.failed(error) }) } })
   ipcMain.handle('quizzes:list', () => db.listQuizzes())
   ipcMain.handle('quizzes:get', (_, id: string) => db.getQuiz(id))
-  ipcMain.handle('quizzes:generate', async (_, input: QuizGenerationInput) => { const model = usableModel(QUIZ_MODEL, await requireOpenAI()); try { return await quizzes.generate(input, status => sendToRenderer('quiz:generation-event', { status }), model) } catch (error) { keyMonitor.noteFailure(error); throw error } })
+  ipcMain.handle('quizzes:generate', async (_, input: QuizGenerationInput) => { const model = usableModel(QUIZ_MODEL, await requireOpenAI()); try { return await quizzes.generate(input, status => sendToRenderer('quiz:generation-event', { status }), model) } catch (error) { throw new Error(openai.failed(error), { cause: error }) } })
   ipcMain.handle('quizzes:start-attempt', (_, quizId: string) => db.startQuizAttempt(quizId))
   ipcMain.handle('quizzes:submit-answer', (_, attemptId: string, questionId: string, optionId: string) => db.submitQuizAnswer(attemptId, questionId, optionId))
   ipcMain.handle('quizzes:attempts', (_, quizId: string) => db.quizAttempts(quizId))
@@ -259,12 +292,12 @@ async function bootstrap(): Promise<void> {
     const model = usableModel(input.model ?? DEFAULT_ANALYSIS_MODEL, await requireOpenAI())
     const diagram = db.createDiagram(input)
     try { const graph = await diagrams.generate({ ...input, model, effort: input.effort ?? DEFAULT_REASONING_EFFORT }); return db.updateDiagram(diagram.id, { graph, status: 'ready', error: null }) }
-    catch (error) { keyMonitor.noteFailure(error); return db.updateDiagram(diagram.id, { status: 'failed', error: error instanceof Error ? error.message : String(error) }) }
+    catch (error) { return db.updateDiagram(diagram.id, { status: 'failed', error: openai.failed(error) }) }
   })
   ipcMain.handle('diagrams:revise', async (_, id: string, prompt: string, model: AnalysisModel = DEFAULT_ANALYSIS_MODEL, effort: ReasoningEffort = DEFAULT_REASONING_EFFORT) => {
     const current = db.getDiagram(id); if (!current) throw new Error('Diagram not found'); model = usableModel(model, await requireOpenAI()); db.updateDiagram(id, { prompt, status: 'generating', error: null })
     try { const graph = await diagrams.generate({ kind: current.kind, prompt, instructionalIds: current.instructionalIds, model, effort, current: current.graph }); db.reconcileDiagramAnnotations(id, graph); return db.updateDiagram(id, { graph, status: 'ready', error: null }) }
-    catch (error) { keyMonitor.noteFailure(error); return db.updateDiagram(id, { status: 'failed', error: error instanceof Error ? error.message : String(error) }) }
+    catch (error) { return db.updateDiagram(id, { status: 'failed', error: openai.failed(error) }) }
   })
   ipcMain.handle('diagrams:delete', (_, id: string) => db.deleteDiagram(id))
   ipcMain.handle('diagrams:save-annotation', (_, input) => db.saveDiagramAnnotation(input))
@@ -273,10 +306,16 @@ async function bootstrap(): Promise<void> {
   ipcMain.handle('settings:has-key', () => Boolean(apiKey()))
   ipcMain.handle('settings:key-status', () => keyMonitor.current())
   ipcMain.handle('settings:refresh-key', () => keyMonitor.refresh())
+  // The fixed address where credit is added to an OpenAI account, opened in the user's browser.
+  ipcMain.handle('settings:open-billing', () => shell.openExternal(OPENAI_BILLING_URL))
+  ipcMain.handle('credit:status', () => credit.current())
+  ipcMain.handle('credit:refresh', () => credit.refresh())
+  ipcMain.handle('credit:ask-plan', (_, email: unknown) => credit.askForPlan(typeof email === 'string' ? email : ''))
   // A key is checked before it is saved, and one OpenAI refuses is not saved, so a typo never replaces a working key.
+  // The check sends one tiny request too: a new OpenAI account often has a valid key and no credit.
   ipcMain.handle('settings:save-key', async (_, key: string) => {
     if (!(await safeStorage.isAsyncEncryptionAvailable())) throw new Error('Secure key storage is unavailable.')
-    const check = await checkApiKey(key.trim())
+    const check = await checkApiKey(key.trim(), undefined, undefined, { probe: true })
     if (check.problem === 'missing' || check.problem === 'rejected') return check
     await saveApiKey(key.trim())
     keyMonitor.saved(check)
@@ -288,12 +327,14 @@ async function bootstrap(): Promise<void> {
     if ('apiKey' in settings) { delete settings.apiKey; writeFileSync(settingsPath(), JSON.stringify(settings), { mode: 0o600 }) }
     savedKey = null
     keyMonitor.removed()
+    // Free credit, if any is left, pays for answers again.
+    void credit.refresh()
     return keyMonitor.current()
   })
   // With a typed key, tests that key only; without, checks the saved key again and records the result.
   ipcMain.handle('settings:check-key', async (_, key?: string) => {
-    if (key?.trim()) return checkApiKey(key.trim())
-    const status = await keyMonitor.refresh()
+    if (key?.trim()) return checkApiKey(key.trim(), undefined, undefined, { probe: true })
+    const status = await keyMonitor.refresh({ probe: true })
     return status.state === 'checked' ? status.check : checkApiKey('')
   })
   ipcMain.handle('chapters:instructional', (_, id: string) => db.instructionalChapters(id))

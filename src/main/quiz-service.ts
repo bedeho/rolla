@@ -1,8 +1,8 @@
-import { Agent, run, setDefaultOpenAIKey } from '@openai/agents'
+import { Agent, run } from '@openai/agents'
 import type { AppDatabase, QuizDraftQuestion } from './database'
 import type { Citation, QuizGenerationInput, QuizGenerationResult, TranscriptSegment } from '../shared/types'
 import { transcriptTools } from './transcript-tools'
-import { runWithOpenAIRetry } from './openai-retry'
+import type { OpenAIAccess } from './openai-access'
 import { validateQuizOutput, type ValidatedQuizOutput } from '../shared/quiz'
 import { QUIZ_MODEL, type AnalysisModel } from '../shared/models'
 export { QUIZ_MODEL }
@@ -27,7 +27,7 @@ function parseJson(raw: string): unknown {
   return JSON.parse((fenced?.[1] ?? raw).trim())
 }
 export class QuizGenerationService {
-  constructor(private database: AppDatabase, private key: () => string | null) {}
+  constructor(private database: AppDatabase, private openai: OpenAIAccess) {}
 
   async generate(input: QuizGenerationInput, onStatus: (status: string) => void = () => undefined, model: AnalysisModel = QUIZ_MODEL): Promise<QuizGenerationResult> {
     const topic = input.topic.trim(); const learningGoal = input.learningGoal.trim()
@@ -36,8 +36,7 @@ export class QuizGenerationService {
     if (!Number.isInteger(input.questionCount) || input.questionCount < 5 || input.questionCount > 20) throw new Error('Question count must be between 5 and 20.')
     const catalogue = this.database.transcriptCatalogue()
     if (!catalogue.length) return { feasible: false, reason: 'There are no ready instructional transcripts to build this quiz from.', suggestedGoals: ['Import and finish processing a BJJ instructional, then try this goal again.'] }
-    const key = this.key(); if (!key) throw new Error('Add your OpenAI API key before creating a quiz: click API key in the top bar.')
-    setDefaultOpenAIKey(key)
+    await this.openai.use()
     const evidence = new Map<string, Citation>(); let evidenceNumber = 0
     const addEvidence = (segment: TranscriptSegment) => {
       const existing = [...evidence.entries()].find(([, item]) => item.videoId === segment.videoId && item.startMs === segment.startMs && item.endMs === segment.endMs)
@@ -50,9 +49,9 @@ export class QuizGenerationService {
     const agent = new Agent({ name: 'BJJ quiz architect', model, modelSettings: { reasoning: { effort: 'medium' } }, instructions, tools })
     const prompt = `Topic: ${topic}\nNarrow learning goal: ${learningGoal}\nRequired question count: ${input.questionCount}`
     onStatus('Reviewing quiz feasibility')
-    const first = await runWithOpenAIRetry(
+    const first = await this.openai.run(
       () => run(agent, prompt, { maxTurns: MAX_AGENT_TURNS }),
-      (attempt, delayMs) => onStatus(`OpenAI connection failed. Retrying ${attempt}/4 in ${Math.ceil(delayMs / 1000)} seconds…`)
+      onStatus
     )
     let raw = String(first.finalOutput ?? '')
     let output: ValidatedQuizOutput
@@ -61,7 +60,7 @@ export class QuizGenerationService {
       output = validateQuizOutput(parseJson(raw), input.questionCount, new Set(evidence.keys()))
     } catch (error) {
       onStatus('Repairing quiz structure')
-      const repair = await runWithOpenAIRetry(() => run(agent, `Repair the JSON below. Return a complete replacement matching the required schema and exactly ${input.questionCount} questions. Use only these retrieved evidence IDs: ${[...evidence.keys()].join(', ')}. Validation error: ${error instanceof Error ? error.message : String(error)}\n\nPrevious JSON:\n${raw}`, { maxTurns: 2 }))
+      const repair = await this.openai.run(() => run(agent, `Repair the JSON below. Return a complete replacement matching the required schema and exactly ${input.questionCount} questions. Use only these retrieved evidence IDs: ${[...evidence.keys()].join(', ')}. Validation error: ${error instanceof Error ? error.message : String(error)}\n\nPrevious JSON:\n${raw}`, { maxTurns: 2 }))
       raw = String(repair.finalOutput ?? '')
       output = validateQuizOutput(parseJson(raw), input.questionCount, new Set(evidence.keys()))
     }

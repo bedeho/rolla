@@ -1,18 +1,16 @@
+import { classifyOpenAIError, isRetryableFailure } from '../shared/openai-failure'
+
 const MAX_ATTEMPTS = 5
 const INITIAL_BACKOFF_MS = 500
+/** A wait OpenAI asks for beyond this is reported to the user instead of sat through. */
+const MAX_WAIT_MS = 60_000
 
-type ErrorLike = { name?: unknown; message?: unknown; status?: unknown; statusCode?: unknown; cause?: unknown }
-
-const asRecord = (value: unknown): ErrorLike => value && typeof value === 'object' ? value as ErrorLike : {}
-
-/** Retries only errors that can plausibly succeed without changing the request. */
+/**
+ * Retries only errors that can plausibly succeed without changing the request. An account with no
+ * credit also answers 429, and is not retried: only adding credit fixes it.
+ */
 export function isRetryableOpenAIError(error: unknown): boolean {
-  const value = asRecord(error)
-  const status = Number(value.status ?? value.statusCode)
-  if ([408, 409, 429].includes(status) || status >= 500) return true
-  const cause = asRecord(value.cause)
-  const text = `${String(value.name ?? '')} ${String(value.message ?? '')} ${String(cause.name ?? '')} ${String(cause.message ?? '')}`.toLowerCase()
-  return /api.?connection|connection.?error|connection.?timeout|network|fetch failed|timeout|timed out|econnreset|econnrefused|enotfound|eai_again|socket hang up/.test(text)
+  return isRetryableFailure(classifyOpenAIError(error))
 }
 
 export async function runWithOpenAIRetry<T>(
@@ -24,8 +22,11 @@ export async function runWithOpenAIRetry<T>(
     try {
       return await operation()
     } catch (error) {
-      if (attempt === MAX_ATTEMPTS || !isRetryableOpenAIError(error)) throw error
-      const delayMs = INITIAL_BACKOFF_MS * 2 ** (attempt - 1)
+      const failure = classifyOpenAIError(error)
+      if (attempt === MAX_ATTEMPTS || !isRetryableFailure(failure)) throw error
+      // Wait at least as long as OpenAI asked: retrying sooner only fails again.
+      const delayMs = Math.max(INITIAL_BACKOFF_MS * 2 ** (attempt - 1), failure.retryAfterMs ?? 0)
+      if (delayMs > MAX_WAIT_MS) throw error
       onRetry?.(attempt, delayMs)
       await sleep(delayMs)
     }

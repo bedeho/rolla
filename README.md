@@ -65,13 +65,16 @@ Rolla labels every instructional with its instructor, the academy or platform it
 
 Transcription runs locally: Rolla first uses subtitle tracks embedded in the video, and otherwise runs [whisper.cpp](https://github.com/ggml-org/whisper.cpp) with the multilingual *small* model.
 
-**Costs:** OpenAI bills your account for every chat answer, quiz and diagram, at [OpenAI's API prices](https://openai.com/api/pricing/) for the models listed in [`src/shared/models.ts`](src/shared/models.ts). Longer conversations and higher reasoning effort cost more. Importing and transcribing videos costs nothing.
+**Free credit:** a build of Rolla that knows a Rolla credits server (see below) gives each new Mac some free credit, so chat, quizzes and diagrams work without a key. Requests then go through that server to OpenAI, which sees the same content as above. The server keeps a hash that identifies the Mac and what each request cost, never the questions or answers. A meter in the top bar shows the credit left, and Rolla warns when it runs low. After that, add your own key.
+
+**Costs:** with your own key, OpenAI bills your account for every chat answer, quiz and diagram, at [OpenAI's API prices](https://openai.com/api/pricing/) for the models listed in [`src/shared/models.ts`](src/shared/models.ts). Longer conversations and higher reasoning effort cost more. Importing and transcribing videos costs nothing.
 
 ## Configuration
 
 | Setting | How |
 | --- | --- |
 | OpenAI models | Edit [`src/shared/models.ts`](src/shared/models.ts). It is the only place model ids appear. **API key → Test key** reports any model your account can't use. |
+| Rolla credit (free credit for new users) | Set `MAIN_VITE_ROLLA_CREDITS_URL` to the address of a deployed [credits server](server/README.md) when running `npm run build` or `npm run dist`; it is built into the app. To try one from source, set `ROLLA_CREDITS_URL` instead. Without either, the app needs an API key, as before. |
 | Use your own whisper.cpp | Set `WHISPER_CPP_BIN` (the `main` or `whisper-cli` binary) and optionally `WHISPER_CPP_MODEL` (a ggml model file) before `npm run dev`. |
 | Move the Whisper install | Set `WHISPER_CPP_ROOT` to a folder containing `source/` and `models/`. |
 
@@ -106,7 +109,7 @@ On macOS, if your videos are in iCloud Drive, give your terminal access to it. F
 | The app won't start after an interrupted install or test run | `npm run rebuild`, then `npm run doctor`. |
 | A video fails with *Local transcription is not set up* | Run `npm run setup`, then click the video's retry button. |
 | `npm run setup` reports a checksum mismatch | Run it again. If it keeps failing, the upstream file changed, so please open an issue. |
-| Chat says to add an API key, or the key test fails | Open **API key** and use **Test key**; the message says whether the key was rejected, rate-limited or lacks access to a model. |
+| Chat says to add an API key, or the key test fails | Open **API key** and use **Test key**; the message says whether the key was rejected, rate-limited, out of credit or lacks access to a model. |
 | Anything else | Run `npm run doctor` and include its output in an issue. |
 
 ## Platform support

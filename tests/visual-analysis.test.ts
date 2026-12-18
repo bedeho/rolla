@@ -6,6 +6,7 @@ import { RunContext, setTracingDisabled } from '@openai/agents'
 import ffmpeg from 'ffmpeg-static'
 import { afterEach, expect, it, vi } from 'vitest'
 import { AnalysisService } from '../src/main/analysis'
+import { OpenAIAccess } from '../src/main/openai-access'
 import { AppDatabase } from '../src/main/database'
 import { browseStoryboardTool, inspectVisualRangeTool, storyboardTimes } from '../src/main/visual-tool'
 
@@ -51,7 +52,7 @@ it('sends decoded JPEGs and resolves the selected still as the entire reply', as
     ]
     return new Response(events.map(event => `data: ${JSON.stringify(event)}\n\n`).join(''), { headers: { 'Content-Type': 'text/event-stream' } })
   })
-  const service = new AnalysisService(db, () => 'test-key')
+  const service = new AnalysisService(db, new OpenAIAccess(() => 'test-key'))
   const result = await service.answer(session.id, 'Show me just a still of the change.', () => {}, () => {}, () => {})
   expect(requests).toHaveLength(3)
   const catalogueOutput = requests[1].input.find(item => item.type === 'function_call_output')!.output!
