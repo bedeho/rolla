@@ -1,6 +1,7 @@
 import { Agent, run } from '@openai/agents'
 import type { AppDatabase } from './database'
 import { transcriptTools } from './transcript-tools'
+import { forOpenAIAgents } from './agent-tools'
 import type { AnalysisModel, Citation, ReasoningEffort, TranscriptSegment } from '../shared/types'
 import type { OpenAIAccess } from './openai-access'
 
@@ -21,7 +22,7 @@ export async function researchDiagramSources(input: {
   const trace = async <T>(_name: string, _args: unknown, fn: () => T | Promise<T>): Promise<T> => fn()
   const researcher = new Agent({
     name: 'BJJ diagram source researcher', model: input.model, modelSettings: { reasoning: { effort: input.effort } }, instructions,
-    tools: transcriptTools({ database: input.database, instructionalIds: input.instructionalIds, addEvidence: add, trace })
+    tools: transcriptTools({ database: input.database, instructionalIds: input.instructionalIds, addEvidence: add, trace }).map(forOpenAIAgents)
   })
   const result = await input.openai.run(() => run(researcher, `Diagram request: ${input.prompt}`, { maxTurns: RESEARCH_TURNS }))
   const selected = new Set<string>(); const marker = /\[source:(E\d+)\]/g

@@ -1,7 +1,8 @@
-import { Agent, Runner, run } from '@openai/agents'
+import { generateText, isStepCount, streamText, type JSONValue } from 'ai'
 import type { AppDatabase } from './database'
-import type { AnalysisModel, Citation, ReasoningEffort, TranscriptSegment } from '../shared/types'
-import { DEFAULT_ANALYSIS_MODEL, DEFAULT_REASONING_EFFORT, TITLE_MODEL } from '../shared/models'
+import type { Citation, ReasoningEffort, TranscriptSegment } from '../shared/types'
+import { CLAUDE_TITLE_MODEL, DEFAULT_ANALYSIS_MODEL, DEFAULT_REASONING_EFFORT, TITLE_MODEL, modelProvider, type ChatModel } from '../shared/models'
+import { forAiSdk } from './agent-tools'
 import { canonicalizeCitationLinks, consolidateCitations } from '../shared/citations'
 import { sourceAliases, transcriptTools } from './transcript-tools'
 import { browseStoryboardTool, inspectVisualRangeTool } from './visual-tool'
@@ -86,16 +87,57 @@ Before finalizing a BJJ state-machine diagram, validate that: (1) the perspectiv
 
 After each such diagram, add a concise model note giving the perspective, scope, state meaning, branching rule, actor-label convention, and material simplifications.`
 
+/**
+ * Provider settings for one request: how hard the model thinks, and for Claude also adaptive
+ * thinking, prompt caching and the refusal fallback. Without caching, every step of the agent loop
+ * would pay full price again for every image already in the conversation; OpenAI caches by itself.
+ */
+export function providerOptions(model: ChatModel, effort: ReasoningEffort): Record<string, { [key: string]: JSONValue }> {
+  if (modelProvider(model) === 'openai') return { openai: { reasoningEffort: effort } }
+  return {
+    anthropic: {
+      thinking: { type: 'adaptive' },
+      effort,
+      cacheControl: { type: 'ephemeral' },
+      // When a safety classifier declines a turn, Anthropic answers it with its recommended
+      // fallback model instead of failing. Haiku has no fallback.
+      ...(model === CLAUDE_TITLE_MODEL ? {} : { fallbacks: 'default' }),
+    },
+  }
+}
+
+interface StreamedAnswer { text: string; inputTokens: number; outputTokens: number; totalTokens: number; responseId: string | null }
+
+/**
+ * Streams one agent run to the reader and returns its answer: the text of the last step. Text the
+ * model writes before calling a tool is thinking aloud, so it is cleared when the next step starts.
+ */
+async function streamAnswer(options: Parameters<typeof streamText>[0], onDelta: (value: string) => void, onReplace: (value: string) => void): Promise<StreamedAnswer> {
+  // A retried attempt starts again from nothing, so clear what an earlier attempt showed.
+  onReplace('')
+  const result = streamText({ ...options, maxRetries: 0, onError: () => undefined })
+  let text = ''
+  for await (const part of result.fullStream) {
+    if (part.type === 'start-step' && text) { text = ''; onReplace('') }
+    else if (part.type === 'text-delta') { text += part.text; onDelta(part.text) }
+    else if (part.type === 'error') throw part.error
+  }
+  const usage = await result.totalUsage
+  const response = await result.response
+  return { text, inputTokens: usage.inputTokens ?? 0, outputTokens: usage.outputTokens ?? 0, totalTokens: usage.totalTokens ?? 0, responseId: response.id || null }
+}
+
 export class AnalysisService {
   constructor(private database: AppDatabase, private openai: OpenAIAccess, private renderAnnotatedFrame?: AnnotatedFrameRenderer) {}
-  async titleFor(prompt: string): Promise<string> {
-    const agent = new Agent({ name: 'Analysis title writer', model: TITLE_MODEL, modelSettings: { reasoning: { effort: 'low' } }, instructions: 'Return only a short 2-7 word BJJ analysis title.' })
-    const result = await this.openai.run(() => run(agent, prompt)); return String(result.finalOutput ?? '').replace(/[\r\n]+/g, ' ').replace(/[.?!]+$/, '').trim().slice(0, 80) || 'New analysis'
+  async titleFor(prompt: string, model: ChatModel = DEFAULT_ANALYSIS_MODEL): Promise<string> {
+    const titleModel = modelProvider(model) === 'anthropic' ? CLAUDE_TITLE_MODEL : TITLE_MODEL
+    const text = await this.openai.runWith(titleModel, async languageModel => (await generateText({ model: languageModel, system: 'Return only a short 2-7 word BJJ analysis title.', prompt, providerOptions: providerOptions(titleModel, 'low'), maxRetries: 0 })).text)
+    return text.replace(/[\r\n]+/g, ' ').replace(/[.?!]+$/, '').trim().slice(0, 80) || 'New analysis'
   }
-  async answer(sessionId: string, question: string, onDelta: (value: string) => void, onTool: (value: string) => void, onReplace: (value: string) => void, model: AnalysisModel = DEFAULT_ANALYSIS_MODEL, effort: ReasoningEffort = DEFAULT_REASONING_EFFORT): Promise<{ text: string; citations: Citation[] }> {
+  async answer(sessionId: string, question: string, onDelta: (value: string) => void, onTool: (value: string) => void, onReplace: (value: string) => void, model: ChatModel = DEFAULT_ANALYSIS_MODEL, effort: ReasoningEffort = DEFAULT_REASONING_EFFORT): Promise<{ text: string; citations: Citation[] }> {
     const session = this.database.listSessions().find(x => x.id === sessionId); if (!session) throw new Error('Analysis session not found')
     const retained = this.database.retainedTokens(sessionId)
-    await this.openai.use()
+    await this.openai.ready(model)
     const turn = this.database.createTurn(sessionId, model, retained); const evidence = new Map<string, Citation>(); let evidenceNo = 0; let sequence = 0
     const addEvidence = (citation: Citation) => {
       const marks = JSON.stringify(citation.annotations ?? null)
@@ -107,8 +149,8 @@ export class AnalysisService {
     }
     const add = (s: TranscriptSegment) => addEvidence({ kind: 'transcript', videoId: s.videoId, startMs: s.startMs, endMs: s.endMs, excerpt: s.text.slice(0, 280) })
     const traced = async <T>(name: string, args: unknown, fn: () => T | Promise<T>): Promise<T> => { const at = Date.now(); try { const result = await fn(); this.database.addToolCall(turn.id, ++sequence, name, args, result, [], null, Date.now() - at); return result } catch (error) { this.database.addToolCall(turn.id, ++sequence, name, args, {}, [], error instanceof Error ? error.message : String(error), Date.now() - at); throw error } }
-    const runner = new Runner({ traceIncludeSensitiveData: false })
-    const agent = new Agent({ name: 'Rolla instructional analyst', model, modelSettings: { reasoning: { effort } }, instructions: INSTRUCTIONS, tools: [
+    // Built for each attempt, so a retried attempt gets fresh frame and annotation limits.
+    const tools = () => forAiSdk([
       ...transcriptTools({ database: this.database, addEvidence: add, trace: traced, onStatus: onTool, includeVisualSources: true }),
       browseStoryboardTool({ database: this.database, trace: traced, onStatus: onTool }),
       inspectVisualRangeTool({
@@ -120,7 +162,8 @@ export class AnalysisService {
         frameEvidence: id => evidence.get(id),
         addAnnotatedStill: (frame, annotations) => addEvidence({ kind: 'visual', videoId: frame.videoId, startMs: frame.startMs, endMs: frame.endMs, excerpt: 'Annotated still from the instructional.', annotations }),
       }),
-    ] })
+    ])
+    const settings = { system: INSTRUCTIONS, providerOptions: providerOptions(model, effort) }
     const videoAliases = sourceAliases(this.database).videos
     const history = this.database.messages(sessionId).slice(-6).map(m => {
       const clips = m.citations.map(({ videoId, startMs, endMs, label }) => ({ videoId: videoAliases.get(videoId) ?? videoId, startMs, endMs, label }))
@@ -128,23 +171,18 @@ export class AnalysisService {
       return `${m.role}: ${m.text.slice(0, 1500)}${priorClips}`
     }).join('\n')
     const started = Date.now(); try {
-      onTool('Reviewing instructional library'); const result = await this.openai.run(
-        () => runner.run(agent, `${history ? `Recent local conversation:\n${history}\n\n` : ''}User question: ${question}`, { stream: true, maxTurns: MAX_AGENT_TURNS }),
-        onTool,
-      )
-      let output = result
-      let raw = ''; for await (const chunk of result.toTextStream()) { raw += chunk; onDelta(chunk) }; await result.completed
-      const usage = result.runContext.usage
+      onTool('Reviewing instructional library')
+      const prompt = `${history ? `Recent local conversation:\n${history}\n\n` : ''}User question: ${question}`
+      let output = await this.openai.runWith(model, languageModel => streamAnswer({ model: languageModel, ...settings, tools: tools(), prompt, stopWhen: isStepCount(MAX_AGENT_TURNS) }, onDelta, onReplace), onTool)
+      let raw = output.text
+      const usage = { inputTokens: output.inputTokens, outputTokens: output.outputTokens, totalTokens: output.totalTokens }
       let clipValidation = validateMermaidStateClips(raw, new Set(evidence.keys()))
       if (!clipValidation.valid) {
         onTool('Repairing diagram clip markers')
-        const repair = await this.openai.run(() => runner.run(agent, `Rewrite your previous answer below as a complete replacement. Keep its researched content, but correct every Mermaid issue. Each rectangular state must be exactly ID["… [clip:E#|short heading]"] using one of the retrieved IDs listed below; decision diamonds and transitions must not contain clip markers. Return only the replacement answer.\n\nRetrieved clip IDs: ${[...evidence.keys()].join(', ')}\n\nValidation errors: ${clipValidation.errors.join(' ')}\n\nPrevious answer:\n${raw}`, { stream: true, maxTurns: 2 }))
-        raw = ''
-        onReplace('')
-        for await (const chunk of repair.toTextStream()) { raw += chunk; onDelta(chunk) }
-        await repair.completed
-        usage.add(repair.runContext.usage)
-        output = repair
+        const repairPrompt = `Rewrite your previous answer below as a complete replacement. Keep its researched content, but correct every Mermaid issue. Each rectangular state must be exactly ID["… [clip:E#|short heading]"] using one of the retrieved IDs listed below; decision diamonds and transitions must not contain clip markers. Return only the replacement answer.\n\nRetrieved clip IDs: ${[...evidence.keys()].join(', ')}\n\nValidation errors: ${clipValidation.errors.join(' ')}\n\nPrevious answer:\n${raw}`
+        output = await this.openai.runWith(model, languageModel => streamAnswer({ model: languageModel, ...settings, tools: tools(), prompt: repairPrompt, stopWhen: isStepCount(2) }, onDelta, onReplace), onTool)
+        raw = output.text
+        usage.inputTokens += output.inputTokens; usage.outputTokens += output.outputTokens; usage.totalTokens += output.totalTokens
         clipValidation = validateMermaidStateClips(raw, new Set(evidence.keys()))
         if (!clipValidation.valid) throw new Error(`Diagram validation failed after repair: ${clipValidation.errors.slice(0, 4).join(' ')}`)
       }
@@ -154,7 +192,7 @@ export class AnalysisService {
       const consolidated = consolidateCitations([...used].flatMap(id => evidence.get(id) ?? []))
       const text = canonicalizeCitationLinks(linked, consolidated.citationById).trim() || 'I could not produce an answer from the selected instructionals.'
       const citations = consolidated.citations
-      this.database.completeTurn(turn.id, { responseId: output.lastResponseId ?? null, inputTokens: usage.inputTokens, outputTokens: usage.outputTokens, totalTokens: usage.totalTokens, latencyMs: Date.now() - started })
+      this.database.completeTurn(turn.id, { responseId: output.responseId, ...usage, latencyMs: Date.now() - started })
       return { text, citations }
     } catch (error) { this.database.failTurn(turn.id, error instanceof Error ? error.message : String(error), Date.now() - started); throw error }
   }

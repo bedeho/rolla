@@ -50,8 +50,9 @@ function retryAfter(headers: unknown, now: number): number | null {
 }
 
 const NO_CREDIT_CODES = new Set(['insufficient_quota', 'billing_hard_limit_reached', 'billing_not_active'])
-const NO_CREDIT_TEXT = /insufficient_quota|exceeded your current quota|billing hard limit|billing_not_active|account is not active/
-const MODEL_TEXT = /model_not_found|does not exist or you do not have access|does not have access to model/
+const NO_CREDIT_TEXT = /insufficient_quota|exceeded your current quota|billing hard limit|billing_not_active|account is not active|credit balance is too low/
+// The last alternative is Anthropic's 404 for an unknown model: `not_found_error` with the message `model: claude-…`.
+const MODEL_TEXT = /model_not_found|does not exist or you do not have access|does not have access to model|model: claude-/
 const KEY_TEXT = /incorrect api key|invalid api key|invalid_api_key/
 const RATE_TEXT = /rate limit|rate_limit_exceeded|too many requests/
 const CONNECTION_TEXT = /api.?connection|connection.?error|connection.?timeout|network|fetch failed|timeout|timed out|econnreset|econnrefused|enotfound|eai_again|socket hang up/
@@ -68,13 +69,14 @@ const MESSAGES: Record<Exclude<OpenAIFailureKind, 'other' | 'service-error'>, st
 /** Sorts an error thrown by the OpenAI SDK, or one shaped like it, into a kind with a message for the user. */
 export function classifyOpenAIError(error: unknown, now: number = Date.now()): OpenAIFailure {
   const value = record(error)
-  const body = record(value.error)
+  // The OpenAI SDK puts the error body on `error`; the AI SDK's APICallError puts it on `data`.
+  const body = record(value.error ?? record(value.data).error)
   const cause = record(value.cause)
   const status = Number(value.status ?? value.statusCode)
   const code = (text(value.code) || text(body.code) || text(value.type) || text(body.type)).toLowerCase()
   const own = text(value.message) || (typeof error === 'string' ? error : '')
   const all = `${text(value.name)} ${own} ${text(body.message)} ${text(cause.name)} ${text(cause.message)} ${code}`.toLowerCase()
-  const wait = retryAfter(value.headers, now)
+  const wait = retryAfter(value.headers ?? value.responseHeaders, now)
   const failure = (kind: Exclude<OpenAIFailureKind, 'other' | 'service-error'>): OpenAIFailure => ({ kind, message: MESSAGES[kind], retryAfterMs: kind === 'rate-limited' ? wait : null })
 
   if (code === 'credits_exhausted' || status === 402) return failure('credit-used-up')

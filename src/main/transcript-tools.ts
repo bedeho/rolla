@@ -1,4 +1,4 @@
-import { tool } from '@openai/agents'
+import { defineTool } from './agent-tools'
 import { z } from 'zod'
 import type { AppDatabase } from './database'
 import type { TranscriptCatalogueItem, TranscriptSegment } from '../shared/types'
@@ -91,7 +91,7 @@ export function transcriptTools(options: TranscriptToolOptions) {
   }
 
   return [
-    tool({
+    defineTool({
       name: 'list_instructionals',
       description: options.includeVisualSources
         ? 'List the instructionals in the library with their short IDs, part counts and running time, including parts without a transcript that can only be searched visually. Optionally filter by a word or phrase from the title, such as an instructor\'s surname. Call list_parts next for the parts and chapters of the instructionals that matter.'
@@ -118,7 +118,7 @@ export function transcriptTools(options: TranscriptToolOptions) {
         })
       }
     }),
-    tool({
+    defineTool({
       name: 'list_parts',
       description: 'List the parts (videos) of one or more instructionals in natural order, with each part\'s short ID, length, transcript size and, when known, its chapters as "startMs title". Use the chapters to choose where to read.',
       parameters: z.object({ instructionalIds: z.array(z.string()).min(1).max(8) }),
@@ -145,13 +145,13 @@ export function transcriptTools(options: TranscriptToolOptions) {
         })
       }
     }),
-    tool({
+    defineTool({
       name: 'search_transcript',
       description: 'Search transcript lines. Hits are grouped under their part as [evidence ID startMs-endMs] text. By default, full-text search supports words, quoted phrases, AND, OR, NOT, and parentheses. Set ranked: true for a first broad discovery search: it returns relevance-ranked, source-diverse hits and cannot be paged. Otherwise results are paged in stable part/time order. Set matchMode to regex for case-insensitive RE2 regular expressions; RE2 rejects lookarounds and backreferences. Optionally target videoIds (part IDs), instructionalIds, or both (their union); no targets searches the whole library. Scope regex searches to a few instructionals or parts: one over more than 20,000 lines is refused. Reuse a cursor only with the same query, mode, and source scope.',
       parameters: z.object({ query: z.string().min(1).max(240), videoIds: z.array(z.string()).min(1).max(128).optional(), instructionalIds: z.array(z.string()).min(1).max(128).optional(), matchMode: z.enum(['fts', 'regex']).optional(), ranked: z.boolean().optional(), cursor: z.string().nullable().optional(), pageSize: z.number().int().min(1).max(48).optional() }),
       execute: search
     }),
-    tool({
+    defineTool({
       name: 'read_transcript',
       description: 'Read a part\'s transcript in order, as passages of up to about 30 seconds, each tagged [evidence ID startMs-endMs], with chapter headings where the part has chapters. Start at startMs (a hit or chapter start), optionally stop at endMs, or pass cursor to continue exactly where the prior read ended. A cursor means more text remains; it is not an error or a completeness judgment.',
       parameters: z.object({ videoId: z.string(), startMs: z.number().nonnegative().optional(), endMs: z.number().nonnegative().nullable().optional(), cursor: z.string().nullable().optional(), maxCharacters: z.number().int().min(500).max(16_000).optional() }),

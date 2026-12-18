@@ -9,6 +9,8 @@ import { AnalysisService } from '../src/main/analysis'
 import { OpenAIAccess } from '../src/main/openai-access'
 import { AppDatabase } from '../src/main/database'
 import { browseStoryboardTool, inspectVisualRangeTool, storyboardTimes } from '../src/main/visual-tool'
+import { forOpenAIAgents } from '../src/main/agent-tools'
+import { responsesStream } from './fake-responses'
 
 const roots: string[] = []
 afterEach(() => {
@@ -45,12 +47,7 @@ it('sends decoded JPEGs and resolves the selected still as the entire reply', as
     }
     const message = { id: 'msg_test', type: 'message', status: 'completed', role: 'assistant', content: [{ type: 'output_text', text: answer, annotations: [] }] }
     const done = requests.length === 3
-    const response = { id, status: 'completed', output: [done ? message : call], usage: { input_tokens: 200, output_tokens: 20, total_tokens: 220 } }
-    const events = [
-      ...(done ? [{ type: 'response.output_text.delta', item_id: message.id, output_index: 0, delta: answer }] : []),
-      { type: 'response.completed', response },
-    ]
-    return new Response(events.map(event => `data: ${JSON.stringify(event)}\n\n`).join(''), { headers: { 'Content-Type': 'text/event-stream' } })
+    return responsesStream({ id, output: [done ? message : call], usage: { input_tokens: 200, output_tokens: 20, total_tokens: 220 } })
   })
   const service = new AnalysisService(db, new OpenAIAccess(() => 'test-key'))
   const result = await service.answer(session.id, 'Show me just a still of the change.', () => {}, () => {}, () => {})
@@ -82,7 +79,7 @@ it('gives text-only feedback for missing sources and invalid ranges', async () =
   const { db, video } = library()
   db.updateVideo(video.id, { durationMs: 2000 })
   const addFrameEvidence = vi.fn()
-  const tool = inspectVisualRangeTool({ database: db, addFrameEvidence, trace: async (_name, _args, fn) => fn(), onStatus: () => {} })
+  const tool = forOpenAIAgents(inspectVisualRangeTool({ database: db, addFrameEvidence, trace: async (_name, _args, fn) => fn(), onStatus: () => {} }))
   const inspect = (videoId: string, startMs: number, endMs: number) => tool.invoke(new RunContext(), JSON.stringify({ videoId, startMs, endMs }))
   expect(await inspect(video.id, 500, 500)).toEqual([{ type: 'text', text: 'No frame could be decoded at 500 ms.' }])
   expect(await inspect(video.id, 2000, 2500)).toEqual([{ type: 'text', text: expect.stringContaining('outside') }])
@@ -110,7 +107,7 @@ it('browses low-detail thumbnails, reusing stored storyboard frames and enforcin
   const storedPath = join(roots[0], 'storyboard-v1-700.jpg')
   execFileSync(ffmpeg!, ['-v', 'error', '-f', 'lavfi', '-i', 'color=green:s=96x64', '-frames:v', '1', storedPath])
   db.replaceVisualFrames(video.id, [{ timestampMs: 700, path: storedPath, width: 96, height: 64, fingerprint: 'test', version: 1, sceneScore: null }])
-  const tool = browseStoryboardTool({ database: db, trace: async (_name, _args, fn) => fn(), onStatus: () => {} })
+  const tool = forOpenAIAgents(browseStoryboardTool({ database: db, trace: async (_name, _args, fn) => fn(), onStatus: () => {} }))
   const browse = async (input: object) => await tool.invoke(new RunContext(), JSON.stringify({ videoId: video.id, ...input })) as unknown as Array<{ type: string; text?: string; image?: string; detail?: string }>
 
   const whole = await browse({})
@@ -134,7 +131,7 @@ it('browses low-detail thumbnails, reusing stored storyboard frames and enforcin
 
 it('gives text-only storyboard feedback for missing sources and invalid ranges', async () => {
   const { db, video } = library()
-  const tool = browseStoryboardTool({ database: db, trace: async (_name, _args, fn) => fn(), onStatus: () => {} })
+  const tool = forOpenAIAgents(browseStoryboardTool({ database: db, trace: async (_name, _args, fn) => fn(), onStatus: () => {} }))
   const browse = (input: object) => tool.invoke(new RunContext(), JSON.stringify(input))
   expect(await browse({ videoId: video.id })).toEqual([{ type: 'text', text: expect.stringContaining('no known length') }])
   db.updateVideo(video.id, { durationMs: 2000 })
