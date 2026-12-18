@@ -335,6 +335,9 @@ app.on('before-quit', event => {
   fanatics?.shutdown()
   void Promise.all([processor.shutdown(), folderImporter.shutdown()])
     .catch(error => console.error('[shutdown] Failed to stop background work:', error instanceof Error ? error.message : error))
-    .finally(() => { quitting = true; app.quit() })
+    // Quit again on a later task. After SIGTERM or SIGINT, Electron emits before-quit from native code and runs promise
+    // callbacks before its own quit returns; a quit started then is undone when the cancelled one finishes, leaving the app
+    // running with no window.
+    .finally(() => { quitting = true; setImmediate(() => app.quit()) })
 })
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit() })
