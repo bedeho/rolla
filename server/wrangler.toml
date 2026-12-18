@@ -14,7 +14,7 @@ FREE_CREDIT_PER_IP_PER_DAY = "3"
 FREE_CREDIT_DAILY_BUDGET_USD = "10"
 # The app warns that credit is running low at or below this percent of what was given.
 LOW_CREDIT_PERCENT = "20"
-# Added on top of OpenAI's price when an account is charged, in percent.
+# Added on top of the provider's price when an account is charged, in percent.
 MARKUP_PERCENT = "0"
 # A request is refused when less than this is left, in US dollars.
 MIN_BALANCE_USD = "0.001"
@@ -26,7 +26,7 @@ MAX_OUTPUT_TOKENS = "32000"
 MAX_REQUEST_BYTES = "8000000"
 # How long a running request holds its place if it never finishes, in seconds.
 REQUEST_HOLD_SECONDS = "900"
-# Request bytes counted as one input token when OpenAI's own count never arrives.
+# Request bytes counted as one input token when the provider's own count never arrives.
 ESTIMATE_BYTES_PER_TOKEN = "4"
 # Times one network address may start a session, per hour.
 STARTS_PER_IP_PER_HOUR = "20"
@@ -38,14 +38,20 @@ FEEDBACK_PER_IP_PER_DAY = "20"
 FEEDBACK_MAX_CHARS = "5000"
 # A session's "last used" time is written at most this often, in seconds.
 SESSION_TOUCH_SECONDS = "3600"
-# The models free credit pays for, with OpenAI's standard prices in US dollars per million tokens,
-# as published in December 2026. Check them against https://developers.openai.com/api/docs/pricing
-# before going live. Any model not listed here is refused. Only Luna, the cheapest, so the credit
-# covers the most questions; the app sends nothing else. To allow Terra as well, add:
+# The models free credit pays for, with each provider's standard prices in US dollars per million
+# tokens, as published in December 2026. Check them against https://developers.openai.com/api/docs/pricing
+# and https://platform.claude.com/docs/en/about-claude/pricing before going live. Any model not
+# listed here is refused, and Claude models are refused too while ANTHROPIC_API_KEY is not set.
+# Only the cheapest model of each provider, so the credit covers the most questions; the app sends
+# nothing else with credit. Optional fields: "cacheWrite", the price of writing the prompt cache
+# (Anthropic charges 1.25x input for it; it defaults to the input price), and "longPrompt", a second
+# rate card for prompts longer than "aboveTokens" (Claude Haiku costs 5x above 100K tokens).
+# To allow Terra as well, add:
 #   "gpt-5.6-terra": {"input": 2.00, "cachedInput": 0.20, "output": 12.00}
-MODEL_PRICES_USD_PER_MTOK = '{"gpt-5.6-luna": {"input": 0.20, "cachedInput": 0.02, "output": 1.20}}'
-# Where OpenAI is reached.
+MODEL_PRICES_USD_PER_MTOK = '{"gpt-5.6-luna": {"input": 0.20, "cachedInput": 0.02, "output": 1.20}, "claude-haiku-5-5": {"input": 0.10, "cachedInput": 0.01, "cacheWrite": 0.125, "output": 0.50, "longPrompt": {"aboveTokens": 100000, "input": 0.50, "cachedInput": 0.05, "cacheWrite": 0.625, "output": 2.50}}}'
+# Where OpenAI and Anthropic are reached.
 OPENAI_BASE_URL = "https://api.openai.com"
+ANTHROPIC_BASE_URL = "https://api.anthropic.com"
 
 [[d1_databases]]
 binding = "DB"
@@ -56,4 +62,5 @@ migrations_dir = "migrations"
 
 # Secrets are not kept in this file. Set each with `npx wrangler secret put NAME`:
 #   OPENAI_API_KEY, IP_HASH_SECRET, RESEND_API_KEY, EMAIL_FROM, ALERT_EMAIL
+#   ANTHROPIC_API_KEY (optional: without it, free credit pays for OpenAI only)
 # For local development, put them in server/.dev.vars (git-ignored).

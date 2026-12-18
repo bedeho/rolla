@@ -92,15 +92,14 @@ async function sessionTitle(firstPrompt: string, model?: unknown): Promise<strin
   // A Claude chat gets its title from Claude, so it works with only an Anthropic key saved.
   const claude = isClaudeAnalysisModel(model)
   // Skip the title call when the key or the title model cannot be used: it would only fail.
-  const anthropicStatus = anthropicMonitor.current()
   const usable = claude
-    ? claudeAvailability(anthropicStatus).usable && !(anthropicStatus.state === 'checked' && anthropicStatus.check.missingModels.includes(CLAUDE_TITLE_MODEL))
+    ? claudeAvailability(anthropicMonitor.current(), credit.current()).models.includes(CLAUDE_TITLE_MODEL)
     : currentAvailability().models.includes(TITLE_MODEL)
   if (!usable) return fallbackSessionTitle(firstPrompt)
   let timer: NodeJS.Timeout | undefined
   const timeout = new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), 10_000) })
   try { return (await Promise.race([analysis.titleFor(firstPrompt, claude ? model : undefined), timeout])) || fallbackSessionTitle(firstPrompt) }
-  catch (error) { (claude ? anthropicMonitor : keyMonitor).noteFailure(error); console.warn(`[analysis] Title generation failed; using the question instead: ${error instanceof Error ? error.message : error}`); return fallbackSessionTitle(firstPrompt) }
+  catch (error) { openai.failed(error, claude ? CLAUDE_TITLE_MODEL : TITLE_MODEL); console.warn(`[analysis] Title generation failed; using the question instead: ${error instanceof Error ? error.message : error}`); return fallbackSessionTitle(firstPrompt) }
   finally { clearTimeout(timer) }
 }
 /**
@@ -120,8 +119,9 @@ async function requireOpenAI(): Promise<ApiAvailability> {
 }
 /** Like requireOpenAI, for Claude: returns the Claude model to use, or throws why Claude cannot be used. */
 async function requireClaude(preferred: PickableModel): Promise<PickableModel> {
-  let claude = claudeAvailability(anthropicMonitor.current())
-  if (!claude.usable && anthropicKey()) claude = claudeAvailability(await anthropicMonitor.refresh())
+  let claude = claudeAvailability(anthropicMonitor.current(), credit.current())
+  if (!claude.usable && anthropicKey()) claude = claudeAvailability(await anthropicMonitor.refresh(), credit.current())
+  else if (!claude.usable && claude.source === 'credit') claude = claudeAvailability(anthropicMonitor.current(), await credit.refresh())
   if (!claude.usable) throw new Error(claude.message ?? 'Add your Anthropic API key to use Claude models: click API key in the top bar.')
   return isClaudeAnalysisModel(preferred) && claude.models.includes(preferred) ? preferred : claude.models[0]
 }
@@ -234,7 +234,8 @@ async function bootstrap(): Promise<void> {
   await loadKey('anthropicKey')
   db = new AppDatabase(join(dataRoot(), 'library.sqlite'))
   const rebased = rebaseLegacyDataPaths(db, app.getPath('appData'), dataRoot()); if (rebased) console.info(`[library] Pointed ${rebased} stored paths at the moved data folder.`)
-  media = new MediaProcessor(db, join(dataRoot(), 'assets'), () => undefined); processor = new ProcessingJobManager(db, join(dataRoot(), 'assets'), join(dataRoot(), 'logs', 'jobs'), video => { log(`${video.title}: ${video.stage}${video.error ? ` — ${video.error}` : ''}`, video.id); sendToRenderer('library:progress', video); if (video.stage === 'ready' || video.stage === 'warning') labels.schedule() }, event => sendToRenderer('processing:event', event)); labels = new LabelService(db, () => sendToRenderer('labels:changed')); folderImporter = new FolderImportManager(db, job => { labels.schedule(); const instructional = db.listInstructionals().find(item => item.id === job.instructionalId); if (instructional) queueCoverThumbnail(instructional); sendToRenderer('library:import', job) }, videoId => processor.enqueue(videoId)); processor.recover(); folderImporter.recover(); keyMonitor = new ApiKeyMonitor(apiKey, status => sendToRenderer('settings:key-status', status)); void keyMonitor.refresh(); anthropicMonitor = new ApiKeyMonitor(anthropicKey, status => sendToRenderer('settings:anthropic-status', status), (key, probe) => checkAnthropicKey(key, undefined, undefined, { probe }), 'anthropic'); void anthropicMonitor.refresh(); credit = new RollaCredit({ url: CREDITS_URL, device: () => deviceHash(installId), loadToken: loadCreditToken, saveToken: saveCreditToken, onChange: status => sendToRenderer('credit:status', status) }); if (!apiKey()) void credit.refresh(); openai = new OpenAIAccess(apiKey, (error, provider) => { if (provider === 'anthropic') anthropicMonitor.noteFailure(error); else if (apiKey()) keyMonitor.noteFailure(error); else credit.noteFailure(error) }, credit, anthropicKey); analysis = new AnalysisService(db, openai, renderAnnotatedFrame); diagrams = new DiagramService(db, openai); quizzes = new QuizGenerationService(db, openai)
+  media = new MediaProcessor(db, join(dataRoot(), 'assets'), () => undefined); processor = new ProcessingJobManager(db, join(dataRoot(), 'assets'), join(dataRoot(), 'logs', 'jobs'), video => { log(`${video.title}: ${video.stage}${video.error ? ` — ${video.error}` : ''}`, video.id); sendToRenderer('library:progress', video); if (video.stage === 'ready' || video.stage === 'warning') labels.schedule() }, event => sendToRenderer('processing:event', event)); labels = new LabelService(db, () => sendToRenderer('labels:changed')); folderImporter = new FolderImportManager(db, job => { labels.schedule(); const instructional = db.listInstructionals().find(item => item.id === job.instructionalId); if (instructional) queueCoverThumbnail(instructional); sendToRenderer('library:import', job) }, videoId => processor.enqueue(videoId)); processor.recover(); folderImporter.recover(); keyMonitor = new ApiKeyMonitor(apiKey, status => sendToRenderer('settings:key-status', status)); void keyMonitor.refresh(); anthropicMonitor = new ApiKeyMonitor(anthropicKey, status => sendToRenderer('settings:anthropic-status', status), (key, probe) => checkAnthropicKey(key, undefined, undefined, { probe }), 'anthropic'); void anthropicMonitor.refresh(); credit = new RollaCredit({ url: CREDITS_URL, device: () => deviceHash(installId), loadToken: loadCreditToken, saveToken: saveCreditToken, onChange: status => sendToRenderer('credit:status', status) }); // Credit pays for whichever provider has no key saved; with both keys saved, the server is not asked.
+  if (!apiKey() || !anthropicKey()) void credit.refresh(); openai = new OpenAIAccess(apiKey, (error, provider) => { const ownKey = provider === 'anthropic' ? anthropicKey() : apiKey(); if (!ownKey) credit.noteFailure(error); else if (provider === 'anthropic') anthropicMonitor.noteFailure(error); else keyMonitor.noteFailure(error) }, credit, anthropicKey); analysis = new AnalysisService(db, openai, renderAnnotatedFrame); diagrams = new DiagramService(db, openai); quizzes = new QuizGenerationService(db, openai)
   protocol.handle('rolla-media', request => {
     const url = new URL(request.url)
     if (url.host === 'playback') {
@@ -383,6 +384,8 @@ async function bootstrap(): Promise<void> {
   ipcMain.handle('settings:remove-anthropic-key', () => {
     removeKey('anthropicKey')
     anthropicMonitor.removed()
+    // Free credit, if any is left, pays for Claude Haiku again.
+    void credit.refresh()
     return anthropicMonitor.current()
   })
   ipcMain.handle('settings:check-anthropic-key', async (_, key?: string) => {

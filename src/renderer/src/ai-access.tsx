@@ -56,7 +56,7 @@ export function LowCreditNotice({ account, onAddKey, onDismiss }: { account: Cre
   return (
     <div className="composer-blocker credit-low-notice" role="status">
       <span>
-        Your free credit is running low ({creditPercent(account)}% left). Add your own OpenAI API key to keep going when it runs out.
+        Your free credit is running low ({creditPercent(account)}% left). Add your own API key to keep going when it runs out.
       </span>
       <span className="credit-low-actions">
         <button type="button" onClick={onAddKey}>Add API key</button>
@@ -96,16 +96,16 @@ export function CreditPanel({ status }: { status: CreditStatus }): ReactElement 
           <p>
             {!account.usable
               ? account.grantedMicros > 0
-                ? "Your free credit is used up. Add your own OpenAI API key below to keep asking questions."
-                : "Free credit is not available on this Mac right now. Add your own OpenAI API key below."
-              : `${creditPercent(account)}% left. Rolla gives you free credit to try it out. When it runs out, add your own OpenAI API key below.`}
+                ? "Your free credit is used up. Add your own OpenAI or Anthropic API key below to keep asking questions."
+                : "Free credit is not available on this Mac right now. Add your own OpenAI or Anthropic API key below."
+              : `${creditPercent(account)}% left. Rolla gives you free credit to try it out, with Luna or Claude Haiku. When it runs out, add your own OpenAI or Anthropic API key below.`}
           </p>
         </>
       ) : (
         <p>{status.state === "unreachable" ? status.message : "Checking your free credit…"}</p>
       )}
       <p className="credit-privacy">
-        With free credit, transcript excerpts and requested video stills go through the Rolla server to OpenAI. The server keeps only what each request cost.
+        With free credit, transcript excerpts and requested video stills go through the Rolla server to OpenAI, or to Anthropic for Claude. The server keeps only what each request cost.
       </p>
       {!planOpen ? (
         <button type="button" className="key-test" onClick={() => setPlanOpen(true)}>
@@ -119,7 +119,7 @@ export function CreditPanel({ status }: { status: CreditStatus }): ReactElement 
           ) : (
             <>
               <p>
-                It will cover your AI use for a monthly fee, so you won&apos;t need an OpenAI key. Leave your email and we&apos;ll tell you when it&apos;s ready.
+                It will cover your AI use for a monthly fee, so you won&apos;t need an API key of your own. Leave your email and we&apos;ll tell you when it&apos;s ready.
               </p>
               <input
                 type="email"

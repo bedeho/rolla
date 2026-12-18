@@ -25,7 +25,7 @@ describe('checkAnthropicKey', () => {
   it('names the Claude models the account cannot use', async () => {
     const result = await checkAnthropicKey('sk-ant', respond(200, { data: [{ id: CLAUDE_TITLE_MODEL }] }))
     expect(result.problem).toBe('models')
-    expect(result.missingModels).toEqual(CLAUDE_ANALYSIS_MODELS.map(model => model.id))
+    expect(result.missingModels).toEqual(CLAUDE_ANALYSIS_MODELS.map(model => model.id).filter(id => id !== CLAUDE_TITLE_MODEL))
   })
 
   it('explains a rejected key, a rate limit and a lost connection', async () => {
@@ -58,10 +58,10 @@ describe('checkAnthropicKey', () => {
 describe('claudeAvailability', () => {
   const all = CLAUDE_ANALYSIS_MODELS.map(model => model.id)
   it('offers Claude only with a saved key that works', () => {
-    expect(claudeAvailability({ state: 'missing' })).toEqual({ usable: false, models: [], message: null })
+    expect(claudeAvailability({ state: 'missing' })).toEqual({ usable: false, source: null, models: [], message: null })
     expect(claudeAvailability({ state: 'checking' })).toMatchObject({ usable: true, models: all })
     expect(claudeAvailability(checked({ ok: true }))).toMatchObject({ usable: true, models: all })
-    expect(claudeAvailability(checked({ problem: 'models', missingModels: [all[1]] }))).toMatchObject({ usable: true, models: [all[0]] })
+    expect(claudeAvailability(checked({ problem: 'models', missingModels: [all[1]] }))).toMatchObject({ usable: true, models: [all[0], all[2]] })
     expect(claudeAvailability(checked({ problem: 'models', missingModels: all }))).toMatchObject({ usable: false })
     expect(claudeAvailability(checked({ problem: 'no-credit' }))).toMatchObject({ usable: false, message: expect.stringMatching(/Anthropic account has no credit/) })
     expect(claudeAvailability(checked({ problem: 'rejected' }))).toMatchObject({ usable: false, message: expect.stringMatching(/Anthropic rejected/) })
@@ -70,7 +70,8 @@ describe('claudeAvailability', () => {
   it('accepts Claude models from the picker and nothing made up', () => {
     expect(isPickableModel('claude-sonnet-5-5')).toBe(true)
     expect(isPickableModel('gpt-5.6-terra')).toBe(true)
-    expect(isPickableModel(CLAUDE_TITLE_MODEL)).toBe(false)
+    // Claude Haiku names sessions, and is the Claude model free credit pays for.
+    expect(isPickableModel(CLAUDE_TITLE_MODEL)).toBe(true)
     expect(isPickableModel('claude-made-up')).toBe(false)
   })
 })

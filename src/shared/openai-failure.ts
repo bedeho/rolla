@@ -4,7 +4,7 @@
 
 /**
  * no-credit: the OpenAI account has run out of credit or has no billing set up. Retrying cannot help.
- * credit-used-up: the free Rolla credit is used up. Retrying cannot help.
+ * credit-used-up: the free Rolla credit is used up, for either provider. Retrying cannot help.
  * key-rejected: OpenAI refused the key (revoked, mistyped, or not allowed).
  * rate-limited: too many requests for now; the same request works after a wait.
  * model-unavailable: the account cannot use the model that was asked for.
@@ -64,7 +64,7 @@ type NamedKind = Exclude<OpenAIFailureKind, 'other' | 'service-error'>
 const MESSAGES: Record<FailureProvider, Record<NamedKind, string>> = {
   openai: {
     'no-credit': 'Your OpenAI account has no credit left. Add credit to your OpenAI account, then try again.',
-    'credit-used-up': 'Your free Rolla credit is used up. Add your OpenAI API key to keep going.',
+    'credit-used-up': 'Your free Rolla credit is used up. Add your own API key to keep going.',
     'key-rejected': 'OpenAI rejected your API key. It may have been revoked. Add a new key, then try again.',
     'rate-limited': 'OpenAI is limiting how fast your account can send requests. Wait a minute, then try again.',
     'model-unavailable': 'Your OpenAI account cannot use the model this needs. Pick another model, or enable the model for your OpenAI project.',
@@ -73,7 +73,7 @@ const MESSAGES: Record<FailureProvider, Record<NamedKind, string>> = {
   anthropic: {
     'no-credit': 'Your Anthropic account has no credit left. Add credit in the Anthropic Console, then try again.',
     // Rolla credit never pays for Claude, so this one cannot happen; it is here to keep the table whole.
-    'credit-used-up': 'Your free Rolla credit is used up. Add your OpenAI API key to keep going.',
+    'credit-used-up': 'Your free Rolla credit is used up. Add your own API key to keep going.',
     'key-rejected': 'Anthropic rejected your API key. It may have been revoked. Add a new key, then try again.',
     'rate-limited': 'Anthropic is limiting how fast your account can send requests. Wait a minute, then try again.',
     'model-unavailable': 'Your Anthropic account cannot use this Claude model. Pick another model.',

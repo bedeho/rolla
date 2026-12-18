@@ -17,7 +17,28 @@ export interface CreditSource {
 }
 
 export type AccessSource = { kind: 'own-key' } | { kind: 'credit' }
-interface OpenAICredentials { source: AccessSource; apiKey: string; baseURL?: string }
+/** A key and where to send it: the provider itself for an own key, the Rolla server for credit. */
+interface Credentials { source: AccessSource; apiKey: string; baseURL?: string }
+type OpenAICredentials = Credentials
+
+/** What the app says when the Rolla server cannot be reached, instead of naming the provider it never got to. */
+export const SERVER_UNREACHABLE = 'Rolla could not reach its server for free credit. Check your internet connection, or add your own API key.'
+
+/** With credit, a request that never got an answer never reached the Rolla server: say that, not that the provider is down. */
+function throwIfServerUnreachable(error: unknown): void {
+  if (classifyOpenAIError(error).kind === 'unreachable') throw new Error(SERVER_UNREACHABLE, { cause: error })
+}
+
+/**
+ * The language model for `model` with these credentials. Through the Rolla server, the session
+ * token goes in the Authorization header for both providers, which is where the server reads it.
+ */
+function languageModel(model: ChatModel, { source, apiKey, baseURL }: Credentials): LanguageModel {
+  if (modelProvider(model) === 'anthropic') {
+    return createAnthropic(source.kind === 'credit' ? { authToken: apiKey, baseURL } : { apiKey })(model)
+  }
+  return createOpenAI(baseURL ? { apiKey, baseURL } : { apiKey }).responses(model)
+}
 
 /**
  * Every model call in the app goes to this provider, which passes it to whichever OpenAI client
@@ -37,9 +58,10 @@ const openAIProvider = ({ apiKey, baseURL }: OpenAICredentials) => new OpenAIPro
 /**
  * The one place the app gets access to a model. Every model call goes through run() (the OpenAI
  * Agents SDK) or runWith() (the AI SDK), and every failed one through failed(), so the services
- * never read a key or decide what an error means. For OpenAI, a saved key pays for answers;
- * without one, free Rolla credit does, through the Rolla server. Claude models need the user's
- * own Anthropic key. It has no Electron imports.
+ * never read a key or decide what an error means. For each provider, OpenAI and Anthropic, the
+ * user's own key pays for answers and goes straight to the provider; without one, free Rolla credit
+ * pays, through the Rolla server. With no server, or the server down, own keys keep working. It
+ * has no Electron imports.
  */
 export class OpenAIAccess {
   constructor(
@@ -49,15 +71,30 @@ export class OpenAIAccess {
     private anthropicKey: () => string | null = () => null,
   ) {}
 
-  private async openaiCredentials(restart = false): Promise<OpenAICredentials> {
-    const key = this.key()
+  /**
+   * The user's own key for the model's provider, else a Rolla credit session. A provider's own key
+   * is used even when credit could pay, and credit for one provider does not depend on a key for
+   * the other.
+   */
+  private async credentials(provider: ModelProviderName, restart = false): Promise<Credentials> {
+    const key = provider === 'anthropic' ? this.anthropicKey() : this.key()
     if (key) return { source: { kind: 'own-key' }, apiKey: key }
     if (this.credit?.enabled()) {
-      const session = restart ? await this.credit.restart() : await this.credit.session()
+      let session: CreditSession
+      try { session = restart ? await this.credit.restart() : await this.credit.session() }
+      catch (error) {
+        // A refusal from the server, such as no credit for this Mac, says what is wrong; a lost connection does not.
+        if (typeof (error as { status?: unknown } | null)?.status === 'number') throw error
+        throw new Error(SERVER_UNREACHABLE, { cause: error })
+      }
       return { source: { kind: 'credit' }, apiKey: session.token, baseURL: session.baseURL }
     }
-    throw new Error('Add your OpenAI API key first: click API key in the top bar.')
+    throw new Error(provider === 'anthropic'
+      ? 'Add your Anthropic API key first to use Claude models: click API key in the top bar.'
+      : 'Add your OpenAI API key first: click API key in the top bar.')
   }
+
+  private openaiCredentials(restart = false): Promise<OpenAICredentials> { return this.credentials('openai', restart) }
 
   /** Points the Agents SDK at the user's key, or at the Rolla server. Throws when neither can be used. */
   async use(): Promise<AccessSource> {
@@ -68,14 +105,8 @@ export class OpenAIAccess {
 
   /** Throws, before any request, when `model` cannot be used with what the user has set up. */
   async ready(model: ChatModel): Promise<void> {
-    if (modelProvider(model) === 'anthropic') this.anthropicCredentials()
+    if (modelProvider(model) === 'anthropic') await this.credentials('anthropic')
     else await this.use()
-  }
-
-  private anthropicCredentials(): string {
-    const key = this.anthropicKey()
-    if (!key) throw new Error('Add your Anthropic API key first to use Claude models.')
-    return key
   }
 
   private retrying<T>(operation: () => Promise<T>, onStatus: ((status: string) => void) | undefined, name: string): Promise<T> {
@@ -96,6 +127,7 @@ export class OpenAIAccess {
     try {
       return await attempt()
     } catch (error) {
+      if (source.kind === 'credit') throwIfServerUnreachable(error)
       if (source.kind !== 'credit' || !this.credit || classifyOpenAIError(error).kind !== 'key-rejected') throw error
       provider.current = openAIProvider(await this.openaiCredentials(true))
       return await attempt()
@@ -110,18 +142,15 @@ export class OpenAIAccess {
    * set maxRetries: 0 on its AI SDK calls, so that the waits here are the only ones.
    */
   async runWith<T>(model: ChatModel, operation: (languageModel: LanguageModel) => Promise<T>, onStatus?: (status: string) => void): Promise<T> {
-    if (modelProvider(model) === 'anthropic') {
-      const anthropic = createAnthropic({ apiKey: this.anthropicCredentials() })
-      return await this.retrying(() => operation(anthropic(model)), onStatus, 'Claude')
-    }
-    const openaiModel = ({ apiKey, baseURL }: OpenAICredentials) => createOpenAI(baseURL ? { apiKey, baseURL } : { apiKey }).responses(model)
-    const credentials = await this.openaiCredentials()
-    const attempt = (languageModel: LanguageModel) => this.retrying(() => operation(languageModel), onStatus, 'OpenAI')
+    const provider = modelProvider(model)
+    const credentials = await this.credentials(provider)
+    const attempt = (current: Credentials) => this.retrying(() => operation(languageModel(model, current)), onStatus, provider === 'anthropic' ? 'Claude' : 'OpenAI')
     try {
-      return await attempt(openaiModel(credentials))
+      return await attempt(credentials)
     } catch (error) {
+      if (credentials.source.kind === 'credit') throwIfServerUnreachable(error)
       if (credentials.source.kind !== 'credit' || !this.credit || classifyOpenAIError(error).kind !== 'key-rejected') throw error
-      return await attempt(openaiModel(await this.openaiCredentials(true)))
+      return await attempt(await this.credentials(provider, true))
     } finally {
       if (credentials.source.kind === 'credit') this.credit?.noteRequest()
     }
@@ -135,6 +164,7 @@ export class OpenAIAccess {
   failed(error: unknown, model?: ChatModel): string {
     const provider = model ? modelProvider(model) : 'openai'
     this.onFailure(error, provider)
+    if (error instanceof Error && error.message === SERVER_UNREACHABLE) return SERVER_UNREACHABLE
     return classifyOpenAIError(error, Date.now(), provider).message
   }
 }

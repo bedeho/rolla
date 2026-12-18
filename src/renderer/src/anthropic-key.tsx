@@ -30,9 +30,10 @@ export function AnthropicKeySection({ status }: { status: ApiKeyStatus | null })
     <section className="anthropic-key" aria-label="Anthropic API key">
       <h3 className="key-heading">Anthropic API key, for Claude (optional)</h3>
       <p>
-        Adds Claude models to the chat&apos;s model picker. Anthropic bills your account for each
-        answer, and Claude chats send transcript excerpts and requested stills to Anthropic. Quizzes
-        and diagrams still use OpenAI. You can create a key at console.anthropic.com.
+        Unlocks every Claude model in the chat&apos;s model picker; without it, free credit covers
+        Claude Haiku only. With your key, Claude chats go straight to Anthropic, which bills your
+        account for each answer. Quizzes and diagrams still use OpenAI. You can create a key at
+        console.anthropic.com.
       </p>
       {saved && <p>A key is saved. Enter a new one to replace it.</p>}
       <input

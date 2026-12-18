@@ -338,7 +338,7 @@ function SetupChecklist({
             : "Add your OpenAI API key",
       detail:
         setup.usingCredit && setup.hasKey
-          ? "Rolla gives you free credit to ask questions, make quizzes and draw diagrams. When it runs low, add your own OpenAI API key."
+          ? "Rolla gives you free credit to ask questions, make quizzes and draw diagrams. When it runs low, add your own API key."
           : setup.hasKey
             ? "Key saved and working."
             : "Needed to ask questions, make quizzes and draw diagrams. OpenAI bills your account for each answer. You can create a key at platform.openai.com/api-keys. To chat with Claude instead, add an Anthropic key in the same place.",
@@ -492,8 +492,8 @@ function App(): ReactElement {
     return window.rolla.settings.onAnthropicStatus(setAnthropicStatus);
   }, []);
   const claude = useMemo(
-    () => (anthropicStatus ? claudeAvailability(anthropicStatus) : null),
-    [anthropicStatus],
+    () => (anthropicStatus && creditStatus ? claudeAvailability(anthropicStatus, creditStatus) : null),
+    [anthropicStatus, creditStatus],
   );
   // Quizzes and diagrams use OpenAI models only: with Claude picked for chat, they use the OpenAI default.
   const openaiModel = isAnalysisModel(model)
@@ -1438,11 +1438,13 @@ function App(): ReactElement {
                             >
                               {option.label}
                               {unavailable
-                                ? !anthropicStatus || anthropicStatus.state === "missing"
-                                  ? " (needs an Anthropic key)"
-                                  : claude?.usable
-                                    ? " (not on your account)"
-                                    : " (Anthropic key not working)"
+                                ? claude?.usable
+                                  ? claude.source === "credit"
+                                    ? " (needs your own API key)"
+                                    : " (not on your account)"
+                                  : claude?.source === "own-key"
+                                    ? " (Anthropic key not working)"
+                                    : " (needs an Anthropic key)"
                                 : ""}
                             </option>
                           );

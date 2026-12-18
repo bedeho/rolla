@@ -9,7 +9,7 @@ You need:
 - **macOS on Apple Silicon** with the Xcode Command Line Tools (`xcode-select --install`)
 - **Node 22.12 or newer 22.x**. With [nvm](https://github.com/nvm-sh/nvm), run `nvm install` in the repository folder.
 - about **1.3 GB of disk space**: ~800 MB of dependencies, plus the ~490 MB Whisper model
-- an **OpenAI API key** for the chat, quiz and diagram features. Importing and transcribing videos works without one.
+- an **OpenAI API key** for the chat, quiz and diagram features, or an **Anthropic API key** for chat with Claude. Importing and transcribing videos works without either.
 
 ```bash
 git clone https://github.com/bedeho/rolla.git
@@ -30,8 +30,8 @@ You can also write the sample instructional to a folder with `npm run demo` (it 
 
 | Setting | How |
 | --- | --- |
-| OpenAI models | Edit [`src/shared/models.ts`](../src/shared/models.ts). It is the only place model ids appear. **API key → Test key** reports any model your account can't use. |
-| Rolla credit (free credit for new users) | Set `MAIN_VITE_ROLLA_CREDITS_URL` to the address of a deployed [credits server](../server/README.md) when running `npm run build` or `npm run dist`; it is built into the app. To try one from source, set `ROLLA_CREDITS_URL` instead. Without either, the app needs an API key. |
+| OpenAI and Claude models | Edit [`src/shared/models.ts`](../src/shared/models.ts). It is the only place model ids appear. **API key → Test key** reports any model your account can't use. |
+| Rolla credit (free credit for new users) | Set `MAIN_VITE_ROLLA_CREDITS_URL` to the address of a deployed [credits server](../server/README.md) when running `npm run build` or `npm run dist`; it is built into the app. To try one from source, set `ROLLA_CREDITS_URL` instead. Without either, the app needs an API key, and everything else works as usual. With a server, credit pays for OpenAI and Claude through it, each only while no key of that provider is saved. |
 | Use your own whisper.cpp | Set `WHISPER_CPP_BIN` (the `main` or `whisper-cli` binary) and optionally `WHISPER_CPP_MODEL` (a ggml model file) before `npm run dev`. |
 | Move the Whisper install | Set `WHISPER_CPP_ROOT` to a folder containing `source/` and `models/`. |
 | Use a separate data folder | Set `ROLLA_USER_DATA_DIR`, for example to try something without touching your own library. |

@@ -114,7 +114,7 @@ describe('free credit in what the app offers', () => {
   })
 
   it('offers to check again when the server cannot be reached', () => {
-    expect(apiAvailability(noKey, { state: 'unreachable', message: 'No server.' })).toMatchObject({ usable: false, fix: 'check-again', message: 'No server. Or add your own OpenAI API key.' })
+    expect(apiAvailability(noKey, { state: 'unreachable', message: 'No server.' })).toMatchObject({ usable: false, fix: 'check-again', message: 'No server. Or add your own API key.' })
   })
 
   it('uses a saved key whatever the credit', () => {
