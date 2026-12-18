@@ -1,0 +1,235 @@
+import { type ReactElement, type ReactNode } from "react";
+import { CircleCheck, KeyRound, LoaderCircle, MessageSquare, PlayCircle, Upload } from "lucide-react";
+
+function ProgressBar({
+  value,
+  state = "active",
+  label,
+  indeterminate = false,
+}: {
+  value: number;
+  state?: "active" | "ready" | "attention" | "muted";
+  label: string;
+  indeterminate?: boolean;
+}): ReactElement {
+  const progress = Math.max(0, Math.min(100, value));
+  return (
+    <div
+      className={`progress-bar ${state}${indeterminate ? " indeterminate" : ""}`}
+      role="progressbar"
+      aria-label={label}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={indeterminate ? undefined : Math.round(progress)}
+    >
+      <span style={indeterminate ? undefined : { width: `${progress}%` }} />
+    </div>
+  );
+}
+
+export type SetupState = {
+  known: boolean;
+  total: number;
+  ready: number;
+  attention: number;
+  processing: number;
+  /** Answers can be paid for: a key is saved and works (or is being checked), or free credit is left. */
+  hasKey: boolean;
+  /** Free Rolla credit pays for answers, because no key is saved. */
+  usingCredit: boolean;
+  /** Why answers cannot be paid for; null when they can, or when only a key is missing. */
+  keyProblem: string | null;
+};
+
+export function SetupChecklist({
+  setup,
+  onAddInstructional,
+  onTrySample,
+  samplePending,
+  sampleError,
+  onShowLibrary,
+  keyAction,
+  onFinish,
+  onSkip,
+}: {
+  setup: SetupState;
+  onAddInstructional: () => void;
+  onTrySample: () => void;
+  samplePending: boolean;
+  sampleError: string;
+  onShowLibrary: () => void;
+  keyAction: { label: string; onAction: () => void };
+  onFinish: () => void;
+  onSkip: () => void;
+}): ReactElement {
+  const videosLabel = (count: number) =>
+    `${count} ${count === 1 ? "video" : "videos"}`;
+  const steps: Array<{
+    done: boolean;
+    title: string;
+    detail: string;
+    progress?: ReactNode;
+    error?: string;
+    action?: { label: string; icon?: ReactNode; onClick: () => void };
+    secondary?: ReactNode;
+  }> = [
+    {
+      done: setup.total > 0,
+      title: "Add an instructional",
+      detail:
+        setup.total > 0
+          ? `${videosLabel(setup.total)} added.`
+          : samplePending
+            ? "Creating a short sample instructional…"
+            : "Choose a folder of videos you own. Rolla reads them where they are and never copies or uploads them. No videos to hand? Try the sample.",
+      error: setup.total > 0 ? undefined : sampleError || undefined,
+      secondary:
+        setup.total > 0 ? undefined : (
+          <SampleButton pending={samplePending} onClick={onTrySample} />
+        ),
+      action:
+        setup.total > 0
+          ? undefined
+          : {
+              label: "Add instructional",
+              icon: <Upload />,
+              onClick: onAddInstructional,
+            },
+    },
+    {
+      done: setup.ready > 0,
+      title: "Let Rolla transcribe it",
+      detail: !setup.total
+        ? "Rolla makes a timestamped transcript on this Mac, from the video’s subtitles or by listening to it. This is free and nothing is uploaded."
+        : setup.ready
+          ? `${setup.ready} of ${videosLabel(setup.total)} ready.`
+          : setup.processing
+            ? `${setup.ready} of ${videosLabel(setup.total)} ready. This runs on your Mac and can take a few minutes per video, so add your key meanwhile.`
+            : `${videosLabel(setup.attention)} could not be transcribed.`,
+      progress:
+        setup.total > 0 && !setup.ready && setup.processing > 0 ? (
+          <ProgressBar
+            value={(setup.ready / setup.total) * 100}
+            label="Videos transcribed"
+            indeterminate
+          />
+        ) : undefined,
+      action:
+        setup.total > 0 && !setup.ready
+          ? {
+              label: setup.processing ? "View progress" : "See what went wrong",
+              onClick: onShowLibrary,
+            }
+          : undefined,
+    },
+    {
+      done: setup.hasKey,
+      title:
+        setup.usingCredit && setup.hasKey
+          ? "Start with free credit"
+          : setup.keyProblem && !setup.usingCredit
+            ? "Fix your OpenAI API key"
+            : "Add your OpenAI API key",
+      detail:
+        setup.usingCredit && setup.hasKey
+          ? "Rolla gives you free credit to ask questions, make quizzes and draw diagrams. When it runs low, add your own OpenAI API key."
+          : setup.hasKey
+            ? "Key saved and working."
+            : "Needed to ask questions, make quizzes and draw diagrams. OpenAI bills your account for each answer. You can create a key at platform.openai.com/api-keys.",
+      error: setup.keyProblem ?? undefined,
+      action: setup.hasKey
+        ? undefined
+        : {
+            label: keyAction.label,
+            icon: <KeyRound />,
+            onClick: keyAction.onAction,
+          },
+    },
+  ];
+  const current = steps.findIndex((step) => !step.done);
+  const finished = current === -1;
+  return (
+    <section className="setup" aria-labelledby="setup-title">
+      <p className="eyebrow">GET STARTED</p>
+      <h2 id="setup-title">
+        {finished ? "You’re all set" : "Set up Rolla in three steps"}
+      </h2>
+      <p className="setup-intro">
+        {finished ? "Now" : "Then"} ask anything about your instructionals.
+        Every answer links to the exact moments in your videos.
+      </p>
+      <ol className="setup-steps">
+        {steps.map((step, index) => (
+          <li
+            key={step.title}
+            className={
+              step.done ? "done" : index === current ? "current" : undefined
+            }
+          >
+            <span className="setup-marker" aria-hidden="true">
+              {step.done ? <CircleCheck size={18} /> : index + 1}
+            </span>
+            <div className="setup-body">
+              <h3>
+                {step.title}
+                {step.done && <span className="visually-hidden"> (done)</span>}
+              </h3>
+              <p>{step.detail}</p>
+              {step.error && (
+                <p className="setup-error" role="alert">
+                  {step.error}
+                </p>
+              )}
+              {step.progress}
+            </div>
+            {(step.action || step.secondary) && (
+              <div className="setup-actions">
+                {step.action && (
+                  <button
+                    type="button"
+                    className={index === current ? "new" : "setup-secondary"}
+                    onClick={step.action.onClick}
+                  >
+                    {step.action.icon} {step.action.label}
+                  </button>
+                )}
+                {step.secondary}
+              </div>
+            )}
+          </li>
+        ))}
+      </ol>
+      {finished ? (
+        <button type="button" className="new setup-finish" onClick={onFinish}>
+          <MessageSquare /> Ask your first question
+        </button>
+      ) : (
+        <button type="button" className="setup-skip" onClick={onSkip}>
+          Skip for now
+        </button>
+      )}
+    </section>
+  );
+}
+
+// Adds the generated sample instructional (two short lessons) for people without videos to hand.
+export function SampleButton({
+  pending,
+  onClick,
+}: {
+  pending: boolean;
+  onClick: () => void;
+}): ReactElement {
+  return (
+    <button
+      type="button"
+      className="setup-secondary"
+      onClick={onClick}
+      disabled={pending}
+      title="Two short closed guard lessons with test-pattern pictures and real narration. Ask about what is said, not what is shown."
+    >
+      {pending ? <LoaderCircle className="spin" /> : <PlayCircle />}{" "}
+      {pending ? "Creating sample…" : "Try with a sample"}
+    </button>
+  );
+}
