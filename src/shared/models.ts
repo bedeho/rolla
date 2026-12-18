@@ -1,5 +1,5 @@
 // Every OpenAI model the app uses is named here and nowhere else.
-// To try different models, change the ids below; the API key check in Settings
+// To try different models, change the ids below; the API key check (API key → Test key)
 // reports any that your OpenAI account cannot use.
 
 export const ANALYSIS_MODELS = [

@@ -7,7 +7,7 @@ import ffmpeg from 'ffmpeg-static'
 import { afterEach, expect, it, vi } from 'vitest'
 import { AnalysisService } from '../src/main/analysis'
 import { AppDatabase } from '../src/main/database'
-import { inspectVisualRangeTool } from '../src/main/visual-tool'
+import { browseStoryboardTool, inspectVisualRangeTool, storyboardTimes } from '../src/main/visual-tool'
 
 const roots: string[] = []
 afterEach(() => {
@@ -88,4 +88,56 @@ it('gives text-only feedback for missing sources and invalid ranges', async () =
   expect(await inspect(video.id, 1000, 500)).toEqual([{ type: 'text', text: expect.stringContaining('end') }])
   expect(await inspect('/some/file', 0, 1)).toEqual([{ type: 'text', text: expect.stringContaining('library') }])
   expect(addFrameEvidence).not.toHaveBeenCalled()
+})
+
+const colorOf = (dataUrl: string) => {
+  const rgb = execFileSync(ffmpeg!, ['-v', 'error', '-i', 'pipe:0', '-vf', 'scale=1:1', '-pix_fmt', 'rgb24', '-f', 'rawvideo', 'pipe:1'], { input: Buffer.from(dataUrl.split(',')[1], 'base64') })
+  const channels = { red: rgb[0], green: rgb[1], blue: rgb[2] }
+  return Object.entries(channels).sort((a, b) => b[1] - a[1])[0][0]
+}
+
+it('spreads storyboard samples evenly and no closer than half a second', () => {
+  expect(storyboardTimes(0, 10_000, 4)).toEqual([1250, 3750, 6250, 8750])
+  expect(storyboardTimes(0, 1200, 16)).toEqual([300, 900])
+  expect(storyboardTimes(5000, 5000, 16)).toEqual([5000])
+})
+
+it('browses low-detail thumbnails, reusing stored storyboard frames and enforcing a budget', async () => {
+  const { db, video, sourcePath } = library()
+  execFileSync(ffmpeg!, ['-v', 'error', '-f', 'lavfi', '-i', "color=red:s=96x64:r=10:d=20,drawbox=color=blue:t=fill:enable='gte(t,10)'", sourcePath])
+  db.updateVideo(video.id, { durationMs: 20_000 })
+  const storedPath = join(roots[0], 'storyboard-v1-700.jpg')
+  execFileSync(ffmpeg!, ['-v', 'error', '-f', 'lavfi', '-i', 'color=green:s=96x64', '-frames:v', '1', storedPath])
+  db.replaceVisualFrames(video.id, [{ timestampMs: 700, path: storedPath, width: 96, height: 64, fingerprint: 'test', version: 1, sceneScore: null }])
+  const tool = browseStoryboardTool({ database: db, trace: async (_name, _args, fn) => fn(), onStatus: () => {} })
+  const browse = async (input: object) => await tool.invoke(new RunContext(), JSON.stringify({ videoId: video.id, ...input })) as unknown as Array<{ type: string; text?: string; image?: string; detail?: string }>
+
+  const whole = await browse({})
+  const labels = whole.filter(part => part.type === 'text').map(part => part.text)
+  const images = whole.filter(part => part.type === 'image')
+  expect(images).toHaveLength(16)
+  expect(images.every(part => part.detail === 'low')).toBe(true)
+  expect(labels[0]).toBe('Storyboard · 700 ms')
+  expect(labels[1]).toBe('Storyboard · 1875 ms')
+  expect(images.map(part => colorOf(part.image!))).toEqual(['green', ...Array(7).fill('red'), ...Array(8).fill('blue')])
+
+  const narrow = await browse({ startMs: 9000, endMs: 11_000 })
+  expect(narrow.filter(part => part.type === 'text').map(part => part.text)).toEqual(['Storyboard · 9250 ms', 'Storyboard · 9750 ms', 'Storyboard · 10250 ms', 'Storyboard · 10750 ms'])
+
+  expect((await browse({})).filter(part => part.type === 'image')).toHaveLength(16)
+  const last = await browse({})
+  expect(last.filter(part => part.type === 'image')).toHaveLength(12)
+  expect(last.at(-1)).toEqual({ type: 'text', text: expect.stringContaining('limit') })
+  expect(await browse({})).toEqual([{ type: 'text', text: expect.stringContaining('limit') }])
+})
+
+it('gives text-only storyboard feedback for missing sources and invalid ranges', async () => {
+  const { db, video } = library()
+  const tool = browseStoryboardTool({ database: db, trace: async (_name, _args, fn) => fn(), onStatus: () => {} })
+  const browse = (input: object) => tool.invoke(new RunContext(), JSON.stringify(input))
+  expect(await browse({ videoId: video.id })).toEqual([{ type: 'text', text: expect.stringContaining('no known length') }])
+  db.updateVideo(video.id, { durationMs: 2000 })
+  expect(await browse({ videoId: video.id, startMs: 2500 })).toEqual([{ type: 'text', text: expect.stringContaining('outside') }])
+  expect(await browse({ videoId: video.id, startMs: 1000, endMs: 500 })).toEqual([{ type: 'text', text: expect.stringContaining('end') }])
+  expect(await browse({ videoId: '/some/file' })).toEqual([{ type: 'text', text: expect.stringContaining('library') }])
 })

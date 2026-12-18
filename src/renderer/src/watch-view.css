@@ -1,0 +1,54 @@
+/* Watch mode: a full-window player beside the instructional's outline. */
+.watch-view { position: fixed; inset: 0; z-index: 900; display: flex; flex-direction: column; background: #0d110e; color: #eff1ed; }
+.watch-header { display: flex; align-items: center; gap: 14px; padding: 14px 20px; border-bottom: 1px solid #263027; }
+.watch-header h2 { margin: 0; font-size: 17px; font-weight: 700; }
+.watch-header span { color: #8e9b8c; font: 500 11px "DM Mono", monospace; }
+.watch-close { display: grid; place-items: center; width: 34px; height: 34px; border: 1px solid #303831; border-radius: 9px; background: #151a16; color: #c8d3c6; cursor: pointer; }
+.watch-close:hover { background: #293129; color: #fff; }
+.watch-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 380px); }
+.watch-stage { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 18px 18px 14px 20px; gap: 12px; }
+.watch-frame { position: relative; flex: 1; min-height: 0; display: grid; place-items: center; overflow: hidden; border-radius: 12px; background: #000; }
+.watch-frame video { width: 100%; height: 100%; object-fit: contain; cursor: pointer; }
+.watch-loading { position: absolute; inset: 0; display: grid; place-items: center; color: #d6ff62; pointer-events: none; }
+.watch-empty { display: flex; align-items: center; gap: 8px; color: #c8d3c6; padding: 20px; text-align: center; }
+.watch-downloading { flex-direction: column; max-width: 420px; gap: 6px; line-height: 1.45; }
+.watch-downloading svg { color: #d6ff62; animation: watch-pulse 1.6s ease-in-out infinite; }
+.watch-downloading span { color: #8e9b8c; font-size: 13px; }
+@keyframes watch-pulse { 50% { opacity: .45; } }
+.watch-volume-title time { display: inline-flex; align-items: center; gap: 5px; }
+.watch-controls { display: grid; gap: 8px; }
+.watch-now { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.watch-now strong { overflow: hidden; font-size: 15px; white-space: nowrap; text-overflow: ellipsis; }
+.watch-now span { overflow: hidden; color: #8e9b8c; font: 500 11px "DM Mono", monospace; white-space: nowrap; text-overflow: ellipsis; }
+.watch-timeline { position: relative; height: 22px; }
+.watch-markers { position: absolute; inset: 0 8px; pointer-events: none; }
+.watch-markers span { position: absolute; top: 3px; width: 2px; height: 16px; margin-left: -1px; border-radius: 1px; background: #475445; }
+.watch-markers span.current { background: #d6ff62; }
+.watch-timeline input { position: relative; width: 100%; height: 22px; margin: 0; accent-color: #d6ff62; background: transparent; cursor: pointer; }
+.watch-buttons { display: flex; align-items: center; gap: 6px; }
+.watch-buttons button { display: grid; place-items: center; width: 34px; height: 30px; border: 1px solid #303831; border-radius: 8px; background: #151a16; color: #dce9d1; cursor: pointer; }
+.watch-buttons button:hover { background: #293129; }
+.watch-time { margin-left: 8px; color: #aeb7ad; font: 500 12px "DM Mono", monospace; }
+.watch-outline { overflow-y: auto; border-left: 1px solid #263027; background: #111512; padding: 12px 10px 24px; }
+.watch-outline ol { margin: 0; padding: 0; list-style: none; }
+.watch-note { display: flex; align-items: center; gap: 6px; margin: 4px 8px 12px; color: #8e9b8c; font-size: 12px; }
+.watch-volume { margin-bottom: 6px; }
+.watch-volume button { width: 100%; border: 0; background: transparent; color: inherit; text-align: left; cursor: pointer; font: inherit; }
+.watch-volume button:disabled { cursor: not-allowed; opacity: .45; }
+.watch-volume-title { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 8px 8px; border-radius: 8px; }
+.watch-volume-title:hover:not(:disabled) { background: #1a201b; }
+.watch-volume-title span { display: grid; min-width: 0; }
+.watch-volume-title strong { font-size: 13px; }
+.watch-volume-title small { overflow: hidden; color: #8e9b8c; font-size: 11px; white-space: nowrap; text-overflow: ellipsis; }
+.watch-volume-title time, .watch-chapters time { color: #8e9b8c; font: 500 11px "DM Mono", monospace; }
+.watch-volume.playing > .watch-volume-title { color: #d6ff62; }
+.watch-volume-title.active, .watch-chapters button.active { background: #263027; box-shadow: inset 3px 0 0 #d6ff62; }
+.watch-chapters { margin: 0 0 4px 24px !important; border-left: 1px solid #263027; }
+.watch-chapters button { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 6px; padding: 5px 8px; border-radius: 0 7px 7px 0; font-size: 12.5px; line-height: 1.35; color: #c8d3c6; }
+.watch-chapters button:hover:not(:disabled) { background: #1a201b; color: #fff; }
+.watch-chapters button.active { color: #fff; }
+.watch-chapters button.active time { color: #d6ff62; }
+@media (max-width: 900px) {
+  .watch-body { grid-template-columns: 1fr; grid-template-rows: minmax(240px, 1fr) minmax(200px, 40%); }
+  .watch-outline { border-left: 0; border-top: 1px solid #263027; }
+}

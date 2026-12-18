@@ -17,7 +17,7 @@ function json(raw: string): unknown { const fenced = raw.match(/```(?:json)?\s*(
 export class DiagramService {
   constructor(private database: AppDatabase, private key: () => string | null) {}
   async generate(input: { kind: DiagramKind; prompt: string; instructionalIds: string[]; model: AnalysisModel; effort: ReasoningEffort; current?: DiagramGraph | null }): Promise<DiagramGraph> {
-    const key = this.key(); if (!key) throw new Error('Add an OpenAI API key in Settings before creating a diagram.')
+    const key = this.key(); if (!key) throw new Error('Add your OpenAI API key before creating a diagram: click API key in the top bar.')
     const ready = this.database.listVideos().filter(video => input.instructionalIds.includes(video.instructionalId) && video.stage === 'ready' && video.transcriptOrigin)
     if (!ready.length) throw new Error('Choose at least one instructional with a ready transcript.')
     const evidence = await researchDiagramSources({ database: this.database, key, prompt: input.prompt, instructionalIds: input.instructionalIds, model: input.model, effort: input.effort })

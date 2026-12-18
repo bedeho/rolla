@@ -196,6 +196,38 @@ body,
 .modal .key-status {
   margin: 0;
 }
+.key-remove {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #c9a29a;
+  font: inherit;
+  font-size: 13px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.key-remove-confirm {
+  align-self: stretch;
+  padding: 12px 14px;
+  border: 1px solid #70463d;
+  border-radius: 10px;
+  background: #33231f;
+  color: #ffb6a8;
+}
+.key-remove-confirm p {
+  margin: 0 0 10px;
+  line-height: 1.45;
+}
+.key-remove-confirm-button {
+  border: 0;
+  border-radius: 9px;
+  background: #ffb6a8;
+  color: #33231f;
+  font-weight: 700;
+  padding: 11px 14px;
+  cursor: pointer;
+}
 .modal .key-status.ok {
   color: #b8f07a;
 }
@@ -532,6 +564,10 @@ body,
 }
 .empty .new {
   margin-top: 12px;
+}
+.empty .new svg {
+  width: 17px;
+  color: inherit;
 }
 .message {
   position: relative;
@@ -1069,6 +1105,9 @@ body,
 .clip-preview { position: relative; display: block; width: min(640px, 100%); min-height: 190px; margin: 14px 0 18px; overflow: hidden; border: 1px solid #50614e; border-radius: 10px; color: #e8f2e2; background: #111611; cursor: pointer; text-align: left; transition: border-color 140ms ease, transform 140ms ease; }
 .clip-preview:hover, .clip-preview:focus-visible { border-color: #9dc98d; transform: translateY(-1px); outline: none; }
 .clip-preview img { display: block; width: 100%; min-height: 190px; max-height: 380px; object-fit: contain; background: #080b08; }
+.clip-preview-frame { position: relative; display: block; }
+.clip-preview-annotations { position: absolute; inset: 0; pointer-events: none; }
+.clip-preview-annotations svg { display: block; width: 100%; height: 100%; }
 .clip-preview-loading { display: grid; min-height: 190px; place-items: center; color: #aebcab; font-size: 12px; }
 .clip-preview-caption { position: absolute; inset: 0; display: grid; align-content: center; justify-items: center; gap: 10px; padding: 24px; background: linear-gradient(rgb(4 7 4 / 18%), rgb(4 7 4 / 72%)); text-align: center; }
 .clip-preview-play { box-sizing: content-box; padding: 14px; border-radius: 50%; color: #d6ff62; background: rgb(5 9 5 / 70%); }
@@ -1147,19 +1186,6 @@ body,
   margin-top: 7px;
 }
 .citation button,
-.instructional button {
-  background: #323d2f;
-  border: 0;
-  border-radius: 6px;
-  color: #e9f3dd;
-  padding: 7px 9px;
-  font: inherit;
-  font-size: 11px;
-  cursor: pointer;
-  display: flex;
-  gap: 5px;
-  align-items: center;
-}
 .citation video {
   width: 100%;
   margin-top: 4px;
@@ -1265,8 +1291,8 @@ body,
 }
 .instructional-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(330px, 1fr));
-  gap: 22px;
+  grid-template-columns: repeat(auto-fill, minmax(176px, 1fr));
+  gap: 28px 20px;
   margin: 28px 55px;
   align-items: start;
 }
@@ -1280,40 +1306,6 @@ body,
   font-size: 13px;
 }
 .instructional-pagination button { padding: 8px 12px; }
-.instructional {
-  position: relative;
-  display: flex;
-  content-visibility: auto;
-  contain-intrinsic-size: auto 640px;
-  height: 640px;
-  min-height: 640px;
-  max-height: 640px;
-  flex-direction: column;
-  min-width: 0;
-  border: 1px solid #303831;
-  border-radius: 14px;
-  overflow: hidden;
-  background: #1b211b;
-  box-shadow: 0 10px 28px rgb(0 0 0 / 12%);
-  transition: border-color 150ms ease, transform 150ms ease, box-shadow 150ms ease;
-}
-.instructional:hover {
-  border-color: #53624f;
-  transform: translateY(-2px);
-  box-shadow: 0 14px 32px rgb(0 0 0 / 22%);
-}
-.instructional-title {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 18px 20px;
-  background: #1d241e;
-}
-.instructional-title h2 {
-  font-size: 16px;
-  margin: 0;
-}
-.instructional-title span,
 .video-info span {
   font-size: 11px;
   color: #9ba59a;
@@ -1528,14 +1520,6 @@ body,
   color: #7f8c7c;
   min-width: 72px;
 }
-.instructional-actions {
-  display: flex;
-  gap: 8px;
-}
-.instructional button.delete {
-  color: #f4b4ae;
-  background: #482c29;
-}
 .composer {
   align-items: center;
 }
@@ -1586,65 +1570,8 @@ body,
   text-transform: uppercase;
   letter-spacing: 0.4px;
 }
-.instructional-title {
-  display: flex;
-  flex: 1;
-  min-height: 0;
-  flex-direction: column;
-  gap: 0;
-  padding: 0;
-  align-items: stretch;
-  background: #1d241e;
-}
-.instructional-cover {
-  width: 100%;
-  height: 230px;
-  flex: none;
-  object-fit: cover;
-  border-radius: 0;
-  background: #293129;
-  border-bottom: 1px solid #303831;
-}
-.instructional-cover.placeholder {
-  display: grid;
-  place-items: center;
-  color: #71816d;
-}
-.instructional-cover.placeholder svg { width: 42px; height: 42px; }
-.instructional-heading {
-  flex: 1;
-  min-height: 0;
-  overflow: hidden;
-  width: 100%;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  padding: 17px 18px 14px;
-}
-.instructional-heading h2 { font-size: 18px; line-height: 1.28; }
-.instructional-heading > div:first-child { height: 62px; overflow: hidden; }
-.instructional-heading h2 { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
-.instructional-state {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  max-width: 430px;
-}
-.instructional-state-label {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  min-width: 0;
-  font-size: 12px;
-}
-.instructional-state-label > svg { flex: none; }
-.instructional-state.ready .instructional-state-label > svg { color: #b5e95a; }
-.instructional-state.attention .instructional-state-label > svg { color: #e8ad5e; }
-.instructional-state.active .instructional-state-label > svg { color: #81a9e5; }
-.instructional-state.muted .instructional-state-label > svg { color: #83907f; }
-.instructional-state-label strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.instructional-state-label span { margin-left: auto; flex: none; color: #9ba59a; font: 10px "DM Mono", monospace; }
+/* No cover: a striped, dashed-edged card with an explicit label, so it can't
+   be mistaken for a cover that is still loading. */
 .progress-bar {
   height: 5px;
   overflow: hidden;
@@ -1671,50 +1598,6 @@ body,
   from { transform: translateX(-110%); }
   to { transform: translateX(290%); }
 }
-.instructional-heading > .metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 11px 16px; }
-.instructional-heading > .metrics .metric { min-width: 0; }
-.instructional-actions {
-  width: 100%;
-  padding: 0 18px 18px;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  align-self: stretch;
-}
-.instructional-actions button {
-  justify-content: center;
-}
-.instructional-actions .instructional-toggle {
-  grid-column: 1 / -1;
-}
-.instructional-video-drawer {
-  position: absolute;
-  z-index: 2;
-  inset: 0;
-  overflow: auto;
-  background: #1b211b;
-}
-.instructional-video-drawer-header {
-  position: sticky;
-  z-index: 1;
-  top: 0;
-  min-height: 58px;
-  padding: 12px 14px 12px 18px;
-  border-bottom: 1px solid #3c493b;
-  background: #263027;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-.instructional-video-drawer-header strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.instructional-video-drawer-header button { background: #3b4738; color: #eff7e6; }
-.instructional-toggle svg {
-  transition: transform 0.15s;
-}
-.instructional-toggle[aria-expanded="true"] svg {
-  transform: rotate(180deg);
-}
 .health-warning {
   display: flex;
   align-items: center;
@@ -1730,7 +1613,6 @@ body,
   border-top: 1px solid #303831;
 }
 @media (max-width: 840px) {
-  .instructional-grid { grid-template-columns: 1fr; }
 }
 
 .quiz-workspace {
@@ -1812,6 +1694,7 @@ body,
 .quiz-wizard textarea { min-height: 125px; line-height: 1.5; }
 .quiz-wizard input:focus, .quiz-wizard textarea:focus { outline: 2px solid #829b52; outline-offset: 1px; border-color: #aacc53; }
 .quiz-wizard input[type="number"] { width: 130px; }
+.quiz-blocker { width: auto; margin: 0 0 18px; }
 .quiz-error { display: flex; gap: 12px; padding: 14px; border: 1px solid #70463d; border-radius: 10px; background: #33231f; color: #ffb6a8; }
 .quiz-error p { margin: 4px 0 0; line-height: 1.45; }
 .quiz-suggestions { display: grid; gap: 8px; }
@@ -1885,9 +1768,6 @@ body,
   width: 100%;
 }
 @media (max-width: 840px) {
-  .instructional-title { flex-wrap: wrap; }
-  .instructional-heading { min-width: min(100%, 320px); }
-  .instructional-actions { width: 100%; justify-content: flex-end; }
   .video-row { flex-wrap: wrap; }
   .video-info { min-width: min(100%, 220px); }
   .status { width: min(100%, 260px); }
@@ -2057,3 +1937,468 @@ body,
   color: white;
   font: inherit;
 }
+/* Get started page: the first-run checklist, shown until the chat can be used. */
+.start-page {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  padding: 0 30px;
+}
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.setup {
+  max-width: 640px;
+  margin: 10vh auto 40px;
+  color: #b1baaf;
+}
+.setup .eyebrow {
+  margin: 0 0 8px;
+}
+.setup h2 {
+  margin: 0 0 6px;
+  color: #f2f5ef;
+}
+.setup-intro {
+  margin: 0 0 22px;
+  font-size: 14px;
+  line-height: 1.6;
+}
+.setup-steps {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.setup-steps li {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 14px;
+  padding: 16px 16px 16px 14px;
+  border: 1px solid #2c352c;
+  border-radius: 12px;
+  background: #171c18;
+}
+.setup-steps li.current {
+  border-color: #4f5f3a;
+  background: #1b221c;
+}
+.setup-steps li.done {
+  opacity: 0.7;
+}
+.setup-marker {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid #3d483d;
+  border-radius: 50%;
+  color: #aeb7ad;
+  font: 600 12px "DM Mono", monospace;
+}
+.setup-steps li.current .setup-marker {
+  border-color: #d6ff62;
+  color: #d6ff62;
+}
+.setup-steps li.done .setup-marker {
+  border-color: transparent;
+  color: #d6ff62;
+}
+.setup-body h3 {
+  margin: 3px 0 4px;
+  color: #f2f5ef;
+  font-size: 15px;
+}
+.setup-steps li.done h3 {
+  text-decoration: line-through;
+  text-decoration-color: #6d7a6a;
+}
+.setup-body p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+}
+.setup-body .progress-bar {
+  margin-top: 10px;
+}
+.setup-steps .new,
+.setup-secondary {
+  align-self: center;
+  white-space: nowrap;
+}
+.setup-secondary {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 13px;
+  border: 1px solid #3d483d;
+  border-radius: 9px;
+  background: transparent;
+  color: #dfe5dc;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.setup-secondary:hover {
+  background: #252e26;
+}
+.setup-secondary svg {
+  width: 17px;
+}
+/* Example questions on the empty Analyses page once setup is done. */
+.example-prompts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 14px;
+}
+.example-prompts button {
+  padding: 7px 12px;
+  border: 1px solid #354035;
+  border-radius: 999px;
+  background: #1a201b;
+  color: #cfd7cc;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  transition: border-color 120ms ease, background 120ms ease;
+}
+.example-prompts button:hover {
+  border-color: #6b7f4a;
+  background: #222a22;
+  color: #f2f5ef;
+}
+/* Why the chat box is locked, shown above it in an existing analysis. */
+.composer-blocker {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: min(calc(100% - 60px), 960px);
+  margin: 0 auto 8px;
+  padding: 9px 10px 9px 14px;
+  border: 1px solid #5b4a26;
+  border-radius: 10px;
+  background: #2a2417;
+  color: #ffd79a;
+  font-size: 13px;
+}
+.composer-blocker button {
+  flex: none;
+  padding: 6px 11px;
+  border: 0;
+  border-radius: 7px;
+  background: #ffd79a;
+  color: #2a2417;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.composer textarea:disabled {
+  cursor: not-allowed;
+  color: #7f8c7c;
+}
+.setup-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  align-self: center;
+  gap: 8px;
+}
+.setup-actions > button {
+  justify-content: center;
+}
+.setup-secondary:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+.setup-error {
+  margin: 8px 0 0;
+  color: #ffb6a8;
+  font-size: 13px;
+}
+.drop-empty-actions {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 18px;
+}
+.setup-finish {
+  margin-top: 20px;
+}
+/* Top-bar status pill that reopens Get started while setup is unfinished. */
+.setup-pill {
+  margin-left: auto;
+  border: 1px solid #4f5f3a;
+  color: #d6ff62;
+}
+.setup-pill span {
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #2f3a1c;
+  color: #e4ff91;
+  font: 600 11px "DM Mono", monospace;
+}
+.setup-pill + .key-button {
+  margin-left: 8px;
+}
+.setup-skip {
+  display: block;
+  margin: 18px auto 0;
+  padding: 6px 10px;
+  border: 0;
+  background: transparent;
+  color: #8e9a8b;
+  font: inherit;
+  font-size: 13px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.setup-skip:hover {
+  color: #dfe5dc;
+}
+
+/* Instructional card: the cover is the card, 3:4 like a typical instructional cover. */
+.instructional {
+  position: relative;
+  min-width: 0;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 330px;
+}
+.instructional button { font: inherit; cursor: pointer; }
+.instructional-cover-frame {
+  position: relative;
+  aspect-ratio: 3 / 4;
+  overflow: hidden;
+  border: 1px solid #303831;
+  border-radius: 10px;
+  background: #202820;
+  cursor: pointer;
+  transition: border-color 150ms ease, transform 150ms ease;
+}
+.instructional:hover .instructional-cover-frame { border-color: #53624f; transform: translateY(-2px); }
+.instructional-cover { display: block; width: 100%; height: 100%; object-fit: cover; }
+.instructional-cover-frame.landscape { background: #0b0f0c; }
+.instructional-cover-frame.landscape .instructional-cover { object-fit: contain; }
+.instructional-cover.placeholder {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 18px 16px;
+  background:
+    repeating-linear-gradient(135deg, rgb(200 237 102 / 5%) 0 10px, transparent 10px 20px),
+    #222b22;
+}
+.instructional-cover.placeholder::after {
+  content: "";
+  position: absolute;
+  inset: 10px;
+  border: 1px dashed #4d5a48;
+  border-radius: 7px;
+  pointer-events: none;
+}
+.instructional-cover.placeholder strong {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 5;
+  font-size: 19px;
+  line-height: 1.18;
+  color: #dfe8d8;
+  overflow-wrap: anywhere;
+}
+.instructional-cover.placeholder span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: 500 10px "DM Mono", monospace;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  color: #a9b8a1;
+}
+.instructional-cover.placeholder span svg { width: 14px; height: 14px; color: #c8ed66; }
+.instructional-cover-frame.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  border-style: dashed;
+  border-color: #4d5a48;
+  background: #161c17;
+  cursor: default;
+}
+.instructional-cover-frame.empty p { margin: 0; color: #92a08f; font-size: 13px; }
+.instructional-chip {
+  position: absolute;
+  left: 8px;
+  bottom: 12px;
+  max-width: calc(100% - 16px);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 9px;
+  border: 1px solid #3a4537;
+  border-radius: 999px;
+  background: #0d120e;
+  font: 500 10.5px "DM Mono", monospace;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.instructional-chip svg { flex: none; width: 13px; height: 13px; }
+.instructional-chip.processing { color: #c8ed66; }
+.instructional-chip.processing svg { animation: spin 1.2s linear infinite; }
+.instructional-chip.attention { color: #f0b45a; border-color: #6b5125; }
+.instructional-chip.offline { color: #c9d4c2; }
+.instructional-progress { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: #0d120e; }
+.instructional-progress i { display: block; height: 100%; background: #c8ed66; transition: width 0.25s ease; }
+.instructional-hover {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  background: rgb(8 12 9 / 62%);
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.instructional:hover .instructional-hover,
+.instructional-cover-frame:focus-within .instructional-hover { opacity: 1; }
+.instructional-hover button,
+.instructional-cover-frame.empty button,
+.instructional-video-drawer-header > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-width: 118px;
+  padding: 8px 14px;
+  border: 1px solid #485343;
+  border-radius: 9px;
+  background: #1b221c;
+  color: #e8efe3;
+  font-size: 13px;
+  font-weight: 700;
+}
+.instructional-hover button:hover { background: #263026; }
+.instructional .primary,
+.instructional-video-drawer-header > button:first-of-type { background: #c8ed66; border-color: #c8ed66; color: #16200d; }
+.instructional .primary:hover { background: #d6f483; }
+.instructional-menu { position: absolute; top: 8px; right: 8px; z-index: 3; }
+.instructional-menu-button {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid #3a4537;
+  border-radius: 8px;
+  background: rgb(13 18 14 / 80%);
+  color: #e8efe3;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.instructional:hover .instructional-menu-button,
+.instructional-menu-button:focus-visible,
+.instructional.menu-open .instructional-menu-button { opacity: 1; }
+.instructional-menu-list {
+  position: absolute;
+  top: 36px;
+  right: 0;
+  width: 210px;
+  padding: 6px;
+  border: 1px solid #485343;
+  border-radius: 10px;
+  background: #1f271f;
+  box-shadow: 0 12px 30px rgb(0 0 0 / 40%);
+}
+.instructional-menu-list button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 8px 9px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: #e8efe3;
+  font-size: 13px;
+  text-align: left;
+}
+.instructional-menu-list button:hover,
+.instructional-menu-list button:focus-visible { background: #2a332a; outline: none; }
+.instructional-menu-list button svg { color: #92a08f; }
+.instructional-menu-list hr { margin: 5px 2px; border: 0; border-top: 1px solid #3a4537; }
+.instructional-menu-list .danger,
+.instructional-menu-list .danger svg { color: #f08a7e; }
+.instructional-name {
+  display: -webkit-box;
+  width: 100%;
+  margin: 10px 0 0;
+  padding: 0 2px;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  border: 0;
+  background: none;
+  color: #e8efe3;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.3;
+  text-align: left;
+}
+.instructional-name:hover { color: #c8ed66; }
+.instructional-meta {
+  margin: 4px 2px 0;
+  overflow: hidden;
+  color: #92a08f;
+  font: 400 11px "DM Mono", monospace;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.instructional-video-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  justify-content: flex-end;
+  background: rgb(5 8 6 / 55%);
+}
+.instructional-video-drawer {
+  width: min(720px, 92vw);
+  height: 100%;
+  overflow: auto;
+  border-left: 1px solid #3c493b;
+  background: #1b211b;
+}
+.instructional-video-drawer-header {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 16px 14px 20px;
+  border-bottom: 1px solid #3c493b;
+  background: #263027;
+}
+.instructional-video-drawer-header > div { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 3px; }
+.instructional-video-drawer-header strong { overflow: hidden; font-size: 15px; text-overflow: ellipsis; white-space: nowrap; }
+.instructional-video-drawer-header span { overflow: hidden; color: #92a08f; font: 11px "DM Mono", monospace; text-overflow: ellipsis; white-space: nowrap; }
+.instructional-video-drawer-header > button:last-child { min-width: 0; padding: 8px; }
+.instructional-video-drawer > .health-warning { padding: 10px 20px 0; }
+

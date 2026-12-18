@@ -88,3 +88,33 @@ it('resumes the same attempt after closing the app, even at the retry limit', as
     rmSync(root, { recursive: true, force: true })
   }
 })
+
+it('refreshes transcripts only for the videos it is given', () => {
+  const root = mkdtempSync(join(tmpdir(), 'rolla-refresh-'))
+  const db = new AppDatabase(join(root, 'library.sqlite'))
+  const manager = new ProcessingJobManager(db, join(root, 'assets'), join(root, 'logs'), () => {}, () => {})
+  const enqueue = vi.spyOn(manager, 'enqueue').mockImplementation(() => {})
+  try {
+    const add = (course: string, title: string, origin: 'local_whisper' | null) => {
+      const video = db.createVideo({ instructionalId: course, title, sourcePath: `/media/${title}.mp4`, sourceSize: 1, sourceMtimeMs: 1 })
+      db.updateVideo(video.id, { transcriptOrigin: origin })
+      return video.id
+    }
+    const guard = db.createInstructional('Closed Guard').id
+    const passing = db.createInstructional('Passing').id
+    const first = add(guard, 'one', 'local_whisper')
+    add(guard, 'untranscribed', null)
+    const other = add(passing, 'two', 'local_whisper')
+
+    expect(manager.refreshTerminology([first])).toBe(1)
+    expect(enqueue.mock.calls.map(([id]) => id)).toEqual([first])
+
+    enqueue.mockClear()
+    expect(manager.refreshTerminology()).toBe(2)
+    expect(enqueue.mock.calls.map(([id]) => id).sort()).toEqual([first, other].sort())
+  } finally {
+    void manager.shutdown()
+    db.close()
+    rmSync(root, { recursive: true, force: true })
+  }
+})

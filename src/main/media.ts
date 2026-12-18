@@ -37,13 +37,14 @@ export function videoSeekArgs(sourcePath: string, timestampMs: number, prerollMs
 
 // Analysis needs more detail than a UI thumbnail. Pipe the selected JPEG back
 // to the caller so arbitrary model-selected timestamps do not grow the disk cache.
-export async function extractAnalysisFrame(sourcePath: string, timestampMs: number): Promise<Buffer | null> {
+// Storyboard browsing asks for a smaller longest side.
+export async function extractAnalysisFrame(sourcePath: string, timestampMs: number, maxSide = 1280): Promise<Buffer | null> {
   if (!ffmpegPath || !existsSync(sourcePath)) return null
   try {
     const { stdout } = await execFileAsync(ffmpegPath, [
       '-nostdin', '-v', 'error', ...videoSeekArgs(sourcePath, timestampMs),
       '-map', '0:v:0', '-an', '-frames:v', '1',
-      '-vf', "scale='min(1280,iw)':'min(1280,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2",
+      '-vf', `scale='min(${maxSide},iw)':'min(${maxSide},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2`,
       '-c:v', 'mjpeg', '-q:v', '2', '-f', 'image2pipe', 'pipe:1',
     ], { encoding: 'buffer', timeout: 15_000, maxBuffer: 4 * 1024 * 1024 })
     return stdout.length ? stdout : null

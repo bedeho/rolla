@@ -3,12 +3,16 @@ import { randomUUID } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { dirname, sep } from 'node:path'
 import { RE2 } from 're2-wasm'
-import type { AnalysisToolCall, AnalysisTurn, ChatMessage, ChatSession, Citation, FolderImportItem, FolderImportItemKind, FolderImportJob, FolderImportStage, FolderImportStatus, Instructional, JobStatus, ProcessingEvent, ProcessingEventType, ProcessingJob, ProcessingStage, QuizAnswerFeedback, QuizAttempt, QuizDetail, QuizQuestion, QuizSummary, TranscriptCatalogueItem, TranscriptOrigin, TranscriptReadPage, TranscriptSearchPage, TranscriptSegment, Video, VideoInspection, VisualFrame } from '../shared/types'
+import type { AnalysisToolCall, AnalysisTurn, ChatMessage, ChatSession, Citation, FolderImportItem, FolderImportItemKind, FolderImportJob, FolderImportStage, FolderImportStatus, Instructional, JobStatus, ProcessingEvent, ProcessingEventType, ProcessingJob, ProcessingStage, QuizAnswerFeedback, QuizAttempt, QuizDetail, QuizQuestion, QuizSummary, TranscriptCatalogueItem, TranscriptOrigin, TranscriptReadPage, TranscriptSearchPage, TranscriptSegment, Video, VideoChapter, VideoInspection, VisualFrame } from '../shared/types'
 import type { Diagram, DiagramAnnotation, DiagramGraph, DiagramKind, DiagramStatus, TerminologyReviewItem } from '../shared/types'
 import { validateDiagramGraph } from '../shared/diagram'
 import { BJJ_TERMS, findTermMatches, TERMINOLOGY_VERSION, expandBjjQuery } from '../shared/terminology'
+import { VIDEO_CHAPTERS_SQL } from './chapters'
+import type { LabelAssignment, LabelDefinition, LabelInput, LabelKind } from '../shared/labels'
 
 const now = () => new Date().toISOString()
+/** `status` is 'downloading', 'failed', 'imported' or 'linked'; `error` holds a FanaticsFailure as JSON. */
+export interface FanaticsLinkRow { productId: string; instructionalId: string | null; title: string; status: string; error: string | null; updatedAt: string }
 // Per-transcript totals, stored on the transcripts row so the source catalogue
 // does not rescan every segment in the library each time a tool runs.
 const TRANSCRIPT_TOTALS_SQL = `UPDATE transcripts SET
@@ -82,6 +86,18 @@ export class AppDatabase {
       CREATE TABLE IF NOT EXISTS quiz_answers (id TEXT PRIMARY KEY, attempt_id TEXT NOT NULL, question_id TEXT NOT NULL, selected_option_id TEXT NOT NULL, correct INTEGER NOT NULL, submitted_at TEXT NOT NULL, UNIQUE(attempt_id, question_id));
       CREATE INDEX IF NOT EXISTS quiz_answers_attempt_idx ON quiz_answers(attempt_id, submitted_at);
     `)
+    // Chapter outlines per video (from BJJ Fanatics product pages, see scripts/collect-chapters.mjs).
+    this.db.exec(VIDEO_CHAPTERS_SQL)
+    // Labels: custom labels people made (built-in ones live in src/shared/labels), which labels are on
+    // each instructional, and what each instructional looked like when it was last labelled automatically.
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS labels (id TEXT PRIMARY KEY, kind TEXT NOT NULL, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS instructional_labels (instructional_id TEXT NOT NULL, label_id TEXT NOT NULL, status TEXT NOT NULL, evidence TEXT, score REAL NOT NULL DEFAULT 0, updated_at TEXT NOT NULL, PRIMARY KEY (instructional_id, label_id));
+      CREATE INDEX IF NOT EXISTS instructional_labels_label_idx ON instructional_labels(label_id);
+      CREATE TABLE IF NOT EXISTS label_runs (instructional_id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, updated_at TEXT NOT NULL);
+    `)
+    // BJJ Fanatics products downloaded into (or linked to) an instructional; see src/main/bjjfanatics.ts.
+    this.db.exec('CREATE TABLE IF NOT EXISTS fanatics_links (product_id TEXT PRIMARY KEY, instructional_id TEXT, title TEXT NOT NULL, status TEXT NOT NULL, error TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)')
     try { this.db.exec('ALTER TABLE instructionals ADD COLUMN cover_path TEXT') } catch { /* existing database already has the column */ }
     try { this.db.exec('ALTER TABLE instructionals ADD COLUMN cover_thumbnail_path TEXT') } catch { /* existing database already has the column */ }
     try { this.db.exec('ALTER TABLE sessions ADD COLUMN conversation_id TEXT') } catch { /* existing database already has the column */ }
@@ -149,10 +165,83 @@ export class AppDatabase {
   deleteInstructional(id: string): string[] {
     const videoIds = (this.db.prepare('SELECT id FROM videos WHERE instructional_id=?').all(id) as Array<{ id: string }>).map(video => video.id)
     const tx = this.db.transaction(() => {
-      for (const videoId of videoIds) { this.db.prepare('DELETE FROM transcript_fts WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM transcript_segments WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM transcripts WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM derivatives WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM visual_frames WHERE video_id=?').run(videoId) }
-      this.db.prepare('DELETE FROM videos WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM folder_import_items WHERE import_id IN (SELECT id FROM folder_import_jobs WHERE instructional_id=?)').run(id); this.db.prepare('DELETE FROM folder_import_jobs WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM instructionals WHERE id=?').run(id)
+      for (const videoId of videoIds) { this.db.prepare('DELETE FROM video_chapters WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM transcript_fts WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM transcript_segments WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM transcripts WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM derivatives WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM visual_frames WHERE video_id=?').run(videoId) }
+      this.db.prepare('DELETE FROM videos WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM folder_import_items WHERE import_id IN (SELECT id FROM folder_import_jobs WHERE instructional_id=?)').run(id); this.db.prepare('DELETE FROM folder_import_jobs WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM instructional_labels WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM label_runs WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM instructionals WHERE id=?').run(id)
     }); tx(); return videoIds
   }
+  /** Labels people made; the built-in ones are in src/shared/labels. */
+  customLabels(): LabelDefinition[] {
+    return (this.db.prepare('SELECT id,kind,name,description FROM labels ORDER BY name COLLATE NOCASE').all() as Array<{ id: string; kind: LabelKind; name: string; description: string }>)
+      .map(row => ({ ...row, category: null, aliases: [], titleAliases: [], implies: [], titlesOnly: true, builtin: false }))
+  }
+  createLabel(input: LabelInput): LabelDefinition {
+    const label: LabelDefinition = { id: `custom:${randomUUID()}`, kind: input.kind, name: input.name.trim(), description: input.description?.trim() ?? '', category: null, aliases: [], titleAliases: [], implies: [], titlesOnly: true, builtin: false }
+    this.db.prepare('INSERT INTO labels (id,kind,name,description,created_at) VALUES (?,?,?,?,?)').run(label.id, label.kind, label.name, label.description, now())
+    return label
+  }
+  updateLabel(id: string, patch: { name?: string; description?: string }): LabelDefinition | undefined {
+    const current = this.customLabels().find(label => label.id === id); if (!current) return undefined
+    const next = { ...current, name: patch.name?.trim() || current.name, description: patch.description?.trim() ?? current.description }
+    this.db.prepare('UPDATE labels SET name=?,description=? WHERE id=?').run(next.name, next.description, id)
+    return next
+  }
+  deleteLabel(id: string): boolean {
+    return this.db.transaction(() => { this.db.prepare('DELETE FROM instructional_labels WHERE label_id=?').run(id); return this.db.prepare('DELETE FROM labels WHERE id=?').run(id).changes > 0 })()
+  }
+  /** Every label on every instructional, including automatic ones someone removed ('rejected'). */
+  labelAssignments(): LabelAssignment[] {
+    return this.db.prepare('SELECT l.instructional_id as instructionalId,l.label_id as labelId,l.status,l.evidence,l.score FROM instructional_labels l JOIN instructionals i ON i.id=l.instructional_id ORDER BY l.score DESC').all() as LabelAssignment[]
+  }
+  /** Adds a label by hand, or removes one; a removed label is remembered so it is not applied again automatically. */
+  setLabel(instructionalId: string, labelId: string, applied: boolean): void {
+    this.db.prepare(`INSERT INTO instructional_labels (instructional_id,label_id,status,evidence,score,updated_at) VALUES (?,?,?,NULL,?,?)
+      ON CONFLICT(instructional_id,label_id) DO UPDATE SET status=excluded.status,score=CASE WHEN excluded.status='user' THEN max(score,excluded.score) ELSE score END,updated_at=excluded.updated_at`)
+      .run(instructionalId, labelId, applied ? 'user' : 'rejected', applied ? 1000 : 0, now())
+  }
+  /** What automatic labelling reads for one instructional, apart from its transcripts. */
+  labelSources(): Array<{ instructionalId: string; title: string; videos: Array<{ title: string; sourcePath: string; transcriptLines: number }>; chapterTitles: string[] }> {
+    const items = new Map((this.db.prepare('SELECT id,title FROM instructionals').all() as Array<{ id: string; title: string }>).map(row => [row.id, { instructionalId: row.id, title: row.title, videos: [] as Array<{ title: string; sourcePath: string; transcriptLines: number }>, chapterTitles: [] as string[] }]))
+    for (const row of this.db.prepare('SELECT v.instructional_id as instructionalId,v.title,v.source_path as sourcePath,coalesce(t.segment_count,0) as transcriptLines FROM videos v LEFT JOIN transcripts t ON t.video_id=v.id ORDER BY v.id').all() as Array<{ instructionalId: string; title: string; sourcePath: string; transcriptLines: number }>) items.get(row.instructionalId)?.videos.push(row)
+    for (const row of this.db.prepare('SELECT v.instructional_id as instructionalId,c.title FROM video_chapters c JOIN videos v ON v.id=c.video_id ORDER BY c.video_id,c.ordinal').all() as Array<{ instructionalId: string; title: string }>) items.get(row.instructionalId)?.chapterTitles.push(row.title)
+    return [...items.values()]
+  }
+  /** Transcript lines of an instructional, read one at a time. */
+  *transcriptLines(instructionalId: string): Generator<string> {
+    for (const row of this.db.prepare('SELECT s.text FROM transcript_segments s JOIN videos v ON v.id=s.video_id WHERE v.instructional_id=?').iterate(instructionalId) as IterableIterator<{ text: string }>) yield row.text
+  }
+  labelRuns(): Map<string, string> {
+    return new Map((this.db.prepare('SELECT instructional_id,fingerprint FROM label_runs').all() as Array<{ instructional_id: string; fingerprint: string }>).map(row => [row.instructional_id, row.fingerprint]))
+  }
+  /** Replaces an instructional's automatic labels. Labels added or removed by hand stay as they are. */
+  saveAutoLabels(instructionalId: string, fingerprint: string, labels: Array<{ labelId: string; evidence: string; score: number }>): void {
+    this.db.transaction(() => {
+      if (!this.db.prepare('SELECT 1 FROM instructionals WHERE id=?').get(instructionalId)) return
+      const at = now()
+      this.db.prepare("DELETE FROM instructional_labels WHERE instructional_id=? AND status='auto'").run(instructionalId)
+      // A label added by hand that Rolla also finds keeps the reason, so people can see it.
+      const insert = this.db.prepare(`INSERT INTO instructional_labels (instructional_id,label_id,status,evidence,score,updated_at) VALUES (?,?,'auto',?,?,?)
+        ON CONFLICT(instructional_id,label_id) DO UPDATE SET evidence=CASE WHEN status='user' THEN excluded.evidence ELSE evidence END`)
+      for (const label of labels) insert.run(instructionalId, label.labelId, label.evidence, label.score, at)
+      this.db.prepare('INSERT INTO label_runs (instructional_id,fingerprint,updated_at) VALUES (?,?,?) ON CONFLICT(instructional_id) DO UPDATE SET fingerprint=excluded.fingerprint,updated_at=excluded.updated_at').run(instructionalId, fingerprint, at)
+    })()
+  }
+  /** Forget when instructionals were last labelled, so they are all labelled again. */
+  clearLabelRuns(): void { this.db.prepare('DELETE FROM label_runs').run() }
+  /** Chapters of every video in an instructional, ordered by video and start time. */
+  instructionalChapters(instructionalId: string): VideoChapter[] { return this.db.prepare('SELECT c.id,c.video_id as videoId,c.ordinal,c.title,c.start_ms as startMs,c.source,c.source_url as sourceUrl,c.volume_label as volumeLabel FROM video_chapters c JOIN videos v ON v.id=c.video_id WHERE v.instructional_id=? ORDER BY c.video_id, c.start_ms, c.ordinal').all(instructionalId) as VideoChapter[] }
+  /** Replace one video's chapters from a source; chapters from other sources stay. */
+  replaceVideoChapters(videoId: string, source: string, chapters: Array<{ title: string; startMs: number }>, extra: { sourceUrl?: string | null; volumeLabel?: string | null } = {}): void {
+    this.db.transaction(() => {
+      this.db.prepare('DELETE FROM video_chapters WHERE video_id=? AND source=?').run(videoId, source)
+      const insert = this.db.prepare('INSERT INTO video_chapters (id,video_id,ordinal,title,start_ms,source,source_url,volume_label,created_at) VALUES (?,?,?,?,?,?,?,?,?)')
+      const createdAt = now()
+      ;[...chapters].sort((a, b) => a.startMs - b.startMs).forEach((chapter, ordinal) => insert.run(randomUUID(), videoId, ordinal, chapter.title, Math.max(0, Math.round(chapter.startMs)), source, extra.sourceUrl ?? null, extra.volumeLabel ?? null, createdAt))
+    })()
+  }
+  /** BJJ Fanatics products and the instructional each became. Links to deleted instructionals are left out. */
+  fanaticsLinks(): FanaticsLinkRow[] { return this.db.prepare('SELECT f.product_id as productId,f.instructional_id as instructionalId,f.title,f.status,f.error,f.updated_at as updatedAt FROM fanatics_links f WHERE f.instructional_id IS NULL OR f.instructional_id IN (SELECT id FROM instructionals)').all() as FanaticsLinkRow[] }
+  saveFanaticsLink(row: Omit<FanaticsLinkRow, 'updatedAt'>): void { const at = now(); this.db.prepare('INSERT INTO fanatics_links (product_id,instructional_id,title,status,error,created_at,updated_at) VALUES (?,?,?,?,?,?,?) ON CONFLICT(product_id) DO UPDATE SET instructional_id=excluded.instructional_id,title=excluded.title,status=excluded.status,error=excluded.error,updated_at=excluded.updated_at').run(row.productId, row.instructionalId, row.title, row.status, row.error, at, at) }
+  deleteFanaticsLink(productId: string): void { this.db.prepare('DELETE FROM fanatics_links WHERE product_id=?').run(productId) }
   updateInstructionalCover(id: string, coverPath: string | null): void { this.db.prepare('UPDATE instructionals SET cover_path=? WHERE id=?').run(coverPath, id) }
   updateInstructionalCoverThumbnail(id: string, coverThumbnailPath: string | null): void { this.db.prepare('UPDATE instructionals SET cover_thumbnail_path=? WHERE id=?').run(coverThumbnailPath, id) }
   createFolderImport(folder: string, title: string): FolderImportJob {

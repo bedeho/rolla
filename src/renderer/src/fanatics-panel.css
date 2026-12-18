@@ -1,0 +1,64 @@
+/* Add from BJJ Fanatics: the account's purchases, a link field, and a refresh button. */
+/* Above the library grid (cards are positioned) and below watch mode. */
+.fanatics-backdrop { z-index: 850; }
+.modal.fanatics-modal { width: min(760px, calc(100vw - 36px)); max-height: min(820px, calc(100vh - 36px)); padding: 22px 24px 16px; gap: 14px; align-items: stretch; }
+.fanatics-header { display: flex; align-items: flex-start; gap: 16px; }
+.fanatics-header > div { flex: 1; }
+.fanatics-header h2 { margin: 0 0 4px; font-size: 20px; }
+.fanatics-header p { margin: 0; }
+.fanatics-icon-button { display: grid; place-items: center; width: 32px; height: 32px; border: 1px solid #3a4537; border-radius: 8px; background: #171d18; color: #c8d3c6; cursor: pointer; }
+.fanatics-icon-button:hover { background: #293129; color: #fff; }
+.fanatics-center { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; min-height: 180px; color: #c8d3c6; text-align: center; }
+.fanatics-center > svg { color: #d6ff62; }
+.fanatics-signin p { max-width: 420px; }
+
+.fanatics-toolbar { display: flex; gap: 10px; }
+.fanatics-link { flex: 1; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 11px; border: 1px solid #4a5747; border-radius: 9px; background: #151a16; color: #9eaa9a; }
+.fanatics-link:focus-within { border-color: #b6dd66; }
+.modal .fanatics-link input { flex: 1; min-width: 0; padding: 10px 0; border: 0; background: transparent; outline: none; }
+.fanatics-link button, .fanatics-refresh, .fanatics-problem-actions button, .fanatics-row-action button:not(.new), .fanatics-confirm-actions button:not(.new), .fanatics-confirm li button, .fanatics-footer button {
+  display: inline-flex; align-items: center; gap: 6px; border: 1px solid #485343; border-radius: 8px; background: #283226; color: #eff7e6; padding: 7px 11px; font: 700 12px Manrope, sans-serif; cursor: pointer; white-space: nowrap;
+}
+.fanatics-link button:hover, .fanatics-refresh:hover, .fanatics-problem-actions button:hover, .fanatics-row-action button:not(.new):hover, .fanatics-confirm-actions button:not(.new):hover, .fanatics-confirm li button:hover { border-color: #b6dd66; background: #354331; }
+.fanatics-link button:disabled, .fanatics-refresh:disabled { opacity: .6; cursor: default; }
+.fanatics-refresh { padding: 0 14px; font-size: 13px; }
+
+.fanatics-problem { display: grid; grid-template-columns: auto 1fr; gap: 6px 10px; align-items: start; padding: 12px 14px; border: 1px solid #7a4a3f; border-radius: 10px; background: #2a1d1a; color: #f2c9c0; text-align: left; max-width: 560px; }
+.fanatics-problem > svg { margin-top: 2px; color: #e4867e; }
+.modal .fanatics-problem p { margin: 0; color: #f2d4cd; font-size: 13px; line-height: 1.45; }
+.fanatics-problem-actions { grid-column: 2; display: flex; gap: 8px; flex-wrap: wrap; }
+.fanatics-problem-actions:empty { display: none; }
+.fanatics-problem.compact { max-width: none; padding: 8px 10px; margin-top: 4px; }
+.modal .fanatics-problem.compact p { font-size: 12px; }
+
+.fanatics-list { list-style: none; margin: 0; padding: 0 3px 0 0; overflow: auto; display: flex; flex-direction: column; gap: 8px; min-height: 120px; }
+.fanatics-empty { padding: 28px 12px; color: #9eaa9a; text-align: center; font-size: 13px; }
+.fanatics-row { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 9px 10px; border: 1px solid #3a4537; border-radius: 10px; background: #171d18; }
+.fanatics-row.highlighted { border-color: #d6ff62; box-shadow: 0 0 0 1px #d6ff62 inset; }
+.fanatics-row img, .fanatics-cover { width: 64px; height: 64px; border-radius: 6px; object-fit: cover; background: #2a3329; }
+.fanatics-cover { display: grid; place-items: center; color: #a7b79b; }
+.fanatics-row-main { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.fanatics-row-main > strong { font-size: 14px; line-height: 1.3; }
+.fanatics-row-main small { font-size: 12px; }
+.fanatics-in-library { display: inline-flex; align-items: center; gap: 5px; color: #b6dd66; }
+.fanatics-maybe { color: #e8c76a; }
+.fanatics-progress { display: grid; gap: 4px; }
+.fanatics-progress > div { height: 5px; border-radius: 3px; background: #2c362b; overflow: hidden; }
+.fanatics-progress > div > span { display: block; height: 100%; background: #d6ff62; transition: width .3s ease; }
+.fanatics-progress small { color: #9eaa9a; font: 500 11px "DM Mono", monospace; }
+.fanatics-row-action { display: flex; gap: 8px; }
+.fanatics-row-action .new { padding: 8px 13px; font-size: 13px; }
+
+.fanatics-confirm { display: flex; flex-direction: column; gap: 10px; padding: 16px; border: 1px solid #6d6233; border-radius: 12px; background: #23241a; }
+.fanatics-confirm h3 { margin: 0; font-size: 16px; }
+.modal .fanatics-confirm p { margin: 0; }
+.fanatics-confirm ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.fanatics-confirm li { display: flex; align-items: center; gap: 12px; padding: 8px 10px; border: 1px solid #3a4537; border-radius: 9px; background: #171d18; }
+.fanatics-confirm li > span { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.fanatics-confirm li small { color: #9eaa9a; font-size: 12px; }
+.modal .fanatics-hint { font-size: 12px; color: #8e9b8c; }
+.fanatics-confirm-actions { display: flex; justify-content: flex-end; gap: 9px; }
+
+.fanatics-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 4px; color: #8e9b8c; font: 500 11px "DM Mono", monospace; }
+.fanatics-footer button { border-color: transparent; background: transparent; color: #9eaa9a; font-weight: 600; }
+.fanatics-footer button:hover { color: #eff7e6; }

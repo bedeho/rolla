@@ -1,10 +1,12 @@
 import { app, BrowserWindow, dialog, ipcMain, protocol, safeStorage, shell } from 'electron'
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, statSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, statSync } from 'node:fs'
+import { extname, join, resolve } from 'node:path'
 import { AppDatabase } from './database'
 import { mediaResponse } from './media-response'
 import { playbackStream, stopPlaybackStreams } from './playback-stream'
+import { fileState, requestDownload } from './icloud'
 import { AnalysisService } from './analysis'
+import { renderAnnotatedFrame } from './annotation-render'
 import { DiagramService } from './diagram-service'
 import { QuizGenerationService } from './quiz-service'
 import { createCoverThumbnail, MediaProcessor } from './media'
@@ -12,13 +14,48 @@ import { inspectInstructionalFolder, inspectMediaPaths, instructionalFolders, in
 import { ProcessingJobManager } from './job-manager'
 import { FolderImportManager } from './folder-import-manager'
 import { migrateLegacyDataFolder, rebaseLegacyDataPaths } from './legacy-data'
-import type { AnalysisEvent, AnalysisModel, Diagram, DiagramAnnotation, DiagramKind, FolderImportPreview, Instructional, ProcessingLogEntry, QuizGenerationInput, ReasoningEffort, Video } from '../shared/types'
+import { captureConsole, fileLog } from './main-log'
+import type { AnalysisEvent, AnalysisModel, Diagram, DiagramAnnotation, DiagramKind, FolderImportJob, FolderImportPreview, Instructional, ProcessingLogEntry, QuizGenerationInput, ReasoningEffort, Video } from '../shared/types'
 import { mediaPathFromUrl, mediaUrl } from '../shared/media-url'
-import { DEFAULT_ANALYSIS_MODEL, DEFAULT_REASONING_EFFORT, isAnalysisModel, isReasoningEffort } from '../shared/models'
+import { DEFAULT_ANALYSIS_MODEL, DEFAULT_REASONING_EFFORT, isAnalysisModel, isReasoningEffort, QUIZ_MODEL, TITLE_MODEL } from '../shared/models'
+import { apiAvailability, usableModel, type ApiAvailability } from '../shared/api-key'
+import { ApiKeyMonitor } from './api-key-monitor'
 import { checkApiKey, fallbackSessionTitle } from './openai-check'
+import { ffmpegPath } from './ffmpeg'
+import { whisperMissing } from './whisper'
+import { createSampleInstructional, SAMPLE_INSTRUCTIONAL_TITLE, sampleInstructionalFolder, sampleIsComplete } from './sample-library'
+import { FanaticsService } from './bjjfanatics'
+import { LabelService } from './labels'
+import type { LabelInput } from '../shared/labels'
+import type { DownloadedVolume } from './fanatics-download'
 
+let fanatics: FanaticsService
+let labels: LabelService
+let keyMonitor: ApiKeyMonitor
 let db: AppDatabase; let processor: ProcessingJobManager; let folderImporter: FolderImportManager; let media: MediaProcessor; let analysis: AnalysisService; let diagrams: DiagramService; let quizzes: QuizGenerationService; let window: BrowserWindow | null = null
 const thumbnailJobs = new Set<string>()
+let sampleImport: Promise<FolderImportJob> | null = null
+/**
+ * Adds the sample instructional to the library, for people trying Rolla before importing their own
+ * videos. The videos are generated once into the data folder (they must stay there: videos are
+ * referenced in place). If the sample is already in the library, returns its import instead of
+ * adding it twice.
+ */
+async function importSampleInstructional(): Promise<FolderImportJob> {
+  const parent = join(dataRoot(), 'sample-library')
+  const folder = sampleInstructionalFolder(parent)
+  const inLibrary = new Set(db.listInstructionals().map(item => item.id))
+  const existing = db.listFolderImports().find(job => job.folder === folder && job.status !== 'failed' && inLibrary.has(job.instructionalId))
+  if (existing) return existing
+  if (!sampleIsComplete(parent)) {
+    if (!ffmpegPath) throw new Error('FFmpeg is missing, so the sample videos cannot be created.')
+    // Narrate a lesson only when local Whisper can transcribe it; otherwise both get subtitles.
+    await createSampleInstructional(parent, { ffmpeg: ffmpegPath, speak: process.platform === 'darwin' && !whisperMissing() })
+  }
+  const job = db.createFolderImport(folder, SAMPLE_INSTRUCTIONAL_TITLE)
+  folderImporter.enqueue(job.id)
+  return job
+}
 let thumbnailQueue = Promise.resolve()
 protocol.registerSchemesAsPrivileged([{ scheme: 'rolla-media', privileges: { standard: true, stream: true } }])
 // Keep all data in another folder (tests, or a second profile). Set before anything reads userData.
@@ -27,6 +64,13 @@ if (process.env.ROLLA_USER_DATA_DIR) app.setPath('userData', resolve(process.env
 const legacyAppRunning = migrateLegacyDataFolder(app.getPath('appData'), app.getPath('userData')) === 'legacy-app-running'
 if (legacyAppRunning) dialog.showErrorBox('Quit the old app first', 'The app under its old name (BJJ Analyst) is still open. Quit it, then open Rolla again so your library can move over.')
 const isPrimaryInstance = !legacyAppRunning && app.requestSingleInstanceLock()
+// Console output reaches only the terminal that started the app, so keep a copy in logs/main.log, with
+// renderer console messages, crashes and process deaths, to read whichever way the app was started.
+captureConsole(fileLog(() => join(app.getPath('userData'), 'logs', 'main.log')))
+process.on('uncaughtExceptionMonitor', (error, origin) => console.error(`[main] ${origin === 'unhandledRejection' ? 'Unhandled rejection' : 'Uncaught exception'}:`, error))
+process.on('warning', warning => console.warn('[main] Warning:', warning.stack ?? warning.message))
+app.on('render-process-gone', (_event, contents, details) => console.error(`[renderer] Process gone (${details.reason}, exit code ${details.exitCode}) at ${contents.getURL()}`))
+app.on('child-process-gone', (_event, details) => console.error(`[process] ${details.name ?? details.type} gone (${details.reason}, exit code ${details.exitCode})`))
 const processingLog: ProcessingLogEntry[] = []
 const dataRoot = () => app.getPath('userData'); const settingsPath = () => join(dataRoot(), 'settings.json')
 const processorLogPath = () => join(dataRoot(), 'logs', 'processor.log')
@@ -35,12 +79,23 @@ const appIconPath = () => { const path = join(app.getAppPath(), 'resources', 'ic
 const MAX_PROCESSOR_LOG_BYTES = 5 * 1024 * 1024
 // A generated title is a nicety: never let a slow or failing title call stop a conversation from starting.
 async function sessionTitle(firstPrompt: string): Promise<string> {
-  if (!apiKey()) return fallbackSessionTitle(firstPrompt)
+  // Skip the title call when the key or the title model cannot be used: it would only fail.
+  if (!apiKey() || !apiAvailability(keyMonitor.current()).models.includes(TITLE_MODEL)) return fallbackSessionTitle(firstPrompt)
   let timer: NodeJS.Timeout | undefined
   const timeout = new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), 10_000) })
   try { return (await Promise.race([analysis.titleFor(firstPrompt), timeout])) || fallbackSessionTitle(firstPrompt) }
   catch (error) { console.warn(`[analysis] Title generation failed; using the question instead: ${error instanceof Error ? error.message : error}`); return fallbackSessionTitle(firstPrompt) }
   finally { clearTimeout(timer) }
+}
+/**
+ * Refuses an OpenAI request the saved key cannot serve, with a message saying why. A failure that
+ * may have passed (no connection, rate limit) is checked again first, so a stale result never blocks.
+ */
+async function requireOpenAI(): Promise<ApiAvailability> {
+  let availability = apiAvailability(keyMonitor.current())
+  if (!availability.usable && availability.fix === 'check-again') availability = apiAvailability(await keyMonitor.refresh())
+  if (!availability.usable) throw new Error(availability.message ?? 'OpenAI is not available.')
+  return availability
 }
 function apiKey(): string | null { try { const encrypted = JSON.parse(readFileSync(settingsPath(), 'utf8')).apiKey; return encrypted ? safeStorage.decryptString(Buffer.from(encrypted, 'base64')) : null } catch { return null } }
 function sendToRenderer(channel: string, ...args: unknown[]): void {
@@ -82,11 +137,21 @@ async function importPaths(instructionalId: string, paths: string[]) { const fol
 async function inspectInstructionalFolderForPaths(paths: string[]): Promise<ImportedFile[]> { return (await inspectMediaPaths(paths)).videoPaths.map(path => { const stat = statSync(path); return { path, size: stat.size, mtimeMs: stat.mtimeMs } }) }
 async function previewInstructionalFolders(paths: string[]): Promise<FolderImportPreview[]> { const previews: FolderImportPreview[] = []; for (const folder of paths) { try { if (statSync(folder).isDirectory()) previews.push({ folder, title: instructionalTitle(folder), coverPath: null, videoCount: null }) } catch { /* inaccessible and malformed drops are excluded */ } } return previews }
 async function importInstructionalFolder(folder: string, title = instructionalTitle(folder)) { const contents = await inspectInstructionalFolder(folder); if (!contents.videos.length) throw new Error(`No decodable video files were found in ${folder}.`); const instructional = db.createInstructional(title, contents.coverPath); queueCoverThumbnail(instructional); const videos = importFiles(instructional.id, contents.videos); log(`Imported instructional: ${instructional.title} (${videos.length} videos; ${contents.ignored.length} non-media files ignored)`); return { instructional, videos, ignored: contents.ignored } }
+/** Adds a downloaded BJJ Fanatics instructional, with each volume's chapters, and returns its id. */
+function importFanaticsDownload(input: { title: string; coverPath: string | null; volumes: DownloadedVolume[]; sourceUrl: string }): string {
+  const instructional = db.createInstructional(input.title, input.coverPath)
+  queueCoverThumbnail(instructional)
+  const videos = importFiles(instructional.id, input.volumes.map(volume => { const stat = statSync(volume.path); return { path: volume.path, size: stat.size, mtimeMs: stat.mtimeMs } }))
+  videos.forEach((video, index) => { const volume = input.volumes[index]; if (volume.chapters.length) db.replaceVideoChapters(video.id, 'bjjfanatics', volume.chapters, { sourceUrl: input.sourceUrl, volumeLabel: volume.label }) })
+  log(`Imported instructional from BJJ Fanatics: ${instructional.title} (${videos.length} videos)`)
+  labels.schedule()
+  return instructional.id
+}
 async function importInstructionalRoot(root: string) { const results: Array<{ instructional: Instructional; videos: Video[]; ignored: string[] }> = []; for (const folder of instructionalFolders(root)) results.push(await importInstructionalFolder(folder)); return results }
 async function bootstrap(): Promise<void> {
   db = new AppDatabase(join(dataRoot(), 'library.sqlite'))
   const rebased = rebaseLegacyDataPaths(db, app.getPath('appData'), dataRoot()); if (rebased) console.info(`[library] Pointed ${rebased} stored paths at the moved data folder.`)
-  media = new MediaProcessor(db, join(dataRoot(), 'assets'), () => undefined); processor = new ProcessingJobManager(db, join(dataRoot(), 'assets'), join(dataRoot(), 'logs', 'jobs'), video => { log(`${video.title}: ${video.stage}${video.error ? ` — ${video.error}` : ''}`, video.id); sendToRenderer('library:progress', video) }, event => sendToRenderer('processing:event', event)); folderImporter = new FolderImportManager(db, job => { const instructional = db.listInstructionals().find(item => item.id === job.instructionalId); if (instructional) queueCoverThumbnail(instructional); sendToRenderer('library:import', job) }, videoId => processor.enqueue(videoId)); processor.recover(); folderImporter.recover(); analysis = new AnalysisService(db, apiKey); diagrams = new DiagramService(db, apiKey); quizzes = new QuizGenerationService(db, apiKey)
+  media = new MediaProcessor(db, join(dataRoot(), 'assets'), () => undefined); processor = new ProcessingJobManager(db, join(dataRoot(), 'assets'), join(dataRoot(), 'logs', 'jobs'), video => { log(`${video.title}: ${video.stage}${video.error ? ` — ${video.error}` : ''}`, video.id); sendToRenderer('library:progress', video); if (video.stage === 'ready' || video.stage === 'warning') labels.schedule() }, event => sendToRenderer('processing:event', event)); labels = new LabelService(db, () => sendToRenderer('labels:changed')); folderImporter = new FolderImportManager(db, job => { labels.schedule(); const instructional = db.listInstructionals().find(item => item.id === job.instructionalId); if (instructional) queueCoverThumbnail(instructional); sendToRenderer('library:import', job) }, videoId => processor.enqueue(videoId)); processor.recover(); folderImporter.recover(); keyMonitor = new ApiKeyMonitor(apiKey, status => sendToRenderer('settings:key-status', status)); void keyMonitor.refresh(); analysis = new AnalysisService(db, apiKey, renderAnnotatedFrame); diagrams = new DiagramService(db, apiKey); quizzes = new QuizGenerationService(db, apiKey)
   protocol.handle('rolla-media', request => {
     const url = new URL(request.url)
     if (url.host === 'playback') {
@@ -94,15 +159,26 @@ async function bootstrap(): Promise<void> {
       if (!video || !existsSync(video.sourcePath)) return new Response('Video unavailable', { status: 404 })
       const start = Number(url.searchParams.get('start'))
       if (!Number.isSafeInteger(start) || start < 0 || (video.durationMs && start >= video.durationMs)) return new Response('Invalid playback position', { status: 416 })
+      // ffmpeg would block on a file still in iCloud until all of it downloads; ask for it instead.
+      if (fileState(video.sourcePath) === 'cloud') { requestDownload(video.sourcePath); return new Response('Downloading from iCloud', { status: 503, headers: { 'Retry-After': '5' } }) }
       return playbackStream(video.sourcePath, start, request.signal)
     }
     const path = mediaPathFromUrl(request.url)
     if (!path || !existsSync(path)) return new Response('Not found', { status: 404 })
     return mediaResponse(path, request.headers.get('range'))
   })
+  fanatics = new FanaticsService({ db, downloadsRoot: () => join(dataRoot(), 'bjjfanatics'), ffmpeg: ffmpegPath, appVersion: app.getVersion(), parentWindow: () => window, log, emit: download => sendToRenderer('fanatics:download', download), importDownload: importFanaticsDownload })
+  ipcMain.handle('fanatics:sign-in', () => fanatics.signIn())
+  ipcMain.handle('fanatics:sign-out', () => fanatics.signOut())
+  ipcMain.handle('fanatics:library', (_, sync?: boolean) => fanatics.listLibrary(Boolean(sync)))
+  ipcMain.handle('fanatics:resolve-link', (_, link: string) => fanatics.resolveLink(String(link)))
+  ipcMain.handle('fanatics:start-import', (_, productId: string, force?: boolean) => fanatics.startImport(String(productId), Boolean(force)))
+  ipcMain.handle('fanatics:link', (_, productId: string, instructionalId: string) => fanatics.link(String(productId), String(instructionalId)))
+  ipcMain.handle('fanatics:cancel', (_, productId: string) => fanatics.cancel(String(productId)))
+  ipcMain.handle('fanatics:report-bug', (_, report: string) => fanatics.reportBug(String(report)))
   ipcMain.handle('library:list', () => ({ instructionals: db.listInstructionals(), videos: db.listVideosInChapterOrder() }))
   ipcMain.handle('library:inspections', (_, ids?: string[]) => db.listVideoInspections(ids))
-  ipcMain.handle('library:create', (_, title: string, coverPath?: string | null) => { const instructional = db.createInstructional(title, coverPath && existsSync(coverPath) ? coverPath : null); queueCoverThumbnail(instructional); return instructional })
+  ipcMain.handle('library:create', (_, title: string, coverPath?: string | null) => { const instructional = db.createInstructional(title, coverPath && existsSync(coverPath) ? coverPath : null); queueCoverThumbnail(instructional); labels.schedule(); return instructional })
   ipcMain.handle('library:delete', async (_, id: string) => { const instructional = db.listInstructionals().find(item => item.id === id); if (!instructional) return false; const result = await dialog.showMessageBox(window!, { type: 'warning', buttons: ['Cancel', 'Delete instructional'], defaultId: 0, cancelId: 0, message: `Delete “${instructional.title}”?`, detail: 'Generated transcripts and media assets will be removed. Your original video files will remain untouched.' }); if (result.response !== 1) return false; const videoIds = db.listVideos().filter(video => video.instructionalId === id).map(video => video.id); await folderImporter.removeInstructional(id); await processor.removeVideos(videoIds); for (const videoId of db.deleteInstructional(id)) rmSync(join(dataRoot(), 'assets', videoId), { recursive: true, force: true }); rmSync(join(dataRoot(), 'assets', 'covers', `${id}.jpg`), { force: true }); log(`Deleted instructional: ${instructional.title}`); return true })
   ipcMain.handle('library:add-videos', async (_, instructionalId: string) => { const result = await dialog.showOpenDialog({ properties: ['openFile','multiSelections'] }); return result.canceled ? [] : importPaths(instructionalId, result.filePaths) })
   ipcMain.handle('library:choose-import-items', async () => { const result = await dialog.showOpenDialog({ properties: ['openFile', 'openDirectory', 'multiSelections'] }); return result.canceled ? [] : result.filePaths })
@@ -110,6 +186,7 @@ async function bootstrap(): Promise<void> {
   ipcMain.handle('library:inspect-files', (_, paths: string[]) => inspectMediaPaths(paths))
   ipcMain.handle('library:preview-folders', (_, paths: string[]) => previewInstructionalFolders(paths))
   ipcMain.handle('library:queue-folders', (_, folders: Array<{ folder: string; title: string }>) => { const jobs = folders.map(item => db.createFolderImport(item.folder, item.title)); for (const job of jobs) folderImporter.enqueue(job.id); return jobs })
+  ipcMain.handle('library:import-sample', () => { sampleImport ??= importSampleInstructional().finally(() => { sampleImport = null }); return sampleImport })
   ipcMain.handle('library:imports', () => db.listFolderImports())
   ipcMain.handle('library:queue-health', () => folderImporter.health())
   ipcMain.handle('library:resume-imports', () => { folderImporter.resume(); return folderImporter.health() })
@@ -122,12 +199,33 @@ async function bootstrap(): Promise<void> {
   ipcMain.handle('library:log-path', () => processorLogPath())
   ipcMain.handle('terminology:review', (_, videoId: string) => db.terminologyReview(videoId))
   ipcMain.handle('terminology:resolve', (_, id: string, status: 'accepted'|'rejected', termId?: string) => db.reviewTermMention(id, status, termId))
-  ipcMain.handle('terminology:refresh', () => processor.refreshTerminology())
+  ipcMain.handle('terminology:refresh', async (_, instructionalId?: string) => {
+    if (!instructionalId) return processor.refreshTerminology()
+    const instructional = db.listInstructionals().find(item => item.id === instructionalId); if (!instructional) return 0
+    const videoIds = db.listVideos().filter(video => video.instructionalId === instructionalId && video.transcriptOrigin).map(video => video.id)
+    if (!videoIds.length) return 0
+    const result = await dialog.showMessageBox(window!, { type: 'question', buttons: ['Cancel', 'Refresh transcripts'], defaultId: 1, cancelId: 0, message: `Refresh transcripts for “${instructional.title}”?`, detail: `${videoIds.length} video${videoIds.length === 1 ? '' : 's'} will be transcribed again with the current BJJ terminology prompt. Videos with embedded subtitles are only reindexed.` })
+    return result.response === 1 ? processor.refreshTerminology(videoIds) : 0
+  })
+  ipcMain.handle('library:set-cover', async (_, instructionalId: string) => {
+    const instructional = db.listInstructionals().find(item => item.id === instructionalId); if (!instructional) return false
+    const result = await dialog.showOpenDialog(window!, { title: `Choose a cover for “${instructional.title}”`, properties: ['openFile'], filters: [{ name: 'Images', extensions: ['jpg', 'jpeg', 'png', 'webp'] }] })
+    const source = result.filePaths[0]; if (result.canceled || !source) return false
+    const sources = join(dataRoot(), 'assets', 'covers', 'sources'); mkdirSync(sources, { recursive: true })
+    const coverPath = join(sources, `${instructionalId}${extname(source).toLowerCase() || '.jpg'}`)
+    for (const old of [instructional.coverPath, instructional.coverThumbnailPath]) if (old && old.startsWith(join(dataRoot(), 'assets', 'covers')) && old !== coverPath) rmSync(old, { force: true })
+    if (resolve(source) !== coverPath) copyFileSync(source, coverPath)
+    rmSync(join(dataRoot(), 'assets', 'covers', `${instructionalId}.jpg`), { force: true })
+    db.updateInstructionalCover(instructionalId, coverPath); db.updateInstructionalCoverThumbnail(instructionalId, null)
+    const thumbnailPath = await createCoverThumbnail(coverPath, instructionalId, join(dataRoot(), 'assets', 'covers'))
+    db.updateInstructionalCoverThumbnail(instructionalId, thumbnailPath)
+    return true
+  })
   ipcMain.handle('sessions:list', () => db.listSessions()); ipcMain.handle('sessions:create', (_, title?: string) => db.createSession(title)); ipcMain.handle('sessions:start', async (_, firstPrompt: string) => db.createSession(await sessionTitle(firstPrompt))); ipcMain.handle('sessions:delete', (_, id: string) => db.deleteSession(id)); ipcMain.handle('sessions:messages', (_, id: string) => db.messages(id)); ipcMain.handle('sessions:turns', (_, id: string) => db.turns(id)); ipcMain.handle('sessions:audit', (_, id: string) => db.audit(id))
-  ipcMain.handle('sessions:send', async (_, sessionId: string, text: string, model: AnalysisModel = DEFAULT_ANALYSIS_MODEL, effort: ReasoningEffort = DEFAULT_REASONING_EFFORT) => { if (!isAnalysisModel(model)) throw new Error('Unsupported analysis model.'); if (!isReasoningEffort(effort)) throw new Error('Unsupported reasoning effort.'); db.addMessage(sessionId, 'user', text); try { send({ type: 'tool', text: 'Reviewing your instructional library' }); const result = await analysis.answer(sessionId, text, value => send({ type: 'delta', text: value }), value => send({ type: 'tool', text: value }), value => send({ type: 'replace', text: value }), model, effort); const message = db.addMessage(sessionId, 'assistant', result.text, result.citations); send({ type: 'complete', message }) } catch (error) { send({ type: 'error', text: error instanceof Error ? error.message : String(error) }) } })
+  ipcMain.handle('sessions:send', async (_, sessionId: string, text: string, model: AnalysisModel = DEFAULT_ANALYSIS_MODEL, effort: ReasoningEffort = DEFAULT_REASONING_EFFORT) => { if (!isAnalysisModel(model)) throw new Error('Unsupported analysis model.'); if (!isReasoningEffort(effort)) throw new Error('Unsupported reasoning effort.'); const availability = await requireOpenAI(); model = usableModel(model, availability); db.addMessage(sessionId, 'user', text); try { send({ type: 'tool', text: 'Reviewing your instructional library' }); const result = await analysis.answer(sessionId, text, value => send({ type: 'delta', text: value }), value => send({ type: 'tool', text: value }), value => send({ type: 'replace', text: value }), model, effort); const message = db.addMessage(sessionId, 'assistant', result.text, result.citations); send({ type: 'complete', message }) } catch (error) { keyMonitor.noteFailure(error); send({ type: 'error', text: error instanceof Error ? error.message : String(error) }) } })
   ipcMain.handle('quizzes:list', () => db.listQuizzes())
   ipcMain.handle('quizzes:get', (_, id: string) => db.getQuiz(id))
-  ipcMain.handle('quizzes:generate', (_, input: QuizGenerationInput) => quizzes.generate(input, status => sendToRenderer('quiz:generation-event', { status })))
+  ipcMain.handle('quizzes:generate', async (_, input: QuizGenerationInput) => { const model = usableModel(QUIZ_MODEL, await requireOpenAI()); try { return await quizzes.generate(input, status => sendToRenderer('quiz:generation-event', { status }), model) } catch (error) { keyMonitor.noteFailure(error); throw error } })
   ipcMain.handle('quizzes:start-attempt', (_, quizId: string) => db.startQuizAttempt(quizId))
   ipcMain.handle('quizzes:submit-answer', (_, attemptId: string, questionId: string, optionId: string) => db.submitQuizAnswer(attemptId, questionId, optionId))
   ipcMain.handle('quizzes:attempts', (_, quizId: string) => db.quizAttempts(quizId))
@@ -137,20 +235,58 @@ async function bootstrap(): Promise<void> {
   ipcMain.handle('diagrams:create', async (_, input: { sessionId: string; title: string; kind: DiagramKind; instructionalIds: string[]; prompt: string; model?: AnalysisModel; effort?: ReasoningEffort }) => {
     const session = db.listSessions().find(item => item.id === input.sessionId)
     if (!session) throw new Error('Analysis session not found')
+    const model = usableModel(input.model ?? DEFAULT_ANALYSIS_MODEL, await requireOpenAI())
     const diagram = db.createDiagram(input)
-    try { const graph = await diagrams.generate({ ...input, model: input.model ?? DEFAULT_ANALYSIS_MODEL, effort: input.effort ?? DEFAULT_REASONING_EFFORT }); return db.updateDiagram(diagram.id, { graph, status: 'ready', error: null }) }
-    catch (error) { return db.updateDiagram(diagram.id, { status: 'failed', error: error instanceof Error ? error.message : String(error) }) }
+    try { const graph = await diagrams.generate({ ...input, model, effort: input.effort ?? DEFAULT_REASONING_EFFORT }); return db.updateDiagram(diagram.id, { graph, status: 'ready', error: null }) }
+    catch (error) { keyMonitor.noteFailure(error); return db.updateDiagram(diagram.id, { status: 'failed', error: error instanceof Error ? error.message : String(error) }) }
   })
   ipcMain.handle('diagrams:revise', async (_, id: string, prompt: string, model: AnalysisModel = DEFAULT_ANALYSIS_MODEL, effort: ReasoningEffort = DEFAULT_REASONING_EFFORT) => {
-    const current = db.getDiagram(id); if (!current) throw new Error('Diagram not found'); db.updateDiagram(id, { prompt, status: 'generating', error: null })
+    const current = db.getDiagram(id); if (!current) throw new Error('Diagram not found'); model = usableModel(model, await requireOpenAI()); db.updateDiagram(id, { prompt, status: 'generating', error: null })
     try { const graph = await diagrams.generate({ kind: current.kind, prompt, instructionalIds: current.instructionalIds, model, effort, current: current.graph }); db.reconcileDiagramAnnotations(id, graph); return db.updateDiagram(id, { graph, status: 'ready', error: null }) }
-    catch (error) { return db.updateDiagram(id, { status: 'failed', error: error instanceof Error ? error.message : String(error) }) }
+    catch (error) { keyMonitor.noteFailure(error); return db.updateDiagram(id, { status: 'failed', error: error instanceof Error ? error.message : String(error) }) }
   })
   ipcMain.handle('diagrams:delete', (_, id: string) => db.deleteDiagram(id))
   ipcMain.handle('diagrams:save-annotation', (_, input) => db.saveDiagramAnnotation(input))
   ipcMain.handle('diagrams:delete-annotation', (_, id: string) => db.deleteDiagramAnnotation(id))
   ipcMain.handle('diagrams:export-pdf', (_, id: string) => exportDiagramPdf(id))
-  ipcMain.handle('settings:has-key', () => Boolean(apiKey())); ipcMain.handle('settings:save-key', (_, key: string) => { if (!safeStorage.isEncryptionAvailable()) throw new Error('Secure key storage is unavailable.'); writeFileSync(settingsPath(), JSON.stringify({ apiKey: safeStorage.encryptString(key.trim()).toString('base64') }), { mode: 0o600 }) }); ipcMain.handle('settings:check-key', (_, key?: string) => checkApiKey(key?.trim() || apiKey() || ''))
+  ipcMain.handle('settings:has-key', () => Boolean(apiKey()))
+  ipcMain.handle('settings:key-status', () => keyMonitor.current())
+  ipcMain.handle('settings:refresh-key', () => keyMonitor.refresh())
+  // A key is checked before it is saved, and one OpenAI refuses is not saved, so a typo never replaces a working key.
+  ipcMain.handle('settings:save-key', async (_, key: string) => {
+    if (!safeStorage.isEncryptionAvailable()) throw new Error('Secure key storage is unavailable.')
+    const check = await checkApiKey(key.trim())
+    if (check.problem === 'missing' || check.problem === 'rejected') return check
+    writeFileSync(settingsPath(), JSON.stringify({ apiKey: safeStorage.encryptString(key.trim()).toString('base64') }), { mode: 0o600 })
+    keyMonitor.saved(check)
+    return check
+  })
+  // Removes only the key, keeping anything else the settings file holds.
+  ipcMain.handle('settings:remove-key', () => {
+    let settings: Record<string, unknown> = {}
+    try { settings = JSON.parse(readFileSync(settingsPath(), 'utf8')) } catch { /* no settings file: nothing to remove */ }
+    if ('apiKey' in settings) { delete settings.apiKey; writeFileSync(settingsPath(), JSON.stringify(settings), { mode: 0o600 }) }
+    keyMonitor.removed()
+    return keyMonitor.current()
+  })
+  // With a typed key, tests that key only; without, checks the saved key again and records the result.
+  ipcMain.handle('settings:check-key', async (_, key?: string) => {
+    if (key?.trim()) return checkApiKey(key.trim())
+    const status = await keyMonitor.refresh()
+    return status.state === 'checked' ? status.check : checkApiKey('')
+  })
+  ipcMain.handle('chapters:instructional', (_, id: string) => db.instructionalChapters(id))
+  ipcMain.handle('labels:library', () => labels.library())
+  ipcMain.handle('labels:set', (_, instructionalId: string, labelId: string, applied: boolean) => labels.set(String(instructionalId), String(labelId), Boolean(applied)))
+  ipcMain.handle('labels:create', (_, input: LabelInput) => labels.create(input))
+  ipcMain.handle('labels:update', (_, id: string, patch: { name?: string; description?: string }) => labels.update(String(id), patch ?? {}))
+  ipcMain.handle('labels:delete', (_, id: string) => labels.delete(String(id)))
+  ipcMain.handle('labels:relabel', async () => { await labels.relabelAll(); return labels.library() })
+  ipcMain.handle('media:file-states', (_, ids: string[], download?: string[]) => Object.fromEntries(ids.map(id => {
+    const video = db.getVideo(id); const state = video ? fileState(video.sourcePath) : 'missing'
+    if (state === 'cloud' && download?.includes(id)) requestDownload(video!.sourcePath)
+    return [id, state]
+  })))
   ipcMain.handle('media:source-url', (_, id: string) => { const video = db.getVideo(id); return video && existsSync(video.sourcePath) ? mediaUrl(video.sourcePath) : null })
   ipcMain.handle('media:reveal', (_, id: string) => { const video = db.getVideo(id); if (!video || !existsSync(video.sourcePath)) throw new Error('The original video file is unavailable.'); shell.showItemInFolder(video.sourcePath) })
   ipcMain.handle('media:play', async (_, id: string) => { const video = db.getVideo(id); if (!video || !existsSync(video.sourcePath)) throw new Error('The original video file is unavailable.'); const error = await shell.openPath(video.sourcePath); if (error) throw new Error(error) })
@@ -168,13 +304,14 @@ else {
     if (window.isMinimized()) window.restore()
     window.focus()
   })
-  app.whenReady().then(async () => { const icon = appIconPath(); if (icon && process.platform === 'darwin') app.dock?.setIcon(icon); await bootstrap(); const rootArg = process.argv.find(value => value.startsWith('--import-instructionals-root=')); if (rootArg) { const root = rootArg.slice('--import-instructionals-root='.length); const imports = await importInstructionalRoot(root); console.info(`[import] Imported ${imports.length} instructionals from ${root}.`); app.quit(); return } window = new BrowserWindow({ width: 1440, height: 900, minWidth: 1100, minHeight: 700, icon: appIconPath(), webPreferences: { preload: join(__dirname, '../preload/index.js'), contextIsolation: true, nodeIntegration: false, sandbox: true } }); window.webContents.on('console-message', event => console.error(`[renderer:${event.level}] ${event.sourceId}:${event.lineNumber} ${event.message}`)); window.webContents.on('did-fail-load', (_event, code, description, url) => console.error(`[renderer] Failed to load ${url}: ${code} ${description}`)); window.once('closed', () => { window = null }); void window.loadURL(process.env.ELECTRON_RENDERER_URL || `file://${join(__dirname, '../renderer/index.html')}`); backfillCoverThumbnails(); const thumbnailRetry = setInterval(backfillCoverThumbnails, 5 * 60_000); thumbnailRetry.unref(); if (process.env.ELECTRON_RENDERER_URL) window.webContents.openDevTools({ mode: 'detach' }); app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) void bootstrap() }) }).catch(error => { console.error('[import] Failed:', error instanceof Error ? error.message : error); app.exit(1) })
+  app.whenReady().then(async () => { const icon = appIconPath(); if (icon && process.platform === 'darwin') app.dock?.setIcon(icon); await bootstrap(); const rootArg = process.argv.find(value => value.startsWith('--import-instructionals-root=')); if (rootArg) { const root = rootArg.slice('--import-instructionals-root='.length); const imports = await importInstructionalRoot(root); console.info(`[import] Imported ${imports.length} instructionals from ${root}.`); app.quit(); return } window = new BrowserWindow({ width: 1440, height: 900, minWidth: 1100, minHeight: 700, icon: appIconPath(), webPreferences: { preload: join(__dirname, '../preload/index.js'), contextIsolation: true, nodeIntegration: false, sandbox: true } }); window.webContents.on('console-message', event => console.error(`[renderer:${event.level}] ${event.sourceId}:${event.lineNumber} ${event.message}`)); window.webContents.on('did-fail-load', (_event, code, description, url) => console.error(`[renderer] Failed to load ${url}: ${code} ${description}`)); window.once('closed', () => { window = null }); void window.loadURL(process.env.ELECTRON_RENDERER_URL || `file://${join(__dirname, '../renderer/index.html')}`); backfillCoverThumbnails(); labels.schedule(3000); const thumbnailRetry = setInterval(backfillCoverThumbnails, 5 * 60_000); thumbnailRetry.unref(); if (process.env.ELECTRON_RENDERER_URL) window.webContents.openDevTools({ mode: 'detach' }); app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) void bootstrap() }) }).catch(error => { console.error('[import] Failed:', error instanceof Error ? error.message : error); app.exit(1) })
 }
 let quitting = false
 app.on('before-quit', event => {
   if (quitting) return
   event.preventDefault()
   stopPlaybackStreams()
+  fanatics?.shutdown()
   void Promise.all([processor.shutdown(), folderImporter.shutdown()])
     .catch(error => console.error('[shutdown] Failed to stop background work:', error instanceof Error ? error.message : error))
     .finally(() => { quitting = true; app.quit() })

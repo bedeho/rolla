@@ -1,4 +1,9 @@
 import type { DiagramGraph, DiagramKind } from './diagram'
+import type { StillAnnotation } from './still-annotations'
+import type { FanaticsApi } from './bjjfanatics'
+import type { LabelDefinition, LabelInput, LabelLibrary } from './labels'
+export type { LabelAssignment, LabelDefinition, LabelInput, LabelKind, LabelLibrary, LabelStatus } from './labels'
+export type { StillAnnotation } from './still-annotations'
 export type { DiagramGraph, DiagramKind, DiagramNode, DiagramTransition } from './diagram'
 
 export type ProcessingStage =
@@ -15,6 +20,10 @@ export interface Video {
   availability: SourceAvailability; stage: ProcessingStage; progress: number; error: string | null
   transcriptOrigin: TranscriptOrigin | null; createdAt: string
 }
+/** Whether a video's file is on this Mac, only in iCloud (not downloaded yet), or gone. */
+export type VideoFileState = 'local' | 'cloud' | 'missing'
+/** A chapter of a video: where a section starts, from the publisher's course outline. */
+export interface VideoChapter { id: string; videoId: string; ordinal: number; title: string; startMs: number; source: string; sourceUrl: string | null; volumeLabel: string | null }
 export interface VideoInspection {
   videoId: string; sourceSizeBytes: number; sourceModifiedAt: string; transcriptLanguage: string | null
   transcriptSegments: number; transcriptWords: number; transcriptSpanMs: number
@@ -28,14 +37,15 @@ export interface TranscriptSearchPage { hits: TranscriptSegment[]; nextCursor: s
 export interface TranscriptReadPage { segments: TranscriptSegment[]; nextCursor: string | null }
 export interface TerminologyReviewItem { id: string; segmentId: string; videoId: string; termId: string; canonicalName: string; matchedText: string; method: string; confidence: number; status: 'needs-review'|'accepted'|'rejected'|'auto-confirmed'; startMs: number; endMs: number; text: string }
 export type CitationKind = 'transcript' | 'visual'
-export interface Citation { id?: string; kind?: CitationKind; videoId: string; startMs: number; endMs: number; excerpt: string; label?: string; framePath?: string | null }
+export interface Citation { id?: string; kind?: CitationKind; videoId: string; startMs: number; endMs: number; excerpt: string; label?: string; framePath?: string | null; annotations?: StillAnnotation[] }
 export interface CitationCue { startMs: number; endMs: number; text: string }
 export type DiagramStatus = 'ready' | 'generating' | 'failed'
 export interface Diagram { id: string; sessionId: string | null; title: string; kind: DiagramKind; instructionalIds: string[]; prompt: string; graph: DiagramGraph | null; status: DiagramStatus; error: string | null; createdAt: string; updatedAt: string }
 export interface DiagramAnnotation { id: string; diagramId: string; nodeId: string; text: string; pinned: boolean; label: string | null; parentId: string | null; needsReview: boolean; createdAt: string; updatedAt: string }
 import type { AnalysisModel, ReasoningEffort } from './models'
 export type { AnalysisModel, ReasoningEffort } from './models'
-export interface ApiKeyCheck { ok: boolean; message: string; missingModels: string[] }
+import type { ApiKeyCheck, ApiKeyStatus } from './api-key'
+export type { ApiKeyCheck, ApiKeyStatus } from './api-key'
 export interface ChatMessage { id: string; sessionId: string; role: 'user' | 'assistant' | 'system'; text: string; citations: Citation[]; legacyUnverified?: boolean; createdAt: string }
 export interface ChatSession { id: string; title: string; createdAt: string; updatedAt: string }
 export interface AnalysisEvent { type: 'delta' | 'replace' | 'tool' | 'complete' | 'error'; text?: string; message?: ChatMessage }
@@ -86,11 +96,14 @@ export type QuizGenerationResult =
 export interface QuizGenerationEvent { status: string }
 
 export interface RollaApi {
-  library: { list(): Promise<LibraryStatus>; inspections(videoIds?: string[]): Promise<VideoInspection[]>; createInstructional(title: string, coverPath?: string | null): Promise<Instructional>; deleteInstructional(id: string): Promise<boolean>; addVideos(instructionalId: string): Promise<Video[]>; chooseImportItems(): Promise<string[]>; importFiles(instructionalId: string, paths: string[]): Promise<Video[]>; inspectFiles(paths: string[]): Promise<MediaSelection>; previewFolders(paths: string[]): Promise<FolderImportPreview[]>; queueFolders(folders: Array<{ folder: string; title: string }>): Promise<FolderImportJob[]>; imports(): Promise<FolderImportJob[]>; queueHealth(): Promise<ImportQueueHealth>; resumeImports(): Promise<ImportQueueHealth>; retry(videoId: string): Promise<void>; cancel(videoId: string): Promise<void>; refreshTerminology(): Promise<number>; jobs(videoId?: string): Promise<ProcessingJob[]>; jobEvents(jobId: string): Promise<ProcessingEvent[]>; logs(): Promise<ProcessingLogEntry[]>; logPath(): Promise<string>; terminologyReview(videoId: string): Promise<TerminologyReviewItem[]>; reviewTerminology(id: string, status: 'accepted'|'rejected', termId?: string): Promise<boolean>; onProgress(listener: (video: Video) => void): () => void; onJobEvent(listener: (event: ProcessingEvent) => void): () => void; onImport(listener: (job: FolderImportJob) => void): () => void }
+  library: { list(): Promise<LibraryStatus>; inspections(videoIds?: string[]): Promise<VideoInspection[]>; createInstructional(title: string, coverPath?: string | null): Promise<Instructional>; deleteInstructional(id: string): Promise<boolean>; addVideos(instructionalId: string): Promise<Video[]>; chooseImportItems(): Promise<string[]>; importFiles(instructionalId: string, paths: string[]): Promise<Video[]>; inspectFiles(paths: string[]): Promise<MediaSelection>; previewFolders(paths: string[]): Promise<FolderImportPreview[]>; queueFolders(folders: Array<{ folder: string; title: string }>): Promise<FolderImportJob[]>; importSample(): Promise<FolderImportJob>; imports(): Promise<FolderImportJob[]>; queueHealth(): Promise<ImportQueueHealth>; resumeImports(): Promise<ImportQueueHealth>; retry(videoId: string): Promise<void>; cancel(videoId: string): Promise<void>; refreshTerminology(instructionalId?: string): Promise<number>; setCover(instructionalId: string): Promise<boolean>; jobs(videoId?: string): Promise<ProcessingJob[]>; jobEvents(jobId: string): Promise<ProcessingEvent[]>; logs(): Promise<ProcessingLogEntry[]>; logPath(): Promise<string>; terminologyReview(videoId: string): Promise<TerminologyReviewItem[]>; reviewTerminology(id: string, status: 'accepted'|'rejected', termId?: string): Promise<boolean>; onProgress(listener: (video: Video) => void): () => void; onJobEvent(listener: (event: ProcessingEvent) => void): () => void; onImport(listener: (job: FolderImportJob) => void): () => void }
   files: { path(file: File): string }
   sessions: { list(): Promise<ChatSession[]>; create(title?: string): Promise<ChatSession>; start(firstPrompt: string): Promise<ChatSession>; delete(id: string): Promise<boolean>; messages(sessionId: string): Promise<ChatMessage[]>; turns(sessionId: string): Promise<AnalysisTurn[]>; audit(turnId: string): Promise<AnalysisToolCall[]>; send(sessionId: string, text: string, model?: AnalysisModel, effort?: ReasoningEffort): Promise<void>; onEvent(listener: (event: AnalysisEvent) => void): () => void }
   quizzes: { list(): Promise<QuizSummary[]>; get(id: string): Promise<QuizDetail | null>; generate(input: QuizGenerationInput): Promise<QuizGenerationResult>; startAttempt(quizId: string): Promise<QuizAttempt>; submitAnswer(attemptId: string, questionId: string, optionId: string): Promise<QuizAnswerFeedback>; attempts(quizId: string): Promise<QuizAttempt[]>; getAttempt(id: string): Promise<QuizAttempt | null>; onGenerationEvent(listener: (event: QuizGenerationEvent) => void): () => void }
   diagrams: { list(sessionId?: string): Promise<Diagram[]>; get(id: string): Promise<{ diagram: Diagram; annotations: DiagramAnnotation[] } | null>; create(input: { sessionId: string; title: string; kind: DiagramKind; instructionalIds: string[]; prompt: string; model?: AnalysisModel; effort?: ReasoningEffort }): Promise<Diagram>; revise(id: string, prompt: string, model?: AnalysisModel, effort?: ReasoningEffort): Promise<Diagram>; delete(id: string): Promise<boolean>; saveAnnotation(input: Omit<DiagramAnnotation, 'id'|'createdAt'|'updatedAt'> & { id?: string }): Promise<DiagramAnnotation>; deleteAnnotation(id: string): Promise<boolean>; exportPdf(id: string): Promise<string | null> }
-  settings: { hasApiKey(): Promise<boolean>; saveApiKey(value: string): Promise<void>; checkApiKey(value?: string): Promise<ApiKeyCheck> }
-  media: { sourceUrl(videoId: string): Promise<string | null>; reveal(videoId: string): Promise<void>; play(videoId: string): Promise<void>; snippet(videoId: string, startMs: number, endMs: number): Promise<string | null>; statePreview(videoId: string, startMs: number, endMs: number): Promise<string | null>; frame(videoId: string, timestampMs: number): Promise<string | null>; citationCues(videoId: string, startMs: number, endMs: number): Promise<CitationCue[]> }
+  settings: { hasApiKey(): Promise<boolean>; keyStatus(): Promise<ApiKeyStatus>; refreshKey(): Promise<ApiKeyStatus>; onKeyStatus(listener: (status: ApiKeyStatus) => void): () => void; saveApiKey(value: string): Promise<ApiKeyCheck>; removeApiKey(): Promise<ApiKeyStatus>; checkApiKey(value?: string): Promise<ApiKeyCheck> }
+  chapters: { forInstructional(instructionalId: string): Promise<VideoChapter[]> }
+  labels: { library(): Promise<LabelLibrary>; set(instructionalId: string, labelId: string, applied: boolean): Promise<LabelLibrary>; create(input: LabelInput): Promise<LabelDefinition>; update(id: string, patch: { name?: string; description?: string }): Promise<LabelDefinition>; delete(id: string): Promise<boolean>; relabel(): Promise<LabelLibrary>; onChanged(listener: () => void): () => void }
+  fanatics: FanaticsApi
+  media: { fileStates(videoIds: string[], download?: string[]): Promise<Record<string, VideoFileState>>; sourceUrl(videoId: string): Promise<string | null>; reveal(videoId: string): Promise<void>; play(videoId: string): Promise<void>; snippet(videoId: string, startMs: number, endMs: number): Promise<string | null>; statePreview(videoId: string, startMs: number, endMs: number): Promise<string | null>; frame(videoId: string, timestampMs: number): Promise<string | null>; citationCues(videoId: string, startMs: number, endMs: number): Promise<CitationCue[]> }
 }

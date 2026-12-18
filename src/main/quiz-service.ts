@@ -4,7 +4,7 @@ import type { Citation, QuizGenerationInput, QuizGenerationResult, TranscriptSeg
 import { transcriptTools } from './transcript-tools'
 import { runWithOpenAIRetry } from './openai-retry'
 import { validateQuizOutput, type ValidatedQuizOutput } from '../shared/quiz'
-import { QUIZ_MODEL } from '../shared/models'
+import { QUIZ_MODEL, type AnalysisModel } from '../shared/models'
 export { QUIZ_MODEL }
 
 export const QUIZ_PROMPT_VERSION = 'quiz-evidence-v1'
@@ -29,14 +29,14 @@ function parseJson(raw: string): unknown {
 export class QuizGenerationService {
   constructor(private database: AppDatabase, private key: () => string | null) {}
 
-  async generate(input: QuizGenerationInput, onStatus: (status: string) => void = () => undefined): Promise<QuizGenerationResult> {
+  async generate(input: QuizGenerationInput, onStatus: (status: string) => void = () => undefined, model: AnalysisModel = QUIZ_MODEL): Promise<QuizGenerationResult> {
     const topic = input.topic.trim(); const learningGoal = input.learningGoal.trim()
     if (topic.length < 3 || topic.length > 160) throw new Error('Topic must be between 3 and 160 characters.')
     if (learningGoal.length < 10 || learningGoal.length > 500) throw new Error('Learning goal must be between 10 and 500 characters.')
     if (!Number.isInteger(input.questionCount) || input.questionCount < 5 || input.questionCount > 20) throw new Error('Question count must be between 5 and 20.')
     const catalogue = this.database.transcriptCatalogue()
     if (!catalogue.length) return { feasible: false, reason: 'There are no ready instructional transcripts to build this quiz from.', suggestedGoals: ['Import and finish processing a BJJ instructional, then try this goal again.'] }
-    const key = this.key(); if (!key) throw new Error('Add an OpenAI API key in Settings before creating a quiz.')
+    const key = this.key(); if (!key) throw new Error('Add your OpenAI API key before creating a quiz: click API key in the top bar.')
     setDefaultOpenAIKey(key)
     const evidence = new Map<string, Citation>(); let evidenceNumber = 0
     const addEvidence = (segment: TranscriptSegment) => {
@@ -47,7 +47,7 @@ export class QuizGenerationService {
       return id
     }
     const tools = transcriptTools({ database: this.database, addEvidence, trace: async (_name, _args, operation) => operation(), onStatus })
-    const agent = new Agent({ name: 'BJJ quiz architect', model: QUIZ_MODEL, modelSettings: { reasoning: { effort: 'medium' } }, instructions, tools })
+    const agent = new Agent({ name: 'BJJ quiz architect', model, modelSettings: { reasoning: { effort: 'medium' } }, instructions, tools })
     const prompt = `Topic: ${topic}\nNarrow learning goal: ${learningGoal}\nRequired question count: ${input.questionCount}`
     onStatus('Reviewing quiz feasibility')
     const first = await runWithOpenAIRetry(
@@ -76,7 +76,7 @@ export class QuizGenerationService {
         citation: { ...citation, label: question.clipLabel }
       }
     })
-    const quiz = this.database.createQuiz({ title: output.title, topic, learningGoal, questionCount: input.questionCount, model: QUIZ_MODEL, promptVersion: QUIZ_PROMPT_VERSION, questions })
+    const quiz = this.database.createQuiz({ title: output.title, topic, learningGoal, questionCount: input.questionCount, model, promptVersion: QUIZ_PROMPT_VERSION, questions })
     return { feasible: true, quiz }
   }
 }

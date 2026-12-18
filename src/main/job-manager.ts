@@ -40,7 +40,7 @@ export class ProcessingJobManager {
     if (queued) this.onVideo(queued)
     void this.next()
   }
-  refreshTerminology(): number { const videos = this.db.listVideos().filter(video => video.transcriptOrigin); for (const video of videos) this.enqueue(video.id, 'queued', 1, video.transcriptOrigin === 'local_whisper'); return videos.length }
+  refreshTerminology(videoIds?: string[]): number { const only = videoIds ? new Set(videoIds) : null; const videos = this.db.listVideos().filter(video => video.transcriptOrigin && (!only || only.has(video.id))); for (const video of videos) this.enqueue(video.id, 'queued', 1, video.transcriptOrigin === 'local_whisper'); return videos.length }
   async cancel(videoId: string): Promise<void> { const active = [...this.active.values()].find(item => item.job.videoId === videoId); if (!active) return; this.db.updateJob(active.job.id, { status: 'cancelling', lastActivityAt: new Date().toISOString() }); this.event(active.job.id, 'warning', 'Cancellation requested.', active.job.stage); active.worker.postMessage({ type: 'cancel', jobId: active.job.id }) }
   async removeVideos(videoIds: string[]): Promise<void> { const target = new Set(videoIds); this.queue = this.queue.filter(item => !target.has(item.videoId)); await Promise.all([...this.active.entries()].filter(([, active]) => target.has(active.job.videoId)).map(async ([jobId, active]) => { this.removedJobs.add(jobId); active.worker.postMessage({ type: 'cancel', jobId }); await this.waitForExit(active.worker, 5000); active.worker.kill(); this.active.delete(jobId) })); void this.next() }
   shutdown(): Promise<void> {

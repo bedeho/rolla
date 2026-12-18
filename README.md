@@ -41,12 +41,19 @@ If anything goes wrong, run `npm run doctor`. It checks each part of your setup 
 
 ### Your first analysis in five minutes
 
-1. **Create a sample library.** `npm run demo` writes a small synthetic instructional to `local-data/demo-library/`. It has two short videos: one with embedded subtitles, and one with spoken narration that is transcribed by local Whisper. The pictures are test patterns, so ask about the spoken content, not the visuals.
-2. **Import it.** In the app, open **Instructionals → Add instructional** and choose the `Demo - Closed Guard Fundamentals` folder. Both videos should reach *Ready* within a minute or two.
-3. **Add your OpenAI key.** Click **API key** (top right), paste your key and click **Save key**. Rolla checks the key and confirms that your account can use the models the app needs.
-4. **Ask a question.** Go to **Analyses** and ask, for example, *"How do I set up the kimura from closed guard?"* The answer cites timestamps in the demo videos; click one to watch that moment.
+The first time Rolla opens, its **Get started** page walks you through these steps.
+
+1. **Add the sample instructional.** Click **Try with a sample**. Rolla creates a small synthetic instructional with two short videos: one with embedded subtitles, and one with spoken narration that is transcribed by local Whisper. The pictures are test patterns, so ask about the spoken content, not the visuals. Both videos should reach *Ready* within a minute or two.
+2. **Add your OpenAI key.** Click **Add API key** (or **API key**, top right), paste your key and click **Save key**. Rolla checks the key and confirms that your account can use the models the app needs.
+3. **Ask a question.** For example, *"How do I set up the kimura from closed guard?"* The answer cites timestamps in the sample videos; click one to watch that moment.
+
+When running from source you can also write the same sample to a folder with `npm run demo` (it goes to `local-data/demo-library/`) and import it yourself.
 
 Then import your own instructionals: choose a folder of videos, or a folder of such folders, one per instructional.
+
+## Labels
+
+Rolla labels every instructional with its instructor and the techniques it covers. It ships with a library of about 150 instructors and 200 techniques, each with a description, in [`src/shared/labels/`](src/shared/labels/). It applies them automatically from the instructional's title, folder, video and chapter titles, and the techniques talked about most in its transcripts. Filter the library by label with **Labels** next to the search box, or browse every label on the **Labels** page. You can also add your own labels, which Rolla applies wherever their name appears in a title, and add or remove labels on any instructional from its **⋯ → Edit labels** menu. A label you remove stays removed. To improve automatic labelling, add names or aliases to those files: instructionals are labelled again by themselves when the lists change.
 
 ## What leaves your computer
 
@@ -72,7 +79,7 @@ Transcription runs locally: Rolla first uses subtitle tracks embedded in the vid
 
 | What | Where |
 | --- | --- |
-| Library database, transcripts, thumbnails, logs, encrypted API key | `~/Library/Application Support/Rolla/` |
+| Library database, transcripts, thumbnails, logs, encrypted API key, and the sample instructional if you added it | `~/Library/Application Support/Rolla/` |
 | Whisper runtime and model | `resources/whisper/` in this folder (git-ignored) |
 | Sample library from `npm run demo` | `local-data/demo-library/` (git-ignored) |
 

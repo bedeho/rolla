@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
 import {
   Children,
@@ -23,24 +24,31 @@ import {
   CircleCheck,
   CircleHelp,
   Clock3,
+  CloudOff,
   Copy,
   FileText,
   Film,
   GitBranch,
   FolderOpen,
   HardDrive,
+  ImageOff,
+  ImagePlus,
   KeyRound,
   Languages,
   LoaderCircle,
   ListChecks,
+  ListVideo,
   MessageSquare,
   Maximize2,
   Minimize2,
   MoreHorizontal,
   Play,
+  PlayCircle,
   Plus,
   RefreshCw,
   Search,
+  ShoppingBag,
+  Tag,
   ScanLine,
   Send,
   Timer,
@@ -86,10 +94,22 @@ import {
 } from "../../shared/mermaid";
 import { mediaUrl, playbackUrl } from "../../shared/media-url";
 import {
+  apiAvailability,
+  usableModel,
+  type ApiAvailability,
+  type ApiKeyFix,
+  type ApiKeyStatus,
+} from "../../shared/api-key";
+import { displayTitle } from "../../shared/instructional-title";
+import { stillAnnotationSvg } from "../../shared/still-annotations";
+import {
   canonicalizeCitationLinks,
   consolidateCitations,
 } from "../../shared/citations";
 import { DiagramWorkspace } from "./diagram-workspace";
+import { WatchView } from "./watch-view";
+import { CardLabels, LabelEditor, LabelFilter, LabelsPage, SelectedLabels, useLabelFilter, useLabels, type LabelState } from "./labels";
+import { FanaticsPanel } from "./fanatics-panel";
 import rollaMark from "../../../resources/brand/rolla-mark.svg";
 import rollaWordmark from "../../../resources/brand/rolla-wordmark-bone.svg";
 import "./styles.css";
@@ -137,7 +157,7 @@ const stageLabel = (stage: Video["stage"]) =>
   })[stage];
 
 type LibraryPhase = "all" | "processing" | "ready" | "attention" | "empty";
-const INSTRUCTIONAL_PAGE_SIZE = 12;
+const INSTRUCTIONAL_PAGE_SIZE = 24;
 const instructionalPhase = (videos: Video[]): Exclude<LibraryPhase, "all"> => {
   if (!videos.length) return "empty";
   if (
@@ -219,8 +239,222 @@ const ANALYSIS_SPLASH_EXIT_MS = 300;
 const clampSessionListWidth = (width: number) =>
   Math.min(SESSION_LIST_MAX_WIDTH, Math.max(SESSION_LIST_MIN_WIDTH, width));
 
+type SetupState = {
+  known: boolean;
+  total: number;
+  ready: number;
+  attention: number;
+  processing: number;
+  /** A key is saved and works (or is being checked). */
+  hasKey: boolean;
+  /** Why a saved key does not work; null when it works or none is saved. */
+  keyProblem: string | null;
+};
+type ChatBlocker = { message: string; action: string; onAction: () => void };
+const KEY_FIX_LABELS: Record<ApiKeyFix, string> = {
+  "add-key": "Add API key",
+  "replace-key": "Replace API key",
+  "check-again": "Check again",
+};
+
+function SetupChecklist({
+  setup,
+  onAddInstructional,
+  onTrySample,
+  samplePending,
+  sampleError,
+  onShowLibrary,
+  keyAction,
+  onFinish,
+  onSkip,
+}: {
+  setup: SetupState;
+  onAddInstructional: () => void;
+  onTrySample: () => void;
+  samplePending: boolean;
+  sampleError: string;
+  onShowLibrary: () => void;
+  keyAction: { label: string; onAction: () => void };
+  onFinish: () => void;
+  onSkip: () => void;
+}): ReactElement {
+  const videosLabel = (count: number) =>
+    `${count} ${count === 1 ? "video" : "videos"}`;
+  const steps: Array<{
+    done: boolean;
+    title: string;
+    detail: string;
+    progress?: ReactNode;
+    error?: string;
+    action?: { label: string; icon?: ReactNode; onClick: () => void };
+    secondary?: ReactNode;
+  }> = [
+    {
+      done: setup.total > 0,
+      title: "Add an instructional",
+      detail:
+        setup.total > 0
+          ? `${videosLabel(setup.total)} added.`
+          : samplePending
+            ? "Creating a short sample instructional…"
+            : "Choose a folder of videos you own. Rolla reads them where they are and never copies or uploads them. No videos to hand? Try the sample.",
+      error: setup.total > 0 ? undefined : sampleError || undefined,
+      secondary:
+        setup.total > 0 ? undefined : (
+          <SampleButton pending={samplePending} onClick={onTrySample} />
+        ),
+      action:
+        setup.total > 0
+          ? undefined
+          : {
+              label: "Add instructional",
+              icon: <Upload />,
+              onClick: onAddInstructional,
+            },
+    },
+    {
+      done: setup.ready > 0,
+      title: "Let Rolla transcribe it",
+      detail: !setup.total
+        ? "Rolla makes a timestamped transcript on this Mac, from the video’s subtitles or by listening to it. This is free and nothing is uploaded."
+        : setup.ready
+          ? `${setup.ready} of ${videosLabel(setup.total)} ready.`
+          : setup.processing
+            ? `${setup.ready} of ${videosLabel(setup.total)} ready. This runs on your Mac and can take a few minutes per video, so add your key meanwhile.`
+            : `${videosLabel(setup.attention)} could not be transcribed.`,
+      progress:
+        setup.total > 0 && !setup.ready && setup.processing > 0 ? (
+          <ProgressBar
+            value={(setup.ready / setup.total) * 100}
+            label="Videos transcribed"
+            indeterminate
+          />
+        ) : undefined,
+      action:
+        setup.total > 0 && !setup.ready
+          ? {
+              label: setup.processing ? "View progress" : "See what went wrong",
+              onClick: onShowLibrary,
+            }
+          : undefined,
+    },
+    {
+      done: setup.hasKey,
+      title: setup.keyProblem
+        ? "Fix your OpenAI API key"
+        : "Add your OpenAI API key",
+      detail: setup.hasKey
+        ? "Key saved and working."
+        : "Needed only to ask questions, make quizzes and draw diagrams. OpenAI bills your account for each answer. You can create a key at platform.openai.com/api-keys.",
+      error: setup.keyProblem ?? undefined,
+      action: setup.hasKey
+        ? undefined
+        : {
+            label: keyAction.label,
+            icon: <KeyRound />,
+            onClick: keyAction.onAction,
+          },
+    },
+  ];
+  const current = steps.findIndex((step) => !step.done);
+  const finished = current === -1;
+  return (
+    <section className="setup" aria-labelledby="setup-title">
+      <p className="eyebrow">GET STARTED</p>
+      <h2 id="setup-title">
+        {finished ? "You’re all set" : "Set up Rolla in three steps"}
+      </h2>
+      <p className="setup-intro">
+        {finished ? "Now" : "Then"} ask anything about your instructionals.
+        Every answer links to the exact moments in your videos.
+      </p>
+      <ol className="setup-steps">
+        {steps.map((step, index) => (
+          <li
+            key={step.title}
+            className={
+              step.done ? "done" : index === current ? "current" : undefined
+            }
+          >
+            <span className="setup-marker" aria-hidden="true">
+              {step.done ? <CircleCheck size={18} /> : index + 1}
+            </span>
+            <div className="setup-body">
+              <h3>
+                {step.title}
+                {step.done && <span className="visually-hidden"> (done)</span>}
+              </h3>
+              <p>{step.detail}</p>
+              {step.error && (
+                <p className="setup-error" role="alert">
+                  {step.error}
+                </p>
+              )}
+              {step.progress}
+            </div>
+            {(step.action || step.secondary) && (
+              <div className="setup-actions">
+                {step.action && (
+                  <button
+                    type="button"
+                    className={index === current ? "new" : "setup-secondary"}
+                    onClick={step.action.onClick}
+                  >
+                    {step.action.icon} {step.action.label}
+                  </button>
+                )}
+                {step.secondary}
+              </div>
+            )}
+          </li>
+        ))}
+      </ol>
+      {finished ? (
+        <button type="button" className="new setup-finish" onClick={onFinish}>
+          <MessageSquare /> Ask your first question
+        </button>
+      ) : (
+        <button type="button" className="setup-skip" onClick={onSkip}>
+          Skip for now
+        </button>
+      )}
+    </section>
+  );
+}
+
+// Adds the generated sample instructional (two short lessons) for people without videos to hand.
+function SampleButton({
+  pending,
+  onClick,
+}: {
+  pending: boolean;
+  onClick: () => void;
+}): ReactElement {
+  return (
+    <button
+      type="button"
+      className="setup-secondary"
+      onClick={onClick}
+      disabled={pending}
+      title="Two short closed guard lessons with test-pattern pictures and real narration. Ask about what is said, not what is shown."
+    >
+      {pending ? <LoaderCircle className="spin" /> : <PlayCircle />}{" "}
+      {pending ? "Creating sample…" : "Try with a sample"}
+    </button>
+  );
+}
+
 function App(): ReactElement {
-  const [view, setView] = useState<"analyses" | "quizzes" | "videos">("analyses");
+  const [view, setView] = useState<"analyses" | "quizzes" | "videos" | "labels">("analyses");
+  const labels = useLabels();
+  // Labels the library is filtered by; the Labels page sets it to show one label's instructionals.
+  const [labelFilter, setLabelFilter] = useState<string[]>([]);
+  // The Get started page: shown in place of the current view, not as a tab of its own.
+  const [setupOpen, setSetupOpen] = useState(false);
+  const showView = (next: typeof view) => {
+    setSetupOpen(false);
+    setView(next);
+  };
   const [instructionals, setInstructionals] = useState<Instructional[]>([]);
   const [videos, setVideos] = useState<Video[]>([]);
   const [sessions, setSessions] = useState<ChatSession[]>([]);
@@ -233,11 +467,45 @@ function App(): ReactElement {
   );
   const [keyOpen, setKeyOpen] = useState(false);
   const [apiKey, setApiKey] = useState("");
-  const [hasApiKey, setHasApiKey] = useState<boolean | null>(null);
+  // What the main process knows about the saved OpenAI key; null until it has answered.
+  const [keyStatus, setKeyStatus] = useState<ApiKeyStatus | null>(null);
+  const [recheckingKey, setRecheckingKey] = useState(false);
+  const [confirmRemoveKey, setConfirmRemoveKey] = useState(false);
+  const hasApiKey = keyStatus ? keyStatus.state !== "missing" : null;
+  const availability: ApiAvailability | null = useMemo(
+    () => (keyStatus ? apiAvailability(keyStatus) : null),
+    [keyStatus],
+  );
+  // Offer only models the account can use: move off one it cannot.
+  useEffect(() => {
+    if (availability?.usable && !availability.models.includes(model))
+      setModel(usableModel(model, availability));
+  }, [availability, model]);
   const [keyCheck, setKeyCheck] = useState<ApiKeyCheck | null>(null);
   const [checkingKey, setCheckingKey] = useState(false);
+  const [libraryLoaded, setLibraryLoaded] = useState(false);
+  const [importRequested, setImportRequested] = useState(false);
+  // The sample instructional: pending from the click until its first video shows up.
+  const [sampleJobId, setSampleJobId] = useState<string | null>(null);
+  const [samplePending, setSamplePending] = useState(false);
+  const [sampleError, setSampleError] = useState("");
   useEffect(() => {
-    void window.rolla.settings.hasApiKey().then(setHasApiKey);
+    void window.rolla.settings.keyStatus().then(setKeyStatus);
+    return window.rolla.settings.onKeyStatus(setKeyStatus);
+  }, []);
+  const recheckKey = async () => {
+    setRecheckingKey(true);
+    try {
+      await window.rolla.settings.refreshKey();
+    } finally {
+      setRecheckingKey(false);
+    }
+  };
+  // A check that failed for lack of a connection may pass once the Mac is back online.
+  useEffect(() => {
+    const onOnline = () => void window.rolla.settings.refreshKey();
+    window.addEventListener("online", onOnline);
+    return () => window.removeEventListener("online", onOnline);
   }, []);
   const verifyApiKey = async (value?: string) => {
     setCheckingKey(true);
@@ -278,6 +546,7 @@ function App(): ReactElement {
     const library = await window.rolla.library.list();
     setInstructionals(library.instructionals);
     setVideos(library.videos);
+    setLibraryLoaded(true);
     const all = await window.rolla.sessions.list();
     setSessions(all);
     if (!active && all[0]) setActive(all[0].id);
@@ -484,6 +753,141 @@ function App(): ReactElement {
       videos: videosByInstructional.get(instructional.id) ?? [],
     }));
   }, [instructionals, videos]);
+  const setup = useMemo((): SetupState => {
+    const ready = videos.filter((video) => video.stage === "ready").length;
+    const attention = videos.filter((video) =>
+      ["warning", "failed", "cancelled"].includes(video.stage),
+    ).length;
+    return {
+      known: libraryLoaded && availability !== null,
+      total: videos.length,
+      ready,
+      attention,
+      processing: videos.length - ready - attention,
+      hasKey: availability?.usable === true,
+      keyProblem:
+        availability && !availability.usable && availability.fix !== "add-key"
+          ? availability.message
+          : null,
+    };
+  }, [videos, libraryLoaded, availability]);
+  const openKeyDialog = () => {
+    setKeyCheck(null);
+    setConfirmRemoveKey(false);
+    setKeyOpen(true);
+  };
+  const openImport = () => {
+    showView("videos");
+    setImportRequested(true);
+  };
+  const showLibrary = () => showView("videos");
+  const trySample = async () => {
+    if (samplePending) return;
+    setSamplePending(true);
+    setSampleError("");
+    try {
+      const job = await window.rolla.library.importSample();
+      setSampleJobId(job.id);
+      await load();
+    } catch (error) {
+      setSamplePending(false);
+      setSampleError(
+        `Couldn’t create the sample: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  };
+  useEffect(() => {
+    if (samplePending && videos.length) setSamplePending(false);
+  }, [samplePending, videos.length]);
+  useEffect(
+    () =>
+      window.rolla.library.onImport((job) => {
+        if (job.id !== sampleJobId) return;
+        if (job.status === "failed" || job.status === "paused") {
+          setSamplePending(false);
+          setSampleError(job.error || "Couldn’t import the sample.");
+        }
+        if (job.status === "completed") setSamplePending(false);
+      }),
+    [sampleJobId],
+  );
+  // What fixes a key that cannot be used: a new key, or another check of the same one.
+  const keyFix = availability?.fix ?? "add-key";
+  const keyAction = {
+    label:
+      keyFix === "check-again" && recheckingKey
+        ? "Checking…"
+        : KEY_FIX_LABELS[keyFix],
+    onAction:
+      keyFix === "check-again" ? () => void recheckKey() : openKeyDialog,
+  };
+  // Why the chat can't be used yet, in the order a new user meets the steps.
+  // Null while the library and key status are still loading, so nothing flashes.
+  const chatBlocker: ChatBlocker | null = !setup.known
+    ? null
+    : !setup.total
+      ? {
+          message: "Add an instructional to start asking questions.",
+          action: "Add instructional",
+          onAction: openImport,
+        }
+      : !setup.hasKey
+        ? {
+            message:
+              setup.keyProblem ?? "Add your OpenAI API key to ask questions.",
+            action: keyAction.label,
+            onAction: keyAction.onAction,
+          }
+        : !setup.ready
+          ? setup.processing
+            ? {
+                message: `Your videos are still being transcribed (${setup.processing} left). You can ask once one is ready.`,
+                action: "View progress",
+                onAction: showLibrary,
+              }
+            : {
+                message: "None of your videos has a transcript yet.",
+                action: "See what went wrong",
+                onAction: showLibrary,
+              }
+          : null;
+  const chatLocked = chatBlocker !== null;
+  // Quizzes need a working key too; they check for ready transcripts themselves.
+  const quizBlocker: ChatBlocker | null =
+    setup.known && !setup.hasKey
+      ? {
+          message:
+            setup.keyProblem ?? "Add your OpenAI API key to make quizzes.",
+          action: keyAction.label,
+          onAction: keyAction.onAction,
+        }
+      : null;
+  const setupStepsDone = [setup.total > 0, setup.ready > 0, setup.hasKey].filter(
+    Boolean,
+  ).length;
+  // Open Get started when the app starts with setup unfinished. Decided once, when the library
+  // and key status have loaded, so finishing a step never moves the user to another page.
+  const startPageDecidedRef = useRef(false);
+  useEffect(() => {
+    if (!setup.known || startPageDecidedRef.current) return;
+    startPageDecidedRef.current = true;
+    if (chatLocked) setSetupOpen(true);
+  }, [setup.known, chatLocked]);
+  const examplePrompts = useMemo(() => {
+    const readyInstructionals = new Set(
+      videos
+        .filter((video) => video.stage === "ready")
+        .map((video) => video.instructionalId),
+    );
+    const title = instructionals.find((item) =>
+      readyInstructionals.has(item.id),
+    )?.title;
+    return [
+      ...(title ? [`What are the key ideas in “${title}”?`] : []),
+      "Which positions does my library cover, and how do they connect?",
+      "What common mistakes do the instructors warn about?",
+    ];
+  }, [instructionals, videos]);
   const newAnalysis = () => {
     setActive(null);
     setMessages([]);
@@ -525,7 +929,7 @@ function App(): ReactElement {
   const send = useCallback(
     async (textOverride?: string) => {
       const text = (textOverride ?? prompt).trim();
-      if (!text || busy) return;
+      if (!text || busy || chatLocked) return;
       const isNewAnalysis = !active;
       const splashExitStartedAt = isNewAnalysis ? performance.now() : 0;
       // Naming a session involves a model call. Begin the transition before that
@@ -575,7 +979,7 @@ function App(): ReactElement {
         setToolStatus("");
       }
     },
-    [active, busy, effort, model, prompt],
+    [active, busy, chatLocked, effort, model, prompt],
   );
   const compactifyDiagram = useCallback(
     (source: string) => {
@@ -609,37 +1013,71 @@ function App(): ReactElement {
         </div>
         <div className="view-switcher">
           <button
-            className={view === "analyses" ? "nav selected" : "nav"}
-            onClick={() => setView("analyses")}
+            className={!setupOpen && view === "analyses" ? "nav selected" : "nav"}
+            onClick={() => showView("analyses")}
           >
             <MessageSquare /> Analyses
           </button>
           <button
-            className={view === "quizzes" ? "nav selected" : "nav"}
-            onClick={() => setView("quizzes")}
+            className={!setupOpen && view === "quizzes" ? "nav selected" : "nav"}
+            onClick={() => showView("quizzes")}
           >
             <CircleHelp /> Quizzes
           </button>
           <button
-            className={view === "videos" ? "nav selected" : "nav"}
-            onClick={() => setView("videos")}
+            className={!setupOpen && view === "videos" ? "nav selected" : "nav"}
+            onClick={() => showView("videos")}
           >
             <Film /> Instructionals
           </button>
+          <button
+            className={!setupOpen && view === "labels" ? "nav selected" : "nav"}
+            onClick={() => showView("labels")}
+          >
+            <Tag /> Labels
+          </button>
         </div>
+        {chatLocked && !setupOpen && (
+          <button
+            type="button"
+            className="nav setup-pill"
+            onClick={() => setSetupOpen(true)}
+          >
+            <ListChecks /> Finish setup
+            <span>{setupStepsDone}/3</span>
+          </button>
+        )}
         <button
           className="nav key-button"
-          onClick={() => {
-            setKeyCheck(null);
-            setKeyOpen(true);
-          }}
+          onClick={openKeyDialog}
         >
           <KeyRound /> API key
-          {hasApiKey === false && <span className="key-missing">not set</span>}
+          {hasApiKey === false ? (
+            <span className="key-missing">not set</span>
+          ) : availability && !availability.usable ? (
+            <span className="key-missing">not working</span>
+          ) : null}
         </button>
       </nav>
       <div className="workspace">
-        {view === "analyses" ? (
+        {setupOpen ? (
+          <div className="start-page">
+            <SetupChecklist
+              setup={setup}
+              onAddInstructional={openImport}
+              onTrySample={() => void trySample()}
+              samplePending={samplePending}
+              sampleError={sampleError}
+              onShowLibrary={showLibrary}
+              keyAction={keyAction}
+              onFinish={() => {
+                newAnalysis();
+                showView("analyses");
+              }}
+              onSkip={() => setSetupOpen(false)}
+            />
+          </div>
+        ) : view === "analyses" ? (
           <>
             <aside className="session-list">
               <button className="new" onClick={newAnalysis}>
@@ -710,7 +1148,21 @@ function App(): ReactElement {
                 </button>
               )}
               <div className="messages" ref={messagesRef}>
-                {!active && (
+                {!active && chatBlocker && (
+                  <div className="empty" aria-hidden={startingAnalysis}>
+                    <Bot size={42} />
+                    <h2>Almost ready to analyze</h2>
+                    <p>{chatBlocker.message}</p>
+                    <button
+                      type="button"
+                      className="new"
+                      onClick={() => setSetupOpen(true)}
+                    >
+                      <ListChecks /> Finish setting up
+                    </button>
+                  </div>
+                )}
+                {!active && !chatBlocker && (
                   <div className="empty" aria-hidden={startingAnalysis}>
                     <Bot size={42} />
                     <h2>What would you like to analyze?</h2>
@@ -720,10 +1172,25 @@ function App(): ReactElement {
                       send.
                     </p>
                     {startError && <p className="start-error">{startError}</p>}
-                    <p>
-                      Your chat can search every ready instructional in the
-                      library.
-                    </p>
+                    {setup.known && (
+                      <div
+                        className="example-prompts"
+                        aria-label="Example questions"
+                      >
+                        {examplePrompts.map((text) => (
+                          <button
+                            type="button"
+                            key={text}
+                            onClick={() => {
+                              setPrompt(text);
+                              promptRef.current?.focus();
+                            }}
+                          >
+                            {text}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 )}
                 {messages.map((m) => (
@@ -732,7 +1199,7 @@ function App(): ReactElement {
                     message={m}
                     onOpenEvidence={setPlayingCitation}
                     onCompactifyDiagram={compactifyDiagram}
-                    compactifyingDisabled={busy}
+                    compactifyingDisabled={busy || chatLocked}
                   />
                 ))}
                 {draft && (
@@ -772,6 +1239,14 @@ function App(): ReactElement {
                   <span>Preparing your chat and instructional context.</span>
                 </div>
               )}
+              {active && chatBlocker && (
+                <div className="composer-blocker" role="status">
+                  <span>{chatBlocker.message}</span>
+                  <button type="button" onClick={chatBlocker.onAction}>
+                    {chatBlocker.action}
+                  </button>
+                </div>
+              )}
               <form
                 className="composer"
                 onSubmit={(event) => {
@@ -784,11 +1259,13 @@ function App(): ReactElement {
                   value={prompt}
                   onChange={(e) => setPrompt(e.target.value)}
                   placeholder={
-                    active
-                      ? "Ask about your instructional library…"
-                      : "Ask a question to start a new analysis"
+                    chatBlocker
+                      ? chatBlocker.message
+                      : active
+                        ? "Ask about your instructional library…"
+                        : "Ask a question to start a new analysis"
                   }
-                  disabled={busy}
+                  disabled={busy || chatLocked}
                 />
                 <div
                   className="composer-settings"
@@ -803,11 +1280,22 @@ function App(): ReactElement {
                       }
                       disabled={busy}
                     >
-                      {ANALYSIS_MODELS.map((option) => (
-                        <option key={option.id} value={option.id}>
-                          {option.label}
-                        </option>
-                      ))}
+                      {ANALYSIS_MODELS.map((option) => {
+                        const unavailable = Boolean(
+                          availability?.usable &&
+                            !availability.models.includes(option.id),
+                        );
+                        return (
+                          <option
+                            key={option.id}
+                            value={option.id}
+                            disabled={unavailable}
+                          >
+                            {option.label}
+                            {unavailable ? " (not on your account)" : ""}
+                          </option>
+                        );
+                      })}
                     </select>
                   </label>
                   <label className="composer-setting">
@@ -827,7 +1315,11 @@ function App(): ReactElement {
                     </select>
                   </label>
                 </div>
-                <button type="submit" disabled={busy || !prompt.trim()}>
+                <button
+                  type="submit"
+                  disabled={busy || chatLocked || !prompt.trim()}
+                  aria-label="Send"
+                >
                   <Send />
                 </button>
               </form>
@@ -847,12 +1339,28 @@ function App(): ReactElement {
             </section>
           </>
         ) : view === "quizzes" ? (
-          <Quizzes onOpenClip={setPlayingCitation} />
+          <Quizzes onOpenClip={setPlayingCitation} blocker={quizBlocker} />
+        ) : view === "labels" ? (
+          <LabelsPage
+            state={labels}
+            onShowInstructionals={(labelId) => {
+              setLabelFilter([labelId]);
+              showView("videos");
+            }}
+          />
         ) : (
           <Videos
             grouped={grouped}
             addInstructional={addInstructional}
             reload={load}
+            importRequested={importRequested}
+            onImportRequestHandled={() => setImportRequested(false)}
+            onTrySample={() => void trySample()}
+            samplePending={samplePending}
+            sampleError={sampleError}
+            labels={labels}
+            labelFilter={labelFilter}
+            onLabelFilterChange={setLabelFilter}
           />
         )}{" "}
       </div>
@@ -892,21 +1400,30 @@ function App(): ReactElement {
                 className="new"
                 disabled={!apiKey.trim() || checkingKey}
                 onClick={async () => {
+                  // The key is checked first, and one OpenAI refuses is not saved.
+                  setCheckingKey(true);
+                  setKeyCheck(null);
                   try {
-                    await window.rolla.settings.saveApiKey(apiKey);
+                    const result =
+                      await window.rolla.settings.saveApiKey(apiKey);
+                    setKeyCheck(result);
+                    if (
+                      result.problem !== "rejected" &&
+                      result.problem !== "missing"
+                    )
+                      setApiKey("");
+                    if (result.ok) setKeyOpen(false);
                   } catch (error) {
                     setKeyCheck({
                       ok: false,
+                      problem: "error",
                       message:
                         error instanceof Error ? error.message : String(error),
                       missingModels: [],
                     });
-                    return;
+                  } finally {
+                    setCheckingKey(false);
                   }
-                  setApiKey("");
-                  setHasApiKey(true);
-                  const result = await verifyApiKey();
-                  if (result.ok) setKeyOpen(false);
                 }}
               >
                 Save key
@@ -919,6 +1436,54 @@ function App(): ReactElement {
                 {checkingKey ? "Checking…" : "Test key"}
               </button>
             </div>
+            {hasApiKey &&
+              (confirmRemoveKey ? (
+                <div className="key-remove-confirm" role="alert">
+                  <p>
+                    Remove the saved key from this Mac? Questions, quizzes and
+                    diagrams stay off until you add a key again.
+                  </p>
+                  <div className="key-actions">
+                    <button
+                      className="key-remove-confirm-button"
+                      disabled={checkingKey}
+                      onClick={async () => {
+                        try {
+                          await window.rolla.settings.removeApiKey();
+                          setConfirmRemoveKey(false);
+                          setKeyCheck(null);
+                        } catch (error) {
+                          setKeyCheck({
+                            ok: false,
+                            problem: "error",
+                            message:
+                              error instanceof Error
+                                ? error.message
+                                : String(error),
+                            missingModels: [],
+                          });
+                        }
+                      }}
+                    >
+                      Remove key
+                    </button>
+                    <button
+                      className="key-test"
+                      onClick={() => setConfirmRemoveKey(false)}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <button
+                  className="key-remove"
+                  disabled={checkingKey}
+                  onClick={() => setConfirmRemoveKey(true)}
+                >
+                  Remove saved key
+                </button>
+              ))}
             {keyCheck && (
               <p
                 className={keyCheck.ok ? "key-status ok" : "key-status error"}
@@ -2494,6 +3059,16 @@ function CitationChip({
   }, [citation]);
   const isStill = citation.kind === "visual";
   const title = citation.label ?? (isStill ? "Still from the demonstration" : "Watch the clip");
+  const [frameSize, setFrameSize] = useState<{ width: number; height: number } | null>(null);
+  // The marks use fractions of the frame, so they line up with this smaller
+  // preview once its pixel size is known.
+  const annotationSvg = useMemo(
+    () =>
+      isStill && citation.annotations?.length && frameSize
+        ? stillAnnotationSvg(citation.annotations, frameSize.width, frameSize.height)
+        : "",
+    [isStill, citation.annotations, frameSize],
+  );
   return (
     <button
       className="clip-preview"
@@ -2504,11 +3079,25 @@ function CitationChip({
       aria-label={`Play clip: ${title}`}
     >
       {frameUrl ? (
-        <img
-          src={frameUrl}
-          alt={`Video frame: ${title}`}
-          onError={() => setFrameUrl(null)}
-        />
+        <span className="clip-preview-frame">
+          <img
+            src={frameUrl}
+            alt={`Video frame: ${title}`}
+            onLoad={(event) =>
+              setFrameSize({
+                width: event.currentTarget.naturalWidth,
+                height: event.currentTarget.naturalHeight,
+              })
+            }
+            onError={() => setFrameUrl(null)}
+          />
+          {annotationSvg && (
+            <span
+              className="clip-preview-annotations"
+              dangerouslySetInnerHTML={{ __html: annotationSvg }}
+            />
+          )}
+        </span>
       ) : (
         <span className="clip-preview-loading">
           {frameUrl === undefined
@@ -2860,10 +3449,24 @@ function Message({
 }
 type QuizPage = "library" | "create" | "detail" | "take" | "review";
 
+function QuizBlocker({ blocker }: { blocker: ChatBlocker }): ReactElement {
+  return (
+    <div className="composer-blocker quiz-blocker" role="status">
+      <span>{blocker.message}</span>
+      <button type="button" onClick={blocker.onAction}>
+        {blocker.action}
+      </button>
+    </div>
+  );
+}
+
 function Quizzes({
   onOpenClip,
+  blocker,
 }: {
   onOpenClip: (citation: Citation) => void;
+  /** Why quizzes cannot be created now, if they cannot. */
+  blocker: ChatBlocker | null;
 }): ReactElement {
   const [page, setPage] = useState<QuizPage>("library");
   const [quizzes, setQuizzes] = useState<QuizSummary[]>([]);
@@ -2911,6 +3514,7 @@ function Quizzes({
     await load();
   };
   const generate = async () => {
+    if (blocker) return;
     setGenerating(true); setError(""); setSuggestions([]); setGenerationStatus("Preparing quiz request");
     try {
       const result = await window.rolla.quizzes.generate({ topic: topic.trim(), learningGoal: learningGoal.trim(), questionCount });
@@ -2962,6 +3566,7 @@ function Quizzes({
             <label>Topic<input value={topic} onChange={event => setTopic(event.target.value)} minLength={3} maxLength={160} required placeholder="Example: knee-cut passing" /></label>
             <label>Narrow learning goal<textarea value={learningGoal} onChange={event => setLearningGoal(event.target.value)} minLength={10} maxLength={500} required placeholder="Example: Recognize when to switch from the knee cut to a back step based on the bottom player's knee position." /></label>
             <label>Number of questions<input type="number" value={questionCount} onChange={event => setQuestionCount(Number(event.target.value))} min={5} max={20} step={1} required /></label>
+            {blocker && <QuizBlocker blocker={blocker} />}
             {error && <div className="quiz-error"><AlertTriangle size={18} /><div><strong>That quiz cannot be created yet.</strong><p>{error}</p></div></div>}
             {suggestions.length > 0 && <div className="quiz-suggestions"><strong>Try a supported, narrower goal</strong>{suggestions.map(suggestion => <button type="button" key={suggestion} onClick={() => { setLearningGoal(suggestion); setError(""); setSuggestions([]); }}>{suggestion}</button>)}</div>}
             <button className="new" type="submit">Review request</button>
@@ -2971,7 +3576,8 @@ function Quizzes({
             <p className="eyebrow">TOPIC</p><h2>{topic.trim()}</h2>
             <p className="eyebrow">LEARNING GOAL</p><p>{learningGoal.trim()}</p>
             <p className="eyebrow">LENGTH</p><p>{questionCount} multiple-choice questions</p>
-            {generating ? <div className="quiz-generating"><LoaderCircle className="spin" /><strong>{generationStatus || "Researching your instructionals"}</strong><span>This may take a few minutes for a well-grounded quiz.</span></div> : <div className="quiz-actions"><button className="quiz-secondary" type="button" onClick={() => setWizardStep(1)}>Edit</button><button className="new" type="button" onClick={() => void generate()}>Create quiz</button></div>}
+            {blocker && !generating && <QuizBlocker blocker={blocker} />}
+            {generating ? <div className="quiz-generating"><LoaderCircle className="spin" /><strong>{generationStatus || "Researching your instructionals"}</strong><span>This may take a few minutes for a well-grounded quiz.</span></div> : <div className="quiz-actions"><button className="quiz-secondary" type="button" onClick={() => setWizardStep(1)}>Edit</button><button className="new" type="button" disabled={Boolean(blocker)} onClick={() => void generate()}>Create quiz</button></div>}
           </div>
         )}
       </div>
@@ -3020,7 +3626,8 @@ function Quizzes({
 
   return (
     <section className="quiz-workspace">
-      <header className="quiz-header"><div><p className="eyebrow">QUIZZES</p><h1>Practice what your instructionals teach</h1><p>Create focused, evidence-backed quizzes and track each attempt.</p></div><button className="new" type="button" onClick={() => { setTopic(""); setLearningGoal(""); setQuestionCount(10); setError(""); setSuggestions([]); setWizardStep(1); setPage("create"); }}><Plus /> Create quiz</button></header>
+      <header className="quiz-header"><div><p className="eyebrow">QUIZZES</p><h1>Practice what your instructionals teach</h1><p>Create focused, evidence-backed quizzes and track each attempt.</p></div><button className="new" type="button" disabled={Boolean(blocker)} onClick={() => { setTopic(""); setLearningGoal(""); setQuestionCount(10); setError(""); setSuggestions([]); setWizardStep(1); setPage("create"); }}><Plus /> Create quiz</button></header>
+      {blocker && <QuizBlocker blocker={blocker} />}
       {quizzes.length ? <div className="quiz-library">{quizzes.map(quiz => <button type="button" key={quiz.id} className="quiz-card" onClick={() => void openQuiz(quiz.id)}><div><p className="eyebrow">{quiz.topic}</p><h2>{quiz.title}</h2><p>{quiz.learningGoal}</p></div><footer><span>{quiz.questionCount} questions · {quiz.attemptCount ? `${quiz.attemptCount} ${quiz.attemptCount === 1 ? "attempt" : "attempts"} · Best ${quiz.bestScore}/${quiz.questionCount}` : "Not started"}</span>{quiz.inProgressAttemptId ? <strong>Resume</strong> : quiz.latestScore !== null ? <strong>Latest {quiz.latestScore}/{quiz.questionCount}</strong> : <strong>Start</strong>}</footer></button>)}</div> : <div className="quiz-empty"><CircleHelp size={44} /><h2>No quizzes yet</h2><p>Choose a narrow BJJ learning goal and the quiz agent will check it against your ready instructionals.</p></div>}
     </section>
   );
@@ -3030,12 +3637,35 @@ function Videos({
   grouped,
   addInstructional,
   reload,
+  importRequested,
+  onImportRequestHandled,
+  onTrySample,
+  samplePending,
+  sampleError,
+  labels,
+  labelFilter,
+  onLabelFilterChange,
 }: {
   grouped: Array<Instructional & { videos: Video[] }>;
   addInstructional: (title: string) => Promise<Instructional>;
   reload: () => Promise<void>;
+  // Set by the first-run checklist: open the import picker as soon as this
+  // page shows, then clear it so returning to the page doesn't reopen it.
+  importRequested: boolean;
+  onImportRequestHandled: () => void;
+  onTrySample: () => void;
+  samplePending: boolean;
+  sampleError: string;
+  labels: LabelState;
+  labelFilter: string[];
+  onLabelFilterChange: (next: string[]) => void;
 }): ReactElement {
   const [dragging, setDragging] = useState(false);
+  // The instructional whose labels are being edited.
+  const [editingLabels, setEditingLabels] = useState<string | null>(null);
+  const [fanaticsOpen, setFanaticsOpen] = useState(false);
+  // The instructional open in watch mode.
+  const [watching, setWatching] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [phase, setPhase] = useState<LibraryPhase>("all");
   const [visibleInstructionals, setVisibleInstructionals] = useState(
@@ -3176,7 +3806,8 @@ function Videos({
       counts[itemPhase] += 1;
     return counts;
   }, [grouped.length, phaseByInstructional]);
-  const filteredGrouped = useMemo(() => {
+  // Phase and search, before labels: the label filter counts within these.
+  const searchedGrouped = useMemo(() => {
     const term = query.trim().toLocaleLowerCase();
     return grouped.filter(
       (item) =>
@@ -3187,16 +3818,27 @@ function Videos({
             `${video.title} ${video.sourcePath}`
               .toLocaleLowerCase()
               .includes(term),
+          ) ||
+          (labels.applied.get(item.id) ?? []).some((assignment) =>
+            labels.byId.get(assignment.labelId)?.name.toLocaleLowerCase().includes(term),
           )),
     );
-  }, [grouped, phase, phaseByInstructional, query]);
+  }, [grouped, phase, phaseByInstructional, query, labels.applied, labels.byId]);
+  const passesLabels = useLabelFilter(labels, labelFilter);
+  const filteredGrouped = useMemo(
+    () => searchedGrouped.filter((item) => passesLabels(item.id)),
+    [searchedGrouped, passesLabels],
+  );
+  const searchedIds = useMemo(() => searchedGrouped.map((item) => item.id), [searchedGrouped]);
+  const toggleLabelFilter = (labelId: string) =>
+    onLabelFilterChange(labelFilter.includes(labelId) ? labelFilter.filter((id) => id !== labelId) : [...labelFilter, labelId]);
   const displayedGrouped = useMemo(
     () => filteredGrouped.slice(0, visibleInstructionals),
     [filteredGrouped, visibleInstructionals],
   );
   useEffect(() => {
     setVisibleInstructionals(INSTRUCTIONAL_PAGE_SIZE);
-  }, [phase, query]);
+  }, [phase, query, labelFilter]);
   useEffect(() => {
     const sentinel = paginationSentinelRef.current;
     if (!sentinel || displayedGrouped.length >= filteredGrouped.length) return;
@@ -3276,6 +3918,11 @@ function Videos({
     const paths = await window.rolla.library.chooseImportItems();
     if (paths.length) await importPaths(paths);
   };
+  useEffect(() => {
+    if (!importRequested) return;
+    onImportRequestHandled();
+    void chooseImportItems();
+  }, [importRequested]);
   const confirmFolders = async () => {
     if (!folderDialog) return;
     const selected = folderDialog
@@ -3359,17 +4006,36 @@ function Videos({
           )}{" "}
           Add instructional
         </button>
+        <button
+          className="import-media"
+          onClick={() => setFanaticsOpen(true)}
+          title="Add instructionals you bought on BJJ Fanatics"
+        >
+          <ShoppingBag size={17} /> BJJ Fanatics
+        </button>
       </div>
+      {fanaticsOpen && (
+        <FanaticsPanel
+          onClose={() => setFanaticsOpen(false)}
+          onLibraryChanged={() => void reload()}
+        />
+      )}
       <div className="library-list-controls">
         <label className="instructional-search">
           <Search size={17} />
           <input
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search instructionals"
+            placeholder="Search instructionals and labels"
             aria-label="Search instructionals"
           />
         </label>
+        <LabelFilter
+          state={labels}
+          scope={searchedIds}
+          selected={labelFilter}
+          onChange={onLabelFilterChange}
+        />
         <div
           className="phase-filters"
           aria-label="Filter instructionals by phase"
@@ -3396,6 +4062,7 @@ function Videos({
           )}
         </div>
       </div>
+      <SelectedLabels state={labels} selected={labelFilter} onChange={onLabelFilterChange} />
       {importError && (
         <p className="import-error" role="alert">
           {importError}
@@ -3416,15 +4083,46 @@ function Videos({
           <Upload size={42} />
           <h2>Add your first instructional</h2>
           <p>Add videos or folders, or drop them anywhere on this page.</p>
+          <div className="drop-empty-actions">
+            <button
+              className="new"
+              type="button"
+              onClick={() => void chooseImportItems()}
+              disabled={Boolean(importing)}
+            >
+              <Upload size={17} /> Add instructional
+            </button>
+            <button
+              type="button"
+              className="setup-secondary"
+              onClick={() => setFanaticsOpen(true)}
+            >
+              <ShoppingBag size={17} /> Add from BJJ Fanatics
+            </button>
+            <SampleButton pending={samplePending} onClick={onTrySample} />
+          </div>
+          {sampleError && (
+            <p className="setup-error" role="alert">
+              {sampleError}
+            </p>
+          )}
         </div>
       )}
       {grouped.length > 0 && !filteredGrouped.length && (
         <div className="drop-empty search-empty">
           <Search size={42} />
           <h2>No matching instructionals</h2>
-          <p>Try another search or phase filter.</p>
+          <p>Try another search, phase or label filter.</p>
         </div>
       )}
+      {watching && (() => {
+        const item = grouped.find((entry) => entry.id === watching);
+        return item ? <WatchView instructional={item} videos={item.videos} onClose={() => setWatching(null)} /> : null;
+      })()}
+      {editingLabels && (() => {
+        const item = grouped.find((entry) => entry.id === editingLabels);
+        return item ? <LabelEditor instructionalId={item.id} title={item.title} state={labels} onClose={() => setEditingLabels(null)} /> : null;
+      })()}
       <div className="instructional-grid">
         {displayedGrouped.map((item) => (
           <InstructionalCard
@@ -3437,6 +4135,12 @@ function Videos({
             sourceUrls={sourceUrls}
             onToggle={toggleInspection}
             onToggleOpen={() => toggleInstructional(item.id)}
+            onWatch={() => setWatching(item.id)}
+            onChanged={() => void reload()}
+            labels={labels}
+            labelFilter={labelFilter}
+            onSelectLabel={toggleLabelFilter}
+            onEditLabels={() => setEditingLabels(item.id)}
             onAdd={() =>
               void window.rolla.library.addVideos(item.id).then(reload)
             }
@@ -3711,6 +4415,21 @@ function LibraryMetrics({
     </div>
   );
 }
+const chipStage: Partial<Record<Video["stage"], string>> = {
+  queued: "Queued",
+  waiting_for_source: "Downloading",
+  inspecting: "Inspecting",
+  extracting_subtitles: "Reading subtitles",
+  extracting_audio: "Preparing audio",
+  transcribing: "Transcribing",
+  indexing: "Indexing",
+};
+const shortRuntime = (ms: number) => {
+  const minutes = Math.round(ms / 60000);
+  return minutes >= 60
+    ? `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}m`
+    : `${minutes}m`;
+};
 function InstructionalCard({
   item,
   inspections,
@@ -3720,8 +4439,14 @@ function InstructionalCard({
   sourceUrls,
   onToggle,
   onToggleOpen,
+  onWatch,
   onAdd,
   onDelete,
+  onChanged,
+  labels,
+  labelFilter,
+  onSelectLabel,
+  onEditLabels,
 }: {
   item: Instructional & { videos: Video[] };
   inspections: Map<string, VideoInspection>;
@@ -3731,159 +4456,239 @@ function InstructionalCard({
   sourceUrls: Record<string, string | null>;
   onToggle: (video: Video) => void;
   onToggleOpen: () => void;
+  onWatch: () => void;
   onAdd: () => void;
   onDelete: () => void;
+  onChanged: () => void;
+  labels: LabelState;
+  labelFilter: string[];
+  onSelectLabel: (labelId: string) => void;
+  onEditLabels: () => void;
 }): ReactElement {
+  // A cover whose file can't be loaded falls back to the placeholder.
+  const [failedCover, setFailedCover] = useState<string | null>(null);
+  const [landscape, setLandscape] = useState(false);
+  const [coverVersion, setCoverVersion] = useState(0);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const cover =
+    item.coverThumbnailPath && item.coverThumbnailPath !== failedCover
+      ? item.coverThumbnailPath
+      : null;
+  const labelAssignments = labels.applied.get(item.id) ?? [];
+  const parsed = useMemo(() => displayTitle(item.title), [item.title]);
+  const title = parsed.title;
+  // The title names the instructor most often; otherwise an instructor label does.
+  const instructor = parsed.instructor ?? (labelAssignments
+    .map((assignment) => labels.byId.get(assignment.labelId))
+    .filter((label) => label?.kind === "instructor")
+    .map((label) => label!.name)
+    .join(" & ") || null);
+  const count = item.videos.length;
   const ready = item.videos.filter((video) => video.stage === "ready").length;
-  const processing = item.videos.filter(
+  const processingVideos = item.videos.filter(
     (video) =>
       !["ready", "warning", "failed", "cancelled"].includes(video.stage),
-  ).length;
+  );
   const problem = item.videos.filter((video) =>
     ["warning", "failed", "cancelled"].includes(video.stage),
   ).length;
   const missing = item.videos.filter(
     (video) => video.availability !== "available",
   ).length;
+  const transcribed = item.videos.some((video) => video.transcriptOrigin);
   const duration = item.videos.reduce(
     (total, video) => total + (video.durationMs ?? 0),
     0,
   );
-  const words = item.videos.reduce(
-    (total, video) => total + (inspections.get(video.id)?.transcriptWords ?? 0),
-    0,
-  );
-  const progress = item.videos.length
+  const progress = count
     ? item.videos.reduce(
         (total, video) =>
           total + (video.stage === "ready" ? 100 : video.progress),
         0,
-      ) / item.videos.length
+      ) / count
     : 0;
-  const state = problem
-    ? "attention"
-    : ready === item.videos.length && ready > 0
-      ? "ready"
-      : processing
-        ? "active"
-        : "muted";
-  const stateStage = problem
-    ? "warning"
-    : ready === item.videos.length && ready > 0
-      ? "ready"
-      : processing
-        ? (item.videos.find((video) => video.stage !== "ready")?.stage ??
-          "queued")
-        : "queued";
-  const stateLabel = problem
-    ? `${problem} video${problem === 1 ? "" : "s"} needs attention`
-    : ready === item.videos.length && ready > 0
-      ? "Ready for analysis"
-      : processing
-        ? `${processing} video${processing === 1 ? "" : "s"} processing`
-        : "Waiting for videos";
+  // One chip at most: what needs you first, then work in progress, then offline files.
+  const chip = problem
+    ? { kind: "attention", icon: <AlertTriangle aria-hidden="true" />, label: `${problem} need${problem === 1 ? "s" : ""} attention` }
+    : processingVideos.length
+      ? { kind: "processing", icon: <LoaderCircle aria-hidden="true" />, label: `${chipStage[processingVideos.find((video) => video.stage !== "queued")?.stage ?? "queued"] ?? "Processing"} ${ready}/${count}` }
+      : missing
+        ? { kind: "offline", icon: <CloudOff aria-hidden="true" />, label: `${missing} file${missing === 1 ? "" : "s"} offline` }
+        : null;
+  const meta = [
+    instructor,
+    `${count} video${count === 1 ? "" : "s"}`,
+    duration ? shortRuntime(duration) : null,
+  ].filter(Boolean).join(" · ");
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const close = (event: Event) => {
+      if (event instanceof KeyboardEvent ? event.key === "Escape" : !menuRef.current?.contains(event.target as Node)) setMenuOpen(false);
+    };
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", close);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      document.removeEventListener("keydown", close);
+    };
+  }, [menuOpen]);
+  useEffect(() => {
+    if (!open) return;
+    const close = (event: KeyboardEvent) => { if (event.key === "Escape") onToggleOpen(); };
+    document.addEventListener("keydown", close);
+    return () => document.removeEventListener("keydown", close);
+  }, [open, onToggleOpen]);
+
+  const menuAction = (action: () => void) => () => { setMenuOpen(false); action(); };
+  const changeCover = () =>
+    void window.rolla.library.setCover(item.id).then((changed) => {
+      if (!changed) return;
+      setFailedCover(null);
+      setCoverVersion(Date.now());
+      onChanged();
+    });
   return (
-    <section className="instructional">
-      <div className="instructional-title">
-        {item.coverThumbnailPath ? (
-          <img
-            className="instructional-cover"
-            src={mediaUrl(item.coverThumbnailPath)}
-            alt=""
-            loading="lazy"
-            decoding="async"
-          />
-        ) : (
-          <div className="instructional-cover placeholder">
-            <Film />
+    <section className={`instructional${menuOpen ? " menu-open" : ""}`} aria-label={item.title}>
+      {count ? (
+        <div className={`instructional-cover-frame${landscape ? " landscape" : ""}`} onClick={onToggleOpen}>
+          {cover ? (
+            <img
+              className="instructional-cover"
+              src={`${mediaUrl(cover)}${coverVersion ? `?v=${coverVersion}` : ""}`}
+              alt=""
+              loading="lazy"
+              decoding="async"
+              onLoad={(event) => setLandscape(event.currentTarget.naturalWidth > event.currentTarget.naturalHeight)}
+              onError={() => setFailedCover(cover)}
+            />
+          ) : (
+            <div className="instructional-cover placeholder" role="img" aria-label={`No cover image for ${item.title}`}>
+              <strong>{title}</strong>
+              <span><ImageOff aria-hidden="true" /> No cover image</span>
+            </div>
+          )}
+          {chip && (
+            <span className={`instructional-chip ${chip.kind}`}>
+              {chip.icon}
+              {chip.label}
+            </span>
+          )}
+          {processingVideos.length > 0 && (
+            <div className="instructional-progress" role="progressbar" aria-label={`Processing progress for ${item.title}`} aria-valuenow={Math.round(progress)} aria-valuemin={0} aria-valuemax={100}>
+              <i style={{ width: `${progress}%` }} />
+            </div>
+          )}
+          <div className="instructional-hover" onClick={(event) => event.stopPropagation()}>
+            <button className="primary" onClick={onWatch}>
+              <Play size={15} /> Watch
+            </button>
+            <button onClick={onToggleOpen}>
+              {problem ? <AlertTriangle size={15} /> : <ListVideo size={15} />}
+              {problem ? `Review ${problem}` : "Videos"}
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="instructional-cover-frame empty">
+          <p>No videos yet</p>
+          <button className="primary" onClick={onAdd}>
+            <Upload size={15} /> Add videos
+          </button>
+        </div>
+      )}
+      <div className="instructional-menu" ref={menuRef}>
+        <button
+          className="instructional-menu-button"
+          aria-label={`More actions for ${item.title}`}
+          aria-haspopup="menu"
+          aria-expanded={menuOpen}
+          onClick={() => setMenuOpen((value) => !value)}
+        >
+          <MoreHorizontal size={17} />
+        </button>
+        {menuOpen && (
+          <div className="instructional-menu-list" role="menu">
+            <button role="menuitem" onClick={menuAction(onAdd)}>
+              <Upload size={15} /> Add videos
+            </button>
+            <button role="menuitem" onClick={menuAction(changeCover)}>
+              <ImagePlus size={15} /> Change cover
+            </button>
+            <button role="menuitem" onClick={menuAction(onEditLabels)}>
+              <Tag size={15} /> Edit labels
+            </button>
+            {transcribed && (
+              <button
+                role="menuitem"
+                title="Transcribe this instructional's local Whisper videos again with the current BJJ terminology prompt; embedded subtitles are reindexed"
+                onClick={menuAction(() => void window.rolla.library.refreshTerminology(item.id).then(onChanged))}
+              >
+                <Languages size={15} /> Refresh transcripts
+              </button>
+            )}
+            <hr />
+            <button role="menuitem" className="danger" onClick={menuAction(onDelete)}>
+              <Trash2 size={15} /> Delete instructional
+            </button>
           </div>
         )}
-        <div className="instructional-heading">
-          <div>
-            <h2>{item.title}</h2>
-            <span>Added {date(item.createdAt)}</span>
-          </div>
-          <div className={`instructional-state ${state}`}>
-            <div className="instructional-state-label">
-              <StageIcon stage={stateStage} />
-              <strong>{stateLabel}</strong>
-              <span>
-                {ready}/{item.videos.length} ready
-              </span>
-            </div>
-            <ProgressBar
-              value={progress}
-              state={state}
-              label={`Processing progress for ${item.title}`}
-            />
-          </div>
-          <Metrics
-            values={[
-              {
-                label: "videos",
-                value: String(item.videos.length),
-                icon: <VideoIcon />,
-              },
-              {
-                label: "runtime",
-                value: duration ? time(duration) : "—",
-                icon: <Clock3 />,
-              },
-              {
-                label: "ready",
-                value: `${ready}/${item.videos.length}`,
-                icon: <CircleCheck />,
-              },
-              {
-                label: "words",
-                value: words.toLocaleString(),
-                icon: <FileText />,
-              },
-            ]}
-          />
-          {missing > 0 && (
-            <p className="health-warning">
-              <AlertTriangle /> {missing} original{" "}
-              {missing === 1 ? "file is" : "files are"} unavailable
-            </p>
-          )}
-        </div>
-        <div className="instructional-actions">
-          <button title="Re-transcribe local Whisper videos with the current BJJ terminology prompt; embedded subtitles are reindexed" onClick={() => void window.rolla.library.refreshTerminology()}><Languages size={16} /> Refresh terminology</button>
-          <button
-            className="instructional-toggle"
-            aria-expanded={open}
-            onClick={onToggleOpen}
-          >
-            {open ? "Close videos" : `Open videos (${item.videos.length})`}
-            <ChevronDown size={15} />
-          </button>
-          <button onClick={onAdd}>
-            <Upload size={16} /> Add videos
-          </button>
-          <button className="delete" onClick={onDelete}>
-            <Trash2 size={16} /> Delete
-          </button>
-        </div>
       </div>
-      {open && (
-        <div className="instructional-video-drawer">
-          <div className="instructional-video-drawer-header">
-            <strong>{item.title}</strong>
-            <button onClick={onToggleOpen}>Close videos</button>
-          </div>
-          {item.videos.map((video) => (
-            <VideoRow
-              key={video.id}
-              video={video}
-              inspection={inspections.get(video.id)}
-              job={latestJobByVideo.get(video.id)}
-              expanded={expanded.has(video.id)}
-              sourceUrl={sourceUrls[video.id]}
-              onToggle={() => onToggle(video)}
-            />
-          ))}
-        </div>
+      <button className="instructional-name" title={item.title} onClick={count ? onToggleOpen : onAdd}>
+        {title}
+      </button>
+      <p className="instructional-meta" title={meta}>{meta}</p>
+      <CardLabels
+        assignments={labelAssignments}
+        state={labels}
+        selected={labelFilter}
+        hideInstructor={instructor}
+        onSelect={onSelectLabel}
+        onMore={onEditLabels}
+      />
+      {open && createPortal(
+        <div className="instructional-video-backdrop" onClick={onToggleOpen}>
+          <aside
+            className="instructional-video-drawer"
+            role="dialog"
+            aria-label={`Videos in ${item.title}`}
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="instructional-video-drawer-header">
+              <div>
+                <strong>{title}</strong>
+                <span>{meta}{count ? ` · ${ready}/${count} ready` : ""}</span>
+              </div>
+              {count > 0 && (
+                <button onClick={onWatch}>
+                  <Play size={15} /> Watch
+                </button>
+              )}
+              <button aria-label="Close videos" onClick={onToggleOpen}>
+                <X size={16} />
+              </button>
+            </div>
+            {missing > 0 && (
+              <p className="health-warning">
+                <AlertTriangle /> {missing} original{" "}
+                {missing === 1 ? "file is" : "files are"} unavailable
+              </p>
+            )}
+            {item.videos.map((video) => (
+              <VideoRow
+                key={video.id}
+                video={video}
+                inspection={inspections.get(video.id)}
+                job={latestJobByVideo.get(video.id)}
+                expanded={expanded.has(video.id)}
+                sourceUrl={sourceUrls[video.id]}
+                onToggle={() => onToggle(video)}
+              />
+            ))}
+          </aside>
+        </div>,
+        document.body,
       )}
     </section>
   );
