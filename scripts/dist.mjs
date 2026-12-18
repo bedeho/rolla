@@ -54,9 +54,11 @@ ok('Whisper is built')
 
 const ffmpeg = await buildFfmpeg()
 
-const icon = join(ROOT, 'resources', MAC ? 'icon.icns' : WINDOWS ? 'icon.ico' : 'icon.png')
-if (!existsSync(icon)) { info('Rendering the app icons…'); run('npm', ['run', 'brand']) }
-if (!existsSync(icon)) die(`Rendering the icons did not produce ${icon}.`)
+// icon.png is also the window icon inside the app; Linux packages use the set in resources/icons.
+const icons = [join(ROOT, 'resources', 'icon.png'), join(ROOT, 'resources', MAC ? 'icon.icns' : WINDOWS ? 'icon.ico' : join('icons', '256x256.png'))]
+if (!icons.every(existsSync)) { info('Rendering the app icons…'); run('npm', ['run', 'brand']) }
+const missingIcon = icons.find(icon => !existsSync(icon))
+if (missingIcon) die(`Rendering the icons did not produce ${missingIcon}.`)
 ok('App icons')
 
 info('Building the app…')

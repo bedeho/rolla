@@ -4,8 +4,8 @@
 //   npm run brand
 //
 // Writes resources/brand/*.svg (logomark, wordmark, lockups, app icon artwork) and the
-// app icons resources/icon.png, resources/icon.icns (macOS) and resources/icon.ico
-// (Windows). The PNGs are rendered with Electron, the icns is packed with macOS iconutil.
+// app icons resources/icon.png, resources/icon.icns (macOS), resources/icon.ico (Windows) and
+// resources/icons/<size>x<size>.png (Linux). The PNGs are rendered with Electron, the icns is packed with macOS iconutil.
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
@@ -153,7 +153,12 @@ try {
   else console.warn('Skipped icon.icns: iconutil is only available on macOS.')
 
   writeFileSync(join(ROOT, 'resources', 'icon.ico'), ico([16, 32, 48, 256].map(size => ({ size, data: readFileSync(sized(size)) }))))
-  console.log('Wrote resources/icon.png, resources/icon.icns and resources/icon.ico')
+
+  // Linux desktops look icons up by size (48, 128, 256…), so the .deb and AppImage get a set.
+  const linuxIcons = join(ROOT, 'resources', 'icons')
+  rmSync(linuxIcons, { recursive: true, force: true }); mkdirSync(linuxIcons)
+  for (const size of [16, 24, 32, 48, 64, 128, 256, 512]) writeFileSync(join(linuxIcons, `${size}x${size}.png`), readFileSync(sized(size)))
+  console.log('Wrote resources/icon.png, resources/icon.icns, resources/icon.ico and resources/icons/ (Linux)')
   // The Discord icon is uploaded by hand, so its PNG goes outside the repository.
   const discordOut = process.env.ROLLA_DISCORD_ICON_OUT
   if (discordOut) {

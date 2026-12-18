@@ -10,6 +10,8 @@ directories:
 files:
   - out/**
   - package.json
+  # The window icon (src/main/index.ts); Linux shows it in the taskbar and window switcher.
+  - resources/icon.png
   - '!**/*.map'
   # Development-only binary; the app ships its own ffmpeg (see extraResources).
   - '!node_modules/ffmpeg-static/ffmpeg'
@@ -70,7 +72,8 @@ linux:
   # AppImage updates itself; the .deb is updated by the app too (it asks for the password).
   target: [AppImage, deb]
   category: Education
-  icon: resources/icon.png
+  # One PNG per size, as Linux desktops look icons up by size.
+  icon: resources/icons
   synopsis: Local-first analysis of BJJ instructionals
   maintainer: Bedeho Mender <437292+bedeho@users.noreply.github.com>
   artifactName: Rolla-${version}-linux-${arch}.${ext}

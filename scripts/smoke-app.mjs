@@ -15,7 +15,7 @@
 // drives the app through the Chrome DevTools Protocol. The packaged app downloads the Whisper model
 // on first launch; when `npm run setup` has put one in resources/whisper, the app uses that instead
 // (WHISPER_CPP_MODEL), so the test does not download 466 MB.
-import { cpSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs'
+import { closeSync, cpSync, mkdtempSync, openSync, readSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { spawn, spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -67,6 +67,9 @@ if (app.endsWith('.app')) {
   for (const name of process.platform === 'win32' ? ['ffmpeg/ffmpeg.exe', 'whisper/source/main.exe'] : ['ffmpeg/ffmpeg', 'whisper/source/main']) if (!existsSync(join(resources, name))) finish(1, `The app is missing resources/${name}.`)
   if (!existsSync(join(resources, 'app-update.yml'))) finish(1, 'The app is missing resources/app-update.yml, which the auto-updater reads.')
 }
+// The window icon is read from inside the app (src/main/index.ts); Linux shows it in the taskbar.
+const asar = app.endsWith('.app') ? join(app, 'Contents', 'Resources', 'app.asar') : join(app, 'resources', 'app.asar')
+if (!asarHas(asar, ['resources', 'icon.png'])) finish(1, 'The app is missing resources/icon.png, its window icon.')
 
 const env = { ...process.env, ROLLA_USER_DATA_DIR: join(work, 'data'), ROLLA_DISABLE_UPDATES: '1' }
 const localModel = whisperPaths().model
@@ -146,4 +149,17 @@ try {
   finish(0, 'Packaged app passed.')
 } catch (error) {
   finish(1, `Smoke test failed: ${error.stack || error}\n${output.slice(-2000)}`)
+}
+
+/** Whether the app.asar archive at `path` contains the file at `parts`, read from its JSON header. */
+function asarHas(path, parts) {
+  const fd = openSync(path, 'r')
+  try {
+    // The header: a 16-byte prefix whose last four bytes give the length of the JSON that follows.
+    const prefix = Buffer.alloc(16); readSync(fd, prefix, 0, 16, 0)
+    const json = Buffer.alloc(prefix.readUInt32LE(12)); readSync(fd, json, 0, json.length, 16)
+    let node = JSON.parse(json.toString('utf8'))
+    for (const part of parts) node = node?.files?.[part]
+    return Boolean(node && !node.files)
+  } finally { closeSync(fd) }
 }

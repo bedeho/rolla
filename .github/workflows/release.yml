@@ -161,6 +161,15 @@ jobs:
           # Rendering the app icons runs Electron, which needs a display on Linux.
           ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}npm run dist
 
+      # Linux menus and launchers look the icon up by size, so check the common sizes are installed.
+      - name: Check the Linux icons
+        if: runner.os == 'Linux'
+        run: |
+          files=$(dpkg-deb -c dist/Rolla-*.deb)
+          for size in 48 128 256 512; do
+            grep -q "usr/share/icons/hicolor/${size}x${size}/apps/rolla.png" <<<"$files" || { echo "::error::The .deb has no ${size}x${size} icon"; exit 1; }
+          done
+
       - name: Test the packaged app
         run: |
           npm run demo
