@@ -95,7 +95,7 @@ commands in this folder.
    npx wrangler deploy
    ```
 
-5. Put the address it prints into the app (see "Rolla credit" in the main README).
+5. Put the address it prints into the app (see "Rolla credit" in [docs/DEVELOPMENT.md](../docs/DEVELOPMENT.md#configuration)).
 
 ## Run it locally
 

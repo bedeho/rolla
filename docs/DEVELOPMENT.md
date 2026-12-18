@@ -1,0 +1,119 @@
+# Developing Rolla
+
+Everything you need to run Rolla from source, configure it, build the Mac app and work on the code. For what Rolla is and how to install the app, see the [README](../README.md).
+
+## Quick start (from source)
+
+You need:
+
+- **macOS on Apple Silicon** with the Xcode Command Line Tools (`xcode-select --install`)
+- **Node 22.12 or newer 22.x**. With [nvm](https://github.com/nvm-sh/nvm), run `nvm install` in the repository folder.
+- about **1.3 GB of disk space**: ~800 MB of dependencies, plus the ~490 MB Whisper model
+- an **OpenAI API key** for the chat, quiz and diagram features. Importing and transcribing videos works without one.
+
+```bash
+git clone https://github.com/bedeho/rolla.git
+cd rolla
+nvm install          # or otherwise use Node 22
+npm ci               # dependencies (~3 min)
+npm run setup        # builds local Whisper and downloads its model (~490 MB, a few minutes)
+npm run dev          # launches the app
+```
+
+`npm run setup` is safe to re-run. It shows download progress and verifies checksums. If you only want to try the app quickly from source, `npm run setup -- --skip-whisper` skips Whisper: videos with embedded subtitles still get transcripts.
+
+If anything goes wrong, run `npm run doctor`. It checks each part of your setup and tells you how to fix what it finds.
+
+You can also write the sample instructional to a folder with `npm run demo` (it goes to `local-data/demo-library/`) and import it yourself.
+
+## Configuration
+
+| Setting | How |
+| --- | --- |
+| OpenAI models | Edit [`src/shared/models.ts`](../src/shared/models.ts). It is the only place model ids appear. **API key → Test key** reports any model your account can't use. |
+| Rolla credit (free credit for new users) | Set `MAIN_VITE_ROLLA_CREDITS_URL` to the address of a deployed [credits server](../server/README.md) when running `npm run build` or `npm run dist`; it is built into the app. To try one from source, set `ROLLA_CREDITS_URL` instead. Without either, the app needs an API key. |
+| Use your own whisper.cpp | Set `WHISPER_CPP_BIN` (the `main` or `whisper-cli` binary) and optionally `WHISPER_CPP_MODEL` (a ggml model file) before `npm run dev`. |
+| Move the Whisper install | Set `WHISPER_CPP_ROOT` to a folder containing `source/` and `models/`. |
+| Use a separate data folder | Set `ROLLA_USER_DATA_DIR`, for example to try something without touching your own library. |
+
+## Where Rolla keeps data
+
+| What | Where |
+| --- | --- |
+| Library database, transcripts, thumbnails, logs, encrypted API key, and the sample instructional if you added it | `~/Library/Application Support/Rolla/` |
+| Whisper runtime and model (from source) | `resources/whisper/` in the repository (git-ignored) |
+| Sample library from `npm run demo` | `local-data/demo-library/` (git-ignored) |
+
+Your original videos are referenced where they are and are never copied.
+
+**Uninstall:** delete the app (or the repository folder) and `~/Library/Application Support/Rolla/`.
+
+## Labels
+
+The label library lives in [`src/shared/labels/`](../src/shared/labels/): about 150 instructors, 30 academies and platforms, and 200 techniques, each with a description. To improve automatic labelling, add names or aliases to those files. Instructionals are labelled again by themselves when the lists change.
+
+## Importing without the UI
+
+Each subfolder of the root becomes one instructional named after the folder. Files are checked by decoding them: only real video is imported, and the best image in the folder (preferring names like `cover` or `poster`) becomes the cover.
+
+```bash
+npm run build
+npx electron . --import-instructionals-root="/absolute/path/to/Instructionals"
+```
+
+On macOS, if your videos are in iCloud Drive, give your terminal access to it. Files that can't be read are skipped rather than imported broken.
+
+## Troubleshooting
+
+| Symptom | Fix |
+| --- | --- |
+| `npm ci` fails building `better-sqlite3` | Install the Xcode Command Line Tools (`xcode-select --install`), check that you are on Node 22, then run `npm ci` again. |
+| The app won't start after an interrupted install or test run | `npm run rebuild`, then `npm run doctor`. |
+| A video fails with *Local transcription is not set up* | Run `npm run setup`, then click the video's retry button. |
+| `npm run setup` reports a checksum mismatch | Run it again. If it keeps failing, the upstream file changed, so please open an issue. |
+| Chat says to add an API key, or the key test fails | Open **API key** and use **Test key**; the message says whether the key was rejected, rate-limited, out of credit or lacks access to a model. |
+| Anything else | Run `npm run doctor` and include its output in an issue. |
+
+## Platform support
+
+| Platform | Status |
+| --- | --- |
+| macOS, Apple Silicon | Supported and tested in CI |
+| macOS, Intel | Untested; expected to work |
+| Linux | Untested. Needs `build-essential` and `python3` to compile native modules, and a desktop keyring (GNOME Keyring or KWallet) to save the API key. |
+| Windows | Untested. Building local Whisper needs `make`, so point `WHISPER_CPP_BIN` at a prebuilt whisper.cpp instead. |
+
+Reports from other platforms are welcome; see [CONTRIBUTING.md](../CONTRIBUTING.md).
+
+## Development
+
+```bash
+npm run dev          # app with hot reload
+npm test             # unit tests (on Electron's Node, so the native SQLite build never has to be switched)
+npm run test:watch
+npm run lint
+npm run typecheck
+npm run check        # lint + tests + typecheck + production build + launch smoke test
+```
+
+`npm run smoke` launches the production build with a throwaway data folder and fails on any renderer error. `SMOKE_LIBRARY=local-data/demo-library npm run smoke` additionally imports the sample library and waits until every video has a transcript. CI runs both.
+
+## Building the Mac app
+
+```bash
+npm run setup        # if you haven't already: the app bundles this Whisper build and model
+npm run dist         # → dist/Rolla-<version>-arm64.dmg
+npm run smoke:app -- dist/Rolla-<version>-arm64.dmg --library local-data/demo-library
+```
+
+`npm run dist` builds the app's own ffmpeg the first time (about 5 minutes; see [Licenses](#licenses) for why), then packages the app with electron-builder. It needs a Mac with Apple Silicon. `npm run smoke:app` installs the DMG into a temporary folder the way a user would, imports the sample library from `npm run demo`, and checks transcription and video playback in the packaged app.
+
+To publish a release, upload everything `npm run dist` lists: the DMG, the ffmpeg and x264 source archives, and `SHA256SUMS.txt`.
+
+Without a certificate the app gets an ad-hoc signature, which is why people have to click **Open Anyway** once. To sign and notarize, join the Apple Developer Program and create a **Developer ID Application** certificate. Then set `CSC_NAME` to its name, plus `APPLE_API_KEY`, `APPLE_API_KEY_ID` and `APPLE_API_ISSUER` (or `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD` and `APPLE_TEAM_ID`) before running `npm run dist`. This signed path is not tested yet.
+
+## Licenses
+
+Rolla is released under the [MIT License](../LICENSE). It uses whisper.cpp (MIT) and the OpenAI Whisper model weights (MIT). The Manrope and DM Mono fonts are bundled under the SIL Open Font License.
+
+FFmpeg is GPL software. When you run from source, Rolla uses the development binary from [`ffmpeg-static`](https://github.com/eugeneware/ffmpeg-static). That build reports itself as not legally redistributable, so the Mac app never includes it. Instead, `npm run dist` builds FFmpeg with x264 from pinned, unmodified sources ([scripts/build-ffmpeg.mjs](../scripts/build-ffmpeg.mjs)) and publishes those sources next to each DMG. [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) lists everything the app contains.
