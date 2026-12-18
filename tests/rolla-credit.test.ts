@@ -84,6 +84,17 @@ describe('RollaCredit', () => {
     expect(sent).toEqual([{ method: 'POST', path: '/plan/interest', auth: 'Bearer rolla_saved', body: { email: 'ada@example.com' } }])
   })
 
+  it('sends feedback without starting a session', async () => {
+    const { instance, sent } = credit({ '/feedback': [json(200, { sent: true })] })
+    await instance.sendFeedback({ message: ' Love it ', email: ' ada@example.com ', appVersion: '0.1.0', platform: 'darwin arm64' })
+    expect(sent).toEqual([{ method: 'POST', path: '/feedback', auth: undefined, body: { message: 'Love it', email: 'ada@example.com', appVersion: '0.1.0', platform: 'darwin arm64' } }])
+  })
+
+  it('explains why feedback was not sent', async () => {
+    const refused = credit({ '/feedback': [json(429, { error: { code: 'rate_limit_exceeded', message: 'You have sent a lot of feedback today. Try again tomorrow.' } })] })
+    await expect(refused.instance.sendFeedback({ message: 'Hi', email: '', appVersion: '', platform: '' })).rejects.toThrow('Try again tomorrow')
+    await expect(credit({}).instance.sendFeedback({ message: 'Hi', email: '', appVersion: '', platform: '' })).rejects.toThrow('could not reach its server')
+  })
 })
 
 describe('free credit in what the app offers', () => {

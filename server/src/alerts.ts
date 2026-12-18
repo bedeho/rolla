@@ -3,7 +3,8 @@
 import { HttpError, type Account, type Database } from './db'
 import type { Config } from './config'
 
-export type SendAlert = (subject: string, text: string) => Promise<void>
+/** replyTo makes the owner's reply go to someone else, such as the person who sent feedback. */
+export type SendAlert = (subject: string, text: string, options?: { replyTo?: string }) => Promise<void>
 
 const DAY_MS = 24 * 3_600_000
 

@@ -172,6 +172,17 @@ body,
 .key-button {
   margin-left: auto;
 }
+/* macOS, with the native title bar hidden (see the preload script): the top bar moves the window
+   and leaves room at its left for the window buttons, which macOS hides in full screen. */
+.inset-title-bar .topbar {
+  padding-left: 100px;
+  -webkit-app-region: drag;
+  user-select: none;
+}
+.inset-title-bar.full-screen .topbar { padding-left: 24px; }
+.inset-title-bar .topbar :is(button, a, input, select, [role="tab"]) { -webkit-app-region: no-drag; }
+/* Dialogs and overlays drawn over the top bar must take clicks there, not move the window. */
+.inset-title-bar :is(.modal-backdrop, .diagram-modal, .player-backdrop, .diagram-frame-backdrop, .floating-video-player) { -webkit-app-region: no-drag; }
 /* The narrowest window, with the setup pill and a key warning both showing. */
 @media (max-width: 1260px) {
   .topbar { gap: 16px; padding: 0 18px; }

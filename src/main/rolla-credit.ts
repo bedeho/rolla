@@ -128,6 +128,17 @@ export class RollaCredit {
     if (!response.ok) throw await serverError(response)
   }
 
+  /** Sends feedback written in the app to the Rolla team. Needs no session. */
+  async sendFeedback(input: { message: string; email: string; appVersion: string; platform: string }): Promise<void> {
+    if (!this.url) throw new Error('This copy of Rolla cannot send feedback. Tell us on Discord instead.')
+    let response: Awaited<ReturnType<Fetch>>
+    try {
+      response = await this.request('POST', '/feedback', { message: input.message.trim(), email: input.email.trim(), appVersion: input.appVersion, platform: input.platform })
+    } catch {
+      throw new Error('Rolla could not reach its server to send your feedback. Check your internet connection and try again.')
+    }
+    if (!response.ok) throw await serverError(response)
+  }
 
   private request(method: string, path: string, body?: unknown, token?: string) {
     return this.fetch(`${this.url}${path}`, {

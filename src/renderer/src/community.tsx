@@ -1,0 +1,106 @@
+// The right end of the top bar: send feedback to the Rolla team, or join Rolla's Discord.
+import { useEffect, useRef, useState, type ReactElement } from "react";
+import { createPortal } from "react-dom";
+import { MessageCircleHeart } from "lucide-react";
+import { DISCORD_INVITE_URL } from "../../shared/community";
+import "./community.css";
+
+const errorText = (error: unknown) =>
+  error instanceof Error
+    ? error.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "")
+    : String(error);
+
+/** Discord's mark, which lucide does not ship. */
+function DiscordMark(): ReactElement {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M20.32 4.37a19.8 19.8 0 0 0-4.89-1.52.07.07 0 0 0-.08.04c-.21.38-.44.87-.6 1.25a18.27 18.27 0 0 0-5.49 0 12.64 12.64 0 0 0-.62-1.25.08.08 0 0 0-.08-.04 19.74 19.74 0 0 0-4.88 1.52.07.07 0 0 0-.03.03C.53 9.05-.32 13.58.1 18.06a.08.08 0 0 0 .03.06 19.9 19.9 0 0 0 5.99 3.03.08.08 0 0 0 .08-.03c.46-.63.87-1.3 1.23-1.99a.08.08 0 0 0-.04-.11 13.1 13.1 0 0 1-1.87-.9.08.08 0 0 1-.01-.13c.13-.09.25-.19.37-.29a.07.07 0 0 1 .08-.01c3.93 1.79 8.18 1.79 12.06 0a.07.07 0 0 1 .08.01c.12.1.25.2.37.29a.08.08 0 0 1 0 .13c-.6.35-1.22.65-1.88.9a.08.08 0 0 0-.04.11c.36.7.78 1.36 1.23 1.99a.08.08 0 0 0 .08.03 19.84 19.84 0 0 0 6-3.03.08.08 0 0 0 .03-.06c.5-5.18-.84-9.67-3.55-13.66a.06.06 0 0 0-.03-.03ZM8.02 15.33c-1.18 0-2.16-1.08-2.16-2.42 0-1.33.96-2.42 2.16-2.42 1.21 0 2.18 1.1 2.16 2.42 0 1.34-.96 2.42-2.16 2.42Zm7.97 0c-1.18 0-2.15-1.08-2.15-2.42 0-1.33.95-2.42 2.15-2.42 1.21 0 2.18 1.1 2.16 2.42 0 1.34-.95 2.42-2.16 2.42Z" />
+    </svg>
+  );
+}
+
+function FeedbackDialog({ onClose }: { onClose: () => void }): ReactElement {
+  const [message, setMessage] = useState("");
+  const [email, setEmail] = useState("");
+  const [sending, setSending] = useState(false);
+  const [sent, setSent] = useState(false);
+  const [error, setError] = useState("");
+  const field = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    field.current?.focus();
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  const send = async () => {
+    setSending(true);
+    setError("");
+    try {
+      await window.rolla.community.sendFeedback(message, email);
+      setSent(true);
+    } catch (nextError) {
+      setError(errorText(nextError));
+    } finally {
+      setSending(false);
+    }
+  };
+  return createPortal(
+    <div className="modal-backdrop feedback-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+      <div className="modal feedback-modal" role="dialog" aria-modal="true" aria-labelledby="feedback-title">
+        <button type="button" className="close" aria-label="Close" onClick={onClose}>×</button>
+        <h2 id="feedback-title">Send feedback</h2>
+        {sent ? (
+          <>
+            <p>Thanks, it&apos;s on its way to the Rolla team.{email.trim() ? ` We may reply to ${email.trim()}.` : ""}</p>
+            <button type="button" className="new" onClick={onClose}>Done</button>
+          </>
+        ) : (
+          <>
+            <p>What&apos;s working, what isn&apos;t, what you&apos;d like next. It goes straight to the people building Rolla.</p>
+            <textarea
+              ref={field}
+              value={message}
+              onChange={(event) => setMessage(event.target.value)}
+              onKeyDown={(event) => { if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && message.trim() && !sending) void send(); }}
+              placeholder="Your feedback"
+              maxLength={5000}
+              rows={7}
+            />
+            <input
+              type="email"
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              placeholder="Your email, if you'd like a reply (optional)"
+            />
+            {error && <p className="feedback-error" role="alert">{error}</p>}
+            <div className="feedback-actions">
+              <button type="button" className="key-test" onClick={onClose}>Cancel</button>
+              <button type="button" className="new" disabled={!message.trim() || sending} onClick={() => void send()}>
+                {sending ? "Sending…" : "Send feedback"}
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+/** The Feedback and Discord buttons at the right of the top bar. */
+export function CommunityButtons(): ReactElement {
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+  return (
+    <div className="community-buttons">
+      <button type="button" className="nav" title="Send feedback" onClick={() => setFeedbackOpen(true)}>
+        <MessageCircleHeart /> <span className="community-label">Feedback</span>
+      </button>
+      {DISCORD_INVITE_URL && (
+        <button type="button" className="nav" title="Join the Rolla Discord" onClick={() => void window.rolla.community.openDiscord()}>
+          <DiscordMark /> <span className="community-label">Discord</span>
+        </button>
+      )}
+      {feedbackOpen && <FeedbackDialog onClose={() => setFeedbackOpen(false)} />}
+    </div>
+  );
+}

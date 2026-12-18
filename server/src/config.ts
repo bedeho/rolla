@@ -30,6 +30,10 @@ export interface Config {
   startsPerIpPerHour: number
   /** Accounts from one network address that may ask for the paid plan, per day. */
   planInterestPerIpPerDay: number
+  /** Feedback one network address may send, per day. */
+  feedbackPerIpPerDay: number
+  /** The longest feedback accepted, in characters. */
+  feedbackMaxChars: number
   /** A session's "last used" time is written at most this often. */
   sessionTouchMs: number
   /** What OpenAI charges for each model the server may call. Any other model is refused. */
@@ -40,7 +44,7 @@ export interface Config {
 export const CONFIG_VARIABLES = [
   'FREE_CREDIT_USD', 'FREE_CREDIT_PER_IP_PER_DAY', 'FREE_CREDIT_DAILY_BUDGET_USD', 'LOW_CREDIT_PERCENT', 'MARKUP_PERCENT',
   'MIN_BALANCE_USD', 'MAX_CONCURRENT_REQUESTS', 'MAX_OUTPUT_TOKENS', 'MAX_REQUEST_BYTES', 'REQUEST_HOLD_SECONDS',
-  'ESTIMATE_BYTES_PER_TOKEN', 'STARTS_PER_IP_PER_HOUR', 'PLAN_INTEREST_PER_IP_PER_DAY', 'SESSION_TOUCH_SECONDS', 'MODEL_PRICES_USD_PER_MTOK'
+  'ESTIMATE_BYTES_PER_TOKEN', 'STARTS_PER_IP_PER_HOUR', 'PLAN_INTEREST_PER_IP_PER_DAY', 'FEEDBACK_PER_IP_PER_DAY', 'FEEDBACK_MAX_CHARS', 'SESSION_TOUCH_SECONDS', 'MODEL_PRICES_USD_PER_MTOK'
 ] as const
 
 export type ConfigEnv = Partial<Record<(typeof CONFIG_VARIABLES)[number], unknown>>
@@ -74,6 +78,8 @@ export function loadConfig(env: ConfigEnv): Config {
     estimateBytesPerToken: number('ESTIMATE_BYTES_PER_TOKEN', { min: 1 }),
     startsPerIpPerHour: number('STARTS_PER_IP_PER_HOUR', { min: 1, whole: true }),
     planInterestPerIpPerDay: number('PLAN_INTEREST_PER_IP_PER_DAY', { min: 1, whole: true }),
+    feedbackPerIpPerDay: number('FEEDBACK_PER_IP_PER_DAY', { min: 1, whole: true }),
+    feedbackMaxChars: number('FEEDBACK_MAX_CHARS', { min: 1, whole: true }),
     sessionTouchMs: number('SESSION_TOUCH_SECONDS', { min: 1 }) * 1000,
     prices: prices(env.MODEL_PRICES_USD_PER_MTOK, problems)
   }

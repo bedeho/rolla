@@ -3,6 +3,7 @@
 import { authenticate, start } from './accounts'
 import { alertOnce, noteInterest, type SendAlert } from './alerts'
 import type { Config } from './config'
+import { noteFeedback } from './feedback'
 import { accountById, HttpError, sha256, type Account, type Database } from './db'
 import { listModels, proxyResponses } from './proxy'
 
@@ -81,6 +82,12 @@ async function route(request: Request, deps: Deps): Promise<Response> {
         `The free credit budget for a day (FREE_CREDIT_DAILY_BUDGET_USD) has been handed out. New devices get no free credit until older grants are more than 24 hours old.`, now))
     }
     return json({ token: result.token, freeCredit: result.freeCredit, account: accountView(result.account, config) })
+  }
+
+  if (at === 'POST /feedback') {
+    const input = await body(request)
+    await noteFeedback(db, { message: input.message, email: input.email, appVersion: input.appVersion, platform: input.platform, ipHash: await ipHash(request, deps.ipHashSecret) }, config, deps.sendAlert, now)
+    return json({ sent: true })
   }
 
   // Everything below needs a session.

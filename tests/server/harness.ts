@@ -44,7 +44,7 @@ export function testServer(overrides: Partial<Deps> = {}, env: ConfigEnv = {}) {
   const raw = new BetterSqlite(':memory:')
   for (const file of readdirSync(MIGRATIONS).sort()) raw.exec(readFileSync(join(MIGRATIONS, file), 'utf8'))
   let now = Date.parse('2026-12-18T12:00:00Z')
-  const alerts: Array<{ subject: string; text: string }> = []
+  const alerts: Array<{ subject: string; text: string; replyTo?: string }> = []
   const background: Promise<unknown>[] = []
   /** Requests the server sent out, to OpenAI or Stripe. */
   const sent: Array<{ url: string; init: RequestInit }> = []
@@ -55,7 +55,7 @@ export function testServer(overrides: Partial<Deps> = {}, env: ConfigEnv = {}) {
     openaiKey: 'sk-server-key',
     openaiBaseUrl: 'https://api.openai.com',
     ipHashSecret: 'pepper',
-    sendAlert: async (subject, text) => { alerts.push({ subject, text }) },
+    sendAlert: async (subject, text, options) => { alerts.push({ subject, text, ...options }) },
     fetch: async (url, init) => { sent.push({ url, init }); return upstream(url, init) },
     waitUntil: work => { background.push(work) },
     now: () => now,

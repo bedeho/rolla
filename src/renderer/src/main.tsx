@@ -107,6 +107,7 @@ import rollaMark from "../../../resources/brand/rolla-mark.svg";
 import rollaWordmark from "../../../resources/brand/rolla-wordmark-bone.svg";
 import "./styles.css";
 import { CreditBadge, CreditPanel, LowCreditNotice } from "./ai-access";
+import { CommunityButtons } from "./community";
 import type { CreditStatus } from "../../shared/credit";
 
 const time = (ms: number) => {
@@ -1128,6 +1129,7 @@ function App(): ReactElement {
             </span>
           ) : null}
         </button>
+        <CommunityButtons />
       </nav>
       <div className={`workspace${watching ? " behind-watch" : ""}`}>
         {setupOpen ? (
@@ -3834,6 +3836,7 @@ function Videos({
     }).catch((error) => { if (!disposed) setImportError(String(error)); });
     return () => { disposed = true; unsubscribe(); };
   }, []);
+  // The processing log, refreshed as videos move through processing.
   useEffect(() => {
     let disposed = false;
     let refreshTimer: number | undefined;
@@ -3975,7 +3978,6 @@ function Videos({
     observer.observe(main);
     return () => observer.disconnect();
   }, []);
-  // The processing log, refreshed as videos move through processing.
   useEffect(() => {
     const sentinel = paginationSentinelRef.current;
     if (!sentinel || displayedEntries.length >= sortedEntries.length) return;

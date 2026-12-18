@@ -17,8 +17,11 @@ not packaged with it.
 | `POST /start` | Starts a session for a Mac, creating its account and free credit the first time. |
 | `GET /account` | The credit left, for the app's meter. |
 | `POST /plan/interest` | Records that someone wants the paid plan, with an optional email, and alerts the owner. |
+| `POST /feedback` | Saves feedback written in the app and emails it to the owner, with replies going to the sender's email if they gave one. Needs no session; limited by `FEEDBACK_PER_IP_PER_DAY`. |
 | `POST /v1/responses` | OpenAI's Responses API, paid from the account's credit. Streaming works. |
 | `GET /v1/models` | The models Rolla credit may use, in OpenAI's format. |
+
+Feedback is kept in the `feedback` table even when the email cannot be sent.
 
 `/v1/responses` and `/v1/models` look like OpenAI's own, and errors use OpenAI's shape. The app
 points its OpenAI client at this server and sends the session token as the API key.

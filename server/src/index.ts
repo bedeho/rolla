@@ -24,7 +24,7 @@ function configFor(env: Env): Config {
   return loaded.config
 }
 
-async function sendAlert(env: Env, subject: string, text: string): Promise<void> {
+async function sendAlert(env: Env, subject: string, text: string, options?: { replyTo?: string }): Promise<void> {
   if (!env.RESEND_API_KEY || !env.EMAIL_FROM || !env.ALERT_EMAIL) {
     console.log(`[alert, not emailed: RESEND_API_KEY, EMAIL_FROM or ALERT_EMAIL is not set] ${subject}\n${text}`)
     return
@@ -32,7 +32,7 @@ async function sendAlert(env: Env, subject: string, text: string): Promise<void>
   const response = await fetch('https://api.resend.com/emails', {
     method: 'POST',
     headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ from: env.EMAIL_FROM, to: [env.ALERT_EMAIL], subject, text })
+    body: JSON.stringify({ from: env.EMAIL_FROM, to: [env.ALERT_EMAIL], subject, text, ...(options?.replyTo ? { reply_to: options.replyTo } : {}) })
   })
   if (!response.ok) throw new Error(`Resend refused the email (HTTP ${response.status}): ${(await response.text()).slice(0, 300)}`)
 }
@@ -50,7 +50,7 @@ export default {
       openaiKey: env.OPENAI_API_KEY,
       openaiBaseUrl: env.OPENAI_BASE_URL,
       ipHashSecret: env.IP_HASH_SECRET,
-      sendAlert: (subject, text) => sendAlert(env, subject, text),
+      sendAlert: (subject, text, options) => sendAlert(env, subject, text, options),
       fetch: (url, init) => fetch(url, init),
       waitUntil: work => context.waitUntil(work),
       now: () => Date.now()

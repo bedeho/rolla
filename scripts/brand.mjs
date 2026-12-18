@@ -73,6 +73,21 @@ export function appIconSvg() {
 <g transform="translate(222 222) scale(5.8)">${markBody()}</g></svg>\n`
 }
 
+/**
+ * The Discord server icon: the app icon's surface, full bleed, because Discord crops server icons
+ * to a circle. The mark fills about 60% of the circle so it still reads at Discord's 48px size.
+ */
+export function discordIconSvg() {
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><defs>
+<linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1f291d"/><stop offset="1" stop-color="#0b0f0a"/></linearGradient>
+<radialGradient id="glow" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="${COLORS.lime}" stop-opacity="0.18"/><stop offset="1" stop-color="${COLORS.lime}" stop-opacity="0"/></radialGradient>
+<filter id="grain" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="2" seed="7"/><feColorMatrix values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 0.05 0"/><feComposite in2="SourceGraphic" operator="in"/></filter></defs>
+<rect width="512" height="512" fill="url(#bg)"/>
+<rect width="512" height="512" fill="url(#glow)"/>
+<rect width="512" height="512" fill="#fff" filter="url(#grain)"/>
+<g transform="translate(91 91) scale(3.3)">${markBody()}</g></svg>\n`
+}
+
 function files() {
   const { lime, deepLime, bone, ink, moss } = COLORS
   return {
@@ -86,7 +101,8 @@ function files() {
     'rolla-lockup-dark.svg': lockup(lime, bone, bone),
     'rolla-lockup-light.svg': lockup(deepLime, ink, ink),
     'rolla-lockup-mono.svg': lockup(moss, moss, moss),
-    'rolla-app-icon.svg': appIconSvg()
+    'rolla-app-icon.svg': appIconSvg(),
+    'rolla-discord-icon.svg': discordIconSvg()
   }
 }
 
@@ -132,6 +148,12 @@ try {
 
   writeFileSync(join(ROOT, 'resources', 'icon.ico'), ico([16, 32, 48, 256].map(size => ({ size, data: readFileSync(sized(size)) }))))
   console.log('Wrote resources/icon.png, resources/icon.icns and resources/icon.ico')
+  // The Discord icon is uploaded by hand, so its PNG goes outside the repository.
+  const discordOut = process.env.ROLLA_DISCORD_ICON_OUT
+  if (discordOut) {
+    run(electron, [join(ROOT, 'scripts', 'brand-render.cjs'), join(brandDir, 'rolla-discord-icon.svg'), discordOut, '512'])
+    console.log(`Wrote the Discord server icon to ${discordOut}`)
+  }
 } finally {
   rmSync(work, { recursive: true, force: true })
 }

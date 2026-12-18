@@ -67,6 +67,8 @@ Transcription runs locally: Rolla first uses subtitle tracks embedded in the vid
 
 **Free credit:** a build of Rolla that knows a Rolla credits server (see below) gives each new Mac some free credit, so chat, quizzes and diagrams work without a key. Requests then go through that server to OpenAI, which sees the same content as above. The server keeps a hash that identifies the Mac and what each request cost, never the questions or answers. A meter in the top bar shows the credit left, and Rolla warns when it runs low. After that, add your own key.
 
+**Feedback:** the Feedback button in the top bar sends what you write, the email you give (if any), and the app's version and platform to the same Rolla server, which emails it to the Rolla team. Nothing else is attached.
+
 **Costs:** with your own key, OpenAI bills your account for every chat answer, quiz and diagram, at [OpenAI's API prices](https://openai.com/api/pricing/) for the models listed in [`src/shared/models.ts`](src/shared/models.ts). Longer conversations and higher reasoning effort cost more. Importing and transcribing videos costs nothing.
 
 ## Configuration

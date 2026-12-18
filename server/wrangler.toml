@@ -32,6 +32,10 @@ ESTIMATE_BYTES_PER_TOKEN = "4"
 STARTS_PER_IP_PER_HOUR = "20"
 # Accounts from one network address that may ask for the paid plan, per day.
 PLAN_INTEREST_PER_IP_PER_DAY = "5"
+# Feedback one network address may send from the app, per day.
+FEEDBACK_PER_IP_PER_DAY = "20"
+# The longest feedback accepted, in characters.
+FEEDBACK_MAX_CHARS = "5000"
 # A session's "last used" time is written at most this often, in seconds.
 SESSION_TOUCH_SECONDS = "3600"
 # The models free credit pays for, with OpenAI's standard prices in US dollars per million tokens,

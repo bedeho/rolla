@@ -1,0 +1,28 @@
+/* The Feedback and Discord buttons at the right of the top bar, and the feedback dialog. */
+.community-buttons { display: flex; align-items: center; gap: 2px; margin-left: -20px; }
+/* Narrow windows keep only the icons; the title says what each does. */
+@media (max-width: 1260px) {
+  .community-buttons { margin-left: -8px; }
+  .community-buttons .community-label { display: none; }
+}
+
+.feedback-backdrop { z-index: 900; }
+.modal.feedback-modal { width: min(460px, calc(100vw - 36px)); align-items: stretch; }
+.modal.feedback-modal p { margin: 0; }
+.feedback-modal textarea {
+  width: 100%;
+  min-height: 140px;
+  padding: 11px;
+  border: 1px solid #4a5747;
+  border-radius: 8px;
+  background: #151a16;
+  color: white;
+  font: 14px/1.45 Manrope, sans-serif;
+  resize: vertical;
+}
+.feedback-modal textarea:focus,
+.feedback-modal input:focus { outline: none; border-color: #b6dd66; }
+.feedback-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.feedback-actions button:disabled { opacity: 0.5; cursor: default; }
+.feedback-modal > .new { align-self: flex-end; }
+.modal .feedback-error { color: #e4867e; }
