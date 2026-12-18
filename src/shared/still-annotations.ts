@@ -44,12 +44,17 @@ const clamp = (value: number, min: number, max: number) => Math.min(max, Math.ma
 const n = (value: number) => (Number.isFinite(value) ? Math.round(value * 10) / 10 : 0)
 
 /**
- * The marks as a complete SVG sized to a width × height frame. Lay it over the
- * frame with preserveAspectRatio "xMidYMid meet" so it lines up with an image
- * drawn with object-fit: contain. Stored citations are re-checked here, so a
- * malformed record draws nothing instead of breaking the message.
+ * The marks as a complete SVG sized to a width × height frame. Pass the same
+ * fit as the image under it ("contain" or "cover") so the marks line up with
+ * it. Stored citations are re-checked here, so a malformed record draws
+ * nothing instead of breaking the message.
  */
-export function stillAnnotationSvg(input: unknown, width: number, height: number): string {
+export function stillAnnotationSvg(
+  input: unknown,
+  width: number,
+  height: number,
+  fit: 'contain' | 'cover' = 'contain',
+): string {
   const parsed = stillAnnotationsSchema.safeParse(input)
   if (!parsed.success || !(width > 0) || !(height > 0)) return ''
   const s = Math.max(width, height) / 640
@@ -118,7 +123,7 @@ export function stillAnnotationSvg(input: unknown, width: number, height: number
       text(mark.text, at.x, at.y + font * 0.35, 'middle', color)
     }
   }
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n(width)} ${n(height)}" preserveAspectRatio="xMidYMid meet" aria-hidden="true">${shapes.join('')}${texts.join('')}</svg>`
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n(width)} ${n(height)}" preserveAspectRatio="xMidYMid ${fit === 'cover' ? 'slice' : 'meet'}" aria-hidden="true">${shapes.join('')}${texts.join('')}</svg>`
 }
 
 /** Pixel size of a baseline or progressive JPEG, read from its frame header. */

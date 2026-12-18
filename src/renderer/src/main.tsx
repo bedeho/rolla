@@ -3189,7 +3189,7 @@ function CitationChip({
   const annotationSvg = useMemo(
     () =>
       isStill && citation.annotations?.length && frameSize
-        ? stillAnnotationSvg(citation.annotations, frameSize.width, frameSize.height)
+        ? stillAnnotationSvg(citation.annotations, frameSize.width, frameSize.height, "cover")
         : "",
     [isStill, citation.annotations, frameSize],
   );
