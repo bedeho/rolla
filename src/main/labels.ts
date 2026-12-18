@@ -11,7 +11,7 @@ import { basename, dirname } from 'node:path'
 import type { AppDatabase } from './database'
 import { autoLabels, BUILTIN_LABELS, LABEL_CATEGORIES, LABEL_LIBRARY_VERSION, LabelMatcher, normalizeLabelText, type LabelDefinition, type LabelInput, type LabelKind, type LabelLibrary } from '../shared/labels'
 
-const KINDS: LabelKind[] = ['instructor', 'technique', 'other']
+const KINDS: LabelKind[] = ['instructor', 'academy', 'technique', 'other']
 
 export class LabelService {
   private running: Promise<void> | null = null
@@ -101,12 +101,13 @@ export class LabelService {
     let updated = 0
     for (const source of this.db.labelSources()) {
       const folders = source.videos.map(video => basename(dirname(video.sourcePath)))
-      const fingerprint = createHash('sha1').update(JSON.stringify([library, source.title, source.videos, source.chapterTitles])).digest('hex')
+      const fingerprint = createHash('sha1').update(JSON.stringify([library, source.title, source.videos, source.chapterTitles, source.fromFanatics])).digest('hex')
       if (runs.get(source.instructionalId) === fingerprint) continue
       const hasTranscript = source.videos.some(video => video.transcriptLines > 0)
       const result = autoLabels({
         title: source.title, folders, videoTitles: source.videos.map(video => video.title), chapterTitles: source.chapterTitles,
         transcript: hasTranscript ? this.db.transcriptLines(source.instructionalId) : undefined,
+        known: source.fromFanatics ? [{ labelId: 'academy:bjj-fanatics', evidence: 'Imported from BJJ Fanatics', score: 95 }] : [],
       }, labels, matcher)
       this.db.saveAutoLabels(source.instructionalId, fingerprint, result)
       updated += 1

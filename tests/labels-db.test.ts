@@ -62,6 +62,16 @@ describe('labels in the library', () => {
     expect(statusOf(service, course.id, label.id)).toBeUndefined()
   })
 
+  it('labels instructionals imported from BJJ Fanatics as such', async () => {
+    const { db, service } = setup()
+    const course = db.createInstructional('Systematically Attacking From Top Pins')
+    await service.refresh()
+    expect(statusOf(service, course.id, 'academy:bjj-fanatics')).toBeUndefined()
+    db.saveFanaticsLink({ productId: 'p1', instructionalId: course.id, title: 'Top Pins', status: 'imported', error: null })
+    await service.refresh()
+    expect(statusOf(service, course.id, 'academy:bjj-fanatics')).toBe('auto')
+  })
+
   it('forgets labels with their instructional', async () => {
     const { db, service } = setup()
     const course = db.createInstructional('Kimura trap')

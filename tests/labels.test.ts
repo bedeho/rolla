@@ -10,6 +10,7 @@ describe('built-in label library', () => {
     const techniques = BUILTIN_LABELS.filter(label => label.kind === 'technique')
     expect(instructors.length).toBeGreaterThan(100)
     expect(techniques.length).toBeGreaterThan(150)
+    expect(BUILTIN_LABELS.filter(label => label.kind === 'academy').length).toBeGreaterThan(25)
     expect(new Set(BUILTIN_LABELS.map(label => label.id)).size).toBe(BUILTIN_LABELS.length)
     for (const label of BUILTIN_LABELS) expect(label.description.length, label.id).toBeGreaterThan(10)
   })
@@ -85,6 +86,22 @@ describe('automatic labels', () => {
   })
 })
 
+describe('academy labels', () => {
+  it('reads academies and platforms from titles, not from chapters', () => {
+    const labelsFor = (input: Partial<Parameters<typeof autoLabels>[0]>) =>
+      autoLabels({ title: '', folders: [], videoTitles: [], chapterTitles: [], ...input }, BUILTIN_LABELS).map(item => item.labelId)
+    expect(labelsFor({ title: 'Atos BJJ On Demand - Weekly Series - 06 Collar & Sleeve Passing Series' })).toContain('academy:atos')
+    expect(labelsFor({ title: 'AOJ+ Closed Guard Essentials' })).toContain('academy:art-of-jiu-jitsu')
+    expect(labelsFor({ title: 'Gracie Bullyproof – Parent Preparation' })).toContain('academy:gracie-university')
+    expect(labelsFor({ title: 'Keymaster by Nick Salles (JiuJitsuX) 720p' })).toContain('academy:jiujitsux')
+    expect(labelsFor({ title: 'Guard', chapterTitles: ['Drilling at Atos', 'Atos warm up'] })).not.toContain('academy:atos')
+  })
+  it('adds labels known from elsewhere, such as an import from BJJ Fanatics', () => {
+    const result = autoLabels({ title: 'Mount', folders: [], videoTitles: [], chapterTitles: [], known: [{ labelId: 'academy:bjj-fanatics', evidence: 'Imported from BJJ Fanatics', score: 95 }] }, BUILTIN_LABELS)
+    expect(result.find(item => item.labelId === 'academy:bjj-fanatics')?.evidence).toBe('Imported from BJJ Fanatics')
+  })
+})
+
 describe('label filter', () => {
   const kindOf = (id: string) => BUILTIN_LABELS.find(label => label.id === id)?.kind
   it('treats instructors as alternatives and requires every other label', () => {
@@ -94,5 +111,12 @@ describe('label filter', () => {
     expect(matchesLabelFilter(applied, ['instructor:gordon-ryan', 'technique:heel-hook'], kindOf)).toBe(true)
     expect(matchesLabelFilter(applied, ['technique:heel-hook', 'technique:armbar'], kindOf)).toBe(false)
     expect(matchesLabelFilter(applied, [], kindOf)).toBe(true)
+  })
+  it('treats academies as alternatives too, separately from instructors', () => {
+    const applied = new Set(['instructor:andre-galvao', 'academy:atos', 'technique:armbar'])
+    expect(matchesLabelFilter(applied, ['academy:atos', 'academy:art-of-jiu-jitsu'], kindOf)).toBe(true)
+    expect(matchesLabelFilter(applied, ['academy:art-of-jiu-jitsu'], kindOf)).toBe(false)
+    expect(matchesLabelFilter(applied, ['instructor:gordon-ryan', 'academy:atos'], kindOf)).toBe(false)
+    expect(matchesLabelFilter(applied, ['instructor:andre-galvao', 'academy:atos', 'technique:armbar'], kindOf)).toBe(true)
   })
 })

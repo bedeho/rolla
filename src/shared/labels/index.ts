@@ -1,27 +1,29 @@
 // Labels on instructionals: who teaches it and what it covers.
 //
-// Rolla ships a library of instructor and technique labels (./instructors.ts,
-// ./techniques.ts) and applies them automatically from the instructional's
+// Rolla ships a library of instructor, academy and technique labels
+// (./instructors.ts, ./academies.ts, ./techniques.ts) and applies them automatically from the instructional's
 // title, folder, video titles, chapter titles and transcripts. People can add
 // their own labels, add any label by hand and remove one that was applied
 // wrongly; a removed automatic label stays removed.
 
 import { INSTRUCTORS } from './instructors'
+import { ACADEMIES } from './academies'
 import { TECHNIQUE_CATEGORIES, TECHNIQUES } from './techniques'
 export { TECHNIQUE_CATEGORIES } from './techniques'
 
 /** Bump when the matching rules change, to label every instructional again. Changes to the lists are noticed by themselves. */
 export const LABEL_LIBRARY_VERSION = 1
 
-export type LabelKind = 'instructor' | 'technique' | 'other'
+export type LabelKind = 'instructor' | 'academy' | 'technique' | 'other'
 export const LABEL_KINDS: Array<{ id: LabelKind; name: string; plural: string }> = [
   { id: 'instructor', name: 'Instructor', plural: 'Instructors' },
+  { id: 'academy', name: 'Academy or platform', plural: 'Academies & platforms' },
   { id: 'technique', name: 'Technique', plural: 'Techniques' },
   { id: 'other', name: 'Other', plural: 'Other' },
 ]
 
 export interface LabelDefinition {
-  /** "instructor:gordon-ryan", "technique:heel-hook", or "custom:<uuid>" for a label someone made. */
+  /** "instructor:gordon-ryan", "academy:atos", "technique:heel-hook", or "custom:<uuid>" for a label someone made. */
   id: string
   kind: LabelKind
   name: string
@@ -65,6 +67,10 @@ export const BUILTIN_LABELS: LabelDefinition[] = [
     id: `instructor:${item.id}`, kind: 'instructor', name: item.name, description: item.description, category: null,
     aliases: item.aliases ?? [], titleAliases: [], implies: [], titlesOnly: true, builtin: true,
   })),
+  ...ACADEMIES.map((item): LabelDefinition => ({
+    id: `academy:${item.id}`, kind: 'academy', name: item.name, description: item.description, category: null,
+    aliases: item.aliases ?? [], titleAliases: [], implies: [], titlesOnly: true, builtin: true,
+  })),
   ...TECHNIQUES.map((item): LabelDefinition => ({
     id: `technique:${item.id}`, kind: 'technique', name: item.name, description: item.description, category: item.category,
     aliases: item.aliases ?? [], titleAliases: item.titleAliases ?? [], implies: (item.implies ?? []).map(id => `technique:${id}`),
@@ -72,6 +78,12 @@ export const BUILTIN_LABELS: LabelDefinition[] = [
   })),
 ]
 export const LABEL_CATEGORIES = TECHNIQUE_CATEGORIES
+/**
+ * Who teaches it and where it comes from. An instructional usually has one of
+ * each, so these are read only from its own title, folder and video titles,
+ * and in a filter any of the chosen ones matches.
+ */
+export const isSourceKind = (kind: LabelKind | undefined): boolean => kind === 'instructor' || kind === 'academy'
 
 /** Lower case, no accents or apostrophes, words separated by single spaces: "D'Arce" → "darce", "50/50" → "50 50". */
 export function normalizeLabelText(text: string): string {
@@ -161,6 +173,8 @@ export interface AutoLabelInput {
   chapterTitles: string[]
   /** Transcript lines, read only for techniques. */
   transcript?: Iterable<string>
+  /** Labels known from elsewhere, such as BJJ Fanatics for an instructional imported from there. */
+  known?: AutoLabel[]
 }
 export interface AutoLabel { labelId: string; evidence: string; score: number }
 
@@ -185,7 +199,7 @@ export function autoLabels(input: AutoLabelInput, labels: LabelDefinition[], mat
   for (const id of matcher.match(input.title)) hit(id).title = true
   for (const folder of new Set(input.folders)) for (const id of matcher.match(folder)) hit(id).folder = true
   for (const title of input.videoTitles) for (const id of matcher.match(title)) hit(id).videos += 1
-  for (const title of input.chapterTitles) for (const id of matcher.match(title)) if (byId.get(id)?.kind !== 'instructor') hit(id).chapters += 1
+  for (const title of input.chapterTitles) for (const id of matcher.match(title)) if (!isSourceKind(byId.get(id)?.kind)) hit(id).chapters += 1
   if (input.transcript) {
     const lines = new Map<string, number>()
     for (const line of input.transcript) for (const id of matcher.match(line, 'speech')) if (byId.get(id)?.kind === 'technique') lines.set(id, (lines.get(id) ?? 0) + 1)
@@ -206,11 +220,16 @@ export function autoLabels(input: AutoLabelInput, labels: LabelDefinition[], mat
     if (entry.title) { reasons.push('Title'); score = Math.max(score, 100) }
     if (entry.folder) { reasons.push('Folder name'); score = Math.max(score, 90) }
     // A person named in one video title of a long course is a guest or an opponent, not the instructor.
-    const videoEvidence = label.kind !== 'instructor' || entry.videos * 2 >= input.videoTitles.length
+    const videoEvidence = !isSourceKind(label.kind) || entry.videos * 2 >= input.videoTitles.length
     if (entry.videos && videoEvidence) { reasons.push(entry.videos === 1 ? 'A video title' : `${entry.videos} video titles`); score = Math.max(score, 60 + Math.min(entry.videos, 20)) }
     if (entry.chapters >= MIN_CHAPTER_MATCHES) { reasons.push(`${entry.chapters} chapter titles`); score = Math.max(score, 40 + Math.min(entry.chapters, 19)) }
     if (entry.lines) { reasons.push(`Said in ${entry.lines} transcript lines`); score = Math.max(score, 20 + Math.min(Math.round(entry.lines / 10), 19)) }
     if (reasons.length) result.set(labelId, { labelId, evidence: reasons.join(' · '), score })
+  }
+  for (const known of input.known ?? []) {
+    if (!byId.has(known.labelId)) continue
+    const found = result.get(known.labelId)
+    result.set(known.labelId, found ? { ...found, evidence: `${known.evidence} · ${found.evidence}`, score: Math.max(found.score, known.score) } : known)
   }
   // Broader labels: "Inside heel hook" also means "Heel hook" and "Leg locks".
   const queue = [...result.values()]
@@ -228,11 +247,13 @@ export function autoLabels(input: AutoLabelInput, labels: LabelDefinition[], mat
 
 /**
  * Which instructionals pass a label filter. Instructors are alternatives (an
- * instructional usually has one), so any selected instructor matches; every
- * other selected label must be present.
+ * instructional usually has one), and so are academies: any selected one of
+ * each matches. Every other selected label must be present.
  */
 export function matchesLabelFilter(applied: ReadonlySet<string>, selected: readonly string[], kindOf: (labelId: string) => LabelKind | undefined): boolean {
-  const instructors = selected.filter(id => kindOf(id) === 'instructor')
-  if (instructors.length && !instructors.some(id => applied.has(id))) return false
-  return selected.every(id => kindOf(id) === 'instructor' || applied.has(id))
+  for (const kind of ['instructor', 'academy'] as const) {
+    const choices = selected.filter(id => kindOf(id) === kind)
+    if (choices.length && !choices.some(id => applied.has(id))) return false
+  }
+  return selected.every(id => isSourceKind(kindOf(id)) || applied.has(id))
 }

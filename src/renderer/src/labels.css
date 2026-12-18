@@ -1,9 +1,10 @@
 /* Labels: chips on cards, the library's label filter, the label editor and the Labels page. */
 
-/* Chips: instructors amber, techniques green, other labels blue. */
+/* Chips: instructors amber, academies violet, techniques green, other labels blue. */
 .label-chip { --chip: #9fc25a; --chip-bg: #222b1f; --chip-border: #3d4a37; display: inline-flex; align-items: center; max-width: 100%; border: 1px solid var(--chip-border); border-radius: 999px; background: var(--chip-bg); color: #dfe8d7; font: 600 11px Manrope, sans-serif; line-height: 1; overflow: hidden; }
 .label-chip.kind-instructor { --chip: #e8c76a; --chip-bg: #2b2719; --chip-border: #5a4d2a; }
 .label-chip.kind-other { --chip: #8ec5e8; --chip-bg: #1a2530; --chip-border: #2f4558; }
+.label-chip.kind-academy { --chip: #c4a2ee; --chip-bg: #251f30; --chip-border: #47395c; }
 .label-chip > button, .label-chip > span { display: inline-flex; align-items: center; gap: 4px; min-width: 0; padding: 5px 9px; border: 0; background: none; color: inherit; font: inherit; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .label-chip > button { cursor: pointer; }
 .label-chip > button:hover { color: #fff; }
@@ -99,6 +100,7 @@
 .label-card { --chip: #9fc25a; display: flex; flex-direction: column; gap: 6px; padding: 12px 13px 10px; border: 1px solid #2f392e; border-left: 3px solid var(--chip); border-radius: 10px; background: #1a201a; }
 .label-card.kind-instructor { --chip: #e8c76a; }
 .label-card.kind-other { --chip: #8ec5e8; }
+.label-card.kind-academy { --chip: #c4a2ee; }
 .label-card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
 .label-card-head strong { font-size: 14px; color: #eef4e8; }
 .label-card-head small { flex: none; color: #8e9b8c; font-size: 11px; }

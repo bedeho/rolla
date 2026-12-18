@@ -12,7 +12,7 @@ import "./labels.css";
 export interface LabelState {
   library: LabelLibrary | null;
   byId: Map<string, LabelDefinition>;
-  /** Labels shown on each instructional: instructors first, then strongest evidence first. */
+  /** Labels shown on each instructional: instructors, then academies, then strongest evidence first. */
   applied: Map<string, LabelAssignment[]>;
   /** Automatic labels someone removed, per instructional. */
   removed: Map<string, LabelAssignment[]>;
@@ -25,7 +25,7 @@ export interface LabelState {
   relabelling: boolean;
 }
 
-const KIND_ORDER: Record<LabelKind, number> = { instructor: 0, technique: 1, other: 2 };
+const KIND_ORDER: Record<LabelKind, number> = { instructor: 0, academy: 1, technique: 2, other: 3 };
 const message = (error: unknown) => (error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "") : String(error));
 
 export function useLabels(): LabelState {
@@ -87,8 +87,9 @@ export function useLabelFilter(state: LabelState, selected: string[]): (instruct
 }
 
 function categoryName(label: LabelDefinition, library: LabelLibrary | null): string {
-  if (!label.builtin) return label.kind === "other" ? "Your label" : `Your ${label.kind} label`;
+  if (!label.builtin) return label.kind === "other" ? "Your label" : label.kind === "academy" ? "Your academy label" : `Your ${label.kind} label`;
   if (label.kind === "instructor") return "Instructor";
+  if (label.kind === "academy") return "Academy or platform";
   return library?.categories.find((item) => item.id === label.category)?.name ?? "Technique";
 }
 
@@ -98,10 +99,11 @@ function labelSearch(label: LabelDefinition, query: string): boolean {
   return [label.name, ...label.aliases, ...label.titleAliases].some((name) => normalizeLabelText(name).includes(needle));
 }
 
-/** Groups for lists of labels: instructors, each technique category, then other labels. */
+/** Groups for lists of labels: instructors, academies, each technique category, then other labels. */
 function groupLabels(labels: LabelDefinition[], library: LabelLibrary | null): Array<{ id: string; name: string; labels: LabelDefinition[] }> {
   const groups = [
     { id: "instructor", name: "Instructors", labels: [] as LabelDefinition[] },
+    { id: "academy", name: "Academies & platforms", labels: [] as LabelDefinition[] },
     ...(library?.categories ?? []).map((category) => ({ id: `technique:${category.id}`, name: category.name, labels: [] as LabelDefinition[] })),
     { id: "technique:", name: "Your techniques", labels: [] as LabelDefinition[] },
     { id: "other", name: "Other labels", labels: [] as LabelDefinition[] },
@@ -211,9 +213,9 @@ export function LabelFilter({ state, scope, selected, onChange }: {
         <div className="label-filter-popover" role="dialog" aria-label="Filter by label">
           <label className="label-search">
             <Search size={15} />
-            <input autoFocus value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Find an instructor or technique" aria-label="Find a label" />
+            <input autoFocus value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Find an instructor, academy or technique" aria-label="Find a label" />
           </label>
-          <p className="label-filter-hint">Any of the instructors you pick, and every other label.</p>
+          <p className="label-filter-hint">Any of the instructors you pick, any of the academies, and every other label.</p>
           <div className="label-filter-groups">
             {groups.map((group) => (
               <section key={group.id}>
@@ -299,7 +301,7 @@ export function LabelEditor({ instructionalId, title, state, onClose }: { instru
         <div className="label-editor-add">
           <label className="label-search">
             <Search size={15} />
-            <input autoFocus value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Add an instructor, technique or your own label" aria-label="Add a label" />
+            <input autoFocus value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Add an instructor, academy, technique or your own label" aria-label="Add a label" />
           </label>
           {query.trim() && (
             <div className="label-editor-results">
@@ -433,7 +435,8 @@ export function LabelsPage({ state, onShowInstructionals }: { state: LabelState;
           <p className="eyebrow">LIBRARY</p>
           <h1>Labels</h1>
           <p>
-            Rolla ships with {labels.filter((label) => label.builtin && label.kind === "instructor").length} instructors and{" "}
+            Rolla ships with {labels.filter((label) => label.builtin && label.kind === "instructor").length} instructors,{" "}
+            {labels.filter((label) => label.builtin && label.kind === "academy").length} academies and platforms, and{" "}
             {labels.filter((label) => label.builtin && label.kind === "technique").length} techniques, and applies them from titles, chapters and
             transcripts. {used} label{used === 1 ? " is" : "s are"} in use across your instructionals.
           </p>
@@ -460,9 +463,9 @@ export function LabelsPage({ state, onShowInstructionals }: { state: LabelState;
           <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search labels" aria-label="Search labels" />
         </label>
         <div className="phase-filters" aria-label="Filter labels by kind">
-          {(["all", "instructor", "technique", "other", "yours"] as const).map((value) => (
+          {(["all", "instructor", "academy", "technique", "other", "yours"] as const).map((value) => (
             <button type="button" key={value} className={tab === value ? "selected" : ""} onClick={() => { setTab(value); setCategory(null); }}>
-              {{ all: "All", instructor: "Instructors", technique: "Techniques", other: "Other", yours: "Made by you" }[value]} ({tabCount(value)})
+              {{ all: "All", instructor: "Instructors", academy: "Academies", technique: "Techniques", other: "Other", yours: "Made by you" }[value]} ({tabCount(value)})
             </button>
           ))}
         </div>

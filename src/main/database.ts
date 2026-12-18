@@ -199,8 +199,9 @@ export class AppDatabase {
       .run(instructionalId, labelId, applied ? 'user' : 'rejected', applied ? 1000 : 0, now())
   }
   /** What automatic labelling reads for one instructional, apart from its transcripts. */
-  labelSources(): Array<{ instructionalId: string; title: string; videos: Array<{ title: string; sourcePath: string; transcriptLines: number }>; chapterTitles: string[] }> {
-    const items = new Map((this.db.prepare('SELECT id,title FROM instructionals').all() as Array<{ id: string; title: string }>).map(row => [row.id, { instructionalId: row.id, title: row.title, videos: [] as Array<{ title: string; sourcePath: string; transcriptLines: number }>, chapterTitles: [] as string[] }]))
+  labelSources(): Array<{ instructionalId: string; title: string; videos: Array<{ title: string; sourcePath: string; transcriptLines: number }>; chapterTitles: string[]; fromFanatics: boolean }> {
+    const fanatics = new Set((this.db.prepare("SELECT instructional_id FROM fanatics_links WHERE status IN ('imported','linked') AND instructional_id IS NOT NULL").all() as Array<{ instructional_id: string }>).map(row => row.instructional_id))
+    const items = new Map((this.db.prepare('SELECT id,title FROM instructionals').all() as Array<{ id: string; title: string }>).map(row => [row.id, { instructionalId: row.id, title: row.title, videos: [] as Array<{ title: string; sourcePath: string; transcriptLines: number }>, chapterTitles: [] as string[], fromFanatics: fanatics.has(row.id) }]))
     for (const row of this.db.prepare('SELECT v.instructional_id as instructionalId,v.title,v.source_path as sourcePath,coalesce(t.segment_count,0) as transcriptLines FROM videos v LEFT JOIN transcripts t ON t.video_id=v.id ORDER BY v.id').all() as Array<{ instructionalId: string; title: string; sourcePath: string; transcriptLines: number }>) items.get(row.instructionalId)?.videos.push(row)
     for (const row of this.db.prepare('SELECT v.instructional_id as instructionalId,c.title FROM video_chapters c JOIN videos v ON v.id=c.video_id ORDER BY c.video_id,c.ordinal').all() as Array<{ instructionalId: string; title: string }>) items.get(row.instructionalId)?.chapterTitles.push(row.title)
     return [...items.values()]
