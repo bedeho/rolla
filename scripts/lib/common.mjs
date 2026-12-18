@@ -71,7 +71,8 @@ export const X264 = {
 // Windows has no system zlib, so the Windows ffmpeg links this one, built from source.
 export const ZLIB = {
   version: '1.3.1',
-  tarballUrl: 'https://zlib.net/fossils/zlib-1.3.1.tar.gz',
+  // zlib's GitHub release: zlib.net answered GitHub's Windows runners with something else.
+  tarballUrl: 'https://github.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.gz',
   tarballSha256: '9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23'
 }
 export const FFMPEG_STAMP = `ffmpeg ${FFMPEG.version} ${FFMPEG.tarballSha256} x264 ${X264.commit}${process.platform === 'win32' ? ` zlib ${ZLIB.version}` : ''}${TARGET === 'darwin-arm64' ? '' : ` ${TARGET}`}`
