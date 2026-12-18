@@ -32,3 +32,16 @@ export function migrateLegacyDataFolder(appDataPath: string, userDataPath: strin
   renameSync(legacy, userDataPath)
   return 'moved'
 }
+
+/**
+ * The library stores absolute file paths, so after the folder moved they still
+ * name the old folder. Point them at the same files in the new one. Runs at
+ * every startup (it changes nothing once done), which also repairs libraries
+ * moved before this existed. Paths are left alone while the old folder still
+ * exists, since they still work there, and for a data folder set elsewhere.
+ */
+export function rebaseLegacyDataPaths(db: { rebaseDataPaths(fromRoot: string, toRoot: string): number }, appDataPath: string, userDataPath: string): number {
+  const legacy = join(appDataPath, LEGACY_DATA_FOLDER)
+  if (dirname(userDataPath) !== appDataPath || legacy === userDataPath || existsSync(legacy)) return 0
+  return db.rebaseDataPaths(legacy, userDataPath)
+}

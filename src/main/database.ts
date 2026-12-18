@@ -1,7 +1,7 @@
 import Database from 'better-sqlite3'
 import { randomUUID } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
-import { dirname } from 'node:path'
+import { dirname, sep } from 'node:path'
 import { RE2 } from 're2-wasm'
 import type { AnalysisToolCall, AnalysisTurn, ChatMessage, ChatSession, Citation, FolderImportItem, FolderImportItemKind, FolderImportJob, FolderImportStage, FolderImportStatus, Instructional, JobStatus, ProcessingEvent, ProcessingEventType, ProcessingJob, ProcessingStage, QuizAnswerFeedback, QuizAttempt, QuizDetail, QuizQuestion, QuizSummary, TranscriptCatalogueItem, TranscriptOrigin, TranscriptReadPage, TranscriptSearchPage, TranscriptSegment, Video, VideoInspection, VisualFrame } from '../shared/types'
 import type { Diagram, DiagramAnnotation, DiagramGraph, DiagramKind, DiagramStatus, TerminologyReviewItem } from '../shared/types'
@@ -105,6 +105,20 @@ export class AppDatabase {
     }
     // Covers belong to instructionals, not individual videos. Clear legacy posters.
     this.db.exec('UPDATE videos SET poster_path=NULL WHERE poster_path IS NOT NULL')
+  }
+  /**
+   * Point stored file paths under `fromRoot` at the same files under `toRoot`.
+   * Paths are stored absolute, so moving the data folder (as the rename to
+   * Rolla did) leaves them pointing at a folder that no longer exists.
+   * Returns how many paths changed.
+   */
+  close(): void { this.db.close() }
+  rebaseDataPaths(fromRoot: string, toRoot: string): number {
+    const from = fromRoot.endsWith(sep) ? fromRoot : fromRoot + sep
+    const to = toRoot.endsWith(sep) ? toRoot : toRoot + sep
+    if (from === to) return 0
+    const columns: Array<[string, string]> = [['instructionals', 'cover_path'], ['instructionals', 'cover_thumbnail_path'], ['videos', 'source_path'], ['videos', 'poster_path'], ['derivatives', 'path'], ['visual_frames', 'path'], ['processing_jobs', 'log_path'], ['folder_import_items', 'path']]
+    return this.db.transaction(() => columns.reduce((changed, [table, column]) => changed + this.db.prepare(`UPDATE ${table} SET ${column} = @to || substr(${column}, length(@from) + 1) WHERE substr(${column}, 1, length(@from)) = @from`).run({ from, to }).changes, 0))()
   }
   private diagram(row: Record<string, unknown>): Diagram { return { id: String(row.id), sessionId: row.session_id ? String(row.session_id) : null, title: String(row.title), kind: row.kind as DiagramKind, instructionalIds: JSON.parse(String(row.instructional_ids)), prompt: String(row.prompt), graph: row.graph ? validateDiagramGraph(JSON.parse(String(row.graph))) : null, status: row.status as DiagramStatus, error: row.error as string | null, createdAt: String(row.created_at), updatedAt: String(row.updated_at) } }
   listDiagrams(sessionId?: string): Diagram[] { const statement = sessionId ? this.db.prepare('SELECT * FROM diagrams WHERE session_id=? ORDER BY updated_at DESC') : this.db.prepare('SELECT * FROM diagrams ORDER BY updated_at DESC'); return (statement.all(...(sessionId ? [sessionId] : [])) as Array<Record<string, unknown>>).map(row => this.diagram(row)) }

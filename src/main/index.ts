@@ -11,7 +11,7 @@ import { createCoverThumbnail, MediaProcessor } from './media'
 import { inspectInstructionalFolder, inspectMediaPaths, instructionalFolders, instructionalTitle, type ImportedFile } from './library-import'
 import { ProcessingJobManager } from './job-manager'
 import { FolderImportManager } from './folder-import-manager'
-import { migrateLegacyDataFolder } from './legacy-data'
+import { migrateLegacyDataFolder, rebaseLegacyDataPaths } from './legacy-data'
 import type { AnalysisEvent, AnalysisModel, Diagram, DiagramAnnotation, DiagramKind, FolderImportPreview, Instructional, ProcessingLogEntry, QuizGenerationInput, ReasoningEffort, Video } from '../shared/types'
 import { mediaPathFromUrl, mediaUrl } from '../shared/media-url'
 import { DEFAULT_ANALYSIS_MODEL, DEFAULT_REASONING_EFFORT, isAnalysisModel, isReasoningEffort } from '../shared/models'
@@ -48,7 +48,8 @@ function sendToRenderer(channel: string, ...args: unknown[]): void {
 function send(event: AnalysisEvent): void { sendToRenderer('analysis:event', event) }
 function log(message: string, videoId?: string): void { const entry = { at: new Date().toLocaleTimeString(), videoId, message }; processingLog.unshift(entry); processingLog.splice(100); mkdirSync(join(dataRoot(), 'logs'), { recursive: true }); const path = processorLogPath(); if (existsSync(path) && statSync(path).size >= MAX_PROCESSOR_LOG_BYTES) writeFileSync(path, ''); appendFileSync(path, `${new Date().toISOString()}${videoId ? ` [${videoId}]` : ''} ${message}\n`); console.info(`[processor] ${message}`); sendToRenderer('library:log', entry) }
 function queueCoverThumbnail(instructional: Instructional): void {
-  if (!instructional.coverPath || instructional.coverThumbnailPath || thumbnailJobs.has(instructional.id)) return
+  // A recorded cover image whose file is gone is made again.
+  if (!instructional.coverPath || (instructional.coverThumbnailPath && existsSync(instructional.coverThumbnailPath)) || thumbnailJobs.has(instructional.id)) return
   thumbnailJobs.add(instructional.id)
   thumbnailQueue = thumbnailQueue.catch(() => undefined).then(async () => {
     const thumbnailPath = await createCoverThumbnail(instructional.coverPath!, instructional.id, join(dataRoot(), 'assets', 'covers'))
@@ -81,7 +82,9 @@ async function previewInstructionalFolders(paths: string[]): Promise<FolderImpor
 async function importInstructionalFolder(folder: string, title = instructionalTitle(folder)) { const contents = await inspectInstructionalFolder(folder); if (!contents.videos.length) throw new Error(`No decodable video files were found in ${folder}.`); const instructional = db.createInstructional(title, contents.coverPath); queueCoverThumbnail(instructional); const videos = importFiles(instructional.id, contents.videos); log(`Imported instructional: ${instructional.title} (${videos.length} videos; ${contents.ignored.length} non-media files ignored)`); return { instructional, videos, ignored: contents.ignored } }
 async function importInstructionalRoot(root: string) { const results: Array<{ instructional: Instructional; videos: Video[]; ignored: string[] }> = []; for (const folder of instructionalFolders(root)) results.push(await importInstructionalFolder(folder)); return results }
 async function bootstrap(): Promise<void> {
-  db = new AppDatabase(join(dataRoot(), 'library.sqlite')); media = new MediaProcessor(db, join(dataRoot(), 'assets'), () => undefined); processor = new ProcessingJobManager(db, join(dataRoot(), 'assets'), join(dataRoot(), 'logs', 'jobs'), video => { log(`${video.title}: ${video.stage}${video.error ? ` — ${video.error}` : ''}`, video.id); sendToRenderer('library:progress', video) }, event => sendToRenderer('processing:event', event)); folderImporter = new FolderImportManager(db, job => { const instructional = db.listInstructionals().find(item => item.id === job.instructionalId); if (instructional) queueCoverThumbnail(instructional); sendToRenderer('library:import', job) }, videoId => processor.enqueue(videoId)); processor.recover(); folderImporter.recover(); analysis = new AnalysisService(db, apiKey); diagrams = new DiagramService(db, apiKey); quizzes = new QuizGenerationService(db, apiKey)
+  db = new AppDatabase(join(dataRoot(), 'library.sqlite'))
+  const rebased = rebaseLegacyDataPaths(db, app.getPath('appData'), dataRoot()); if (rebased) console.info(`[library] Pointed ${rebased} stored paths at the moved data folder.`)
+  media = new MediaProcessor(db, join(dataRoot(), 'assets'), () => undefined); processor = new ProcessingJobManager(db, join(dataRoot(), 'assets'), join(dataRoot(), 'logs', 'jobs'), video => { log(`${video.title}: ${video.stage}${video.error ? ` — ${video.error}` : ''}`, video.id); sendToRenderer('library:progress', video) }, event => sendToRenderer('processing:event', event)); folderImporter = new FolderImportManager(db, job => { const instructional = db.listInstructionals().find(item => item.id === job.instructionalId); if (instructional) queueCoverThumbnail(instructional); sendToRenderer('library:import', job) }, videoId => processor.enqueue(videoId)); processor.recover(); folderImporter.recover(); analysis = new AnalysisService(db, apiKey); diagrams = new DiagramService(db, apiKey); quizzes = new QuizGenerationService(db, apiKey)
   protocol.handle('rolla-media', request => {
     const url = new URL(request.url)
     if (url.host === 'playback') {
