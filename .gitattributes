@@ -1,0 +1,3 @@
+# Check text files out with LF line endings on every system. With Windows' CRLF, Vitest leaves the
+# `#!/usr/bin/env node` line of a script it imports in place, which is then a syntax error.
+* text=auto eol=lf
