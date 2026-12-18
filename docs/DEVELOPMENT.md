@@ -12,7 +12,7 @@ You need:
   - **Windows:** Visual Studio Build Tools with **Desktop development with C++** (which includes CMake), and Python 3
 - **Node 22.12 or newer 22.x**. With [nvm](https://github.com/nvm-sh/nvm), run `nvm install` in the repository folder.
 - about **1.3 GB of disk space**: ~800 MB of dependencies, plus the ~490 MB Whisper model
-- an **OpenAI API key** for the chat, quiz and diagram features. Importing and transcribing videos works without one.
+- an **OpenAI API key** for the chat, quiz and diagram features, or an **Anthropic API key** for chat with Claude. Importing and transcribing videos works without either.
 
 ```bash
 git clone https://github.com/bedeho/rolla.git
@@ -33,8 +33,8 @@ You can also write the sample instructional to a folder with `npm run demo` (it 
 
 | Setting | How |
 | --- | --- |
-| OpenAI models | Edit [`src/shared/models.ts`](../src/shared/models.ts). It is the only place model ids appear. **API key → Test key** reports any model your account can't use. |
-| Rolla credit (free credit for new users) | Set `MAIN_VITE_ROLLA_CREDITS_URL` to the address of a deployed [credits server](../server/README.md) when running `npm run build` or `npm run dist`; it is built into the app. To try one from source, set `ROLLA_CREDITS_URL` instead. Without either, the app needs an API key. |
+| OpenAI and Claude models | Edit [`src/shared/models.ts`](../src/shared/models.ts). It is the only place model ids appear. **AI access → Test key** (the AI access button at the right of the top bar) reports any model your account can't use. |
+| Rolla credit (free credit for new users) | Set `MAIN_VITE_ROLLA_CREDITS_URL` to the address of a deployed [credits server](../server/README.md) when running `npm run build` or `npm run dist`; it is built into the app. To try one from source, set `ROLLA_CREDITS_URL` instead. Without either, the app needs an API key, and everything else works as usual. With a server, credit pays for OpenAI and Claude through it, each only while no key of that provider is saved. |
 | Use your own whisper.cpp | Set `WHISPER_CPP_BIN` (the `main` or `whisper-cli` binary) and optionally `WHISPER_CPP_MODEL` (a ggml model file) before `npm run dev`. |
 | Move the Whisper install | Set `WHISPER_CPP_ROOT` to a folder containing `source/` and `models/`. |
 | Use a separate data folder | Set `ROLLA_USER_DATA_DIR`, for example to try something without touching your own library. |
@@ -46,6 +46,7 @@ You can also write the sample instructional to a folder with `npm run demo` (it 
 | Library database, transcripts, thumbnails, logs, encrypted API key, and the sample instructional if you added it | `~/Library/Application Support/Rolla/` on macOS, `%APPDATA%\Rolla\` on Windows, `~/.config/Rolla/` on Linux |
 | Whisper model (packaged app) | `whisper/` in that same folder, downloaded on first launch |
 | Whisper runtime and model (from source) | `resources/whisper/` in the repository (git-ignored) |
+| Store catalogue from `npm run catalog` | `resources/catalog/store-catalog.sqlite` (git-ignored; shipped inside the app) |
 | Sample library from `npm run demo` | `local-data/demo-library/` (git-ignored) |
 
 Your original videos are referenced where they are and are never copied.
@@ -75,7 +76,7 @@ On macOS, if your videos are in iCloud Drive, give your terminal access to it. F
 | The app won't start after an interrupted install or test run | `npm run rebuild`, then `npm run doctor`. |
 | A video fails with *Local transcription is not set up* | Run `npm run setup`, then click the video's retry button. |
 | `npm run setup` reports a checksum mismatch | Run it again. If it keeps failing, the upstream file changed, so please open an issue. |
-| Chat says to add an API key, or the key test fails | Open **API key** and use **Test key**; the message says whether the key was rejected, rate-limited, out of credit or lacks access to a model. |
+| Chat says to set up AI access, or the key test fails | Open **AI access** from the top bar and use **Test key**; the message says whether the key was rejected, rate-limited, out of credit or lacks access to a model. |
 | Anything else | Run `npm run doctor` and include its output in an issue. |
 
 ## Platform support
@@ -106,12 +107,17 @@ npm run check        # lint + tests + typecheck + production build + launch smok
 
 ```bash
 npm run setup        # if you haven't already: the app bundles this Whisper build
+npm run catalog      # compile the store catalogue the app ships (about a minute)
 npm run dist         # → dist/, for the platform you run it on (see below)
 npm run demo         # a sample library to test with
 npm run smoke:app -- dist/Rolla-<version>-mac-arm64.dmg --library local-data/demo-library
 ```
 
 `npm run dist` packages Rolla for the computer it runs on: a DMG and an update zip on macOS, an installer on Windows, an AppImage and a `.deb` on Linux. The Whisper model isn't bundled; the packaged app downloads it on first launch ([src/main/whisper-model.ts](../src/main/whisper-model.ts)). The first time, `npm run dist` builds the app's own ffmpeg (about 5 minutes, longer on Windows; see [Licenses](#licenses) for why). On Linux that needs `nasm` and `zlib1g-dev`, and on an Intel Mac `nasm` (`brew install nasm`). On Windows it needs [MSYS2](https://www.msys2.org) with `pacman -S --needed make diffutils tar xz mingw-w64-x86_64-gcc mingw-w64-x86_64-nasm`. `npm run smoke:app` runs the packaged app the way a user would (pass the DMG, or `dist/win-unpacked` or `dist/linux-unpacked`), imports the sample library, and checks transcription and video playback.
+
+`npm run catalog` reads BJJ Fanatics' public product list once (about 13 requests, spaced out, identified as an automated agent as its `agents.md` asks) and compiles it into a SQLite file with a ready-made search index. The app opens that file read-only: clients never contact the store. Run it before each release so the chat knows about the newest instructionals; `npm run dist` refuses to build without it. From source, the app uses the copy in `resources/catalog/` (or `ROLLA_STORE_CATALOG`); without one, the chat simply cannot suggest store instructionals.
+
+Between releases, `ROLLA_CREDITS_URL=… ROLLA_CATALOG_TOKEN=… npm run catalog -- --publish` compiles the catalogue and uploads it to the Rolla server (`--publish-only` uploads the one already compiled). The app asks that server a minute after launch and every 12 hours whether it has a newer catalogue of the same file format, downloads it into `catalog/` in its data folder, checks it, and switches to it without a restart. It always uses whichever of the shipped and downloaded copies was compiled last. See [server/README.md](../server/README.md#store-catalogue).
 
 ### Releasing
 
@@ -122,7 +128,7 @@ npm version 0.2.0 --no-git-tag-version   # then commit and push
 git tag v0.2.0 && git push origin v0.2.0
 ```
 
-The workflow builds and tests all four platforms and drafts a GitHub release. It attaches the installers, the auto-updater's `latest*.yml` files, the ffmpeg sources and `SHA256SUMS.txt`. Check the draft, then publish it. Installed copies of Rolla only see published releases, and they update themselves from them ([src/main/updater.ts](../src/main/updater.ts)). The repository must be public for that, because the updater downloads from GitHub without signing in.
+The workflow compiles the store catalogue once, builds and tests all four platforms with it, and drafts a GitHub release. It attaches the installers, the auto-updater's `latest*.yml` files, the ffmpeg sources and `SHA256SUMS.txt`. Check the draft, then publish it. Installed copies of Rolla only see published releases, and they update themselves from them ([src/main/updater.ts](../src/main/updater.ts)). The repository must be public for that, because the updater downloads from GitHub without signing in.
 
 Signing is optional. The workflow's header lists the repository secrets that switch it on:
 

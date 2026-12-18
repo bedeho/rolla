@@ -1,5 +1,6 @@
-// Free Rolla credit in the window: the meter in the top bar, the notice when it runs low, and the
-// Rolla plan, which is not available yet: asking for it only tells the Rolla team.
+// AI access: how answers are paid for. Free Rolla credit (the meter in the top bar and the notice
+// when it runs low), the Rolla plan, which is not available yet: asking for it only tells the Rolla
+// team, and the user's own API key, whose form lives with the rest of the key handling in main.tsx.
 import { useState, type ReactElement } from "react";
 import { Sparkles } from "lucide-react";
 import { creditPercent, type CreditAccount, type CreditStatus } from "../../shared/credit";
@@ -28,13 +29,14 @@ export function CreditBar({ account, size = "small" }: { account: CreditAccount;
   );
 }
 
-/** What the top bar shows instead of "API key" while free credit pays for answers. */
+/** What the AI access button in the top bar shows while free credit pays for answers. */
 export function CreditBadge({ status }: { status: CreditStatus }): ReactElement {
   if (status.state !== "ready")
     return (
       <>
         <Sparkles /> Free credit
         {status.state === "unreachable" && <span className="key-missing">offline</span>}
+        {status.state === "sign-in-required" && <span className="key-missing">sign in</span>}
       </>
     );
   const { account } = status;
@@ -52,29 +54,51 @@ export function CreditBadge({ status }: { status: CreditStatus }): ReactElement 
 }
 
 /** Shown above the chat box while the credit is low but not used up. */
-export function LowCreditNotice({ account, onAddKey, onDismiss }: { account: CreditAccount; onAddKey: () => void; onDismiss: () => void }): ReactElement {
+export function LowCreditNotice({ account, onShowOptions, onDismiss }: { account: CreditAccount; onShowOptions: () => void; onDismiss: () => void }): ReactElement {
   return (
     <div className="composer-blocker credit-low-notice" role="status">
       <span>
-        Your free credit is running low ({creditPercent(account)}% left). Add your own OpenAI API key to keep going when it runs out.
+        Your free credit is running low ({creditPercent(account)}% left). Choose how to keep going when it runs out.
       </span>
       <span className="credit-low-actions">
-        <button type="button" onClick={onAddKey}>Add API key</button>
+        <button type="button" onClick={onShowOptions}>See options</button>
         <button type="button" className="quiet" onClick={onDismiss}>Not now</button>
       </span>
     </div>
   );
 }
 
-/** The free-credit part of the API key dialog: what is left, and the Rolla plan to come. */
+/** The top of the AI access dialog while free credit pays for answers: what is left. */
 export function CreditPanel({ status }: { status: CreditStatus }): ReactElement | null {
-  const [planOpen, setPlanOpen] = useState(false);
+  if (status.state === "off") return null;
+  const account = status.state === "ready" ? status.account : null;
+  return (
+    <section className="credit-panel" aria-labelledby="credit-panel-title">
+      <h3 id="credit-panel-title"><Sparkles /> Free credit</h3>
+      {account ? (
+        <>
+          <CreditBar account={account} size="large" />
+          <p>
+            {!account.usable
+              ? account.grantedMicros > 0
+                ? "Your free credit is used up. Choose one of the options below to keep asking questions."
+                : "Free credit is not available on this Mac right now. Choose one of the options below."
+              : `${creditPercent(account)}% left. Rolla gives you free credit to try it out, with Luna or Claude Haiku. When it runs out, choose one of the options below.`}
+          </p>
+        </>
+      ) : (
+        <p>{(status.state === "unreachable" || status.state === "sign-in-required") ? status.message : "Checking your free credit…"}</p>
+      )}
+    </section>
+  );
+}
+
+/** The Rolla plan option in the AI access dialog. It is not available yet: asking for it tells the Rolla team. */
+export function PlanCard(): ReactElement {
   const [email, setEmail] = useState("");
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(false);
   const [error, setError] = useState("");
-  if (status.state === "off") return null;
-  const account = status.state === "ready" ? status.account : null;
   const ask = async () => {
     setSending(true);
     setError("");
@@ -88,52 +112,31 @@ export function CreditPanel({ status }: { status: CreditStatus }): ReactElement 
     }
   };
   return (
-    <section className="credit-panel" aria-labelledby="credit-panel-title">
-      <h3 id="credit-panel-title"><Sparkles /> Free credit</h3>
-      {account ? (
-        <>
-          <CreditBar account={account} size="large" />
-          <p>
-            {!account.usable
-              ? account.grantedMicros > 0
-                ? "Your free credit is used up. Add your own OpenAI API key below to keep asking questions."
-                : "Free credit is not available on this Mac right now. Add your own OpenAI API key below."
-              : `${creditPercent(account)}% left. Rolla gives you free credit to try it out. When it runs out, add your own OpenAI API key below.`}
-          </p>
-        </>
-      ) : (
-        <p>{status.state === "unreachable" ? status.message : "Checking your free credit…"}</p>
-      )}
-      <p className="credit-privacy">
-        With free credit, transcript excerpts and requested video stills go through the Rolla server to OpenAI. The server keeps only what each request cost.
+    <section className="access-option" aria-labelledby="plan-card-title">
+      <h3 id="plan-card-title">
+        <Sparkles /> Rolla plan <span className="access-tag soon">Coming soon</span>
+      </h3>
+      <p>
+        Rolla takes care of the AI for a monthly fee. You won&apos;t need an account with an AI company or a key to manage.
       </p>
-      {!planOpen ? (
-        <button type="button" className="key-test" onClick={() => setPlanOpen(true)}>
-          Rolla plan: no API key needed
-        </button>
+      {sent ? (
+        <p className="plan-sent" role="status">
+          Thanks. We&apos;ll let you know when it&apos;s ready{email.trim() ? ` at ${email.trim()}` : ""}.
+        </p>
       ) : (
-        <div className="plan-coming" role="region" aria-label="Rolla plan">
-          <strong>The Rolla plan is coming soon.</strong>
-          {sent ? (
-            <p>Thanks. We&apos;ll let you know when it&apos;s ready{email.trim() ? ` at ${email.trim()}` : ""}.</p>
-          ) : (
-            <>
-              <p>
-                It will cover your AI use for a monthly fee, so you won&apos;t need an OpenAI key. Leave your email and we&apos;ll tell you when it&apos;s ready.
-              </p>
-              <input
-                type="email"
-                value={email}
-                onChange={(event) => setEmail(event.target.value)}
-                placeholder="you@example.com (optional)"
-              />
-              <button type="button" className="new" disabled={sending} onClick={() => void ask()}>
-                {sending ? "Sending…" : "Tell me when it's ready"}
-              </button>
-              {error && <p className="key-status error">{error}</p>}
-            </>
-          )}
-        </div>
+        <>
+          <input
+            type="email"
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+            placeholder="you@example.com (optional)"
+            aria-label="Your email (optional)"
+          />
+          <button type="button" className="key-test" disabled={sending} onClick={() => void ask()}>
+            {sending ? "Sending…" : "Tell me when it's ready"}
+          </button>
+          {error && <p className="key-status error">{error}</p>}
+        </>
       )}
     </section>
   );

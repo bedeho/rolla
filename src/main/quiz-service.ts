@@ -2,6 +2,7 @@ import { Agent, run } from '@openai/agents'
 import type { AppDatabase, QuizDraftQuestion } from './database'
 import type { Citation, QuizGenerationInput, QuizGenerationResult, TranscriptSegment } from '../shared/types'
 import { transcriptTools } from './transcript-tools'
+import { forOpenAIAgents } from './agent-tools'
 import type { OpenAIAccess } from './openai-access'
 import { validateQuizOutput, type ValidatedQuizOutput } from '../shared/quiz'
 import { QUIZ_MODEL, type AnalysisModel } from '../shared/models'
@@ -45,7 +46,7 @@ export class QuizGenerationService {
       evidence.set(id, { id, kind: 'transcript', videoId: segment.videoId, startMs: segment.startMs, endMs: segment.endMs, excerpt: segment.text.slice(0, 1_000) })
       return id
     }
-    const tools = transcriptTools({ database: this.database, addEvidence, trace: async (_name, _args, operation) => operation(), onStatus })
+    const tools = transcriptTools({ database: this.database, addEvidence, trace: async (_name, _args, operation) => operation(), onStatus }).map(forOpenAIAgents)
     const agent = new Agent({ name: 'BJJ quiz architect', model, modelSettings: { reasoning: { effort: 'medium' } }, instructions, tools })
     const prompt = `Topic: ${topic}\nNarrow learning goal: ${learningGoal}\nRequired question count: ${input.questionCount}`
     onStatus('Reviewing quiz feasibility')

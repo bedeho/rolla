@@ -54,8 +54,38 @@ env:
   DRY_RUN: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # The store catalogue the app ships, compiled once from BJJ Fanatics' public product list (about
+  # 13 spaced-out requests; see docs/DEVELOPMENT.md) and shared by every platform's build.
+  catalog:
+    name: Store catalogue
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.DRY_RUN != 'true' && env.TAG || '' }}
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Compile the store catalogue
+        run: npm run catalog
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: store-catalog
+          retention-days: 3
+          if-no-files-found: error
+          path: resources/catalog/store-catalog.sqlite
+
   build:
     name: ${{ matrix.name }}
+    needs: catalog
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     strategy:
@@ -105,6 +135,11 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: store-catalog
+          path: resources/catalog
 
       - name: Cache Whisper
         uses: actions/cache@v4
@@ -210,7 +245,10 @@ jobs:
           path: artifacts
 
       - name: Gather the release files
-        run: node scripts/release-assets.mjs artifacts release
+        run: |
+          # The store catalogue ships inside the app, not as a release file of its own.
+          rm -rf artifacts/store-catalog
+          node scripts/release-assets.mjs artifacts release
 
       - name: List the release files
         run: ls -l release

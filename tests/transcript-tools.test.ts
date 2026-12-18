@@ -6,6 +6,7 @@ import { AppDatabase } from '../src/main/database'
 import { resolveRef, shortIds } from '../src/main/source-ids'
 import { groupPassages } from '../src/main/transcript-blocks'
 import { transcriptTools } from '../src/main/transcript-tools'
+import { forOpenAIAgents } from '../src/main/agent-tools'
 import type { TranscriptSegment } from '../src/shared/types'
 import { removeTemp } from './helpers/temp'
 
@@ -58,7 +59,7 @@ describe('transcript tools', () => {
 
     const evidence: TranscriptSegment[] = []
     const tools = transcriptTools({ database: db, includeVisualSources: true, addEvidence: segment => { evidence.push(segment); return `E${evidence.length}` }, trace: async (_name, _args, fn) => fn() })
-    const call = (name: string, input: object) => tools.find(item => item.name === name)!.invoke({} as never, JSON.stringify(input)) as unknown as Promise<string>
+    const call = (name: string, input: object) => forOpenAIAgents(tools.find(item => item.name === name)!).invoke({} as never, JSON.stringify(input)) as unknown as Promise<string>
     const short = (id: string) => id.slice(0, 8)
 
     const listed = await call('list_instructionals', {})

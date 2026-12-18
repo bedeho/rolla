@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises'
-import { tool, type ToolOutputImage, type ToolOutputText } from '@openai/agents'
+import { defineTool, type ToolPart } from './agent-tools'
 import { z } from 'zod'
 import type { AppDatabase } from './database'
 import { extractAnalysisFrame } from './media'
@@ -14,15 +14,15 @@ interface VisualToolOptions {
 
 export function inspectVisualRangeTool({ database, addFrameEvidence, trace, onStatus }: VisualToolOptions) {
   let framesRemaining = 12
-  return tool({
+  return defineTool({
     name: 'inspect_visual_range',
     description: 'Inspect a detail the transcript leaves unclear or retrieve a still the reader wants to see. Supply a part id (videoId) and the start and end in milliseconds. Each JPEG follows its own frame ID and timestamp. Return [clip:E#|Short heading] with that frame ID to display the image as the answer or beside an explanation. Equal start and end times request a single still. Narrow the interval for a closer look.',
     parameters: z.object({ videoId: z.string(), startMs: z.number().int().nonnegative(), endMs: z.number().int().nonnegative() }),
     execute: async (input) => {
       const { videoId, startMs, endMs } = input
-      const content: Array<ToolOutputText | ToolOutputImage> = []
-      // Record only the summary in the local tool audit. The SDK receives the
-      // image parts themselves and encodes them as Responses API image inputs.
+      const content: ToolPart[] = []
+      // Record only the summary in the local tool audit. The agent library receives
+      // the image parts themselves and encodes them for the provider.
       const summary = await trace('inspect_visual_range', input, async () => {
         const video = findVideo(database, videoId)
         if (!video) return 'That video is not in the instructional library.'
@@ -43,12 +43,12 @@ export function inspectVisualRangeTool({ database, addFrameEvidence, trace, onSt
           }
           const id = addFrameEvidence(video.id, timestampMs)
           const label = `${id} · ${timestampMs} ms`
-          content.push({ type: 'text', text: label }, { type: 'image', image: `data:image/jpeg;base64,${jpeg.toString('base64')}`, detail: 'high' })
+          content.push({ type: 'text', text: label }, { type: 'image', jpeg, detail: 'high' })
         }
         if (selected.length < times.length) content.push({ type: 'text', text: 'The still-frame limit for this answer has been reached.' })
         return content.flatMap(part => part.type === 'text' ? [part.text] : []).join('\n')
       })
-      return content.length ? content : [{ type: 'text', text: summary }]
+      return content.length ? content : [{ type: 'text' as const, text: summary }]
     },
   })
 }
@@ -76,12 +76,12 @@ export function storyboardTimes(startMs: number, endMs: number, limit: number): 
 // inspect_visual_range for full-resolution stills it can show the reader.
 export function browseStoryboardTool({ database, trace, onStatus }: StoryboardToolOptions) {
   let framesRemaining = STORYBOARD_FRAMES_PER_ANSWER
-  return tool({
+  return defineTool({
     name: 'browse_storyboard',
     description: `Find where something happens on screen. Returns up to ${STORYBOARD_FRAMES_PER_CALL} small, low-detail thumbnails spread evenly across a part (videoId), each after its timestamp. Omit startMs and endMs to scan the whole video, then pass a narrower range around a candidate to sample it more densely. Thumbnails are for locating moments only: they cannot be shown to the reader and are too small for grips or hand positions. Call inspect_visual_range on the located moment before describing a detail or showing it.`,
     parameters: z.object({ videoId: z.string(), startMs: z.number().int().nonnegative().optional(), endMs: z.number().int().nonnegative().optional() }),
     execute: async (input) => {
-      const content: Array<ToolOutputText | ToolOutputImage> = []
+      const content: ToolPart[] = []
       const summary = await trace('browse_storyboard', input, async () => {
         const video = findVideo(database, input.videoId)
         if (!video) return 'That video is not in the instructional library.'
@@ -121,12 +121,12 @@ export function browseStoryboardTool({ database, trace, onStatus }: StoryboardTo
             content.push({ type: 'text', text: `No thumbnail could be decoded at ${timestampMs} ms.` })
             continue
           }
-          content.push({ type: 'text', text: `Storyboard · ${timestampMs} ms` }, { type: 'image', image: `data:image/jpeg;base64,${jpeg.toString('base64')}`, detail: 'low' })
+          content.push({ type: 'text', text: `Storyboard · ${timestampMs} ms` }, { type: 'image', jpeg, detail: 'low' })
         }
         if (selected.length < wanted.length) content.push({ type: 'text', text: 'The storyboard limit for this answer has been reached.' })
         return content.flatMap(part => part.type === 'text' ? [part.text] : []).join('\n')
       })
-      return content.length ? content : [{ type: 'text', text: summary }]
+      return content.length ? content : [{ type: 'text' as const, text: summary }]
     },
   })
 }

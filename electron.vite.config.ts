@@ -5,9 +5,7 @@ import { resolve } from 'node:path'
 export default defineConfig({
   main: { plugins: [externalizeDepsPlugin()], build: { rollupOptions: { input: { index: resolve('src/main/index.ts'), 'processor-worker': resolve('src/main/processor-worker.ts'), 'folder-import-worker': resolve('src/main/folder-import-worker.ts') } } } },
   preload: { plugins: [externalizeDepsPlugin()] },
-  // `main.tsx` mounts the renderer and also currently contains the UI
-  // components. It is not a valid Fast Refresh boundary, so leave it to
-  // Vite's normal reload handling while retaining Fast Refresh for extracted
-  // renderer components.
-  renderer: { plugins: [react({ exclude: ['**/src/renderer/src/main.tsx'] })] }
+  // Keep each renderer .tsx module exporting only components (and types), so
+  // Fast Refresh can update it in place. Shared helpers belong in .ts files.
+  renderer: { plugins: [react()] }
 })

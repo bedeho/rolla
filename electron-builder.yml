@@ -21,6 +21,9 @@ files:
 extraResources:
   - from: resources/ffmpeg/licenses
     to: licenses/ffmpeg
+  # The store catalogue, compiled by `npm run catalog` (scripts/dist.mjs checks it is there).
+  - from: resources/catalog/store-catalog.sqlite
+    to: catalog/store-catalog.sqlite
   - from: resources/whisper/source/LICENSE
     to: licenses/whisper.cpp-LICENSE
   - from: THIRD_PARTY_NOTICES.md

@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import Database from 'better-sqlite3'
 import { AppDatabase } from '../src/main/database'
 import { transcriptTools } from '../src/main/transcript-tools'
+import { forOpenAIAgents } from '../src/main/agent-tools'
 import { removeTemp } from './helpers/temp'
 
 const roots: string[] = []
@@ -193,7 +194,7 @@ describe('local transcript library', () => {
     expect(() => db.searchTranscriptPage([passingOne.id], '(?=knee)', null, 10, 'regex')).toThrow('Invalid RE2 regular expression')
 
     const tools = transcriptTools({ database: db, addEvidence: () => 'E1', trace: async (_name, _args, fn) => fn() })
-    const search = tools.find(tool => tool.name === 'search_transcript')!
+    const search = forOpenAIAgents(tools.find(tool => tool.name === 'search_transcript')!)
     const invoke = (input: object) => search.invoke({} as never, JSON.stringify(input)) as unknown as Promise<string>
     // Hits are grouped under a heading line per part that starts with the part's short ID.
     const parts = (output: string) => output.split('\n').filter(line => / "Part \d+" · /.test(line)).map(line => line.split(' ')[0])
@@ -204,7 +205,7 @@ describe('local transcript library', () => {
     const union = await invoke({ query: 'knee', instructionalIds: [passing.id], videoIds: [escapesOne.id, passingOne.id] })
     expect(union).toMatch(/^3 hits/)
     expect(await invoke({ query: 'knee', videoIds: ['missing-video'] })).toContain('has no transcript in this catalogue')
-    const passingOnly = transcriptTools({ database: db, instructionalIds: [passing.id], addEvidence: () => 'E1', trace: async (_name, _args, fn) => fn() }).find(tool => tool.name === 'search_transcript')!
+    const passingOnly = forOpenAIAgents(transcriptTools({ database: db, instructionalIds: [passing.id], addEvidence: () => 'E1', trace: async (_name, _args, fn) => fn() }).find(tool => tool.name === 'search_transcript')!)
     const restricted = await passingOnly.invoke({} as never, JSON.stringify({ query: 'knee', videoIds: [escapesOne.id] })) as unknown as string
     expect(restricted).toContain('has no transcript in this catalogue')
   })

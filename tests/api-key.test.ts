@@ -8,7 +8,7 @@ const allModels = ANALYSIS_MODELS.map(model => model.id)
 
 describe('apiAvailability', () => {
   it('turns features off without a key', () => {
-    expect(apiAvailability({ state: 'missing' })).toMatchObject({ usable: false, fix: 'add-key' })
+    expect(apiAvailability({ state: 'missing' })).toMatchObject({ usable: false, fix: 'set-up-access' })
   })
 
   it('keeps features on while a saved key is checked, and when it works', () => {

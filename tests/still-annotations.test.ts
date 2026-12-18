@@ -3,6 +3,7 @@ import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTracingDisabled } from '@openai/agents'
+import { responsesStream } from './fake-responses'
 import ffmpeg from 'ffmpeg-static'
 import { afterEach, expect, it, vi } from 'vitest'
 import { AnalysisService } from '../src/main/analysis'
@@ -103,12 +104,7 @@ it('lets the analyst mark up an inspected still, see the result and show it', as
     const next = calls[requests.length - 1]
     const message = { id: 'msg_test', type: 'message', status: 'completed', role: 'assistant', content: [{ type: 'output_text', text: answer, annotations: [] }] }
     const call = next && { id: `fc_${requests.length}`, type: 'function_call', status: 'completed', call_id: `call_${requests.length}`, name: next.name, arguments: JSON.stringify(next.arguments) }
-    const response = { id, status: 'completed', output: [call ?? message], usage: { input_tokens: 10, output_tokens: 5, total_tokens: 15 } }
-    const events = [
-      ...(call ? [] : [{ type: 'response.output_text.delta', item_id: message.id, output_index: 0, delta: answer }]),
-      { type: 'response.completed', response },
-    ]
-    return new Response(events.map(event => `data: ${JSON.stringify(event)}\n\n`).join(''), { headers: { 'Content-Type': 'text/event-stream' } })
+    return responsesStream({ id, output: [call ?? message], usage: { input_tokens: 10, output_tokens: 5, total_tokens: 15 } })
   })
   const rendered: StillAnnotation[][] = []
   const render = async (jpeg: Buffer, annotations: StillAnnotation[]) => { rendered.push(annotations); return jpeg }

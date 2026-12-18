@@ -1,4 +1,4 @@
-/* Add from BJJ Fanatics: the account's purchases, a link field, and a refresh button. */
+/* Synchronize Your BJJ Fanatics Account: the account's purchases, a link field, and a refresh button. */
 /* Above the library grid (cards are positioned) and below watch mode. */
 .fanatics-backdrop { z-index: 850; }
 .modal.fanatics-modal { width: min(760px, calc(100vw - 36px)); max-height: min(820px, calc(100vh - 36px)); padding: 22px 24px 16px; gap: 14px; align-items: stretch; }

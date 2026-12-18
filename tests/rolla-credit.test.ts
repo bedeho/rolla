@@ -4,7 +4,7 @@ import type { CreditStatus } from '../src/shared/credit'
 import { apiAvailability, usableModel } from '../src/shared/api-key'
 import { creditPercent } from '../src/shared/credit'
 
-const account = (remaining: number, extra: Partial<{ usable: boolean; low: boolean; grantedMicros: number }> = {}) => ({ remainingMicros: remaining, grantedMicros: 500_000, usable: remaining > 0, low: remaining <= 100_000, ...extra })
+const account = (remaining: number, extra: Partial<{ usable: boolean; low: boolean; grantedMicros: number; email: string | null }> = {}) => ({ remainingMicros: remaining, grantedMicros: 500_000, usable: remaining > 0, low: remaining <= 100_000, email: null, ...extra })
 const json = (status: number, body: unknown) => ({ ok: status >= 200 && status < 300, status, json: async () => body })
 
 /** A fake Rolla server: answers each path from a list, and records what it was sent. */
@@ -108,21 +108,21 @@ describe('free credit in what the app offers', () => {
     expect(apiAvailability({ state: 'checking' }, ready(400_000)).models).toContain('gpt-5.6-terra')
   })
 
-  it('asks for a key when the credit is used up, or was never given', () => {
-    expect(apiAvailability(noKey, ready(0))).toMatchObject({ usable: false, fix: 'add-key', message: expect.stringContaining('free credit is used up') })
-    expect(apiAvailability(noKey, ready(0, { grantedMicros: 0 }))).toMatchObject({ usable: false, fix: 'add-key', message: expect.stringContaining('not available on this Mac') })
+  it('asks how to pay when the credit is used up, or was never given', () => {
+    expect(apiAvailability(noKey, ready(0))).toMatchObject({ usable: false, fix: 'set-up-access', message: expect.stringContaining('free credit is used up') })
+    expect(apiAvailability(noKey, ready(0, { grantedMicros: 0 }))).toMatchObject({ usable: false, fix: 'set-up-access', message: expect.stringContaining('not available on this Mac') })
   })
 
   it('offers to check again when the server cannot be reached', () => {
-    expect(apiAvailability(noKey, { state: 'unreachable', message: 'No server.' })).toMatchObject({ usable: false, fix: 'check-again', message: 'No server. Or add your own OpenAI API key.' })
+    expect(apiAvailability(noKey, { state: 'unreachable', message: 'No server.' })).toMatchObject({ usable: false, fix: 'check-again', message: 'No server. Or use your own API key.' })
   })
 
   it('uses a saved key whatever the credit', () => {
     expect(apiAvailability({ state: 'checking' }, ready(0))).toMatchObject({ usable: true, source: 'own-key' })
   })
 
-  it('asks for a key when this build has no free credit', () => {
-    expect(apiAvailability(noKey)).toMatchObject({ usable: false, source: null, fix: 'add-key' })
+  it('asks how to pay when this build has no free credit', () => {
+    expect(apiAvailability(noKey)).toMatchObject({ usable: false, source: null, fix: 'set-up-access' })
   })
 
   it('works out the share left for the meter', () => {

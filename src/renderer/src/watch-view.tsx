@@ -1,9 +1,18 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
-import { AlertTriangle, ChevronLeft, ChevronRight, Cloud, CloudDownload, Film, ListVideo, LoaderCircle, Play, Plus, SquarePlus, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type Dispatch, type MouseEvent as ReactMouseEvent, type MutableRefObject, type ReactElement, type SetStateAction } from "react";
+import {
+  AlertTriangle, Captions, CaptionsOff, ChevronRight, ChevronsDownUp, ChevronsUpDown, Cloud, CloudDownload, Film, Keyboard, ListVideo, LoaderCircle,
+  Maximize, Minimize, MonitorPlay, PanelRightOpen, Pause, PictureInPicture2, Play, RectangleHorizontal, RotateCcw, RotateCw, Search, Settings, SkipBack, SkipForward,
+  SquarePlus, Volume1, Volume2, VolumeX, X,
+} from "lucide-react";
 import type { Instructional, Video, VideoChapter, VideoFileState } from "../../shared/types";
 import { mediaUrl, playbackUrl } from "../../shared/media-url";
 import { displayTitle } from "../../shared/instructional-title";
 import { closeTab, openTab, type TabState } from "../../shared/watch-tabs";
+import { cueAt, PLAYBACK_RATES, PLAYER_SHORTCUTS, playerCommand, rateLabel, stepRate, type Cue } from "../../shared/player";
+import { filterTerms, highlightParts, matchesTerms } from "../../shared/chapter-filter";
+import { resumePlace } from "../../shared/watch-session";
+import { recordWatched } from "./watch-progress";
+import { lastPlace, loadClips, saveClips } from "./watch-session";
 import "./watch-view.css";
 
 const clock = (ms: number) => {
@@ -26,12 +35,28 @@ export function currentChapterIndex(chapters: Array<{ startMs: number }>, positi
 export type OpenInstructional = Instructional & { videos: Video[] };
 /** Where a part is in the instructional: a video and a time in it. */
 type Place = { videoId: string | null; positionMs: number };
-type Part = Place & { id: string };
+/** A clip open in an instructional. One restored from the last session waits to be played. */
+type Part = Place & { id: string; restored?: boolean };
 
 let partCount = 0;
-const newPart = (place: Place): Part => ({ id: `part-${++partCount}`, ...place });
+const newPart = (place: Place, restored = false): Part => ({ id: `part-${++partCount}`, ...place, restored });
+
+/**
+ * The clips an instructional opens with: those open when the app last closed, or else one at
+ * the place it was left, or else one at the start.
+ */
+function startingParts(instructionalId: string, videos: Video[]): { parts: Part[]; active: number } {
+  const saved = loadClips(instructionalId);
+  if (saved) {
+    const fits = saved.clips.map((clip) => (clip.videoId && videos.some((video) => video.id === clip.videoId) ? newPart(clip, true) : null));
+    const parts = fits.filter((part): part is Part => part !== null);
+    if (parts.length) return { parts, active: Math.max(0, parts.indexOf(fits[saved.active] ?? parts[0])) };
+  }
+  const place = resumePlace(lastPlace(instructionalId), videos) ?? { videoId: firstPlayable(videos), positionMs: 0 };
+  return { parts: [newPart(place)], active: 0 };
+}
 const firstPlayable = (videos: Video[]) => videos.find((video) => video.availability === "available")?.id ?? null;
-/** Open in a new part tab: a ⌘- or Ctrl-click, or a middle click. */
+/** Open a moment in a new tab: a ⌘- or Ctrl-click, or a middle click. */
 const wantsNewPart = (event: MouseEvent) => event.metaKey || event.ctrlKey || event.button === 1;
 
 function chaptersByVideo(chapters: VideoChapter[] | null): Map<string, VideoChapter[]> {
@@ -42,18 +67,40 @@ function chaptersByVideo(chapters: VideoChapter[] | null): Map<string, VideoChap
 }
 
 /**
- * The instructionals open as tabs in the top bar, after the app's own pages.
- * Clicking one brings it to the front; closing one stops its players.
+ * The top of the Watch page: every open instructional as a tab. Clicking one brings it to the
+ * front; closing one stops its players. With many open, the row scrolls sideways, and the
+ * tab in front is kept in view.
  */
-export function InstructionalTabStrip({ items, active, onSelect, onClose }: {
+export function InstructionalTabStrip({ items, active, onSelect, onClose, onBrowse }: {
   items: OpenInstructional[];
   active: string | null;
   onSelect: (id: string) => void;
   onClose: (id: string) => void;
-}): ReactElement | null {
-  if (!items.length) return null;
+  onBrowse: () => void;
+}): ReactElement {
+  const strip = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    strip.current?.querySelector<HTMLElement>(".instructional-tab.selected")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [active, items.length]);
+  if (!items.length) {
+    return (
+      <div className="watch-empty-page">
+        <MonitorPlay size={28} aria-hidden="true" />
+        <strong>Nothing open to watch</strong>
+        <span>Open an instructional from the Instructionals page and it plays here, in a tab of its own. Keep as many open as you like.</span>
+        <button onClick={onBrowse}><Film size={15} /> Browse instructionals</button>
+      </div>
+    );
+  }
   return (
-    <div className="instructional-tabs" role="tablist" aria-label="Open instructionals">
+    <div
+      ref={strip}
+      className="instructional-tabs"
+      role="tablist"
+      aria-label="Open instructionals"
+      // A mouse wheel scrolls the row sideways.
+      onWheel={(event) => { if (Math.abs(event.deltaY) > Math.abs(event.deltaX)) event.currentTarget.scrollLeft += event.deltaY; }}
+    >
       {items.map((item) => {
         const selected = item.id === active;
         const name = displayTitle(item.title).title;
@@ -69,7 +116,7 @@ export function InstructionalTabStrip({ items, active, onSelect, onClose }: {
               <span>{name}</span>
             </button>
             <button className="instructional-tab-close" aria-label={`Close ${name}`} title="Close tab" onClick={() => onClose(item.id)}>
-              <X size={13} />
+              <X size={14} />
             </button>
           </div>
         );
@@ -78,23 +125,45 @@ export function InstructionalTabStrip({ items, active, onSelect, onClose }: {
   );
 }
 
+/** What the outline can ask of the player in front. */
+type PlayerControl = { play: (videoId: string, positionMs: number) => void };
+
+// The outline's width: dragged on the line between it and the player, and kept between sessions.
+const OUTLINE_WIDTH = 360;
+const OUTLINE_MIN = 260;
+// The outline never takes more than this share of the page.
+const OUTLINE_MAX_SHARE = 0.6;
+
 /**
- * One instructional's tab: its parts open side by side as tabs, each a player
- * at its own place in the instructional. Only the part in front plays; the
- * others remember where they were and pick up there when brought back.
+ * One instructional's tab. Its outline of volumes and chapters runs down the right; beside it,
+ * the clips open in it, each a player at its own place in the instructional. Only the clip in
+ * front plays; the others remember where they were and pick up there when brought back.
  */
 export function InstructionalWatch({ instructional, videos, active }: { instructional: Instructional; videos: Video[]; active: boolean }): ReactElement {
   const [chapters, setChapters] = useState<VideoChapter[] | null>(null);
-  const [parts, setParts] = useState<Part[]>(() => [newPart({ videoId: firstPlayable(videos), positionMs: 0 })]);
-  const [tabs, setTabs] = useState<TabState>(() => ({ tabs: parts.map((part) => part.id), active: parts[0].id }));
+  const [start] = useState(() => startingParts(instructional.id, videos));
+  const [parts, setParts] = useState<Part[]>(start.parts);
+  const [tabs, setTabs] = useState<TabState>(() => ({ tabs: start.parts.map((part) => part.id), active: start.parts[start.active].id }));
+  // Which files are on this Mac and which are still only in iCloud.
+  const [fileStates, setFileStates] = useState<Record<string, VideoFileState>>({});
+  const [wide, setWide] = useSetting("wide", false);
+  const [outlineWidth, setOutlineWidth] = useSetting("outlineWidth", OUTLINE_WIDTH);
   // The exact place of each part, updated as it plays without re-rendering.
   const places = useRef(new Map<string, Place>());
+  const control = useRef<PlayerControl | null>(null);
+  const body = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     let live = true;
     void window.rolla.chapters.forInstructional(instructional.id).then((rows) => { if (live) setChapters(rows); }).catch(() => { if (live) setChapters([]); });
     return () => { live = false; };
   }, [instructional.id]);
+  // Learn which volumes are still in iCloud, so the outline can say so.
+  useEffect(() => {
+    let live = true;
+    void window.rolla.media.fileStates(videos.map((item) => item.id)).then((states) => { if (live) setFileStates((previous) => ({ ...previous, ...states })); }).catch(() => undefined);
+    return () => { live = false; };
+  }, [videos]);
 
   const byVideo = useMemo(() => chaptersByVideo(chapters), [chapters]);
   const volumeLabel = (videoId: string | null) => {
@@ -118,7 +187,7 @@ export function InstructionalWatch({ instructional, videos, active }: { instruct
     setParts((current) => current.filter((part) => part.id !== id));
     setTabs((current) => closeTab(current, id));
   };
-  // The tab label follows the part from chapter to chapter, so re-render only when the chapter changes.
+  // The tab label and the outline follow the part from chapter to chapter, so re-render only when the chapter changes.
   const onPlace = useCallback((id: string, place: Place) => {
     places.current.set(id, place);
     setParts((current) => {
@@ -129,102 +198,499 @@ export function InstructionalWatch({ instructional, videos, active }: { instruct
       return same ? current : current.map((item) => (item.id === id ? { ...item, ...place } : item));
     });
   }, [byVideo]);
-  const source = byVideo.values().next().value?.[0]?.sourceUrl ?? null;
-  const chapterCount = chapters?.length ?? 0;
   const resume = places.current.get(frontPart.id) ?? frontPart;
+  // Clips that have played this session start playing when brought back; restored ones wait.
+  const started = useRef(new Set<string>());
+
+  // Keep the clips and where each one is, so they are all back the next time the app opens.
+  const latest = useRef({ parts, front: frontPart.id });
+  latest.current = { parts, front: frontPart.id };
+  const saveTimer = useRef<number | undefined>(undefined);
+  const save = useCallback(() => {
+    window.clearTimeout(saveTimer.current);
+    saveTimer.current = undefined;
+    const { parts: list, front: id } = latest.current;
+    saveClips(instructional.id, list.map((part) => { const place = places.current.get(part.id) ?? part; return { videoId: place.videoId, positionMs: Math.round(place.positionMs) }; }), Math.max(0, list.findIndex((part) => part.id === id)));
+  }, [instructional.id]);
+  useEffect(save, [parts, frontPart.id, save]);
+  useEffect(() => {
+    window.addEventListener("beforeunload", save);
+    return () => { window.removeEventListener("beforeunload", save); window.clearTimeout(saveTimer.current); };
+  }, [save]);
+  const placeChanged = (id: string, place: Place) => {
+    onPlace(id, place);
+    saveTimer.current ??= window.setTimeout(save, 2000);
+  };
 
   return (
     <div className="watch-view" hidden={!active} aria-label={`Watch ${instructional.title}`}>
-      <header className="watch-header">
-        <div className="watch-parts" role="tablist" aria-label={`Parts of ${instructional.title} open`}>
-          {parts.map((part) => {
-            const selected = part.id === frontPart.id;
-            return (
-              <div key={part.id} className={`watch-part${selected ? " selected" : ""}`} title={`${volumeLabel(part.videoId)} · ${partName(part)}`}>
-                <button
-                  role="tab"
-                  aria-selected={selected}
-                  onClick={() => setTabs((current) => openTab(current, part.id))}
-                  onAuxClick={(event) => { if (event.button === 1 && parts.length > 1) closePart(part.id); }}
-                >
-                  <small>{volumeLabel(part.videoId)}</small>
-                  <span>{partName(part)}</span>
-                </button>
-                {parts.length > 1 && (
-                  <button className="watch-part-close" aria-label="Close this part" title="Close part" onClick={() => closePart(part.id)}>
-                    <X size={12} />
-                  </button>
-                )}
-              </div>
-            );
-          })}
-          <button
-            className="watch-part-new"
-            aria-label="Open another part"
-            title="Open another part of this instructional. ⌘-click a chapter in the outline to open it in a new part."
-            onClick={() => openPart({ videoId: firstPlayable(videos), positionMs: 0 })}
-          >
-            <Plus size={15} />
-          </button>
+      <div ref={body} className={`watch-body${wide ? " wide" : ""}`} style={{ "--outline-width": `${outlineWidth}px` } as CSSProperties}>
+        <div className="watch-main">
+          <header className="watch-header">
+            <div className="watch-parts" role="tablist" aria-label={`Clips of ${instructional.title} open`}>
+              {parts.map((part) => {
+                const selected = part.id === frontPart.id;
+                return (
+                  <div key={part.id} className={`watch-part${selected ? " selected" : ""}`} title={`${volumeLabel(part.videoId)} · ${partName(part)}`}>
+                    <button
+                      role="tab"
+                      aria-selected={selected}
+                      onClick={() => setTabs((current) => openTab(current, part.id))}
+                      onAuxClick={(event) => { if (event.button === 1 && parts.length > 1) closePart(part.id); }}
+                    >
+                      <small>{volumeLabel(part.videoId)}</small>
+                      <span>{partName(part)}</span>
+                    </button>
+                    {parts.length > 1 && (
+                      <button className="watch-part-close" aria-label="Close this tab" title="Close tab" onClick={() => closePart(part.id)}>
+                        <X size={12} />
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </header>
+          {active && (
+            <WatchPlayer
+              key={frontPart.id}
+              videos={videos}
+              byVideo={byVideo}
+              initial={resume}
+              fileStates={fileStates}
+              setFileStates={setFileStates}
+              wide={wide}
+              onWide={setWide}
+              control={control}
+              autoPlay={!frontPart.restored || started.current.has(frontPart.id)}
+              onStarted={() => started.current.add(frontPart.id)}
+              onPlace={(place) => placeChanged(frontPart.id, place)}
+              onOpenPart={openPart}
+            />
+          )}
         </div>
-        <span className="watch-summary">
-          {videos.length} video{videos.length === 1 ? "" : "s"}
-          {chapters !== null && (chapterCount ? ` · ${chapterCount} chapters` : " · no chapter list")}
-          {source && <span title={source}> · chapters from BJJ Fanatics</span>}
-        </span>
-      </header>
-      {active && (
-        <WatchPlayer
-          key={frontPart.id}
+        {!wide && <OutlineSplitter body={body} width={outlineWidth} onResize={setOutlineWidth} />}
+        <WatchOutline
+          hidden={wide}
+          active={active}
           videos={videos}
           chapters={chapters}
           byVideo={byVideo}
-          initial={resume}
-          onPlace={(place) => onPlace(frontPart.id, place)}
+          place={frontPart}
+          fileStates={fileStates}
+          onPlay={(videoId, positionMs) => control.current?.play(videoId, positionMs)}
           onOpenPart={openPart}
         />
-      )}
+      </div>
     </div>
   );
 }
 
 /**
- * Watch an instructional from start to finish: a player beside the outline of
- * every volume and its chapters. Clicking a chapter plays from its start;
- * ⌘-clicking it opens it in a new part tab.
+ * The line between the player and the outline. Dragging it sets the outline's width; a double
+ * click puts it back. The width follows the pointer through a style property and is saved when
+ * the drag ends, so the player is not re-rendered on every move.
  */
-function WatchPlayer({ videos, chapters, byVideo, initial, onPlace, onOpenPart }: {
+function OutlineSplitter({ body, width, onResize }: { body: MutableRefObject<HTMLDivElement | null>; width: number; onResize: (width: number) => void }): ReactElement {
+  const dragging = useRef<number | null>(null);
+  const fit = (next: number) => {
+    const total = body.current?.getBoundingClientRect().width ?? 0;
+    return Math.round(Math.max(OUTLINE_MIN, Math.min(next, total ? total * OUTLINE_MAX_SHARE : next)));
+  };
+  return (
+    <div
+      className="watch-splitter"
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Resize the outline"
+      aria-valuenow={width}
+      aria-valuemin={OUTLINE_MIN}
+      tabIndex={0}
+      title="Drag to resize the outline. Double-click to reset."
+      onPointerDown={(event) => {
+        if (event.button !== 0) return;
+        event.preventDefault();
+        event.currentTarget.setPointerCapture(event.pointerId);
+        dragging.current = width;
+        body.current?.classList.add("resizing");
+      }}
+      onPointerMove={(event) => {
+        const box = body.current?.getBoundingClientRect();
+        if (dragging.current === null || !box) return;
+        dragging.current = fit(box.right - event.clientX);
+        body.current?.style.setProperty("--outline-width", `${dragging.current}px`);
+      }}
+      onPointerUp={() => {
+        if (dragging.current !== null) onResize(dragging.current);
+        dragging.current = null;
+        body.current?.classList.remove("resizing");
+      }}
+      onLostPointerCapture={() => { dragging.current = null; body.current?.classList.remove("resizing"); }}
+      onDoubleClick={() => onResize(OUTLINE_WIDTH)}
+      onKeyDown={(event) => {
+        // The outline is on the right, so the left arrow widens it.
+        const by = event.key === "ArrowLeft" ? 24 : event.key === "ArrowRight" ? -24 : 0;
+        if (!by) return;
+        event.preventDefault();
+        onResize(fit(width + by));
+      }}
+    />
+  );
+}
+
+/**
+ * The instructional's outline: each volume opens and closes its chapter list, and a filter at
+ * the top narrows every list to the chapters whose titles hold the words typed. Clicking a
+ * chapter plays it in the clip in front; its + button, or a ⌘-click, opens it in a new clip.
+ */
+function WatchOutline({ hidden, active, videos, chapters, byVideo, place, fileStates, onPlay, onOpenPart }: {
+  hidden: boolean;
+  active: boolean;
   videos: Video[];
   chapters: VideoChapter[] | null;
   byVideo: Map<string, VideoChapter[]>;
+  place: Place;
+  fileStates: Record<string, VideoFileState>;
+  onPlay: (videoId: string, positionMs: number) => void;
+  onOpenPart: (place: Place) => void;
+}): ReactElement {
+  const videoId = place.videoId;
+  // Volumes whose chapter lists are open. The playing one opens by itself.
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set(videoId ? [videoId] : []));
+  const [query, setQuery] = useState("");
+  const box = useRef<HTMLElement | null>(null);
+  const activeRow = useRef<HTMLElement | null>(null);
+  const field = useRef<HTMLInputElement | null>(null);
+  const videoChapters = (videoId && byVideo.get(videoId)) || [];
+  const current = currentChapterIndex(videoChapters, place.positionMs);
+  const terms = useMemo(() => filterTerms(query), [query]);
+  const filtering = terms.length > 0;
+  const chapterCount = chapters?.length ?? 0;
+  const source = byVideo.values().next().value?.[0]?.sourceUrl ?? null;
+  const volumeLabel = (item: Video, number: number) => byVideo.get(item.id)?.[0]?.volumeLabel ?? `Video ${number}`;
+
+  // Open the playing volume's chapters when playback reaches it.
+  useEffect(() => {
+    if (videoId) setExpanded((open) => (open.has(videoId) ? open : new Set(open).add(videoId)));
+  }, [videoId]);
+  // Keep the playing chapter in view as playback moves through the outline.
+  useEffect(() => {
+    const row = activeRow.current;
+    const list = box.current;
+    if (!row || !list || filtering) return;
+    const top = row.getBoundingClientRect().top - list.getBoundingClientRect().top + list.scrollTop;
+    if (top < list.scrollTop || top + row.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTo({ top: top - list.clientHeight / 3, behavior: "smooth" });
+  }, [videoId, current, expanded, filtering, hidden]);
+  // "/" jumps to the filter, as in most players and browsers.
+  useEffect(() => {
+    if (!active || hidden) return;
+    const listener = (event: KeyboardEvent) => {
+      if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented || isTypingTarget(event.target)) return;
+      event.preventDefault();
+      field.current?.focus();
+      field.current?.select();
+    };
+    window.addEventListener("keydown", listener);
+    return () => window.removeEventListener("keydown", listener);
+  }, [active, hidden]);
+
+  const toggleVolume = (id: string) => setExpanded((open) => {
+    const next = new Set(open);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  });
+  const withChapters = videos.filter((item) => (byVideo.get(item.id)?.length ?? 0) > 0);
+  const allOpen = withChapters.length > 0 && withChapters.every((item) => expanded.has(item.id));
+
+  // What the filter leaves: each volume with the chapters that match, or the volume itself when it has no chapters and its name matches.
+  const shown = videos.map((item, i) => {
+    const label = volumeLabel(item, i + 1);
+    const list = byVideo.get(item.id) ?? [];
+    if (!filtering) return { item, label, list, visible: list, show: true };
+    const visible = list.filter((chapter) => matchesTerms(terms, chapter.title, label));
+    return { item, label, list, visible, show: visible.length > 0 || (!list.length && matchesTerms(terms, label, item.title)) };
+  });
+  const matchCount = shown.reduce((sum, entry) => sum + (entry.show ? Math.max(entry.visible.length, entry.list.length ? 0 : 1) : 0), 0);
+  const firstMatch = shown.find((entry) => entry.show && entry.item.availability === "available");
+  const mark = (text: string) => highlightParts(text, terms).map((part, i) => (part.match ? <mark key={i}>{part.text}</mark> : part.text));
+
+  return (
+    <aside className="watch-outline" aria-label="Outline" hidden={hidden}>
+      <div className="watch-outline-head">
+        <div className="watch-outline-title">
+          <strong>Outline</strong>
+          <span>
+            {videos.length} video{videos.length === 1 ? "" : "s"}
+            {chapters !== null && (chapterCount ? ` · ${chapterCount} chapters` : "")}
+            {source && <span title={source}> · from BJJ Fanatics</span>}
+          </span>
+          {withChapters.length > 0 && !filtering && (
+            <button
+              onClick={() => setExpanded(allOpen ? new Set() : new Set(withChapters.map((item) => item.id)))}
+              title={allOpen ? "Close every volume's chapter list" : "Open every volume's chapter list"}
+            >
+              {allOpen ? <ChevronsDownUp size={14} /> : <ChevronsUpDown size={14} />}
+              {allOpen ? "Collapse all" : "Expand all"}
+            </button>
+          )}
+        </div>
+        {chapterCount > 0 && (
+          <label className="watch-filter">
+            <Search size={15} aria-hidden="true" />
+            <input
+              ref={field}
+              type="search"
+              value={query}
+              placeholder="Filter chapters"
+              aria-label="Filter chapters"
+              spellCheck={false}
+              onChange={(event) => setQuery(event.currentTarget.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); if (query) setQuery(""); else event.currentTarget.blur(); }
+                if (event.key === "Enter" && filtering && firstMatch) {
+                  event.preventDefault();
+                  onPlay(firstMatch.item.id, firstMatch.visible[0]?.startMs ?? 0);
+                }
+              }}
+            />
+            {filtering ? (
+              <>
+                <small>{matchCount}</small>
+                <button type="button" onClick={() => { setQuery(""); field.current?.focus(); }} aria-label="Clear the filter" title="Clear (Esc)"><X size={13} /></button>
+              </>
+            ) : <kbd title="Press / to filter">/</kbd>}
+          </label>
+        )}
+      </div>
+      <div className="watch-outline-list" ref={(element) => { box.current = element; }}>
+        {chapters === null && <p className="watch-note"><LoaderCircle className="spin" size={14} /> Loading outline…</p>}
+        {chapters !== null && !chapterCount && <p className="watch-note">No chapter list for this instructional yet, so the outline shows its videos.</p>}
+        {filtering && !matchCount && <p className="watch-note">No chapters match “{query.trim()}”.</p>}
+        <ol>
+          {shown.map(({ item, label, list, visible, show }) => {
+            if (!show) return null;
+            const playing = item.id === videoId;
+            const unavailable = item.availability !== "available";
+            const open = filtering ? visible.length > 0 : list.length > 0 && expanded.has(item.id);
+            const play = (event: ReactMouseEvent) => (wantsNewPart(event.nativeEvent) ? onOpenPart({ videoId: item.id, positionMs: 0 }) : onPlay(item.id, 0));
+            const nowPlaying = playing && !open && videoChapters[current] ? videoChapters[current].title : null;
+            const headActive = playing && (current < 0 || !open);
+            return (
+              <li key={item.id} className={`watch-volume${playing ? " playing" : ""}${unavailable ? " unavailable" : ""}${open ? " open" : ""}`}>
+                <div className={`watch-volume-head${headActive ? " active" : ""}`} ref={headActive ? (element) => { activeRow.current = element; } : undefined}>
+                  <button
+                    className="watch-volume-title"
+                    disabled={unavailable && !list.length}
+                    aria-expanded={list.length ? open : undefined}
+                    // While filtering, every volume with a match stays open.
+                    onClick={(event) => (list.length ? !filtering && toggleVolume(item.id) : play(event))}
+                    onAuxClick={(event) => { if (event.button === 1 && !unavailable) onOpenPart({ videoId: item.id, positionMs: 0 }); }}
+                    title={unavailable ? "The original file is unavailable" : list.length ? `${open ? "Hide" : "Show"} the chapters of ${item.title}` : fileStates[item.id] === "cloud" ? `${item.title} is in iCloud and downloads when played` : `Play ${item.title} (⌘-click to open it in a new tab)`}
+                  >
+                    {list.length ? <ChevronRight className="watch-volume-chevron" size={16} /> : <ListVideo size={15} />}
+                    <span>
+                      <strong>{mark(label)}</strong>
+                      <small>{nowPlaying ? <><Play size={10} fill="currentColor" /> {nowPlaying}</> : item.title}</small>
+                    </span>
+                    <time>
+                      {fileStates[item.id] === "cloud" && <Cloud size={12} aria-label="In iCloud" />}
+                      {list.length > 0 && <em>{filtering ? `${visible.length}/${list.length}` : list.length} ch</em>}
+                      {item.durationMs ? clock(item.durationMs) : ""}
+                    </time>
+                  </button>
+                  {list.length > 0 && !unavailable && (
+                    <button
+                      className="watch-volume-play"
+                      onClick={play}
+                      onAuxClick={(event) => { if (event.button === 1) onOpenPart({ videoId: item.id, positionMs: 0 }); }}
+                      aria-label={`Play ${item.title} from the start`}
+                      title={`Play ${item.title} from the start (⌘-click to open it in a new tab)`}
+                    >
+                      <Play size={14} fill="currentColor" />
+                    </button>
+                  )}
+                </div>
+                {open && (
+                  <ol className="watch-chapters">
+                    {visible.map((chapter) => {
+                      const isActive = playing && chapter === videoChapters[current];
+                      const openNew = () => onOpenPart({ videoId: item.id, positionMs: chapter.startMs });
+                      return (
+                        <li key={chapter.id} className={`watch-chapter${isActive ? " active" : ""}`} ref={isActive ? (element) => { activeRow.current = element; } : undefined}>
+                          {unavailable ? <span aria-hidden="true" /> : (
+                            <button className="watch-chapter-new" aria-label={`Open ${chapter.title} in a new tab`} title="Open in a new tab" onClick={openNew}>
+                              <SquarePlus size={15} />
+                            </button>
+                          )}
+                          <button
+                            className="watch-chapter-play"
+                            disabled={unavailable}
+                            onClick={(event) => (wantsNewPart(event.nativeEvent) ? openNew() : onPlay(item.id, chapter.startMs))}
+                            onAuxClick={(event) => { if (event.button === 1) openNew(); }}
+                            aria-current={isActive ? "true" : undefined}
+                          >
+                            <time>{clock(chapter.startMs)}</time>
+                            <span>{mark(chapter.title)}</span>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ol>
+                )}
+              </li>
+            );
+          })}
+        </ol>
+      </div>
+    </aside>
+  );
+}
+
+// Player settings saved here are shared by every open player: a change in one reaches the others.
+const SETTING_EVENT = "rolla-player-setting";
+
+/** A player setting remembered between sessions. */
+function useSetting<T>(key: string, initial: T): [T, (value: T) => void] {
+  const [value, setValue] = useState<T>(() => {
+    try {
+      const saved = localStorage.getItem(`rolla.player.${key}`);
+      return saved === null ? initial : (JSON.parse(saved) as T);
+    } catch { return initial; }
+  });
+  useEffect(() => {
+    const listener = (event: Event) => {
+      const detail = (event as CustomEvent<{ key: string; value: T }>).detail;
+      if (detail.key === key) setValue(detail.value);
+    };
+    window.addEventListener(SETTING_EVENT, listener);
+    return () => window.removeEventListener(SETTING_EVENT, listener);
+  }, [key]);
+  const save = useCallback((next: T) => {
+    setValue(next);
+    try { localStorage.setItem(`rolla.player.${key}`, JSON.stringify(next)); } catch { /* Settings are a convenience. */ }
+    window.dispatchEvent(new CustomEvent(SETTING_EVENT, { detail: { key, value: next } }));
+  }, [key]);
+  return [value, save];
+}
+
+type SubtitleSize = "small" | "medium" | "large";
+const SUBTITLE_SIZES: Array<[SubtitleSize, string]> = [["small", "Small"], ["medium", "Medium"], ["large", "Large"]];
+const FRAME_MS = 1000 / 30;
+/** Fields where typing goes to the field, not the player. */
+const isTypingTarget = (target: EventTarget | null) => {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable || target.closest("textarea, select, [role='dialog'], .modal-backdrop")) return true;
+  return target instanceof HTMLInputElement && !["range", "checkbox", "radio", "button"].includes(target.type);
+};
+
+/**
+ * The player of the clip in front: plays the instructional from its place, volume after volume,
+ * and lets the outline beside it move it to another place.
+ */
+function WatchPlayer({ videos, byVideo, initial, fileStates, setFileStates, wide, onWide, control, autoPlay, onStarted, onPlace, onOpenPart }: {
+  videos: Video[];
+  byVideo: Map<string, VideoChapter[]>;
   initial: Place;
+  fileStates: Record<string, VideoFileState>;
+  setFileStates: Dispatch<SetStateAction<Record<string, VideoFileState>>>;
+  wide: boolean;
+  onWide: (wide: boolean) => void;
+  control: MutableRefObject<PlayerControl | null>;
+  /** Start playing at once; a clip restored from the last session waits instead. */
+  autoPlay: boolean;
+  onStarted: () => void;
   onPlace: (place: Place) => void;
   onOpenPart: (place: Place) => void;
 }): ReactElement {
   const [videoId, setVideoId] = useState<string | null>(initial.videoId);
   const [start, setStart] = useState(initial.positionMs);
   const [position, setPosition] = useState(initial.positionMs);
+  const [bufferedMs, setBufferedMs] = useState(initial.positionMs);
   const [scrubbing, setScrubbing] = useState<number | null>(null);
+  const [hover, setHover] = useState<number | null>(null);
+  // ⌘ held over the timeline: a click there opens that moment in a new tab.
+  const [newTabHint, setNewTabHint] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
-  // Which files are on this Mac and which are still only in iCloud.
-  const [fileStates, setFileStates] = useState<Record<string, VideoFileState>>({});
+  const [paused, setPaused] = useState(true);
+  const [fullscreen, setFullscreen] = useState(false);
+  const [pictureInPicture, setPictureInPicture] = useState(false);
+  const [idle, setIdle] = useState(false);
+  const [menu, setMenu] = useState(false);
+  const [help, setHelp] = useState(false);
+  const [flash, setFlash] = useState<{ text: string; key: number } | null>(null);
+  const [cues, setCues] = useState<Cue[] | null>(null);
+  const [volume, setVolume] = useSetting("volume", 1);
+  const [muted, setMuted] = useSetting("muted", false);
+  const [rate, setRate] = useSetting("rate", 1);
+  const [subtitlesOn, setSubtitlesOn] = useSetting("subtitles", true);
+  const [subtitleSize, setSubtitleSize] = useSetting<SubtitleSize>("subtitleSize", "medium");
+  const [remaining, setRemaining] = useSetting("remaining", false);
   const player = useRef<HTMLVideoElement | null>(null);
-  const activeRow = useRef<HTMLButtonElement | null>(null);
-  const outline = useRef<HTMLDivElement | null>(null);
+  const stage = useRef<HTMLDivElement | null>(null);
+  const track = useRef<HTMLDivElement | null>(null);
+  const idleTimer = useRef<number | undefined>(undefined);
+  const clickTimer = useRef<number | undefined>(undefined);
+  const flashTimer = useRef<number | undefined>(undefined);
+  // A seek made while paused restarts the stream paused, at the new place.
+  const holdPaused = useRef(false);
+  // The stretch playing now. It is recorded as watched when playback stops or jumps, and every 10 seconds.
+  // A clip restored from the last session stays paused until played, even when its stream restarts.
+  const holdFirst = useRef(!autoPlay);
+  const stretch = useRef<{ videoId: string; from: number; to: number } | null>(null);
+  const endStretch = () => {
+    const current = stretch.current;
+    stretch.current = null;
+    if (current) recordWatched(current.videoId, current.from, current.to);
+  };
+  const extendStretch = (element: HTMLVideoElement, at: number) => {
+    if (!videoId || element.paused || element.seeking) return;
+    const current = stretch.current;
+    if (current && current.videoId === videoId && at >= current.to - 250 && at - current.to < 3000) {
+      current.to = Math.max(current.to, at);
+      if (current.to - current.from < 10_000) return;
+    }
+    endStretch();
+    stretch.current = { videoId, from: at, to: at };
+  };
 
   // Stop the stream when the part closes or goes to the back.
-  useEffect(() => () => { const element = player.current; if (element) { element.pause(); element.removeAttribute("src"); element.load(); } }, []);
+  useEffect(() => () => {
+    endStretch();
+    const element = player.current;
+    if (element) { element.pause(); element.removeAttribute("src"); element.load(); }
+    window.clearTimeout(idleTimer.current);
+    window.clearTimeout(clickTimer.current);
+    window.clearTimeout(flashTimer.current);
+  }, []);
   // Tell the tab where this part is, so it can name it and resume it here.
   useEffect(() => { onPlace({ videoId, positionMs: position }); }, [videoId, position]);
   const video = videos.find((item) => item.id === videoId) ?? null;
   const videoChapters = (videoId && byVideo.get(videoId)) || [];
   const current = currentChapterIndex(videoChapters, position);
   const duration = video?.durationMs ?? 0;
-  const chapterCount = chapters?.length ?? 0;
+  const lastMs = Math.max(0, duration - END_MARGIN_MS);
 
-  const seek = useCallback((target: Video, startMs: number) => {
+  // The settings belong to the player, not the stream, so put them back on every new stream.
+  const applySettings = useCallback((element: HTMLVideoElement) => {
+    element.volume = volume;
+    element.muted = muted;
+    element.defaultPlaybackRate = rate;
+    element.playbackRate = rate;
+  }, [volume, muted, rate]);
+  useEffect(() => { if (player.current) applySettings(player.current); }, [applySettings]);
+
+  const showFlash = (text: string) => {
+    window.clearTimeout(flashTimer.current);
+    setFlash({ text, key: Date.now() });
+    flashTimer.current = window.setTimeout(() => setFlash(null), 750);
+  };
+
+  const seek = useCallback((target: Video, startMs: number, options: { play?: boolean } = {}) => {
     if (target.availability !== "available") return;
+    const resume = options.play ?? true;
+    // Asking to play lets a clip restored from the last session play from now on.
+    if (resume) holdFirst.current = false;
     const offset = Math.max(0, Math.min(startMs, (target.durationMs ?? Infinity) - END_MARGIN_MS));
     setError(false);
     setScrubbing(null);
@@ -234,42 +700,40 @@ function WatchPlayer({ videos, chapters, byVideo, initial, onPlace, onOpenPart }
     if (element && target.id === videoId && offset >= start) {
       const seconds = (offset - start) / 1000;
       for (let i = 0; i < element.buffered.length; i++) {
-        if (seconds >= element.buffered.start(i) && seconds <= element.buffered.end(i) - 0.5) {
+        if (seconds >= element.buffered.start(i) && seconds <= element.buffered.end(i) - 0.05) {
           element.currentTime = seconds;
-          void element.play().catch(() => undefined);
+          if (resume) void element.play().catch(() => undefined);
           return;
         }
       }
     }
     if (target.id === videoId && offset === start && element) {
       element.currentTime = 0;
-      void element.play().catch(() => undefined);
+      if (resume) void element.play().catch(() => undefined);
       return;
     }
+    holdPaused.current = !resume;
     setLoading(true);
     setVideoId(target.id);
     setStart(offset);
+    setBufferedMs(offset);
   }, [videoId, start]);
 
-  // Keep the playing chapter in view as playback moves through the outline.
+  // Let the outline move this player.
   useEffect(() => {
-    const row = activeRow.current;
-    const box = outline.current;
-    if (!row || !box) return;
-    const top = row.offsetTop - box.offsetTop;
-    if (top < box.scrollTop || top + row.offsetHeight > box.scrollTop + box.clientHeight) box.scrollTo({ top: top - box.clientHeight / 3, behavior: "smooth" });
-  }, [videoId, current]);
+    control.current = {
+      play: (id, positionMs) => {
+        const target = videos.find((item) => item.id === id);
+        if (target) seek(target, positionMs);
+      },
+    };
+  });
+  useEffect(() => () => { control.current = null; }, [control]);
 
   const index = videos.findIndex((item) => item.id === videoId);
   const nextVideo = videos.slice(index + 1).find((item) => item.availability === "available");
   const fileState = videoId ? fileStates[videoId] : undefined;
 
-  // Learn which volumes are still in iCloud, so the outline can say so.
-  useEffect(() => {
-    let live = true;
-    void window.rolla.media.fileStates(videos.map((item) => item.id)).then((states) => { if (live) setFileStates((previous) => ({ ...previous, ...states })); }).catch(() => undefined);
-    return () => { live = false; };
-  }, [videos]);
   // The playing volume: ask iCloud for it if needed, and check back until it has arrived.
   useEffect(() => {
     if (!videoId || fileState === "local" || fileState === "missing") return;
@@ -278,35 +742,163 @@ function WatchPlayer({ videos, chapters, byVideo, initial, onPlace, onOpenPart }
     check();
     const timer = window.setInterval(check, 3000);
     return () => { live = false; window.clearInterval(timer); };
-  }, [videoId, fileState]);
+  }, [videoId, fileState, setFileStates]);
   // While one volume plays, fetch the next from iCloud so it is ready when this one ends.
   const nextId = nextVideo?.id;
   const nextState = nextId ? fileStates[nextId] : undefined;
   useEffect(() => {
     if (fileState === "local" && nextId && nextState === "cloud") void window.rolla.media.fileStates([nextId], [nextId]).catch(() => undefined);
   }, [fileState, nextId, nextState]);
+  // The playing volume's transcript, shown as subtitles.
+  useEffect(() => {
+    setCues(null);
+    if (!videoId) return;
+    let live = true;
+    void window.rolla.media.subtitles(videoId).then((rows) => { if (live) setCues(rows); }).catch(() => { if (live) setCues([]); });
+    return () => { live = false; };
+  }, [videoId]);
+  // Follow full screen and picture in picture however they were entered or left.
+  useEffect(() => {
+    const update = () => setFullscreen(document.fullscreenElement !== null && document.fullscreenElement === stage.current);
+    document.addEventListener("fullscreenchange", update);
+    // Picture in picture events bubble up from the video.
+    const box = stage.current;
+    const enter = () => setPictureInPicture(true);
+    const leave = () => setPictureInPicture(false);
+    box?.addEventListener("enterpictureinpicture", enter);
+    box?.addEventListener("leavepictureinpicture", leave);
+    return () => {
+      document.removeEventListener("fullscreenchange", update);
+      box?.removeEventListener("enterpictureinpicture", enter);
+      box?.removeEventListener("leavepictureinpicture", leave);
+    };
+  }, []);
+
   const previousVideo = [...videos.slice(0, Math.max(0, index))].reverse().find((item) => item.availability === "available");
   const step = (direction: 1 | -1) => {
     if (!video) return;
+    const play = { play: !paused };
     if (direction === 1) {
       const next = videoChapters[current + 1];
-      if (next) seek(video, next.startMs);
-      else if (nextVideo) seek(nextVideo, 0);
+      if (next) seek(video, next.startMs, play);
+      else if (nextVideo) seek(nextVideo, 0, play);
     } else {
       // Back to the start of this chapter, or the previous one if it has only just begun.
       const here = videoChapters[current];
-      if (here && position - here.startMs > 3000) seek(video, here.startMs);
-      else if (current > 0) seek(video, videoChapters[current - 1].startMs);
-      else if (position > 3000) seek(video, 0);
-      else if (previousVideo) { const list = byVideo.get(previousVideo.id) ?? []; seek(previousVideo, list.length ? list[list.length - 1].startMs : 0); }
+      if (here && position - here.startMs > 3000) seek(video, here.startMs, play);
+      else if (current > 0) seek(video, videoChapters[current - 1].startMs, play);
+      else if (position > 3000) seek(video, 0, play);
+      else if (previousVideo) { const list = byVideo.get(previousVideo.id) ?? []; seek(previousVideo, list.length ? list[list.length - 1].startMs : 0, play); }
     }
   };
   const volumeLabel = (item: Video, number: number) => byVideo.get(item.id)?.[0]?.volumeLabel ?? `Video ${number}`;
 
+  const togglePlay = () => {
+    const element = player.current;
+    if (!element) return;
+    if (element.paused) void element.play().catch(() => undefined);
+    else element.pause();
+  };
+  const toggleFullscreen = () => {
+    if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
+    else void stage.current?.requestFullscreen().catch(() => undefined);
+  };
+  const togglePictureInPicture = () => {
+    const element = player.current;
+    if (!element) return;
+    if (document.pictureInPictureElement) void document.exitPictureInPicture().catch(() => undefined);
+    else void element.requestPictureInPicture().catch(() => undefined);
+  };
+  const changeVolume = (next: number) => {
+    const level = Math.round(Math.max(0, Math.min(1, next)) * 100) / 100;
+    setVolume(level);
+    setMuted(level === 0);
+    return level;
+  };
+  const changeRate = (next: number) => { setRate(next); showFlash(rateLabel(next)); };
+  const toggleSubtitles = () => { setSubtitlesOn(!subtitlesOn); showFlash(subtitlesOn ? "Subtitles off" : "Subtitles on"); };
+  const seekBy = (ms: number) => {
+    if (!video) return;
+    seek(video, (scrubbing ?? position) + ms, { play: !paused });
+    showFlash(`${ms > 0 ? "+" : "−"}${Math.abs(ms) / 1000} s`);
+  };
+  const stepFrame = (direction: 1 | -1) => {
+    const element = player.current;
+    if (!element || !video) return;
+    element.pause();
+    seek(video, position + direction * FRAME_MS, { play: false });
+  };
+
+  // The controls fade out while the video plays and the pointer rests.
+  const wake = () => {
+    setIdle(false);
+    window.clearTimeout(idleTimer.current);
+    idleTimer.current = window.setTimeout(() => setIdle(true), 2600);
+  };
+  // The latest handler, so the window listener below never sees stale state.
+  const onKey = useRef<(event: KeyboardEvent) => void>(() => undefined);
+  onKey.current = (event) => {
+    if (event.defaultPrevented || isTypingTarget(event.target)) return;
+    if (event.key === "Escape" && (help || menu)) { event.preventDefault(); setHelp(false); setMenu(false); return; }
+    const command = playerCommand(event);
+    if (!command || !video) return;
+    event.preventDefault();
+    wake();
+    switch (command.type) {
+      case "toggle-play": togglePlay(); break;
+      case "seek-by": seekBy(command.ms); break;
+      case "seek-to-fraction": seek(video, duration * command.fraction, { play: !paused }); break;
+      case "seek-to-start": seek(video, 0, { play: !paused }); break;
+      case "seek-to-end": seek(video, lastMs, { play: !paused }); break;
+      case "frame": stepFrame(command.direction); break;
+      case "chapter": step(command.direction); break;
+      case "volume-by": { const level = changeVolume((muted ? 0 : volume) + command.amount); showFlash(`Volume ${Math.round(level * 100)}%`); break; }
+      case "mute": setMuted(!muted); showFlash(muted ? `Volume ${Math.round(volume * 100)}%` : "Muted"); break;
+      case "rate": changeRate(stepRate(rate, command.direction)); break;
+      case "rate-reset": changeRate(1); break;
+      case "fullscreen": toggleFullscreen(); break;
+      case "wide": onWide(!wide); break;
+      case "subtitles": toggleSubtitles(); break;
+      case "picture-in-picture": togglePictureInPicture(); break;
+      case "help": setHelp(!help); break;
+    }
+  };
+  useEffect(() => {
+    const listener = (event: KeyboardEvent) => onKey.current(event);
+    window.addEventListener("keydown", listener);
+    return () => window.removeEventListener("keydown", listener);
+  }, []);
+
+  const controlsShown = paused || !idle || menu || help || scrubbing !== null || !video;
+
+  // The timeline: where a pointer at `clientX` points in the video.
+  const msAt = (clientX: number) => {
+    const box = track.current?.getBoundingClientRect();
+    if (!box || !box.width || !duration) return 0;
+    return Math.max(0, Math.min(lastMs, ((clientX - box.left) / box.width) * duration));
+  };
+  const shownMs = scrubbing ?? position;
+  const percent = (ms: number) => `${duration ? Math.max(0, Math.min(100, (ms / duration) * 100)) : 0}%`;
+  const hoverChapter = hover === null ? null : videoChapters[currentChapterIndex(videoChapters, hover)] ?? null;
+  const cue = subtitlesOn && cues ? cueAt(cues, position) : null;
+  const hasSubtitles = (cues?.length ?? 0) > 0;
+  const level = muted ? 0 : volume;
+  const VolumeIcon = level === 0 ? VolumeX : level < 0.5 ? Volume1 : Volume2;
+  const updateBuffered = (element: HTMLVideoElement) => {
+    const at = element.currentTime;
+    for (let i = 0; i < element.buffered.length; i++) {
+      if (at >= element.buffered.start(i) - 0.5 && at <= element.buffered.end(i)) { setBufferedMs(start + element.buffered.end(i) * 1000); return; }
+    }
+  };
+
   return (
-      <div className="watch-body">
         <section className="watch-stage">
-          <div className="watch-frame">
+          <div
+            ref={stage}
+            className={`player${controlsShown ? " controls-shown" : ""}${fullscreen ? " fullscreen" : ""}`}
+            onPointerMove={wake}
+            onPointerLeave={() => { if (!paused) setIdle(true); }}
+          >
             {video && fileState === "cloud" ? (
               <div className="watch-empty watch-downloading">
                 <CloudDownload size={22} />
@@ -319,115 +911,170 @@ function WatchPlayer({ videos, chapters, byVideo, initial, onPlace, onOpenPart }
               <video
                 ref={player}
                 src={playbackUrl(video.id, start)}
-                autoPlay
+                autoPlay={autoPlay || !holdFirst.current}
                 controls={false}
-                onClick={(event) => { const element = event.currentTarget; if (element.paused) void element.play().catch(() => undefined); else element.pause(); }}
+                onClick={() => {
+                  // A double click goes full screen, so wait to be sure this is a single one.
+                  window.clearTimeout(clickTimer.current);
+                  clickTimer.current = window.setTimeout(togglePlay, 190);
+                }}
+                onDoubleClick={() => { window.clearTimeout(clickTimer.current); toggleFullscreen(); }}
+                onLoadedMetadata={(event) => applySettings(event.currentTarget)}
+                onLoadedData={(event) => { if (holdPaused.current) { holdPaused.current = false; event.currentTarget.pause(); setLoading(false); } }}
+                onPlay={() => { setPaused(false); holdFirst.current = false; onStarted(); wake(); }}
+                onPause={() => { setPaused(true); endStretch(); }}
+                onSeeking={endStretch}
                 onWaiting={() => setLoading(true)}
                 onPlaying={() => setLoading(false)}
                 onCanPlay={() => setLoading(false)}
-                onTimeUpdate={(event) => setPosition(start + event.currentTarget.currentTime * 1000)}
-                onEnded={() => { if (nextVideo) seek(nextVideo, 0); }}
+                onSeeked={() => setLoading(false)}
+                onProgress={(event) => updateBuffered(event.currentTarget)}
+                onTimeUpdate={(event) => { const at = start + event.currentTarget.currentTime * 1000; setPosition(at); updateBuffered(event.currentTarget); extendStretch(event.currentTarget, at); }}
+                onEnded={() => { endStretch(); if (nextVideo) seek(nextVideo, 0); }}
                 onError={() => { setLoading(false); setError(true); }}
               />
             ) : (
               <p className="watch-empty"><AlertTriangle size={18} /> None of this instructional's video files are available.</p>
             )}
-            {video && fileState !== "cloud" && fileState !== "missing" && loading && !error && <div className="watch-loading"><LoaderCircle className="spin" size={22} /></div>}
-            {error && <p className="watch-empty"><AlertTriangle size={18} /> Playback failed. Check that the original file is available.</p>}
-          </div>
-          {video && (
-            <div className="watch-controls">
-              <div className="watch-now">
+            {video && fileState !== "cloud" && fileState !== "missing" && loading && !error && <div className="watch-loading"><LoaderCircle className="spin" size={30} /></div>}
+            {error && <p className="watch-empty watch-error"><AlertTriangle size={18} /> Playback failed. Check that the original file is available.</p>}
+            {cue && <div className={`player-subtitle ${subtitleSize}`} aria-live="off"><span>{cue.text.trim()}</span></div>}
+            {flash && <div key={flash.key} className="player-flash" aria-live="polite">{flash.text}</div>}
+            {video && (
+              <div className="player-top">
                 <strong>{videoChapters[current]?.title ?? video.title}</strong>
                 <span>{volumeLabel(video, index + 1)}{videoChapters[current] ? ` · ${video.title}` : ""}</span>
               </div>
-              <div className="watch-timeline">
-                <div className="watch-markers" aria-hidden="true">
-                  {duration > 0 && videoChapters.map((chapter, i) => (
-                    <span key={chapter.id} className={i === current ? "current" : ""} style={{ left: `${(chapter.startMs / duration) * 100}%` }} title={chapter.title} />
-                  ))}
-                </div>
-                <input
-                  type="range"
+            )}
+            {video && (
+              <div className="player-controls" onPointerDown={wake}>
+                <div
+                  ref={track}
+                  className={`player-timeline${scrubbing !== null ? " scrubbing" : ""}`}
+                  role="slider"
+                  tabIndex={-1}
                   aria-label="Seek"
-                  min={0}
-                  max={Math.max(0, duration - END_MARGIN_MS)}
-                  disabled={!duration}
-                  value={scrubbing ?? Math.min(position, Math.max(0, duration - END_MARGIN_MS))}
-                  onChange={(event) => setScrubbing(event.currentTarget.valueAsNumber)}
-                  onPointerUp={(event) => seek(video, event.currentTarget.valueAsNumber)}
-                  onKeyUp={(event) => { if (scrubbing !== null) seek(video, event.currentTarget.valueAsNumber); }}
-                />
-              </div>
-              <div className="watch-buttons">
-                <button onClick={() => step(-1)} title="Previous chapter"><ChevronLeft size={16} /></button>
-                <button onClick={() => { const element = player.current; if (element) { if (element.paused) void element.play().catch(() => undefined); else element.pause(); } }} title="Play or pause"><Play size={15} /></button>
-                <button onClick={() => step(1)} title="Next chapter"><ChevronRight size={16} /></button>
-                <span className="watch-time">{clock(scrubbing ?? position)} / {duration ? clock(duration) : "—"}</span>
-              </div>
-            </div>
-          )}
-        </section>
-        <aside className="watch-outline" ref={outline} aria-label="Outline">
-          {chapters === null && <p className="watch-note"><LoaderCircle className="spin" size={14} /> Loading outline…</p>}
-          {chapters !== null && !chapterCount && <p className="watch-note">No chapter list for this instructional yet, so the outline shows its videos.</p>}
-          <ol>
-            {videos.map((item, i) => {
-              const list = byVideo.get(item.id) ?? [];
-              const playing = item.id === videoId;
-              const unavailable = item.availability !== "available";
-              return (
-                <li key={item.id} className={`watch-volume${playing ? " playing" : ""}${unavailable ? " unavailable" : ""}`}>
-                  <button
-                    className={`watch-volume-title${playing && current < 0 ? " active" : ""}`}
-                    ref={playing && current < 0 ? activeRow : undefined}
-                    disabled={unavailable}
-                    onClick={(event) => (wantsNewPart(event.nativeEvent) ? onOpenPart({ videoId: item.id, positionMs: 0 }) : seek(item, 0))}
-                    onAuxClick={(event) => { if (event.button === 1) onOpenPart({ videoId: item.id, positionMs: 0 }); }}
-                    title={unavailable ? "The original file is unavailable" : fileStates[item.id] === "cloud" ? `${item.title} is in iCloud and downloads when played` : `Play ${item.title} (⌘-click to open it in a new part)`}
-                  >
-                    <ListVideo size={14} />
-                    <span>
-                      <strong>{volumeLabel(item, i + 1)}</strong>
-                      <small>{item.title}</small>
-                    </span>
-                    <time>
-                      {fileStates[item.id] === "cloud" && <Cloud size={12} aria-label="In iCloud" />}
-                      {item.durationMs ? clock(item.durationMs) : ""}
-                    </time>
-                  </button>
-                  {list.length > 0 && (
-                    <ol className="watch-chapters">
-                      {list.map((chapter, c) => {
-                        const active = playing && c === current;
-                        return (
-                          <li key={chapter.id} className="watch-chapter">
-                            <button
-                              className={active ? "active" : ""}
-                              ref={active ? activeRow : undefined}
-                              disabled={unavailable}
-                              onClick={(event) => (wantsNewPart(event.nativeEvent) ? onOpenPart({ videoId: item.id, positionMs: chapter.startMs }) : seek(item, chapter.startMs))}
-                              onAuxClick={(event) => { if (event.button === 1) onOpenPart({ videoId: item.id, positionMs: chapter.startMs }); }}
-                              aria-current={active ? "true" : undefined}
-                            >
-                              <time>{clock(chapter.startMs)}</time>
-                              <span>{chapter.title}</span>
-                            </button>
-                            {!unavailable && (
-                              <button className="watch-chapter-new" aria-label={`Open ${chapter.title} in a new part`} title="Open in a new part" onClick={() => onOpenPart({ videoId: item.id, positionMs: chapter.startMs })}>
-                                <SquarePlus size={14} />
-                              </button>
-                            )}
-                          </li>
-                        );
-                      })}
-                    </ol>
+                  aria-valuemin={0}
+                  aria-valuemax={Math.round(duration / 1000)}
+                  aria-valuenow={Math.round(shownMs / 1000)}
+                  aria-valuetext={clock(shownMs)}
+                  aria-disabled={!duration}
+                  onPointerDown={(event) => {
+                    if (!duration) return;
+                    // ⌘-click or middle-click: this moment in a new tab, leaving this one where it is.
+                    if (wantsNewPart(event.nativeEvent)) { event.preventDefault(); onOpenPart({ videoId: video.id, positionMs: msAt(event.clientX) }); return; }
+                    if (event.button !== 0) return;
+                    event.currentTarget.setPointerCapture(event.pointerId);
+                    setScrubbing(msAt(event.clientX));
+                  }}
+                  onPointerMove={(event) => {
+                    const at = msAt(event.clientX);
+                    setHover(at);
+                    setNewTabHint(event.metaKey || event.ctrlKey);
+                    if (scrubbing !== null) setScrubbing(at);
+                  }}
+                  onPointerUp={(event) => { if (scrubbing !== null) seek(video, msAt(event.clientX), { play: !paused }); }}
+                  onPointerCancel={() => setScrubbing(null)}
+                  onPointerLeave={() => setHover(null)}
+                >
+                  <div className="player-track">
+                    <div className="player-buffered" style={{ left: percent(start), width: `calc(${percent(bufferedMs)} - ${percent(start)})` }} />
+                    <div className="player-played" style={{ width: percent(shownMs) }} />
+                    {duration > 0 && videoChapters.slice(1).map((chapter) => (
+                      <span key={chapter.id} className="player-marker" style={{ left: percent(chapter.startMs) }} />
+                    ))}
+                  </div>
+                  <div className="player-thumb" style={{ left: percent(shownMs) }} />
+                  {hover !== null && duration > 0 && (
+                    <div className="player-tip" style={{ left: `clamp(70px, ${percent(hover)}, calc(100% - 70px))` }}>
+                      {hoverChapter && <span>{hoverChapter.title}</span>}
+                      <time>{clock(hover)}</time>
+                      {newTabHint && <small>Click to open in a new tab</small>}
+                    </div>
                   )}
-                </li>
-              );
-            })}
-          </ol>
-        </aside>
-      </div>
+                </div>
+                <div className="player-buttons">
+                  <button onClick={() => step(-1)} title="Previous chapter (P)" aria-label="Previous chapter"><SkipBack size={17} /></button>
+                  <button className="player-play" onClick={togglePlay} title={paused ? "Play (Space)" : "Pause (Space)"} aria-label={paused ? "Play" : "Pause"}>
+                    {paused ? <Play size={20} fill="currentColor" /> : <Pause size={20} fill="currentColor" />}
+                  </button>
+                  <button onClick={() => step(1)} title="Next chapter (N)" aria-label="Next chapter"><SkipForward size={17} /></button>
+                  <button onClick={() => seekBy(-10_000)} title="Back 10 seconds (J)" aria-label="Back 10 seconds"><RotateCcw size={17} /></button>
+                  <button onClick={() => seekBy(10_000)} title="Forward 10 seconds (L)" aria-label="Forward 10 seconds"><RotateCw size={17} /></button>
+                  <div className="player-volume">
+                    <button onClick={() => setMuted(!muted)} title={muted ? "Unmute (M)" : "Mute (M)"} aria-label={muted ? "Unmute" : "Mute"}><VolumeIcon size={18} /></button>
+                    <input
+                      type="range"
+                      aria-label="Volume"
+                      min={0}
+                      max={1}
+                      step={0.01}
+                      value={level}
+                      style={{ "--level": `${level * 100}%` } as CSSProperties}
+                      onChange={(event) => changeVolume(event.currentTarget.valueAsNumber)}
+                    />
+                  </div>
+                  <button className="player-time" onClick={() => setRemaining(!remaining)} title={remaining ? "Show time played" : "Show time left"}>
+                    {remaining && duration ? `−${clock(duration - shownMs)}` : clock(shownMs)} <span>/ {duration ? clock(duration) : "—"}</span>
+                  </button>
+                  <span className="player-spacer" />
+                  <button
+                    className={subtitlesOn && hasSubtitles ? "on" : ""}
+                    onClick={toggleSubtitles}
+                    disabled={!hasSubtitles}
+                    aria-pressed={subtitlesOn}
+                    title={hasSubtitles ? `Subtitles ${subtitlesOn ? "on" : "off"} (C)` : cues === null ? "Loading subtitles…" : "No transcript for this video yet, so no subtitles"}
+                    aria-label="Subtitles"
+                  >
+                    {subtitlesOn && hasSubtitles ? <Captions size={19} /> : <CaptionsOff size={19} />}
+                  </button>
+                  <div className="player-menu-anchor">
+                    <button className={`player-rate${menu ? " on" : ""}`} onClick={() => setMenu(!menu)} aria-expanded={menu} title="Speed and subtitle size" aria-label="Settings">
+                      <Settings size={18} />{rate !== 1 && <small>{rateLabel(rate)}</small>}
+                    </button>
+                    {menu && (
+                      <div className="player-menu" role="menu">
+                        <p>Speed</p>
+                        <div className="player-chips">
+                          {PLAYBACK_RATES.map((item) => (
+                            <button key={item} className={item === rate ? "on" : ""} role="menuitemradio" aria-checked={item === rate} onClick={() => changeRate(item)}>{rateLabel(item)}</button>
+                          ))}
+                        </div>
+                        <p>Subtitle size</p>
+                        <div className="player-chips">
+                          {SUBTITLE_SIZES.map(([size, label]) => (
+                            <button key={size} className={size === subtitleSize ? "on" : ""} role="menuitemradio" aria-checked={size === subtitleSize} onClick={() => setSubtitleSize(size)}>{label}</button>
+                          ))}
+                        </div>
+                        <button className="player-menu-link" onClick={() => { setMenu(false); setHelp(true); }}><Keyboard size={15} /> Keyboard shortcuts <kbd>?</kbd></button>
+                      </div>
+                    )}
+                  </div>
+                  <button className={pictureInPicture ? "on" : ""} onClick={togglePictureInPicture} title="Picture in picture (I)" aria-label="Picture in picture"><PictureInPicture2 size={18} /></button>
+                  {!fullscreen && (
+                    <button className={wide ? "on" : ""} onClick={() => onWide(!wide)} aria-pressed={wide} title={wide ? "Show the outline (T)" : "Wide mode: hide the outline (T)"} aria-label="Wide mode">
+                      {wide ? <PanelRightOpen size={18} /> : <RectangleHorizontal size={19} />}
+                    </button>
+                  )}
+                  <button onClick={toggleFullscreen} title={fullscreen ? "Exit full screen (F)" : "Full screen (F)"} aria-label={fullscreen ? "Exit full screen" : "Full screen"}>
+                    {fullscreen ? <Minimize size={18} /> : <Maximize size={18} />}
+                  </button>
+                </div>
+              </div>
+            )}
+            {help && (
+              <div className="player-help" role="dialog" aria-label="Keyboard shortcuts" onClick={() => setHelp(false)}>
+                <div onClick={(event) => event.stopPropagation()}>
+                  <header><strong>Keyboard shortcuts</strong><button onClick={() => setHelp(false)} aria-label="Close"><X size={16} /></button></header>
+                  <dl>
+                    {PLAYER_SHORTCUTS.map(([keys, action]) => (
+                      <div key={keys}><dt>{keys}</dt><dd>{action}</dd></div>
+                    ))}
+                  </dl>
+                </div>
+              </div>
+            )}
+          </div>
+        </section>
   );
 }

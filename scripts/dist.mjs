@@ -52,6 +52,12 @@ const stamp = existsSync(whisper.stamp) ? readFileSync(whisper.stamp, 'utf8').tr
 if (!whisperRuns(whisper.binary) || stamp !== WHISPER_STAMP) die('Whisper is not built, or was built by an older setup.', 'Run `npm run setup`, then try again.')
 ok('Whisper is built')
 
+// The store catalogue the chat suggests instructionals from: compiled by us, shipped in the app.
+const catalog = join(ROOT, 'resources', 'catalog', 'store-catalog.sqlite')
+if (!existsSync(catalog)) die('The store catalogue is missing.', 'Run `npm run catalog` (about a minute), then try again.')
+const catalogDays = Math.floor((Date.now() - statSync(catalog).mtimeMs) / 86_400_000)
+ok(`Store catalogue (${formatBytes(statSync(catalog).size)}, compiled ${catalogDays ? `${catalogDays} day${catalogDays === 1 ? '' : 's'} ago` : 'today'}${catalogDays > 7 ? '; run `npm run catalog` for newer instructionals' : ''})`)
+
 const ffmpeg = await buildFfmpeg()
 
 // icon.png is also the window icon inside the app; Linux packages use the set in resources/icons.

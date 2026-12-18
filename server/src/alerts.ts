@@ -26,7 +26,8 @@ const usd = (micros: number) => `$${(micros / 1_000_000).toFixed(2)}`
  * request from the same account only adds the email address, if it gave none before.
  */
 export async function noteInterest(db: Database, account: Account, input: { email: unknown; ipHash: string | null }, config: Config, send: SendAlert, now: number): Promise<void> {
-  const email = typeof input.email === 'string' ? input.email.trim().toLowerCase() : ''
+  // A signed-in account's verified address stands in when none is given.
+  const email = (typeof input.email === 'string' ? input.email.trim().toLowerCase() : '') || account.email || ''
   if (email && (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) throw new HttpError(400, 'invalid_email', 'Enter a valid email address, or leave it empty.')
   const existing = await db.prepare('SELECT email FROM plan_interest WHERE account_id = ?').bind(account.id).first<{ email: string | null }>()
   if (existing) {

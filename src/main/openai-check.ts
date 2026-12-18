@@ -13,6 +13,9 @@ export interface ApiKeyCheckOptions {
   probe?: boolean
 }
 
+/** The answer for a key whose shape shows it cannot work (see checkKeyFormat); it was not sent anywhere. */
+export const formatProblem = (message: string): ApiKeyCheck => ({ ok: false, problem: 'format', message, missingModels: [] })
+
 /** Checks that an OpenAI key works and can see every model the app uses. Sends nothing but the key, and with probe a two-word test request. */
 export async function checkApiKey(key: string, fetcher: Fetch = fetch as unknown as Fetch, timeoutMs = 15_000, options: ApiKeyCheckOptions = {}): Promise<ApiKeyCheck> {
   if (!key.trim()) return { ok: false, problem: 'missing', message: 'Enter an API key first.', missingModels: [] }

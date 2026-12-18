@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { chargedMicros, costMicros } from '../../server/src/money'
-import { StreamMeter } from '../../server/src/proxy'
-import { openaiReply, testServer } from './harness'
+import { MessageStreamMeter, StreamMeter } from '../../server/src/proxy'
+import { anthropicReply, openaiReply, testServer } from './harness'
 
 const ask = { model: 'gpt-5.6-luna', input: 'How do I finish the kimura?' }
 const error = async (response: Response) => (await response.json() as { error: { code: string } }).error.code
@@ -10,12 +10,29 @@ const USAGE = { input: 1000, cached: 200, output: 500 }
 const COST = 764
 
 describe('what a request costs', () => {
-  const terra = { model: 'gpt-5.6-terra', input_micros_per_mtok: 2_000_000, cached_input_micros_per_mtok: 200_000, output_micros_per_mtok: 12_000_000 }
+  const terra = { model: 'gpt-5.6-terra', input_micros_per_mtok: 2_000_000, cached_input_micros_per_mtok: 200_000, cache_write_micros_per_mtok: 2_000_000, output_micros_per_mtok: 12_000_000 }
 
   it('prices fresh input, cached input and output apart', () => {
-    expect(costMicros({ inputTokens: 1000, cachedTokens: 200, outputTokens: 500 }, terra)).toBe(7640)
-    expect(costMicros({ inputTokens: 1_000_000, cachedTokens: 0, outputTokens: 0 }, terra)).toBe(2_000_000)
-    expect(costMicros({ inputTokens: 1, cachedTokens: 0, outputTokens: 0 }, terra)).toBe(2)
+    expect(costMicros({ inputTokens: 1000, cachedTokens: 200, cacheWriteTokens: 0, outputTokens: 500 }, terra)).toBe(7640)
+    expect(costMicros({ inputTokens: 1_000_000, cachedTokens: 0, cacheWriteTokens: 0, outputTokens: 0 }, terra)).toBe(2_000_000)
+    expect(costMicros({ inputTokens: 1, cachedTokens: 0, cacheWriteTokens: 0, outputTokens: 0 }, terra)).toBe(2)
+  })
+
+  const haiku = {
+    model: 'claude-haiku-5-5', input_micros_per_mtok: 100_000, cached_input_micros_per_mtok: 10_000, cache_write_micros_per_mtok: 125_000, output_micros_per_mtok: 500_000,
+    long_prompt: { above_tokens: 100_000, input_micros_per_mtok: 500_000, cached_input_micros_per_mtok: 50_000, cache_write_micros_per_mtok: 625_000, output_micros_per_mtok: 2_500_000 }
+  }
+
+  it('prices cache writes apart, as Anthropic does', () => {
+    // 600 fresh at $0.10, 200 read at $0.01 and 200 written at $0.125, and 1000 output at $0.50, per million.
+    expect(costMicros({ inputTokens: 1000, cachedTokens: 200, cacheWriteTokens: 200, outputTokens: 1000 }, haiku)).toBe(587)
+  })
+
+  it('charges a long prompt at the long-prompt rates, counting cached input towards its length', () => {
+    expect(costMicros({ inputTokens: 100_000, cachedTokens: 0, cacheWriteTokens: 0, outputTokens: 0 }, haiku)).toBe(10_000)
+    expect(costMicros({ inputTokens: 100_001, cachedTokens: 0, cacheWriteTokens: 0, outputTokens: 0 }, haiku)).toBe(50_001)
+    // 120,000 tokens, 100,000 of them read from the cache: 20,000 at $0.50 and 100,000 at $0.05.
+    expect(costMicros({ inputTokens: 120_000, cachedTokens: 100_000, cacheWriteTokens: 0, outputTokens: 0 }, haiku)).toBe(15_000)
   })
 
   it('adds the markup set on the server, rounding up', () => {
@@ -170,7 +187,7 @@ describe('the OpenAI proxy', () => {
     const server = testServer()
     const token = await server.startDevice('ada')
     const list = await (await server.call('GET', '/v1/models', { token })).json() as { data: Array<{ id: string }> }
-    expect(list.data.map(model => model.id)).toEqual(['gpt-5.6-luna'])
+    expect(list.data.map(model => model.id)).toEqual(['claude-haiku-5-5', 'gpt-5.6-luna'])
   })
 })
 
@@ -223,7 +240,126 @@ describe('streamed replies', () => {
     const meter = new StreamMeter()
     meter.push(new TextEncoder().encode(sse([{ type: 'response.incomplete', response: { id: 'resp_cut', usage: { input_tokens: 10, output_tokens: 16 } } }])))
     meter.end()
-    expect(meter.usage).toEqual({ inputTokens: 10, cachedTokens: 0, outputTokens: 16 })
+    expect(meter.usage).toEqual({ inputTokens: 10, cachedTokens: 0, cacheWriteTokens: 0, outputTokens: 16 })
     expect(meter.responseId).toBe('resp_cut')
+  })
+})
+
+describe('the Anthropic proxy', () => {
+  const ask = { model: 'claude-haiku-5-5', max_tokens: 64_000, messages: [{ role: 'user', content: 'How do I finish the kimura?' }] }
+  const anthropicCode = async (response: Response) => (await response.json() as { type: string; error: { type: string } }).error.type
+  // 600 fresh input tokens at $0.10, 200 read from the cache at $0.01, 200 written at $0.125, and 1000 output at $0.50, per million.
+  const COST = 587
+
+  it('forwards the request to Anthropic with the server key, and charges what Anthropic counted', async () => {
+    const server = testServer()
+    const token = await server.startDevice('ada')
+    server.respond(() => anthropicReply({ input: 600, cacheRead: 200, cacheWrite: 200, output: 1000 }))
+    const response = await server.call('POST', '/v1/messages', { token, body: ask, headers: { 'anthropic-version': '2023-06-01', 'anthropic-beta': 'fast-mode-2026-02-01' } })
+    expect(response.status).toBe(200)
+    expect(await response.json()).toMatchObject({ id: 'msg_1' })
+    const forwarded = server.sent.at(-1)!
+    expect(forwarded.url).toBe('https://api.anthropic.com/v1/messages')
+    const headers = forwarded.init.headers as Record<string, string>
+    expect(headers['x-api-key']).toBe('sk-ant-server-key')
+    expect(headers['anthropic-version']).toBe('2023-06-01')
+    // Betas are never forwarded: they turn on features the server does not charge for.
+    expect(headers['anthropic-beta']).toBeUndefined()
+    expect(headers.Authorization).toBeUndefined()
+    expect(JSON.parse(String(forwarded.init.body))).toMatchObject({ ...ask, max_tokens: 32_000 })
+    expect(server.account('ada').credit_micros).toBe(500_000 - COST)
+    expect(server.raw.prepare('SELECT model, input_tokens, cached_tokens, cache_write_tokens, output_tokens, cost_micros, response_id, estimated FROM usage').all())
+      .toEqual([{ model: 'claude-haiku-5-5', input_tokens: 1000, cached_tokens: 200, cache_write_tokens: 200, output_tokens: 1000, cost_micros: COST, response_id: 'msg_1', estimated: 0 }])
+    expect(server.raw.prepare('SELECT COUNT(*) AS count FROM holds').get()).toEqual({ count: 0 })
+  })
+
+  it('serves each model only at its own provider\'s address', async () => {
+    const server = testServer()
+    const token = await server.startDevice('ada')
+    const onResponses = await server.call('POST', '/v1/responses', { token, body: { model: 'claude-haiku-5-5', input: 'hi' } })
+    expect([onResponses.status, await error(onResponses)]).toEqual([404, 'model_not_found'])
+    const onMessages = await server.call('POST', '/v1/messages', { token, body: { ...ask, model: 'gpt-5.6-luna' } })
+    // In Anthropic's error shape, which the app's Anthropic client reads.
+    expect([onMessages.status, await anthropicCode(onMessages)]).toEqual([404, 'not_found_error'])
+    const unpriced = await server.call('POST', '/v1/messages', { token, body: { ...ask, model: 'claude-opus-5-5' } })
+    expect(unpriced.status).toBe(404)
+    expect(server.sent).toHaveLength(0)
+  })
+
+  it('offers no Claude model while the server has no Anthropic key', async () => {
+    const server = testServer({ anthropicKey: null })
+    const token = await server.startDevice('ada')
+    const list = await (await server.call('GET', '/v1/models', { token })).json() as { data: Array<{ id: string }> }
+    expect(list.data.map(model => model.id)).toEqual(['gpt-5.6-luna'])
+    expect((await server.call('POST', '/v1/messages', { token, body: ask })).status).toBe(404)
+    expect(server.sent).toHaveLength(0)
+  })
+
+  it('refuses what it cannot charge for: Anthropic\'s own tools, fast mode, fallbacks and the like', async () => {
+    const server = testServer()
+    const token = await server.startDevice('ada')
+    const refused = [
+      { tools: [{ type: 'web_search_20260318', name: 'web_search' }] },
+      { speed: 'fast' },
+      { fallbacks: 'default' },
+      { service_tier: 'auto' },
+      { inference_geo: 'us' },
+      { mcp_servers: [] }
+    ]
+    for (const extra of refused) {
+      const response = await server.call('POST', '/v1/messages', { token, body: { ...ask, ...extra } })
+      expect([response.status, await anthropicCode(response)]).toEqual([400, 'invalid_request_error'])
+    }
+    expect(server.sent).toHaveLength(0)
+    server.respond(() => anthropicReply({ input: 10, output: 1 }))
+    const ownTools = await server.call('POST', '/v1/messages', { token, body: { ...ask, tools: [{ name: 'search_transcript', input_schema: { type: 'object' } }, { type: 'custom', name: 'read_transcript', input_schema: { type: 'object' } }] } })
+    expect(ownTools.status).toBe(200)
+  })
+
+  it('answers in Anthropic\'s shape when the credit is used up, and hides a problem with the server\'s own account', async () => {
+    const server = testServer()
+    const token = await server.startDevice('ada')
+    server.raw.prepare('UPDATE accounts SET credit_micros = 0').run()
+    const empty = await server.call('POST', '/v1/messages', { token, body: ask })
+    expect([empty.status, await anthropicCode(empty)]).toEqual([402, 'credits_exhausted'])
+    server.raw.prepare('UPDATE accounts SET credit_micros = 500000').run()
+    server.respond(() => new Response(JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: 'Your credit balance is too low to access the Anthropic API.' } }), { status: 400 }))
+    const ours = await server.call('POST', '/v1/messages', { token, body: ask })
+    expect([ours.status, await anthropicCode(ours)]).toEqual([503, 'service_unavailable'])
+    server.respond(() => new Response(JSON.stringify({ type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } }), { status: 529 }))
+    const busy = await server.call('POST', '/v1/messages', { token, body: ask })
+    expect([busy.status, await anthropicCode(busy)]).toEqual([529, 'overloaded_error'])
+    expect(server.account('ada').credit_micros).toBe(500_000)
+  })
+
+  it('passes a stream on unchanged and charges the counts from message_start and the last message_delta', async () => {
+    const server = testServer()
+    const token = await server.startDevice('ada')
+    const events = [
+      { type: 'message_start', message: { id: 'msg_stream', model: 'claude-haiku-5-5', usage: { input_tokens: 600, cache_read_input_tokens: 200, cache_creation_input_tokens: 200, output_tokens: 1 } } },
+      { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+      { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Grip' } },
+      { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: ' the wrist' } },
+      { type: 'content_block_stop', index: 0 },
+      { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 1000 } },
+      { type: 'message_stop' }
+    ]
+    const text = events.map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join('')
+    server.respond(() => new Response(new ReadableStream<Uint8Array>({
+      start(controller) { for (let at = 0; at < text.length; at += 50) controller.enqueue(new TextEncoder().encode(text.slice(at, at + 50))); controller.close() }
+    }), { headers: { 'Content-Type': 'text/event-stream' } }))
+    const response = await server.call('POST', '/v1/messages', { token, body: { ...ask, stream: true } })
+    expect(await response.text()).toBe(text)
+    await server.settle()
+    expect(server.account('ada').credit_micros).toBe(500_000 - COST)
+    expect(server.raw.prepare('SELECT response_id, output_tokens, estimated FROM usage').get()).toEqual({ response_id: 'msg_stream', output_tokens: 1000, estimated: 0 })
+  })
+
+  it('keeps the input count from message_start when the stream is cut before message_delta', () => {
+    const meter = new MessageStreamMeter()
+    meter.push(new TextEncoder().encode(`event: message_start\ndata: ${JSON.stringify({ type: 'message_start', message: { id: 'msg_cut', usage: { input_tokens: 50, output_tokens: 1 } } })}\n\n`))
+    meter.end()
+    expect(meter.usage).toEqual({ inputTokens: 50, cachedTokens: 0, cacheWriteTokens: 0, outputTokens: 1 })
+    expect(meter.responseId).toBe('msg_cut')
   })
 })

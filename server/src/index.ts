@@ -1,5 +1,6 @@
 // The Cloudflare Worker entry point: reads the settings, secrets and bindings, then hands over to app.ts.
 import { handle } from './app'
+import type { CatalogBucket } from './catalog'
 import { loadConfig, type Config, type ConfigEnv } from './config'
 import type { Database } from './db'
 
@@ -11,10 +12,18 @@ interface Env extends ConfigEnv {
   IP_HASH_SECRET: string
   /** Where OpenAI is reached. */
   OPENAI_BASE_URL: string
-  /** Where alerts for the owner are sent, and through which Resend account. */
+  /** The Anthropic key that pays for everyone's Claude requests. Without it, Claude is not offered with credit. */
+  ANTHROPIC_API_KEY?: string
+  /** Where Anthropic is reached. */
+  ANTHROPIC_BASE_URL?: string
+  /** Where alerts for the owner are sent, and through which Resend account. EMAIL_FROM and
+   * RESEND_API_KEY also send sign-in codes. */
   ALERT_EMAIL?: string
   EMAIL_FROM?: string
   RESEND_API_KEY?: string
+  /** The R2 bucket that holds the store catalogue, and the token that may upload to it. */
+  CATALOG?: CatalogBucket
+  CATALOG_PUBLISH_TOKEN?: string
 }
 
 // The settings are read once, when the first request arrives, and kept for the life of the server.
@@ -37,6 +46,20 @@ async function sendAlert(env: Env, subject: string, text: string, options?: { re
   if (!response.ok) throw new Error(`Resend refused the email (HTTP ${response.status}): ${(await response.text()).slice(0, 300)}`)
 }
 
+async function sendEmail(env: Env, to: string, subject: string, text: string): Promise<void> {
+  if (!env.RESEND_API_KEY || !env.EMAIL_FROM) {
+    // For local development: the code shows in the server's log instead.
+    console.log(`[email, not sent: RESEND_API_KEY or EMAIL_FROM is not set] To ${to}: ${subject}\n${text}`)
+    return
+  }
+  const response = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ from: env.EMAIL_FROM, to: [to], subject, text })
+  })
+  if (!response.ok) throw new Error(`Resend refused the email (HTTP ${response.status}): ${(await response.text()).slice(0, 300)}`)
+}
+
 export default {
   async fetch(request: Request, env: Env, context: { waitUntil(work: Promise<unknown>): void }): Promise<Response> {
     let config: Config
@@ -49,8 +72,12 @@ export default {
       config,
       openaiKey: env.OPENAI_API_KEY,
       openaiBaseUrl: env.OPENAI_BASE_URL,
+      anthropicKey: env.ANTHROPIC_API_KEY || null,
+      anthropicBaseUrl: env.ANTHROPIC_BASE_URL || 'https://api.anthropic.com',
       ipHashSecret: env.IP_HASH_SECRET,
       sendAlert: (subject, text, options) => sendAlert(env, subject, text, options),
+      sendEmail: (to, subject, text) => sendEmail(env, to, subject, text),
+      catalog: env.CATALOG ? { bucket: env.CATALOG, publishToken: env.CATALOG_PUBLISH_TOKEN } : undefined,
       fetch: (url, init) => fetch(url, init),
       waitUntil: work => context.waitUntil(work),
       now: () => Date.now()

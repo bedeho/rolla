@@ -1,5 +1,6 @@
 // Accounts need no sign-up: the app sends a hash that names the Mac it runs on and gets a session
 // token back. A new device gets free credit, within limits that cap what giving it away can cost.
+// Once an account is linked to an email address (sign-in.ts), the device hash alone no longer opens it.
 import { ACCOUNT_COLUMNS, HttpError, newId, sha256, type Account, type Database } from './db'
 import type { Config } from './config'
 import { adjust } from './ledger'
@@ -35,10 +36,17 @@ async function grantFreeCredit(db: Database, accountId: string, ipHash: string |
   return 'granted'
 }
 
+/** Creates a session for an account and returns its token. The token is shown once: only its hash is stored. */
+export async function issueSession(db: Database, accountId: string, ipHash: string | null, now: number): Promise<string> {
+  const token = randomToken()
+  await db.prepare('INSERT INTO sessions (token_hash, account_id, created_at, last_used_at, ip_hash) VALUES (?, ?, ?, ?, ?)').bind(await sha256(token), accountId, now, now, ipHash).run()
+  return token
+}
+
 /**
  * Starts a session for a device, creating its account the first time, and returns a new token.
- * The token is shown once: only its hash is stored. An account that got no free credit before,
- * because a limit was reached that day, is offered it again.
+ * An account that got no free credit before, because a limit was reached that day, is offered it
+ * again. An account linked to an email address is refused: the Mac has to sign in with the email.
  */
 export async function start(db: Database, input: { device: unknown; ipHash: string | null }, config: Config, now: number): Promise<{ token: string; account: Account; freeCredit: FreeCredit }> {
   const device = typeof input.device === 'string' ? input.device : ''
@@ -54,26 +62,30 @@ export async function start(db: Database, input: { device: unknown; ipHash: stri
     row = await db.prepare(select).bind(device).first<Account & { granted_at: number | null }>()
     if (!row) throw new HttpError(500, 'server_error', 'The account could not be created. Try again.')
   }
+  // Otherwise anyone who learned the device hash could take over an account someone signed in to.
+  if (row.email) throw new HttpError(403, 'sign_in_required', 'This Mac\'s Rolla account is linked to an email address. Sign in with it to keep using Rolla credit.')
   const freeCredit = row.granted_at === null ? await grantFreeCredit(db, row.id, input.ipHash, config, now) : 'already-given'
   const account = (await db.prepare(`SELECT ${ACCOUNT_COLUMNS} FROM accounts WHERE id = ?`).bind(row.id).first<Account>())!
 
   // One session per device: an older token, from before a reinstall, stops working.
-  const token = randomToken()
-  await db.batch([
-    db.prepare('UPDATE sessions SET revoked_at = ? WHERE account_id = ? AND revoked_at IS NULL').bind(now, account.id),
-    db.prepare('INSERT INTO sessions (token_hash, account_id, created_at, last_used_at, ip_hash) VALUES (?, ?, ?, ?, ?)').bind(await sha256(token), account.id, now, now, input.ipHash)
-  ])
+  await db.prepare('UPDATE sessions SET revoked_at = ? WHERE account_id = ? AND revoked_at IS NULL').bind(now, account.id).run()
+  const token = await issueSession(db, account.id, input.ipHash, now)
   return { token, account, freeCredit }
+}
+
+/** The hash of the session token in a request's "Authorization: Bearer" header, or null. */
+export async function requestTokenHash(request: Request): Promise<string | null> {
+  const header = request.headers.get('Authorization') ?? ''
+  const token = header.startsWith('Bearer ') ? header.slice(7).trim() : ''
+  return token.startsWith('rolla_') ? sha256(token) : null
 }
 
 /** The account a request belongs to, from its "Authorization: Bearer" header. Throws 401 otherwise. */
 export async function authenticate(db: Database, request: Request, config: Config, now: number): Promise<Account> {
-  const header = request.headers.get('Authorization') ?? ''
-  const token = header.startsWith('Bearer ') ? header.slice(7).trim() : ''
   // The code is the one OpenAI uses for a bad key, so the app treats both the same way.
   const refused = new HttpError(401, 'invalid_api_key', 'This session is no longer valid.')
-  if (!token.startsWith('rolla_')) throw refused
-  const tokenHash = await sha256(token)
+  const tokenHash = await requestTokenHash(request)
+  if (!tokenHash) throw refused
   const row = await db.prepare(`SELECT s.last_used_at, ${ACCOUNT_COLUMNS.split(', ').map(column => `a.${column}`).join(', ')} FROM sessions s JOIN accounts a ON a.id = s.account_id WHERE s.token_hash = ? AND s.revoked_at IS NULL`)
     .bind(tokenHash).first<Account & { last_used_at: number }>()
   if (!row) throw refused

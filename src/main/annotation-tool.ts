@@ -1,4 +1,4 @@
-import { tool, type ToolOutputImage, type ToolOutputText } from '@openai/agents'
+import { defineTool, type ToolPart } from './agent-tools'
 import { z } from 'zod'
 import type { AppDatabase } from './database'
 import { extractAnalysisFrame } from './media'
@@ -43,7 +43,7 @@ export function checkPrompt(id: string, frameId: string, annotations: StillAnnot
 
 export function annotateStillTool({ database, frameEvidence, addAnnotatedStill, render, extractFrame = extractAnalysisFrame, trace, onStatus }: AnnotationToolOptions) {
   let remaining = ANNOTATION_LIMIT
-  return tool({
+  return defineTool({
     name: 'annotate_still',
     description: 'Draw arrows, rings, boxes and short labels over a still you retrieved with inspect_visual_range, to point at a grip, contact point, foot or body position. Pass that frame ID and the marks. Coordinates are fractions of the frame: x from 0 (left edge) to 1 (right edge), y from 0 (top edge) to 1 (bottom edge). The result is a new still ID and, when available, the annotated image: check that every mark sits on the intended detail. If one misses, call again on the same frame ID with corrected coordinates and show only the corrected still. Show it with [clip:E#|Short heading] like any other still.',
     parameters: z.object({
@@ -51,7 +51,7 @@ export function annotateStillTool({ database, frameEvidence, addAnnotatedStill, 
       annotations: stillAnnotationsSchema,
     }),
     execute: async (input) => {
-      const content: Array<ToolOutputText | ToolOutputImage> = []
+      const content: ToolPart[] = []
       const summary = await trace('annotate_still', input, async () => {
         const frame = frameEvidence(input.frameId)
         if (!frame || frame.kind !== 'visual') return 'That ID is not a still from inspect_visual_range in this answer.'
@@ -65,14 +65,14 @@ export function annotateStillTool({ database, frameEvidence, addAnnotatedStill, 
         const jpeg = video && render ? await extractFrame(video.sourcePath, frame.startMs) : null
         const drawn = jpeg && render ? await render(jpeg, input.annotations).catch(() => null) : null
         if (drawn) {
-          content.push({ type: 'image', image: `data:image/jpeg;base64,${drawn.toString('base64')}`, detail: 'high' })
+          content.push({ type: 'image', jpeg: drawn, detail: 'high' })
           // Seeing the marks is not enough on its own: the model tends to accept
           // its first attempt. Ask for an explicit check of each mark.
           content.push({ type: 'text', text: checkPrompt(id, input.frameId, input.annotations, remaining) })
         } else content.push({ type: 'text', text: 'A preview of the marks could not be drawn; the still will still show them in chat.' })
         return content.flatMap(part => part.type === 'text' ? [part.text] : []).join('\n')
       })
-      return content.length ? content : [{ type: 'text', text: summary }]
+      return content.length ? content : [{ type: 'text' as const, text: summary }]
     },
   })
 }
