@@ -193,17 +193,19 @@ describe('local transcript library', () => {
 
     const tools = transcriptTools({ database: db, addEvidence: () => 'E1', trace: async (_name, _args, fn) => fn() })
     const search = tools.find(tool => tool.name === 'search_transcript')!
-    const invoke = (input: object) => search.invoke({} as never, JSON.stringify(input)) as unknown as Promise<{ hits: Array<{ videoId: string }>; error?: string }>
-    const oneInstructional = await invoke({ query: 'knee', instructionalIds: [passing.id] })
-    expect(oneInstructional.hits.map(hit => hit.videoId)).toEqual([passingOne.id, passingTwo.id])
-    const selectedVideos = await invoke({ query: 'knee', videoIds: [passingTwo.id, escapesOne.id] })
-    expect(selectedVideos.hits.map(hit => hit.videoId)).toEqual([escapesOne.id, passingTwo.id])
+    const invoke = (input: object) => search.invoke({} as never, JSON.stringify(input)) as unknown as Promise<string>
+    // Hits are grouped under a heading line per part that starts with the part's short ID.
+    const parts = (output: string) => output.split('\n').filter(line => / "Part \d+" · /.test(line)).map(line => line.split(' ')[0])
+    const short = (id: string) => id.slice(0, 8)
+    expect(parts(await invoke({ query: 'knee', instructionalIds: [passing.id] }))).toEqual([short(passingOne.id), short(passingTwo.id)])
+    expect(parts(await invoke({ query: 'knee', instructionalIds: [short(passing.id)] }))).toEqual([short(passingOne.id), short(passingTwo.id)])
+    expect(parts(await invoke({ query: 'knee', videoIds: [short(passingTwo.id), escapesOne.id] }))).toEqual([short(escapesOne.id), short(passingTwo.id)])
     const union = await invoke({ query: 'knee', instructionalIds: [passing.id], videoIds: [escapesOne.id, passingOne.id] })
-    expect(union.hits).toHaveLength(3)
-    expect((await invoke({ query: 'knee', videoIds: ['missing-video'] })).error).toContain('not in this transcript catalogue')
+    expect(union).toMatch(/^3 hits/)
+    expect(await invoke({ query: 'knee', videoIds: ['missing-video'] })).toContain('has no transcript in this catalogue')
     const passingOnly = transcriptTools({ database: db, instructionalIds: [passing.id], addEvidence: () => 'E1', trace: async (_name, _args, fn) => fn() }).find(tool => tool.name === 'search_transcript')!
-    const restricted = await passingOnly.invoke({} as never, JSON.stringify({ query: 'knee', videoIds: [escapesOne.id] })) as unknown as { error?: string }
-    expect(restricted.error).toContain('not in this transcript catalogue')
+    const restricted = await passingOnly.invoke({} as never, JSON.stringify({ query: 'knee', videoIds: [escapesOne.id] })) as unknown as string
+    expect(restricted).toContain('has no transcript in this catalogue')
   })
 
   it('returns source-diverse relevance hits when the agent requests broad discovery', () => {

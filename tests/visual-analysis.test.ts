@@ -40,8 +40,8 @@ it('sends decoded JPEGs and resolves the selected still as the entire reply', as
     const catalogue = requests.length === 1
     const call = {
       id: `fc_${requests.length}`, type: 'function_call', status: 'completed', call_id: `call_${requests.length}`,
-      name: catalogue ? 'source_catalogue' : 'inspect_visual_range',
-      arguments: JSON.stringify(catalogue ? {} : { videoId: video.id, startMs: 500, endMs: 1500 }),
+      name: catalogue ? 'list_parts' : 'inspect_visual_range',
+      arguments: JSON.stringify(catalogue ? { instructionalIds: [video.instructionalId.slice(0, 8)] } : { videoId: video.id.slice(0, 8), startMs: 500, endMs: 1500 }),
     }
     const message = { id: 'msg_test', type: 'message', status: 'completed', role: 'assistant', content: [{ type: 'output_text', text: answer, annotations: [] }] }
     const done = requests.length === 3
@@ -57,7 +57,7 @@ it('sends decoded JPEGs and resolves the selected still as the entire reply', as
   expect(requests).toHaveLength(3)
   const catalogueOutput = requests[1].input.find(item => item.type === 'function_call_output')!.output!
   if (typeof catalogueOutput !== 'string') throw new Error('Missing catalogue output')
-  expect(JSON.parse(catalogueOutput).visualOnlySources).toEqual([{ videoId: video.id, title: 'Part 1', instructional: 'Demonstration', durationMs: null }])
+  expect(catalogueOutput).toContain(`${video.id.slice(0, 8)} | Part 1 | length unknown | no transcript; locate moments with browse_storyboard`)
   const parts = requests[2].input.filter(item => item.type === 'function_call_output').at(-1)!.output!
   if (!Array.isArray(parts)) throw new Error('Expected multimodal tool output')
   const colors = parts.filter(part => part.type === 'input_image').map(part => {
