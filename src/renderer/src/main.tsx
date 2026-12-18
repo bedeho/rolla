@@ -52,8 +52,12 @@ import {
 } from "lucide-react";
 import {
   ANALYSIS_MODELS,
+  CLAUDE_ANALYSIS_MODELS,
   DEFAULT_ANALYSIS_MODEL,
   DEFAULT_REASONING_EFFORT,
+  isAnalysisModel,
+  isClaudeAnalysisModel,
+  type PickableModel,
 } from "../../shared/models";
 import type {
   AnalysisModel,
@@ -85,6 +89,7 @@ import {
 import { mediaUrl } from "../../shared/media-url";
 import {
   apiAvailability,
+  claudeAvailability,
   usableModel,
   type ApiAvailability,
   type ApiKeyFix,
@@ -97,6 +102,7 @@ import {
   consolidateCitations,
 } from "../../shared/citations";
 import { DiagramWorkspace } from "./diagram-workspace";
+import { AnthropicKeySection } from "./anthropic-key";
 import { InstructionalTabStrip, InstructionalWatch } from "./watch-view";
 import { closeTab, keepTabs, openTab, type TabState } from "../../shared/watch-tabs";
 import { LabelEditor, LabelsPage, SelectedLabels, useLabelFilter, useLabels, type LabelState } from "./labels";
@@ -335,7 +341,7 @@ function SetupChecklist({
           ? "Rolla gives you free credit to ask questions, make quizzes and draw diagrams. When it runs low, add your own OpenAI API key."
           : setup.hasKey
             ? "Key saved and working."
-            : "Needed to ask questions, make quizzes and draw diagrams. OpenAI bills your account for each answer. You can create a key at platform.openai.com/api-keys.",
+            : "Needed to ask questions, make quizzes and draw diagrams. OpenAI bills your account for each answer. You can create a key at platform.openai.com/api-keys. To chat with Claude instead, add an Anthropic key in the same place.",
       error: setup.keyProblem ?? undefined,
       action: setup.hasKey
         ? undefined
@@ -458,7 +464,7 @@ function App(): ReactElement {
   const [active, setActive] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [prompt, setPrompt] = useState("");
-  const [model, setModel] = useState<AnalysisModel>(DEFAULT_ANALYSIS_MODEL);
+  const [model, setModel] = useState<PickableModel>(DEFAULT_ANALYSIS_MODEL);
   const [effort, setEffort] = useState<ReasoningEffort>(
     DEFAULT_REASONING_EFFORT,
   );
@@ -479,11 +485,32 @@ function App(): ReactElement {
   // The credit account while free credit pays for answers: for the meter and the low-credit notice.
   const creditAccount =
     availability?.source === "credit" && creditStatus?.state === "ready" ? creditStatus.account : null;
-  // Offer only models the account can use: move off one it cannot.
+  // What the main process knows about the saved Anthropic key, for Claude models; null until it has answered.
+  const [anthropicStatus, setAnthropicStatus] = useState<ApiKeyStatus | null>(null);
   useEffect(() => {
-    if (availability?.usable && !availability.models.includes(model))
-      setModel(usableModel(model, availability));
-  }, [availability, model]);
+    void window.rolla.settings.anthropicStatus().then(setAnthropicStatus);
+    return window.rolla.settings.onAnthropicStatus(setAnthropicStatus);
+  }, []);
+  const claude = useMemo(
+    () => (anthropicStatus ? claudeAvailability(anthropicStatus) : null),
+    [anthropicStatus],
+  );
+  // Quizzes and diagrams use OpenAI models only: with Claude picked for chat, they use the OpenAI default.
+  const openaiModel = isAnalysisModel(model)
+    ? model
+    : availability
+      ? usableModel(DEFAULT_ANALYSIS_MODEL, availability)
+      : DEFAULT_ANALYSIS_MODEL;
+  // Offer only models the account can use: move off one it cannot, to the other provider if need be.
+  useEffect(() => {
+    if (!availability || !claude) return;
+    if (isClaudeAnalysisModel(model)) {
+      if (claude.usable && !claude.models.includes(model)) setModel(claude.models[0]);
+      else if (!claude.usable && availability.usable) setModel(usableModel(DEFAULT_ANALYSIS_MODEL, availability));
+    } else if (availability.usable) {
+      if (!availability.models.includes(model)) setModel(usableModel(model, availability));
+    } else if (claude.usable) setModel(claude.models[0]);
+  }, [availability, claude, model]);
   const [keyCheck, setKeyCheck] = useState<ApiKeyCheck | null>(null);
   const [checkingKey, setCheckingKey] = useState(false);
   const [libraryLoaded, setLibraryLoaded] = useState(false);
@@ -776,19 +803,20 @@ function App(): ReactElement {
       ["warning", "failed", "cancelled"].includes(video.stage),
     ).length;
     return {
-      known: libraryLoaded && availability !== null,
+      known: libraryLoaded && availability !== null && claude !== null,
       total: videos.length,
       ready,
       attention,
       processing: videos.length - ready - attention,
-      hasKey: availability?.usable === true,
+      // Chat works with either key; quizzes check for OpenAI on their own.
+      hasKey: availability?.usable === true || claude?.usable === true,
       usingCredit: availability?.source === "credit",
       keyProblem:
         availability && !availability.usable && (availability.fix !== "add-key" || availability.source === "credit")
           ? availability.message
           : null,
     };
-  }, [videos, libraryLoaded, availability]);
+  }, [videos, libraryLoaded, availability, claude]);
   const openKeyDialog = () => {
     setKeyCheck(null);
     setConfirmRemoveKey(false);
@@ -889,9 +917,9 @@ function App(): ReactElement {
     !busy && lastExchange?.role === "user" && lastExchange.sessionId === active
       ? lastExchange
       : null;
-  // Quizzes need a working key too; they check for ready transcripts themselves.
+  // Quizzes need a working OpenAI key or credit; they check for ready transcripts themselves.
   const quizBlocker: ChatBlocker | null =
-    setup.known && !setup.hasKey
+    setup.known && !availability?.usable
       ? {
           message:
             setup.keyProblem ?? "Add your OpenAI API key to make quizzes.",
@@ -982,7 +1010,7 @@ function App(): ReactElement {
       try {
         let sessionId = active;
         if (!sessionId) {
-          const session = await window.rolla.sessions.start(text);
+          const session = await window.rolla.sessions.start(text, model);
           sessionId = session.id;
           setSessions((current) => [session, ...current]);
           const remainingExitTime = Math.max(
@@ -1374,15 +1402,14 @@ function App(): ReactElement {
                     <select
                       value={model}
                       onChange={(event) =>
-                        setModel(event.target.value as AnalysisModel)
+                        setModel(event.target.value as PickableModel)
                       }
                       disabled={busy}
                     >
                       {ANALYSIS_MODELS.map((option) => {
-                        const unavailable = Boolean(
-                          availability?.usable &&
-                            !availability.models.includes(option.id),
-                        );
+                        const unavailable = availability?.usable
+                          ? !availability.models.includes(option.id)
+                          : claude?.usable === true;
                         return (
                           <option
                             key={option.id}
@@ -1391,13 +1418,36 @@ function App(): ReactElement {
                           >
                             {option.label}
                             {unavailable
-                              ? availability?.source === "credit"
-                                ? " (needs your own API key)"
-                                : " (not on your account)"
+                              ? !availability?.usable
+                                ? " (needs an OpenAI key)"
+                                : availability.source === "credit"
+                                  ? " (needs your own API key)"
+                                  : " (not on your account)"
                               : ""}
                           </option>
                         );
                       })}
+                      <optgroup label="Claude">
+                        {CLAUDE_ANALYSIS_MODELS.map((option) => {
+                          const unavailable = !claude?.usable || !claude.models.includes(option.id);
+                          return (
+                            <option
+                              key={option.id}
+                              value={option.id}
+                              disabled={unavailable}
+                            >
+                              {option.label}
+                              {unavailable
+                                ? !anthropicStatus || anthropicStatus.state === "missing"
+                                  ? " (needs an Anthropic key)"
+                                  : claude?.usable
+                                    ? " (not on your account)"
+                                    : " (Anthropic key not working)"
+                                : ""}
+                            </option>
+                          );
+                        })}
+                      </optgroup>
                     </select>
                   </label>
                   <label className="composer-setting">
@@ -1481,7 +1531,7 @@ function App(): ReactElement {
           open={diagramDrawerOpen}
           session={sessions.find((session) => session.id === active) ?? null}
           instructionals={instructionals}
-          model={model}
+          model={openaiModel}
           effort={effort}
           onClose={() => setDiagramDrawerOpen(false)}
         />
@@ -1505,10 +1555,11 @@ function App(): ReactElement {
               </>
             )}
             <p>
-              Your key is encrypted with your operating system&apos;s secure
-              storage and stays on this device. Analysis chat sends relevant
-              transcript excerpts and requested video stills to OpenAI. Your
-              videos and audio never leave this computer.
+              Your keys are encrypted with your operating system&apos;s secure
+              storage and stay on this device. Analysis chat sends relevant
+              transcript excerpts and requested video stills to OpenAI, or to
+              Anthropic when you pick a Claude model. Your videos and audio
+              never leave this computer.
             </p>
             {hasApiKey && <p>A key is saved. Enter a new one to replace it.</p>}
             <input
@@ -1614,6 +1665,7 @@ function App(): ReactElement {
                 {keyCheck.message}
               </p>
             )}
+            <AnthropicKeySection status={anthropicStatus} />
           </div>
         </div>
       )}

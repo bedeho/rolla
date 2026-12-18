@@ -27,8 +27,8 @@ export const isReasoningEffort = (value: unknown): value is ReasoningEffort => (
 /** Every OpenAI model id the app may call, for the OpenAI API key check. */
 export const REQUIRED_MODELS: string[] = [...new Set<string>([...ANALYSIS_MODELS.map(model => model.id), TITLE_MODEL, QUIZ_MODEL])]
 
-// Trial: Claude models for analysis, called with the user's own Anthropic key through the AI SDK.
-// They are not offered in the model picker yet, and Rolla credit does not pay for them.
+// Claude models for analysis chat, called with the user's own Anthropic key through the AI SDK.
+// Rolla credit does not pay for them, and quizzes and diagrams still use OpenAI models.
 export const CLAUDE_ANALYSIS_MODELS = [
   { id: 'claude-sonnet-5-5', label: 'Claude Sonnet' },
   { id: 'claude-opus-5-5', label: 'Claude Opus' }
@@ -37,6 +37,13 @@ export type ClaudeAnalysisModel = (typeof CLAUDE_ANALYSIS_MODELS)[number]['id']
 /** Short session titles when answers come from Claude. */
 export const CLAUDE_TITLE_MODEL = 'claude-haiku-5-5'
 
+export const isClaudeAnalysisModel = (value: unknown): value is ClaudeAnalysisModel => CLAUDE_ANALYSIS_MODELS.some(model => model.id === value)
+/** Every Claude model id the app may call, for the Anthropic API key check. */
+export const CLAUDE_REQUIRED_MODELS: string[] = [...CLAUDE_ANALYSIS_MODELS.map(model => model.id), CLAUDE_TITLE_MODEL]
+
+/** A model the user can pick for analysis chat. */
+export type PickableModel = AnalysisModel | ClaudeAnalysisModel
+export const isPickableModel = (value: unknown): value is PickableModel => isAnalysisModel(value) || isClaudeAnalysisModel(value)
 /** Any model analysis can run on. */
 export type ChatModel = AnalysisModel | ClaudeAnalysisModel | typeof CLAUDE_TITLE_MODEL
 export type ModelProviderName = 'openai' | 'anthropic'

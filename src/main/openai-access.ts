@@ -3,7 +3,7 @@ import { createAnthropic } from '@ai-sdk/anthropic'
 import { createOpenAI } from '@ai-sdk/openai'
 import type { LanguageModel } from 'ai'
 import { classifyOpenAIError } from '../shared/openai-failure'
-import { modelProvider, type ChatModel } from '../shared/models'
+import { modelProvider, type ChatModel, type ModelProviderName } from '../shared/models'
 import { runWithOpenAIRetry } from './openai-retry'
 import type { CreditSession } from './rolla-credit'
 
@@ -44,7 +44,7 @@ const openAIProvider = ({ apiKey, baseURL }: OpenAICredentials) => new OpenAIPro
 export class OpenAIAccess {
   constructor(
     private key: () => string | null,
-    private onFailure: (error: unknown) => void = () => undefined,
+    private onFailure: (error: unknown, provider: ModelProviderName) => void = () => undefined,
     private credit: CreditSource | null = null,
     private anthropicKey: () => string | null = () => null,
   ) {}
@@ -128,11 +128,13 @@ export class OpenAIAccess {
   }
 
   /**
-   * Call with the error of a request that failed for good. Reports it, so the key and credit
-   * status can follow, and returns what to tell the user.
+   * Call with the error of a request that failed for good, and the model it was sent to. Reports
+   * it, so the status of the key or credit that paid for it can follow, and returns what to tell
+   * the user.
    */
-  failed(error: unknown): string {
-    this.onFailure(error)
-    return classifyOpenAIError(error).message
+  failed(error: unknown, model?: ChatModel): string {
+    const provider = model ? modelProvider(model) : 'openai'
+    this.onFailure(error, provider)
+    return classifyOpenAIError(error, Date.now(), provider).message
   }
 }

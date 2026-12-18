@@ -63,3 +63,15 @@
 }
 .plan-coming > button { align-self: flex-start; }
 .modal .key-heading { margin: 6px 0 0; font-size: 15px; }
+/* The key dialog holds two keys, and free credit too before a key is saved: let it scroll in a short window. */
+.modal:has(.anthropic-key) { max-height: calc(100vh - 36px); overflow-y: auto; }
+.anthropic-key {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  width: 100%;
+  margin-top: 6px;
+  padding-top: 16px;
+  border-top: 1px solid #3a4637;
+}

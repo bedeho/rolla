@@ -1,7 +1,7 @@
-// Whether the OpenAI integration works, and what the app may offer because of it.
+// Whether the OpenAI and Anthropic integrations work, and what the app may offer because of them.
 // The main process checks the saved key at startup, after it is saved and after a request fails
 // in a way a bad key would explain; the renderer turns features on and off from the result.
-import { ANALYSIS_MODELS, CREDIT_MODEL, type AnalysisModel } from './models'
+import { ANALYSIS_MODELS, CLAUDE_ANALYSIS_MODELS, CREDIT_MODEL, type AnalysisModel, type ClaudeAnalysisModel } from './models'
 import type { CreditStatus } from './credit'
 import { classifyOpenAIError } from './openai-failure'
 
@@ -77,6 +77,38 @@ function creditAvailability(credit: CreditStatus): ApiAvailability {
       return credit.account.grantedMicros > 0
         ? { source: 'credit', usable: false, models: [], message: 'Your free credit is used up. Add your OpenAI API key to keep asking questions.', fix: 'add-key' }
         : { source: 'credit', usable: false, models: [], message: 'Free credit is not available on this Mac right now. Add your OpenAI API key to ask questions.', fix: 'add-key' }
+  }
+}
+
+export interface ClaudeAvailability {
+  /** True when Claude models can be picked for analysis chat. */
+  usable: boolean
+  /** The Claude models the account can use; all of them while a check is running. */
+  models: ClaudeAnalysisModel[]
+  /** Why Claude is off, when a saved key does not work. Null when no key is saved. */
+  message: string | null
+}
+
+const ALL_CLAUDE_MODELS: ClaudeAnalysisModel[] = CLAUDE_ANALYSIS_MODELS.map(model => model.id)
+
+/** What Claude models the app may offer. Only the user's own Anthropic key pays for them. */
+export function claudeAvailability(status: ApiKeyStatus): ClaudeAvailability {
+  if (status.state === 'missing') return { usable: false, models: [], message: null }
+  if (status.state === 'checking') return { usable: true, models: ALL_CLAUDE_MODELS, message: null }
+  const { check } = status
+  if (check.ok) return { usable: true, models: ALL_CLAUDE_MODELS, message: null }
+  switch (check.problem) {
+    case 'models': {
+      const models = ALL_CLAUDE_MODELS.filter(id => !check.missingModels.includes(id))
+      return models.length
+        ? { usable: true, models, message: null }
+        : { usable: false, models: [], message: `Your Anthropic account cannot use the Claude models Rolla needs (${check.missingModels.join(', ')}).` }
+    }
+    case 'rejected': return { usable: false, models: [], message: 'Anthropic rejected your saved API key. It may have been revoked. Add a new key to use Claude.' }
+    case 'no-credit': return { usable: false, models: [], message: 'Your Anthropic account has no credit left. Add credit in the Anthropic Console to keep using Claude.' }
+    case 'rate-limited': return { usable: false, models: [], message: 'Anthropic is limiting how fast your account can send requests. Wait a minute, then check again.' }
+    case 'unreachable': return { usable: false, models: [], message: 'Rolla could not reach Anthropic. Check your internet connection, then check again.' }
+    default: return { usable: false, models: [], message: `${check.message} Check again in a moment.` }
   }
 }
 

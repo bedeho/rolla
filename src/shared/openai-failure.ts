@@ -1,4 +1,4 @@
-// Sorts a failed OpenAI request into the few kinds the app treats differently: whether to retry,
+// Sorts a failed OpenAI or Anthropic request into the few kinds the app treats differently: whether to retry,
 // what to tell the user, and what fixes it. OpenAI uses HTTP 429 both for "slow down" and for
 // "this account has no credit", so the status alone is not enough: the error code decides.
 
@@ -57,17 +57,36 @@ const KEY_TEXT = /incorrect api key|invalid api key|invalid_api_key/
 const RATE_TEXT = /rate limit|rate_limit_exceeded|too many requests/
 const CONNECTION_TEXT = /api.?connection|connection.?error|connection.?timeout|network|fetch failed|timeout|timed out|econnreset|econnrefused|enotfound|eai_again|socket hang up/
 
-const MESSAGES: Record<Exclude<OpenAIFailureKind, 'other' | 'service-error'>, string> = {
-  'no-credit': 'Your OpenAI account has no credit left. Add credit to your OpenAI account, then try again.',
-  'credit-used-up': 'Your free Rolla credit is used up. Add your OpenAI API key to keep going.',
-  'key-rejected': 'OpenAI rejected your API key. It may have been revoked. Add a new key, then try again.',
-  'rate-limited': 'OpenAI is limiting how fast your account can send requests. Wait a minute, then try again.',
-  'model-unavailable': 'Your OpenAI account cannot use the model this needs. Pick another model, or enable the model for your OpenAI project.',
-  unreachable: 'Rolla could not reach OpenAI. Check your internet connection, then try again.'
-}
+/** Whose API a request went to: the user's OpenAI key or Rolla credit, or the user's Anthropic key. */
+export type FailureProvider = 'openai' | 'anthropic'
 
-/** Sorts an error thrown by the OpenAI SDK, or one shaped like it, into a kind with a message for the user. */
-export function classifyOpenAIError(error: unknown, now: number = Date.now()): OpenAIFailure {
+type NamedKind = Exclude<OpenAIFailureKind, 'other' | 'service-error'>
+const MESSAGES: Record<FailureProvider, Record<NamedKind, string>> = {
+  openai: {
+    'no-credit': 'Your OpenAI account has no credit left. Add credit to your OpenAI account, then try again.',
+    'credit-used-up': 'Your free Rolla credit is used up. Add your OpenAI API key to keep going.',
+    'key-rejected': 'OpenAI rejected your API key. It may have been revoked. Add a new key, then try again.',
+    'rate-limited': 'OpenAI is limiting how fast your account can send requests. Wait a minute, then try again.',
+    'model-unavailable': 'Your OpenAI account cannot use the model this needs. Pick another model, or enable the model for your OpenAI project.',
+    unreachable: 'Rolla could not reach OpenAI. Check your internet connection, then try again.'
+  },
+  anthropic: {
+    'no-credit': 'Your Anthropic account has no credit left. Add credit in the Anthropic Console, then try again.',
+    // Rolla credit never pays for Claude, so this one cannot happen; it is here to keep the table whole.
+    'credit-used-up': 'Your free Rolla credit is used up. Add your OpenAI API key to keep going.',
+    'key-rejected': 'Anthropic rejected your API key. It may have been revoked. Add a new key, then try again.',
+    'rate-limited': 'Anthropic is limiting how fast your account can send requests. Wait a minute, then try again.',
+    'model-unavailable': 'Your Anthropic account cannot use this Claude model. Pick another model.',
+    unreachable: 'Rolla could not reach Anthropic. Check your internet connection, then try again.'
+  }
+}
+const SERVICE_NAMES: Record<FailureProvider, string> = { openai: 'OpenAI', anthropic: 'Anthropic' }
+
+/**
+ * Sorts an error thrown by the OpenAI SDK or the AI SDK, or one shaped like them, into a kind with a
+ * message for the user. The kind does not depend on the provider; the message names it.
+ */
+export function classifyOpenAIError(error: unknown, now: number = Date.now(), provider: FailureProvider = 'openai'): OpenAIFailure {
   const value = record(error)
   // The OpenAI SDK puts the error body on `error`; the AI SDK's APICallError puts it on `data`.
   const body = record(value.error ?? record(value.data).error)
@@ -77,14 +96,14 @@ export function classifyOpenAIError(error: unknown, now: number = Date.now()): O
   const own = text(value.message) || (typeof error === 'string' ? error : '')
   const all = `${text(value.name)} ${own} ${text(body.message)} ${text(cause.name)} ${text(cause.message)} ${code}`.toLowerCase()
   const wait = retryAfter(value.headers ?? value.responseHeaders, now)
-  const failure = (kind: Exclude<OpenAIFailureKind, 'other' | 'service-error'>): OpenAIFailure => ({ kind, message: MESSAGES[kind], retryAfterMs: kind === 'rate-limited' ? wait : null })
+  const failure = (kind: NamedKind): OpenAIFailure => ({ kind, message: MESSAGES[provider][kind], retryAfterMs: kind === 'rate-limited' ? wait : null })
 
   if (code === 'credits_exhausted' || status === 402) return failure('credit-used-up')
   if (NO_CREDIT_CODES.has(code) || NO_CREDIT_TEXT.test(all)) return failure('no-credit')
   if (code === 'model_not_found' || MODEL_TEXT.test(all)) return failure('model-unavailable')
   if (status === 401 || status === 403 || code === 'invalid_api_key' || KEY_TEXT.test(all)) return failure('key-rejected')
   if (status === 429 || code === 'rate_limit_exceeded' || RATE_TEXT.test(all)) return failure('rate-limited')
-  if (status === 408 || status === 409 || status >= 500) return { kind: 'service-error', message: `OpenAI had a problem answering (HTTP ${status}). Try again in a moment.`, retryAfterMs: wait }
+  if (status === 408 || status === 409 || status >= 500) return { kind: 'service-error', message: status === 529 ? 'Anthropic is overloaded right now (HTTP 529). Try again in a moment.' : `${SERVICE_NAMES[provider]} had a problem answering (HTTP ${status}). Try again in a moment.`, retryAfterMs: wait }
   // A response with any other status reached OpenAI, so it is not a connection failure whatever its text says.
   if (!Number.isFinite(status) && CONNECTION_TEXT.test(all)) return failure('unreachable')
   return { kind: 'other', message: own || String(error), retryAfterMs: null }
