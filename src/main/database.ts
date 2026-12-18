@@ -9,6 +9,12 @@ import { validateDiagramGraph } from '../shared/diagram'
 import { BJJ_TERMS, findTermMatches, TERMINOLOGY_VERSION, expandBjjQuery } from '../shared/terminology'
 
 const now = () => new Date().toISOString()
+// Per-transcript totals, stored on the transcripts row so the source catalogue
+// does not rescan every segment in the library each time a tool runs.
+const TRANSCRIPT_TOTALS_SQL = `UPDATE transcripts SET
+  segment_count=(SELECT count(*) FROM transcript_segments s WHERE s.video_id=transcripts.video_id),
+  word_count=(SELECT coalesce(sum(length(trim(s.text)) - length(replace(trim(s.text), ' ', '')) + CASE WHEN length(trim(s.text)) > 0 THEN 1 ELSE 0 END), 0) FROM transcript_segments s WHERE s.video_id=transcripts.video_id),
+  span_ms=(SELECT coalesce(sum(max(0, s.end_ms - s.start_ms)), 0) FROM transcript_segments s WHERE s.video_id=transcripts.video_id)`
 const natural = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 
 type TranscriptSearchMode = 'fts' | 'regex'
@@ -84,6 +90,8 @@ export class AppDatabase {
     try { this.db.exec('ALTER TABLE diagrams ADD COLUMN session_id TEXT') } catch { /* existing database already has the column */ }
     try { this.db.exec('ALTER TABLE transcripts ADD COLUMN terminology_version TEXT') } catch { /* existing database already has the column */ }
     try { this.db.exec('ALTER TABLE transcripts ADD COLUMN prompt_fingerprint TEXT') } catch { /* existing database already has the column */ }
+    for (const column of ['segment_count', 'word_count', 'span_ms']) try { this.db.exec(`ALTER TABLE transcripts ADD COLUMN ${column} INTEGER`) } catch { /* existing database already has the column */ }
+    this.db.exec(`${TRANSCRIPT_TOTALS_SQL} WHERE segment_count IS NULL OR word_count IS NULL OR span_ms IS NULL`)
     // Conversations-backed history cannot continue through a Responses API chain.
     // Discard it once during this migration; sessions created afterwards use response_id.
     const schemaVersion = this.db.pragma('user_version', { simple: true }) as number
@@ -281,6 +289,7 @@ export class AppDatabase {
       const segment = this.db.prepare('INSERT INTO transcript_segments VALUES (?,?,?,?,?,?,?)'); const fts = this.db.prepare('INSERT INTO transcript_fts(text,video_id,segment_id) VALUES (?,?,?)')
       const mention = this.db.prepare('INSERT OR IGNORE INTO transcript_term_mentions VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)')
       for (const s of segments) { const id = randomUUID(); segment.run(id, transcriptId, videoId, s.startMs, s.endMs, s.text, language); const matches = findTermMatches(s.text); for (const match of matches) mention.run(randomUUID(), id, videoId, match.term.id, match.start, match.end, match.matchedText, match.method, match.confidence, match.status, null, null, now()); fts.run([s.text, ...matches.filter(match => match.status === 'auto-confirmed').map(match => match.term.canonicalName)].join(' '), videoId, id) }
+      this.db.prepare(`${TRANSCRIPT_TOTALS_SQL} WHERE id=?`).run(transcriptId)
     }); tx(); this.updateVideo(videoId, { transcriptOrigin: origin })
   }
   terminologyReview(videoId: string): TerminologyReviewItem[] {
@@ -321,14 +330,13 @@ export class AppDatabase {
     if (instructionalIds?.length) { filters.push(`v.instructional_id IN (${instructionalIds.map(() => '?').join(',')})`); args.push(...instructionalIds) }
     const rows = this.db.prepare(`
       SELECT v.id as videoId,v.instructional_id as instructionalId,i.title as instructional,v.title,v.duration_ms as durationMs,
-        count(s.id) as transcriptSegments,
-        coalesce(sum(length(trim(s.text)) - length(replace(trim(s.text), ' ', '')) + case when length(trim(s.text)) > 0 then 1 else 0 end), 0) as transcriptWords,
-        coalesce(sum(max(0, s.end_ms - s.start_ms)), 0) as transcriptSpanMs
+        coalesce(t.segment_count, 0) as transcriptSegments,
+        coalesce(t.word_count, 0) as transcriptWords,
+        coalesce(t.span_ms, 0) as transcriptSpanMs
       FROM videos v
       JOIN instructionals i ON i.id=v.instructional_id
-      LEFT JOIN transcript_segments s ON s.video_id=v.id
+      LEFT JOIN transcripts t ON t.video_id=v.id
       WHERE ${filters.join(' AND ')}
-      GROUP BY v.id
     `).all(...args) as TranscriptCatalogueItem[]
     return rows.sort((a, b) => natural.compare(a.instructional, b.instructional) || natural.compare(a.title, b.title) || natural.compare(a.videoId, b.videoId))
   }

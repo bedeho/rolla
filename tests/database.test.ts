@@ -114,6 +114,35 @@ describe('local transcript library', () => {
     expect(db.deleteSession(session.id)).toBe(false)
   })
 
+  it('stores transcript totals for the catalogue and backfills older libraries', () => {
+    const root = mkdtempSync(join(tmpdir(), 'rolla-db-')); roots.push(root); const file = join(root, 'library.sqlite')
+    let db = new AppDatabase(file)
+    const instructional = db.createInstructional('Passing')
+    const video = db.createVideo({ instructionalId: instructional.id, title: 'Part 1', sourcePath: '/tmp/one.mp4', sourceSize: 1, sourceMtimeMs: 1 })
+    db.replaceTranscript(video.id, 'local_whisper', 'en', [
+      { startMs: 0, endMs: 1_500, text: '  Knee cut  detail ', language: 'en' },
+      { startMs: 2_000, endMs: 1_000, text: '', language: 'en' },
+      { startMs: 3_000, endMs: 4_000, text: 'Underhook', language: 'en' }
+    ])
+    db.updateVideo(video.id, { stage: 'ready' })
+    const expected = { transcriptSegments: 3, transcriptWords: 5, transcriptSpanMs: 2_500 }
+    expect(db.transcriptCatalogue()[0]).toMatchObject(expected)
+    db.replaceTranscript(video.id, 'local_whisper', 'en', [{ startMs: 0, endMs: 500, text: 'Frame', language: 'en' }])
+    expect(db.transcriptCatalogue()[0]).toMatchObject({ transcriptSegments: 1, transcriptWords: 1, transcriptSpanMs: 500 })
+    db.replaceTranscript(video.id, 'local_whisper', 'en', [
+      { startMs: 0, endMs: 1_500, text: '  Knee cut  detail ', language: 'en' },
+      { startMs: 2_000, endMs: 1_000, text: '', language: 'en' },
+      { startMs: 3_000, endMs: 4_000, text: 'Underhook', language: 'en' }
+    ])
+    db.close()
+    const fixture = new Database(file)
+    fixture.prepare('UPDATE transcripts SET segment_count=NULL, word_count=NULL, span_ms=NULL').run()
+    fixture.close()
+    db = new AppDatabase(file)
+    expect(db.transcriptCatalogue()[0]).toMatchObject(expected)
+    db.close()
+  })
+
   it('pages literal search and transcript reads in stable natural part order', () => {
     const root = mkdtempSync(join(tmpdir(), 'rolla-db-')); roots.push(root); const db = new AppDatabase(join(root, 'library.sqlite'))
     const instructional = db.createInstructional('Passing')
