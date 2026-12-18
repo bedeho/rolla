@@ -14,6 +14,8 @@ import { dirname, join } from 'node:path'
 import { EXE, WHISPER, WHISPER_BUILD, WHISPER_CMAKE_FLAGS, WHISPER_MAKE_FLAGS, WHISPER_STAMP, commandWorks, nativeBuildEnv, download, electronBinary, fail, formatBytes, hint, info, nodeVersionProblem, ok, platformSupport, sha256, sqliteLoadsInElectron, warn, whisperPaths, whisperRuns, ROOT } from './lib/common.mjs'
 
 const args = new Set(process.argv.slice(2))
+// On Windows, Windows' own tar: a GNU tar from Git Bash or MSYS2 earlier on PATH reads `D:\…` as a remote host.
+const TAR = process.platform === 'win32' ? join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe') : 'tar'
 const skipWhisper = args.has('--skip-whisper')
 
 function die(message, ...hints) {
@@ -77,7 +79,7 @@ if (skipWhisper) {
       await download(WHISPER.tarballUrl, tarball, { sha256: WHISPER.tarballSha256, label: `whisper.cpp ${WHISPER.version}` })
       const unpacked = join(work, 'source')
       mkdirSync(unpacked)
-      run('tar', ['-xzf', tarball, '-C', unpacked, '--strip-components=1'])
+      run(TAR, ['-xzf', tarball, '-C', unpacked, '--strip-components=1'])
       rmSync(paths.source, { recursive: true, force: true })
       mkdirSync(dirname(paths.source), { recursive: true })
       renameSync(unpacked, paths.source)
