@@ -43,9 +43,11 @@ defaults:
   run:
     shell: bash
 
+# A newer run waits for the one in progress rather than cancelling it: a finished build keeps its
+# ffmpeg in the cache, which saves the next run from building it again.
 concurrency:
   group: release-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: false
 
 env:
   TAG: ${{ github.event.inputs.tag || github.ref_name }}
@@ -156,7 +158,8 @@ jobs:
           ROLLA_AZURE_PUBLISHER: ${{ secrets.ROLLA_AZURE_PUBLISHER }}
         run: |
           if [ "$DRY_RUN" = true ]; then unset AZURE_TENANT_ID AZURE_CLIENT_ID AZURE_CLIENT_SECRET ROLLA_AZURE_ENDPOINT ROLLA_AZURE_ACCOUNT ROLLA_AZURE_PROFILE ROLLA_AZURE_PUBLISHER; fi
-          npm run dist
+          # Rendering the app icons runs Electron, which needs a display on Linux.
+          ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}npm run dist
 
       - name: Test the packaged app
         run: |
