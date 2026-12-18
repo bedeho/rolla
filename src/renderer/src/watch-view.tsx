@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
-import { AlertTriangle, ChevronLeft, ChevronRight, Cloud, CloudDownload, ListVideo, LoaderCircle, Play, X } from "lucide-react";
+import { AlertTriangle, ChevronLeft, ChevronRight, Cloud, CloudDownload, Film, ListVideo, LoaderCircle, Play, Plus, SquarePlus, X } from "lucide-react";
 import type { Instructional, Video, VideoChapter, VideoFileState } from "../../shared/types";
-import { playbackUrl } from "../../shared/media-url";
+import { mediaUrl, playbackUrl } from "../../shared/media-url";
+import { displayTitle } from "../../shared/instructional-title";
+import { closeTab, openTab, type TabState } from "../../shared/watch-tabs";
 import "./watch-view.css";
 
 const clock = (ms: number) => {
@@ -21,15 +23,187 @@ export function currentChapterIndex(chapters: Array<{ startMs: number }>, positi
   return index;
 }
 
+export type OpenInstructional = Instructional & { videos: Video[] };
+/** Where a part is in the instructional: a video and a time in it. */
+type Place = { videoId: string | null; positionMs: number };
+type Part = Place & { id: string };
+
+let partCount = 0;
+const newPart = (place: Place): Part => ({ id: `part-${++partCount}`, ...place });
+const firstPlayable = (videos: Video[]) => videos.find((video) => video.availability === "available")?.id ?? null;
+/** Open in a new part tab: a ⌘- or Ctrl-click, or a middle click. */
+const wantsNewPart = (event: MouseEvent) => event.metaKey || event.ctrlKey || event.button === 1;
+
+function chaptersByVideo(chapters: VideoChapter[] | null): Map<string, VideoChapter[]> {
+  const map = new Map<string, VideoChapter[]>();
+  for (const chapter of chapters ?? []) map.set(chapter.videoId, [...(map.get(chapter.videoId) ?? []), chapter]);
+  for (const list of map.values()) list.sort((a, b) => a.startMs - b.startMs);
+  return map;
+}
+
+/**
+ * The instructionals open as tabs in the top bar, after the app's own pages.
+ * Clicking one brings it to the front; closing one stops its players.
+ */
+export function InstructionalTabStrip({ items, active, onSelect, onClose }: {
+  items: OpenInstructional[];
+  active: string | null;
+  onSelect: (id: string) => void;
+  onClose: (id: string) => void;
+}): ReactElement | null {
+  if (!items.length) return null;
+  return (
+    <div className="instructional-tabs" role="tablist" aria-label="Open instructionals">
+      {items.map((item) => {
+        const selected = item.id === active;
+        const name = displayTitle(item.title).title;
+        return (
+          <div key={item.id} className={`instructional-tab${selected ? " selected" : ""}`} title={item.title}>
+            <button
+              role="tab"
+              aria-selected={selected}
+              onClick={() => onSelect(item.id)}
+              onAuxClick={(event) => { if (event.button === 1) onClose(item.id); }}
+            >
+              {item.coverThumbnailPath ? <img src={mediaUrl(item.coverThumbnailPath)} alt="" /> : <Film aria-hidden="true" />}
+              <span>{name}</span>
+            </button>
+            <button className="instructional-tab-close" aria-label={`Close ${name}`} title="Close tab" onClick={() => onClose(item.id)}>
+              <X size={13} />
+            </button>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/**
+ * One instructional's tab: its parts open side by side as tabs, each a player
+ * at its own place in the instructional. Only the part in front plays; the
+ * others remember where they were and pick up there when brought back.
+ */
+export function InstructionalWatch({ instructional, videos, active }: { instructional: Instructional; videos: Video[]; active: boolean }): ReactElement {
+  const [chapters, setChapters] = useState<VideoChapter[] | null>(null);
+  const [parts, setParts] = useState<Part[]>(() => [newPart({ videoId: firstPlayable(videos), positionMs: 0 })]);
+  const [tabs, setTabs] = useState<TabState>(() => ({ tabs: parts.map((part) => part.id), active: parts[0].id }));
+  // The exact place of each part, updated as it plays without re-rendering.
+  const places = useRef(new Map<string, Place>());
+
+  useEffect(() => {
+    let live = true;
+    void window.rolla.chapters.forInstructional(instructional.id).then((rows) => { if (live) setChapters(rows); }).catch(() => { if (live) setChapters([]); });
+    return () => { live = false; };
+  }, [instructional.id]);
+
+  const byVideo = useMemo(() => chaptersByVideo(chapters), [chapters]);
+  const volumeLabel = (videoId: string | null) => {
+    const index = videos.findIndex((video) => video.id === videoId);
+    return (videoId && byVideo.get(videoId)?.[0]?.volumeLabel) || (index >= 0 ? `Video ${index + 1}` : "No video");
+  };
+  const partName = (part: Place) => {
+    const list = (part.videoId && byVideo.get(part.videoId)) || [];
+    return list[currentChapterIndex(list, part.positionMs)]?.title ?? videos.find((video) => video.id === part.videoId)?.title ?? volumeLabel(part.videoId);
+  };
+
+  const front = tabs.active ?? tabs.tabs[0];
+  const frontPart = parts.find((part) => part.id === front) ?? parts[0];
+  const openPart = (place: Place) => {
+    const part = newPart(place);
+    setParts((current) => [...current, part]);
+    setTabs((current) => openTab(current, part.id));
+  };
+  const closePart = (id: string) => {
+    places.current.delete(id);
+    setParts((current) => current.filter((part) => part.id !== id));
+    setTabs((current) => closeTab(current, id));
+  };
+  // The tab label follows the part from chapter to chapter, so re-render only when the chapter changes.
+  const onPlace = useCallback((id: string, place: Place) => {
+    places.current.set(id, place);
+    setParts((current) => {
+      const part = current.find((item) => item.id === id);
+      if (!part) return current;
+      const list = (place.videoId && byVideo.get(place.videoId)) || [];
+      const same = part.videoId === place.videoId && currentChapterIndex(list, part.positionMs) === currentChapterIndex(list, place.positionMs);
+      return same ? current : current.map((item) => (item.id === id ? { ...item, ...place } : item));
+    });
+  }, [byVideo]);
+  const source = byVideo.values().next().value?.[0]?.sourceUrl ?? null;
+  const chapterCount = chapters?.length ?? 0;
+  const resume = places.current.get(frontPart.id) ?? frontPart;
+
+  return (
+    <div className="watch-view" hidden={!active} aria-label={`Watch ${instructional.title}`}>
+      <header className="watch-header">
+        <div className="watch-parts" role="tablist" aria-label={`Parts of ${instructional.title} open`}>
+          {parts.map((part) => {
+            const selected = part.id === frontPart.id;
+            return (
+              <div key={part.id} className={`watch-part${selected ? " selected" : ""}`} title={`${volumeLabel(part.videoId)} · ${partName(part)}`}>
+                <button
+                  role="tab"
+                  aria-selected={selected}
+                  onClick={() => setTabs((current) => openTab(current, part.id))}
+                  onAuxClick={(event) => { if (event.button === 1 && parts.length > 1) closePart(part.id); }}
+                >
+                  <small>{volumeLabel(part.videoId)}</small>
+                  <span>{partName(part)}</span>
+                </button>
+                {parts.length > 1 && (
+                  <button className="watch-part-close" aria-label="Close this part" title="Close part" onClick={() => closePart(part.id)}>
+                    <X size={12} />
+                  </button>
+                )}
+              </div>
+            );
+          })}
+          <button
+            className="watch-part-new"
+            aria-label="Open another part"
+            title="Open another part of this instructional. ⌘-click a chapter in the outline to open it in a new part."
+            onClick={() => openPart({ videoId: firstPlayable(videos), positionMs: 0 })}
+          >
+            <Plus size={15} />
+          </button>
+        </div>
+        <span className="watch-summary">
+          {videos.length} video{videos.length === 1 ? "" : "s"}
+          {chapters !== null && (chapterCount ? ` · ${chapterCount} chapters` : " · no chapter list")}
+          {source && <span title={source}> · chapters from BJJ Fanatics</span>}
+        </span>
+      </header>
+      {active && (
+        <WatchPlayer
+          key={frontPart.id}
+          videos={videos}
+          chapters={chapters}
+          byVideo={byVideo}
+          initial={resume}
+          onPlace={(place) => onPlace(frontPart.id, place)}
+          onOpenPart={openPart}
+        />
+      )}
+    </div>
+  );
+}
+
 /**
  * Watch an instructional from start to finish: a player beside the outline of
- * every volume and its chapters. Clicking a chapter plays from its start.
+ * every volume and its chapters. Clicking a chapter plays from its start;
+ * ⌘-clicking it opens it in a new part tab.
  */
-export function WatchView({ instructional, videos, onClose }: { instructional: Instructional; videos: Video[]; onClose: () => void }): ReactElement {
-  const [chapters, setChapters] = useState<VideoChapter[] | null>(null);
-  const [videoId, setVideoId] = useState<string | null>(() => videos.find((video) => video.availability === "available")?.id ?? null);
-  const [start, setStart] = useState(0);
-  const [position, setPosition] = useState(0);
+function WatchPlayer({ videos, chapters, byVideo, initial, onPlace, onOpenPart }: {
+  videos: Video[];
+  chapters: VideoChapter[] | null;
+  byVideo: Map<string, VideoChapter[]>;
+  initial: Place;
+  onPlace: (place: Place) => void;
+  onOpenPart: (place: Place) => void;
+}): ReactElement {
+  const [videoId, setVideoId] = useState<string | null>(initial.videoId);
+  const [start, setStart] = useState(initial.positionMs);
+  const [position, setPosition] = useState(initial.positionMs);
   const [scrubbing, setScrubbing] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -39,30 +213,14 @@ export function WatchView({ instructional, videos, onClose }: { instructional: I
   const activeRow = useRef<HTMLButtonElement | null>(null);
   const outline = useRef<HTMLDivElement | null>(null);
 
-  useEffect(() => {
-    let live = true;
-    void window.rolla.chapters.forInstructional(instructional.id).then((rows) => { if (live) setChapters(rows); }).catch(() => { if (live) setChapters([]); });
-    return () => { live = false; };
-  }, [instructional.id]);
-  // Stop the stream when the view closes.
+  // Stop the stream when the part closes or goes to the back.
   useEffect(() => () => { const element = player.current; if (element) { element.pause(); element.removeAttribute("src"); element.load(); } }, []);
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") onClose(); };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
-
-  const byVideo = useMemo(() => {
-    const map = new Map<string, VideoChapter[]>();
-    for (const chapter of chapters ?? []) map.set(chapter.videoId, [...(map.get(chapter.videoId) ?? []), chapter]);
-    for (const list of map.values()) list.sort((a, b) => a.startMs - b.startMs);
-    return map;
-  }, [chapters]);
+  // Tell the tab where this part is, so it can name it and resume it here.
+  useEffect(() => { onPlace({ videoId, positionMs: position }); }, [videoId, position]);
   const video = videos.find((item) => item.id === videoId) ?? null;
   const videoChapters = (videoId && byVideo.get(videoId)) || [];
   const current = currentChapterIndex(videoChapters, position);
   const duration = video?.durationMs ?? 0;
-  const source = byVideo.values().next().value?.[0]?.sourceUrl ?? null;
   const chapterCount = chapters?.length ?? 0;
 
   const seek = useCallback((target: Video, startMs: number) => {
@@ -146,18 +304,6 @@ export function WatchView({ instructional, videos, onClose }: { instructional: I
   const volumeLabel = (item: Video, number: number) => byVideo.get(item.id)?.[0]?.volumeLabel ?? `Video ${number}`;
 
   return (
-    <div className="watch-view" role="dialog" aria-modal="true" aria-label={`Watch ${instructional.title}`}>
-      <header className="watch-header">
-        <button className="watch-close" onClick={onClose} aria-label="Close watch mode" title="Close (Esc)"><X size={18} /></button>
-        <div>
-          <h2>{instructional.title}</h2>
-          <span>
-            {videos.length} video{videos.length === 1 ? "" : "s"}
-            {chapters !== null && (chapterCount ? ` · ${chapterCount} chapters` : " · no chapter list")}
-            {source && <span title={source}> · chapters from BJJ Fanatics</span>}
-          </span>
-        </div>
-      </header>
       <div className="watch-body">
         <section className="watch-stage">
           <div className="watch-frame">
@@ -236,8 +382,9 @@ export function WatchView({ instructional, videos, onClose }: { instructional: I
                     className={`watch-volume-title${playing && current < 0 ? " active" : ""}`}
                     ref={playing && current < 0 ? activeRow : undefined}
                     disabled={unavailable}
-                    onClick={() => seek(item, 0)}
-                    title={unavailable ? "The original file is unavailable" : fileStates[item.id] === "cloud" ? `${item.title} is in iCloud and downloads when played` : `Play ${item.title}`}
+                    onClick={(event) => (wantsNewPart(event.nativeEvent) ? onOpenPart({ videoId: item.id, positionMs: 0 }) : seek(item, 0))}
+                    onAuxClick={(event) => { if (event.button === 1) onOpenPart({ videoId: item.id, positionMs: 0 }); }}
+                    title={unavailable ? "The original file is unavailable" : fileStates[item.id] === "cloud" ? `${item.title} is in iCloud and downloads when played` : `Play ${item.title} (⌘-click to open it in a new part)`}
                   >
                     <ListVideo size={14} />
                     <span>
@@ -254,11 +401,23 @@ export function WatchView({ instructional, videos, onClose }: { instructional: I
                       {list.map((chapter, c) => {
                         const active = playing && c === current;
                         return (
-                          <li key={chapter.id}>
-                            <button className={active ? "active" : ""} ref={active ? activeRow : undefined} disabled={unavailable} onClick={() => seek(item, chapter.startMs)} aria-current={active ? "true" : undefined}>
+                          <li key={chapter.id} className="watch-chapter">
+                            <button
+                              className={active ? "active" : ""}
+                              ref={active ? activeRow : undefined}
+                              disabled={unavailable}
+                              onClick={(event) => (wantsNewPart(event.nativeEvent) ? onOpenPart({ videoId: item.id, positionMs: chapter.startMs }) : seek(item, chapter.startMs))}
+                              onAuxClick={(event) => { if (event.button === 1) onOpenPart({ videoId: item.id, positionMs: chapter.startMs }); }}
+                              aria-current={active ? "true" : undefined}
+                            >
                               <time>{clock(chapter.startMs)}</time>
                               <span>{chapter.title}</span>
                             </button>
+                            {!unavailable && (
+                              <button className="watch-chapter-new" aria-label={`Open ${chapter.title} in a new part`} title="Open in a new part" onClick={() => onOpenPart({ videoId: item.id, positionMs: chapter.startMs })}>
+                                <SquarePlus size={14} />
+                              </button>
+                            )}
                           </li>
                         );
                       })}
@@ -270,6 +429,5 @@ export function WatchView({ instructional, videos, onClose }: { instructional: I
           </ol>
         </aside>
       </div>
-    </div>
   );
 }

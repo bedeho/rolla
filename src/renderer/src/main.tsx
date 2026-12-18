@@ -1,4 +1,3 @@
-import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
 import {
   Children,
@@ -18,20 +17,15 @@ import remarkGfm from "remark-gfm";
 import mermaid from "mermaid";
 import {
   AlertTriangle,
-  AudioLines,
   Bot,
   ChevronDown,
   ChevronRight,
   CircleCheck,
   CircleHelp,
-  Clock3,
   CloudOff,
   Copy,
-  FileText,
   Film,
   GitBranch,
-  FolderOpen,
-  HardDrive,
   ImageOff,
   ImagePlus,
   KeyRound,
@@ -40,7 +34,6 @@ import {
   Languages,
   LoaderCircle,
   ListChecks,
-  ListVideo,
   MessageSquare,
   Maximize2,
   Minimize2,
@@ -52,9 +45,7 @@ import {
   Search,
   ShoppingBag,
   Tag,
-  ScanLine,
   Send,
-  Timer,
   Trash2,
   Upload,
   X,
@@ -74,16 +65,13 @@ import type {
   FolderImportJob,
   FolderImportPreview,
   Instructional,
-  ProcessingJob,
   ProcessingLogEntry,
   QuizAnswerFeedback,
   QuizAttempt,
   QuizDetail,
   QuizSummary,
   Video,
-  VideoInspection,
   ReasoningEffort,
-  TerminologyReviewItem,
 } from "../../shared/types";
 import {
   diagramActorFromText,
@@ -94,7 +82,7 @@ import {
   addFlowchartStartMarker,
   namespaceCollidingMermaidSubgraphs,
 } from "../../shared/mermaid";
-import { mediaUrl, playbackUrl } from "../../shared/media-url";
+import { mediaUrl } from "../../shared/media-url";
 import {
   apiAvailability,
   usableModel,
@@ -109,7 +97,8 @@ import {
   consolidateCitations,
 } from "../../shared/citations";
 import { DiagramWorkspace } from "./diagram-workspace";
-import { WatchView } from "./watch-view";
+import { InstructionalTabStrip, InstructionalWatch } from "./watch-view";
+import { closeTab, keepTabs, openTab, type TabState } from "../../shared/watch-tabs";
 import { LabelEditor, LabelsPage, SelectedLabels, useLabelFilter, useLabels, type LabelState } from "./labels";
 import { LibraryRail, type LibraryView } from "./library-browse";
 import { buildShelves, LIBRARY_AREA_SORTS, LIBRARY_GROUPS, LIBRARY_SORTS, runtimeLabel, sortEntries, type LibraryAreaSort, type LibraryEntry, type LibraryGroupBy, type LibrarySort } from "../../shared/library-view";
@@ -127,38 +116,12 @@ const time = (ms: number) => {
     ? `${hours}:${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`
     : `${minutes}:${String(seconds).padStart(2, "0")}`;
 };
-const bytes = (value: number) =>
-  value < 1024 * 1024
-    ? `${Math.max(1, Math.round(value / 1024))} KB`
-    : value < 1024 * 1024 * 1024
-      ? `${(value / (1024 * 1024)).toFixed(1)} MB`
-      : `${(value / (1024 * 1024 * 1024)).toFixed(value >= 10 * 1024 * 1024 * 1024 ? 0 : 1)} GB`;
 const dateFormatter = new Intl.DateTimeFormat(undefined, {
   dateStyle: "medium",
   timeStyle: "short",
 });
 const date = (value: string) => dateFormatter.format(new Date(value));
-const origin = (video: Video) =>
-  video.transcriptOrigin === "embedded_subtitles"
-    ? "Embedded subtitles"
-    : video.transcriptOrigin === "local_whisper"
-      ? "Local Whisper"
-      : video.stage === "ready" ? "No transcript" : "Not available yet";
 
-const stageLabel = (stage: Video["stage"]) =>
-  ({
-    queued: "Waiting to process",
-    waiting_for_source: "Waiting for the original video",
-    inspecting: "Inspecting video",
-    extracting_subtitles: "Reading subtitles",
-    extracting_audio: "Preparing audio",
-    transcribing: "Transcribing speech",
-    indexing: "Indexing transcript",
-    ready: "Ready for analysis",
-    warning: "Needs attention",
-    failed: "Processing failed",
-    cancelled: "Processing cancelled",
-  })[stage];
 
 type LibraryPhase = "processing" | "ready" | "attention" | "empty";
 type LibraryLayout = "grid" | "list";
@@ -211,26 +174,6 @@ const reuseShallowEqualArray = <T extends object>(current: T[], next: T[]) => {
   }
   return current;
 };
-
-function StageIcon({
-  stage,
-  size = 16,
-}: {
-  stage: Video["stage"];
-  size?: number;
-}): ReactElement {
-  const props = { size, "aria-hidden": true };
-  if (stage === "ready") return <CircleCheck {...props} />;
-  if (stage === "warning" || stage === "failed")
-    return <AlertTriangle {...props} />;
-  if (stage === "cancelled") return <X {...props} />;
-  if (stage === "queued") return <Clock3 {...props} />;
-  if (stage === "inspecting" || stage === "waiting_for_source") return <ScanLine {...props} />;
-  if (stage === "extracting_subtitles") return <FileText {...props} />;
-  if (stage === "extracting_audio") return <AudioLines {...props} />;
-  if (stage === "transcribing") return <Languages {...props} />;
-  return <ListChecks {...props} />;
-}
 
 function ProgressBar({
   value,
@@ -477,8 +420,15 @@ function App(): ReactElement {
   const [labelFilter, setLabelFilter] = useState<string[]>([]);
   // The Get started page: shown in place of the current view, not as a tab of its own.
   const [setupOpen, setSetupOpen] = useState(false);
+  // Instructionals open in watch mode, as tabs after the app's pages; none is in front while a page is.
+  const [watchTabs, setWatchTabs] = useState<TabState>({ tabs: [], active: null });
+  const watching = watchTabs.active;
+  const leaveWatch = () => setWatchTabs((current) => ({ ...current, active: null }));
+  const openWatch = (id: string) => setWatchTabs((current) => openTab(current, id));
+  const closeWatch = (id: string) => setWatchTabs((current) => closeTab(current, id));
   const showView = (next: typeof view) => {
     setSetupOpen(false);
+    leaveWatch();
     setView(next);
   };
   const [instructionals, setInstructionals] = useState<Instructional[]>([]);
@@ -779,6 +729,10 @@ function App(): ReactElement {
       videos: videosByInstructional.get(instructional.id) ?? [],
     }));
   }, [instructionals, videos]);
+  // Close the tab of an instructional that has been deleted.
+  useEffect(() => {
+    if (libraryLoaded) setWatchTabs((current) => keepTabs(current, (id) => grouped.some((item) => item.id === id)));
+  }, [grouped, libraryLoaded]);
   const setup = useMemo((): SetupState => {
     const ready = videos.filter((video) => video.stage === "ready").length;
     const attention = videos.filter((video) =>
@@ -1039,35 +993,44 @@ function App(): ReactElement {
         </div>
         <div className="view-switcher">
           <button
-            className={!setupOpen && view === "analyses" ? "nav selected" : "nav"}
+            className={!setupOpen && !watching && view === "analyses" ? "nav selected" : "nav"}
             onClick={() => showView("analyses")}
           >
             <MessageSquare /> Analyses
           </button>
           <button
-            className={!setupOpen && view === "quizzes" ? "nav selected" : "nav"}
+            className={!setupOpen && !watching && view === "quizzes" ? "nav selected" : "nav"}
             onClick={() => showView("quizzes")}
           >
             <CircleHelp /> Quizzes
           </button>
           <button
-            className={!setupOpen && view === "videos" ? "nav selected" : "nav"}
+            className={!setupOpen && !watching && view === "videos" ? "nav selected" : "nav"}
             onClick={() => showView("videos")}
           >
             <Film /> Instructionals
           </button>
           <button
-            className={!setupOpen && view === "labels" ? "nav selected" : "nav"}
+            className={!setupOpen && !watching && view === "labels" ? "nav selected" : "nav"}
             onClick={() => showView("labels")}
           >
             <Tag /> Labels
           </button>
         </div>
+        <InstructionalTabStrip
+          items={watchTabs.tabs.flatMap((id) => grouped.find((item) => item.id === id) ?? [])}
+          active={watching}
+          onSelect={openWatch}
+          onClose={closeWatch}
+        />
         {chatLocked && !setupOpen && (
           <button
             type="button"
             className="nav setup-pill"
-            onClick={() => setSetupOpen(true)}
+            onClick={() => {
+              setSetupOpen(true);
+              leaveWatch();
+            }}
           >
             <ListChecks /> Finish setup
             <span>{setupStepsDone}/3</span>
@@ -1085,7 +1048,7 @@ function App(): ReactElement {
           ) : null}
         </button>
       </nav>
-      <div className="workspace">
+      <div className={`workspace${watching ? " behind-watch" : ""}`}>
         {setupOpen ? (
           <div className="start-page">
             <SetupChecklist
@@ -1387,10 +1350,20 @@ function App(): ReactElement {
             labels={labels}
             labelFilter={labelFilter}
             onLabelFilterChange={setLabelFilter}
+            onWatch={openWatch}
           />
         )}{" "}
       </div>
-      {active && diagramCount > 0 && (
+      {watchTabs.tabs.length > 0 && (
+        // Every open instructional stays mounted, so each keeps its parts while another is in front.
+        <div className="watch-area" hidden={!watching}>
+          {watchTabs.tabs.map((id) => {
+            const item = grouped.find((entry) => entry.id === id);
+            return item ? <InstructionalWatch key={id} instructional={item} videos={item.videos} active={id === watching} /> : null;
+          })}
+        </div>
+      )}
+      {active && !watching && diagramCount > 0 && (
         <DiagramDrawer
           open={diagramDrawerOpen}
           session={sessions.find((session) => session.id === active) ?? null}
@@ -3671,6 +3644,7 @@ function Videos({
   labels,
   labelFilter,
   onLabelFilterChange,
+  onWatch,
 }: {
   grouped: Array<Instructional & { videos: Video[] }>;
   addInstructional: (title: string) => Promise<Instructional>;
@@ -3685,13 +3659,13 @@ function Videos({
   labels: LabelState;
   labelFilter: string[];
   onLabelFilterChange: (next: string[]) => void;
+  /** Open an instructional in its watch tab. */
+  onWatch: (instructionalId: string) => void;
 }): ReactElement {
   const [dragging, setDragging] = useState(false);
   // The instructional whose labels are being edited.
   const [editingLabels, setEditingLabels] = useState<string | null>(null);
   const [fanaticsOpen, setFanaticsOpen] = useState(false);
-  // The instructional open in watch mode.
-  const [watching, setWatching] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [view, setView] = useState<LibraryView>("all");
   // The technique area filter: a category id.
@@ -3713,16 +3687,6 @@ function Videos({
   );
   const paginationSentinelRef = useRef<HTMLDivElement>(null);
   const [logs, setLogs] = useState<ProcessingLogEntry[]>([]);
-  const [jobs, setJobs] = useState<ProcessingJob[]>([]);
-  const [inspectionByVideo, setInspectionByVideo] = useState(() => new Map<string, VideoInspection>());
-  const [inspectionRevision, setInspectionRevision] = useState(0);
-  const [openInstructionals, setOpenInstructionals] = useState<Set<string>>(
-    () => new Set(),
-  );
-  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
-  const [sourceUrls, setSourceUrls] = useState<Record<string, string | null>>(
-    {},
-  );
   const [nameDialog, setNameDialog] = useState<{
     title: string;
     paths: string[];
@@ -3762,8 +3726,6 @@ function Videos({
     let refreshTimer: number | undefined;
     let refreshRunning = false;
     let refreshQueued = false;
-    let initialInspections = true;
-    const changedVideos = new Set<string>();
     const scheduleRefresh = () => {
       refreshQueued = true;
       if (refreshTimer !== undefined) return;
@@ -3779,30 +3741,10 @@ function Videos({
         return;
       }
       refreshRunning = true;
-      const fullLibrary = initialInspections;
-      const ids = [...changedVideos];
-      changedVideos.clear();
       try {
-        const [nextLogs, nextJobs, nextInspections] = await Promise.all([
-          window.rolla.library.logs(),
-          window.rolla.library.jobs(),
-          fullLibrary ? window.rolla.library.inspections() : ids.length ? window.rolla.library.inspections(ids) : null,
-        ]);
-        if (!disposed) {
-          setLogs((current) => reuseShallowEqualArray(current, nextLogs));
-          setJobs((current) => reuseShallowEqualArray(current, nextJobs));
-          if (nextInspections) {
-            initialInspections = false;
-            setInspectionByVideo((current) => {
-              const next = fullLibrary ? new Map<string, VideoInspection>() : new Map(current);
-              for (const id of ids) next.delete(id);
-              for (const item of nextInspections) next.set(item.videoId, item);
-              return next;
-            });
-          }
-        }
+        const nextLogs = await window.rolla.library.logs();
+        if (!disposed) setLogs((current) => reuseShallowEqualArray(current, nextLogs));
       } catch (error) {
-        for (const id of ids) changedVideos.add(id);
         if (!disposed) setImportError(String(error));
       } finally {
         refreshRunning = false;
@@ -3810,10 +3752,7 @@ function Videos({
       }
     };
     void refresh();
-    const progress = window.rolla.library.onProgress((video) => {
-      if (["queued", "indexing", "ready", "failed", "warning", "cancelled"].includes(video.stage)) changedVideos.add(video.id);
-      scheduleRefresh();
-    });
+    const progress = window.rolla.library.onProgress(scheduleRefresh);
     const events = window.rolla.library.onJobEvent(scheduleRefresh);
     return () => {
       disposed = true;
@@ -3821,13 +3760,7 @@ function Videos({
       progress();
       events();
     };
-  }, [inspectionRevision]);
-  const latestJobByVideo = useMemo(() => {
-    const result = new Map<string, ProcessingJob>();
-    for (const job of jobs)
-      if (!result.has(job.videoId)) result.set(job.videoId, job);
-    return result;
-  }, [jobs]);
+  }, []);
   const phaseByInstructional = useMemo(() => {
     const phases = new Map<string, LibraryPhase>();
     for (const item of grouped)
@@ -3929,6 +3862,7 @@ function Videos({
     observer.observe(main);
     return () => observer.disconnect();
   }, []);
+  // The processing log, refreshed as videos move through processing.
   useEffect(() => {
     const sentinel = paginationSentinelRef.current;
     if (!sentinel || displayedEntries.length >= sortedEntries.length) return;
@@ -3944,29 +3878,6 @@ function Videos({
     observer.observe(sentinel);
     return () => observer.disconnect();
   }, [displayedEntries.length, sortedEntries.length]);
-  const toggleInspection = (video: Video) => {
-    const opening = !expanded.has(video.id);
-    setExpanded((current) => {
-      const next = new Set(current);
-      if (opening) next.add(video.id);
-      else next.delete(video.id);
-      return next;
-    });
-    if (opening && sourceUrls[video.id] === undefined)
-      void window.rolla.media
-        .sourceUrl(video.id)
-        .then((url) =>
-          setSourceUrls((current) => ({ ...current, [video.id]: url })),
-        );
-  };
-  const toggleInstructional = (instructionalId: string) => {
-    setOpenInstructionals((current) => {
-      const next = new Set(current);
-      if (next.has(instructionalId)) next.delete(instructionalId);
-      else next.add(instructionalId);
-      return next;
-    });
-  };
   const importPaths = async (paths: string[]) => {
     setImportError(null);
     setImporting("Reviewing selected media…");
@@ -4242,36 +4153,21 @@ function Videos({
           <p>Try another search, or fewer filters.</p>
         </div>
       )}
-      {watching && (() => {
-        const item = grouped.find((entry) => entry.id === watching);
-        return item ? <WatchView instructional={item} videos={item.videos} onClose={() => setWatching(null)} /> : null;
-      })()}
       {editingLabels && (() => {
         const item = grouped.find((entry) => entry.id === editingLabels);
         return item ? <LabelEditor instructionalId={item.id} title={item.title} state={labels} onClose={() => setEditingLabels(null)} /> : null;
       })()}
       {(() => {
-        // An instructional can be on several shelves; only its first card opens the video drawer.
-        const drawn = new Set<string>();
         const card = (id: string, subline: "instructor" | "techniques") => {
           const item = itemById.get(id);
           if (!item) return null;
-          const first = !drawn.has(id);
-          drawn.add(id);
           return (
             <InstructionalCard
               key={id}
               item={item}
               layout={layout}
               subline={subline}
-              inspections={inspectionByVideo}
-              latestJobByVideo={latestJobByVideo}
-              open={first && openInstructionals.has(id)}
-              expanded={expanded}
-              sourceUrls={sourceUrls}
-              onToggle={toggleInspection}
-              onToggleOpen={() => toggleInstructional(id)}
-              onWatch={() => setWatching(id)}
+              onWatch={() => onWatch(id)}
               onChanged={() => void reload()}
               labels={labels}
               onEditLabels={() => setEditingLabels(id)}
@@ -4282,10 +4178,7 @@ function Videos({
                 void window.rolla.library
                   .deleteInstructional(id)
                   .then((deleted) => {
-                    if (deleted) {
-                      setInspectionRevision((revision) => revision + 1);
-                      void reload();
-                    }
+                    if (deleted) void reload();
                   })
               }
             />
@@ -4577,13 +4470,6 @@ const chipStage: Partial<Record<Video["stage"], string>> = {
 };
 function InstructionalCard({
   item,
-  inspections,
-  latestJobByVideo,
-  open,
-  expanded,
-  sourceUrls,
-  onToggle,
-  onToggleOpen,
   onWatch,
   onAdd,
   onDelete,
@@ -4594,13 +4480,6 @@ function InstructionalCard({
   subline,
 }: {
   item: Instructional & { videos: Video[] };
-  inspections: Map<string, VideoInspection>;
-  latestJobByVideo: Map<string, ProcessingJob>;
-  open: boolean;
-  expanded: Set<string>;
-  sourceUrls: Record<string, string | null>;
-  onToggle: (video: Video) => void;
-  onToggleOpen: () => void;
   onWatch: () => void;
   onAdd: () => void;
   onDelete: () => void;
@@ -4636,9 +4515,11 @@ function InstructionalCard({
     (video) =>
       !["ready", "warning", "failed", "cancelled"].includes(video.stage),
   );
-  const problem = item.videos.filter((video) =>
+  // Videos whose processing failed, ended with a warning, or was cancelled: the ones retry runs again.
+  const problemVideos = item.videos.filter((video) =>
     ["warning", "failed", "cancelled"].includes(video.stage),
-  ).length;
+  );
+  const problem = problemVideos.length;
   const missing = item.videos.filter(
     (video) => video.availability !== "available",
   ).length;
@@ -4694,12 +4575,6 @@ function InstructionalCard({
       document.removeEventListener("keydown", close);
     };
   }, [menuOpen]);
-  useEffect(() => {
-    if (!open) return;
-    const close = (event: KeyboardEvent) => { if (event.key === "Escape") onToggleOpen(); };
-    document.addEventListener("keydown", close);
-    return () => document.removeEventListener("keydown", close);
-  }, [open, onToggleOpen]);
 
   const menuAction = (action: () => void) => () => { setMenuOpen(false); action(); };
   const changeCover = () =>
@@ -4712,7 +4587,7 @@ function InstructionalCard({
   return (
     <section className={`instructional${row ? " row" : ""}${menuOpen ? " menu-open" : ""}`} aria-label={item.title}>
       {count ? (
-        <div className={`instructional-cover-frame${landscape ? " landscape" : ""}`} onClick={onToggleOpen}>
+        <div className={`instructional-cover-frame${landscape ? " landscape" : ""}`} onClick={onWatch} title={`Watch ${item.title}`}>
           {cover ? (
             <img
               className="instructional-cover"
@@ -4735,14 +4610,9 @@ function InstructionalCard({
               <i style={{ width: `${progress}%` }} />
             </div>
           )}
-          <div className="instructional-hover" onClick={(event) => event.stopPropagation()}>
-            <button className="primary" onClick={onWatch}>
-              <Play size={15} /> Watch
-            </button>
-            <button onClick={onToggleOpen}>
-              {problem ? <AlertTriangle size={15} /> : <ListVideo size={15} />}
-              {problem ? `Review ${problem}` : "Videos"}
-            </button>
+          {/* Clicking anywhere on the cover plays it; this only says so. */}
+          <div className="instructional-hover" aria-hidden="true">
+            <span className="instructional-play"><Play /></span>
           </div>
         </div>
       ) : (
@@ -4774,6 +4644,15 @@ function InstructionalCard({
             <button role="menuitem" onClick={menuAction(onEditLabels)}>
               <Tag size={15} /> Edit labels
             </button>
+            {problem > 0 && (
+              <button
+                role="menuitem"
+                title="Process these videos again from the start"
+                onClick={menuAction(() => void Promise.all(problemVideos.map((video) => window.rolla.library.retry(video.id))).then(onChanged))}
+              >
+                <RefreshCw size={15} /> Retry {problem} failed video{problem === 1 ? "" : "s"}
+              </button>
+            )}
             {transcribed && (
               <button
                 role="menuitem"
@@ -4790,7 +4669,7 @@ function InstructionalCard({
           </div>
         )}
       </div>
-      <button className="instructional-name" title={item.title} onClick={count ? onToggleOpen : onAdd}>
+      <button className="instructional-name" title={item.title} onClick={count ? onWatch : onAdd}>
         {title}
       </button>
       <p className="instructional-sub" title={sub ?? undefined}>{sub}</p>
@@ -4799,353 +4678,14 @@ function InstructionalCard({
       {row && (
         <div className="instructional-row-actions">
           {chipNode}
-          {count ? (
-            <>
-              <button className="primary" onClick={onWatch}>
-                <Play size={14} /> Watch
-              </button>
-              <button onClick={onToggleOpen}>
-                {problem ? <AlertTriangle size={14} /> : <ListVideo size={14} />}
-                {problem ? `Review ${problem}` : "Videos"}
-              </button>
-            </>
-          ) : (
+          {!count && (
             <button className="primary" onClick={onAdd}>
               <Upload size={14} /> Add videos
             </button>
           )}
         </div>
       )}
-      {open && createPortal(
-        <div className="instructional-video-backdrop" onClick={onToggleOpen}>
-          <aside
-            className="instructional-video-drawer"
-            role="dialog"
-            aria-label={`Videos in ${item.title}`}
-            onClick={(event) => event.stopPropagation()}
-          >
-            <div className="instructional-video-drawer-header">
-              <div>
-                <strong>{title}</strong>
-                <span>{meta}{count ? ` · ${ready}/${count} ready` : ""}</span>
-              </div>
-              {count > 0 && (
-                <button onClick={onWatch}>
-                  <Play size={15} /> Watch
-                </button>
-              )}
-              <button aria-label="Close videos" onClick={onToggleOpen}>
-                <X size={16} />
-              </button>
-            </div>
-            {missing > 0 && (
-              <p className="health-warning">
-                <AlertTriangle /> {missing} original{" "}
-                {missing === 1 ? "file is" : "files are"} unavailable
-              </p>
-            )}
-            {item.videos.map((video) => (
-              <VideoRow
-                key={video.id}
-                video={video}
-                inspection={inspections.get(video.id)}
-                job={latestJobByVideo.get(video.id)}
-                expanded={expanded.has(video.id)}
-                sourceUrl={sourceUrls[video.id]}
-                onToggle={() => onToggle(video)}
-              />
-            ))}
-          </aside>
-        </div>,
-        document.body,
-      )}
     </section>
-  );
-}
-function TerminologyReview({ videoId }: { videoId: string }): ReactElement | null {
-  const [items, setItems] = useState<TerminologyReviewItem[] | null>(null);
-  useEffect(() => { void window.rolla.library.terminologyReview(videoId).then(setItems); }, [videoId]);
-  const resolve = async (item: TerminologyReviewItem, status: 'accepted'|'rejected') => { await window.rolla.library.reviewTerminology(item.id, status); setItems(current => current?.filter(value => value.id !== item.id) ?? null); };
-  if (!items?.length) return null;
-  return <section className="terminology-review"><h4>Terminology review <span>{items.length}</span></h4>{items.map(item => <div className="terminology-review-row" key={item.id}><div><strong>{item.canonicalName}</strong><small>{time(item.startMs)} · heard as “{item.matchedText}” · {Math.round(item.confidence * 100)}%</small><p>{item.text}</p></div><div><button onClick={() => void resolve(item, 'accepted')}>Accept</button><button className="delete" onClick={() => void resolve(item, 'rejected')}>Reject</button></div></div>)}</section>;
-}
-function VideoRow({
-  video,
-  inspection,
-  job,
-  expanded,
-  sourceUrl,
-  onToggle,
-}: {
-  video: Video;
-  inspection?: VideoInspection;
-  job?: ProcessingJob;
-  expanded: boolean;
-  sourceUrl?: string | null;
-  onToggle: () => void;
-}): ReactElement {
-  const retry =
-    video.stage === "failed" ||
-    video.stage === "warning" ||
-    video.stage === "cancelled";
-  const unavailable = video.availability !== "available";
-  const progressState = retry
-    ? "attention"
-    : video.stage === "ready"
-      ? "ready"
-      : video.stage === "cancelled"
-        ? "muted"
-        : "active";
-  return (
-    <div className="video-entry">
-      <div className="video-row">
-        <div className="poster">
-          <Film />
-        </div>
-        <div className="video-info">
-          <strong>{video.title}</strong>
-          <span title={video.sourcePath}>{video.sourcePath}</span>
-          {video.error && <small className="warning">{video.error}</small>}
-        </div>
-        <div className="video-facts">
-          <span>
-            {video.durationMs === null
-              ? "Duration pending"
-              : time(video.durationMs)}
-          </span>
-          <span>{origin(video)}</span>
-        </div>
-        <div className={`status ${progressState}`}>
-          <StageIcon stage={video.stage} />
-          <div className="status-copy">
-            <span>{stageLabel(video.stage)}</span>
-            <small>
-              {video.stage === "ready"
-                ? "100% complete"
-                : `${Math.round(video.progress)}% complete`}
-            </small>
-          </div>
-          <ProgressBar
-            value={video.stage === "ready" ? 100 : video.progress}
-            state={progressState}
-            label={`Processing progress for ${video.title}`}
-          />
-        </div>
-        {retry && (
-          <button
-            className="retry"
-            title="Retry processing"
-            onClick={() => void window.rolla.library.retry(video.id)}
-          >
-            <RefreshCw size={15} />
-          </button>
-        )}
-        <button
-          className="inspect-toggle"
-          aria-expanded={expanded}
-          onClick={onToggle}
-        >
-          {expanded ? "Hide details" : "Inspect"} <ChevronDown size={15} />
-        </button>
-      </div>
-      {expanded && (
-        <div className="video-details">
-          <div className="detail-grid">
-            <Detail
-              icon={<HardDrive />}
-              label="Original file"
-              value={
-                inspection ? bytes(inspection.sourceSizeBytes) : "Loading…"
-              }
-              note={
-                inspection
-                  ? `Modified ${date(inspection.sourceModifiedAt)}`
-                  : undefined
-              }
-            />
-            <Detail
-              icon={<Clock3 />}
-              label="Video runtime"
-              value={
-                video.durationMs === null
-                  ? "Not inspected yet"
-                  : time(video.durationMs)
-              }
-              note={
-                video.availability === "available"
-                  ? "Source available"
-                  : `Source ${video.availability}`
-              }
-            />
-            <Detail
-              icon={<FileText />}
-              label="Timed transcript"
-              value={
-                inspection
-                  ? `${inspection.transcriptSegments.toLocaleString()} segments`
-                  : "Loading…"
-              }
-              note={
-                inspection
-                  ? `${inspection.transcriptWords.toLocaleString()} words · ${time(inspection.transcriptSpanMs)} timed captions`
-                  : undefined
-              }
-            />
-            <Detail
-              icon={<Languages />}
-              label="Transcript source"
-              value={origin(video)}
-              note={
-                inspection?.transcriptLanguage
-                  ? inspection.transcriptLanguage.toUpperCase()
-                  : video.transcriptOrigin ? "Language not recorded" : undefined
-              }
-            />
-            <Detail
-              icon={<Timer />}
-              label="Latest processing"
-              value={job?.status ?? stageLabel(video.stage)}
-              note={
-                job?.finishedAt
-                  ? `Finished ${date(job.finishedAt)}`
-                  : job?.startedAt
-                    ? `Started ${date(job.startedAt)}`
-                    : job ? "Start time unavailable" : "No saved job history"
-              }
-            />
-          </div>
-          <TerminologyReview videoId={video.id} />
-          {video.error && (
-            <div className="detail-error">
-              <AlertTriangle /> {video.error}
-            </div>
-          )}
-          <p className="source-path">
-            <span>Path</span>
-            {video.sourcePath}
-          </p>
-          <div className="native-actions">
-            <button
-              disabled={unavailable}
-              title={
-                unavailable
-                  ? "Original file is unavailable"
-                  : "Reveal the original file in Finder"
-              }
-              onClick={() => void window.rolla.media.reveal(video.id)}
-            >
-              <FolderOpen size={15} /> Show in folder
-            </button>
-            <button
-              disabled={unavailable}
-              title={
-                unavailable
-                  ? "Original file is unavailable"
-                  : "Open with the default video player"
-              }
-              onClick={() => void window.rolla.media.play(video.id)}
-            >
-              <Play size={15} /> Play externally
-            </button>
-          </div>
-          {sourceUrl ? (
-            <SourcePlayer key={sourceUrl} video={video} sourceUrl={sourceUrl} />
-          ) : sourceUrl === null ? (
-            <p className="source-unavailable">
-              The original file is unavailable for preview.
-            </p>
-          ) : (
-            <p className="source-unavailable">Loading local preview…</p>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-function SourcePlayer({ video, sourceUrl }: { video: Video; sourceUrl: string }): ReactElement {
-  const [unsupported, setUnsupported] = useState(false);
-  const [start, setStart] = useState<number | null>(null);
-  const [position, setPosition] = useState(0);
-  const [seeking, setSeeking] = useState<number | null>(null);
-  const [error, setError] = useState(false);
-  const player = useRef<HTMLVideoElement | null>(null);
-  const attach = useCallback((element: HTMLVideoElement | null) => {
-    if (!element && player.current) {
-      player.current.pause();
-      player.current.removeAttribute("src");
-      player.current.load();
-    }
-    player.current = element;
-  }, []);
-  const duration = video.durationMs ?? 0;
-  const seek = (target: number) => {
-    const offset = Math.max(0, Math.min(target, duration - 250));
-    setSeeking(null);
-    setError(false);
-    setPosition(offset);
-    if (start === offset && player.current) {
-      player.current.currentTime = 0;
-      void player.current.play().catch(() => {});
-    } else setStart(offset);
-  };
-  if (unsupported && start === null) return (
-    <div className="native-actions">
-      <button onClick={() => seek(0)}><Play size={15} /> Play compatible stream</button>
-    </div>
-  );
-  return (
-    <>
-      <video
-        ref={attach}
-        className="source-preview"
-        controls
-        autoPlay={start !== null}
-        preload={start === null ? "metadata" : "auto"}
-        src={start === null ? sourceUrl : playbackUrl(video.id, start)}
-        onTimeUpdate={event => {
-          if (start !== null) setPosition(start + event.currentTarget.currentTime * 1000);
-        }}
-        onError={event => {
-          if (start === null && [3, 4].includes(event.currentTarget.error?.code ?? 0)) setUnsupported(true);
-          else setError(true);
-        }}
-      />
-      {start !== null && duration > 0 && (
-        <label className="playback-position">
-          <span>{time(seeking ?? position)} / {time(duration)}</span>
-          <input type="range" aria-label="Seek instructional video" min={0} max={Math.max(0, duration - 250)}
-            value={seeking ?? Math.min(position, Math.max(0, duration - 250))}
-            onChange={event => setSeeking(event.currentTarget.valueAsNumber)}
-            onPointerUp={event => seek(event.currentTarget.valueAsNumber)}
-            onKeyUp={event => { if (seeking !== null) seek(event.currentTarget.valueAsNumber); }}
-            onBlur={() => { if (seeking !== null) seek(seeking); }}
-          />
-        </label>
-      )}
-      {error && <p className="source-unavailable">Playback failed. Check that the original is available, then reopen the preview.</p>}
-    </>
-  );
-}
-function Detail({
-  icon,
-  label,
-  value,
-  note,
-}: {
-  icon: ReactElement;
-  label: string;
-  value: string;
-  note?: string;
-}): ReactElement {
-  return (
-    <div className="detail">
-      <div className="detail-icon">{icon}</div>
-      <div>
-        <span>{label}</span>
-        <strong>{value}</strong>
-        {note && <small>{note}</small>}
-      </div>
-    </div>
   );
 }
 createRoot(document.getElementById("root")!).render(<App />);

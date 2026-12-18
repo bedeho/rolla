@@ -1,10 +1,42 @@
-/* Watch mode: a full-window player beside the instructional's outline. */
-.watch-view { position: fixed; inset: 0; z-index: 900; display: flex; flex-direction: column; background: #0d110e; color: #eff1ed; }
-.watch-header { display: flex; align-items: center; gap: 14px; padding: 14px 20px; border-bottom: 1px solid #263027; }
-.watch-header h2 { margin: 0; font-size: 17px; font-weight: 700; }
-.watch-header span { color: #8e9b8c; font: 500 11px "DM Mono", monospace; }
-.watch-close { display: grid; place-items: center; width: 34px; height: 34px; border: 1px solid #303831; border-radius: 9px; background: #151a16; color: #c8d3c6; cursor: pointer; }
-.watch-close:hover { background: #293129; color: #fff; }
+/* Instructional tabs in the top bar, after the app's own pages. */
+.instructional-tabs { display: flex; flex: 0 1 auto; gap: 4px; min-width: 0; padding-left: 14px; overflow-x: auto; border-left: 1px solid #293129; scrollbar-width: none; }
+.instructional-tabs::-webkit-scrollbar { display: none; }
+.instructional-tab { display: flex; flex: 0 1 200px; align-items: center; min-width: 110px; border: 1px solid transparent; border-radius: 10px; color: #aeb7ad; }
+.instructional-tab:hover { background: #1c231c; color: #f6f8f3; }
+.instructional-tab.selected { border-color: #3d4a37; background: #252d25; color: #f6f8f3; box-shadow: inset 0 -2px 0 #d6ff62; }
+.instructional-tab > button { border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.instructional-tab > button[role="tab"] { display: flex; flex: 1; align-items: center; gap: 9px; min-width: 0; padding: 7px 4px 7px 8px; font-size: 13.5px; font-weight: 600; text-align: left; }
+.instructional-tab img, .instructional-tab svg[aria-hidden] { flex: none; width: 24px; height: 30px; border-radius: 4px; object-fit: cover; }
+.instructional-tab svg[aria-hidden] { width: 18px; height: 18px; padding: 0 3px; }
+.instructional-tab span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.instructional-tab-close { display: grid; flex: none; place-items: center; width: 24px; height: 24px; margin-right: 5px; border-radius: 6px; opacity: .6; }
+.instructional-tab-close:hover { background: #333d33; opacity: 1; }
+
+/* The open instructionals, laid over the app's pages below the top bar. The pages stay
+   where they were underneath, so going back finds them as they were left. */
+.watch-area { position: absolute; inset: var(--topbar-height) 0 0; display: flex; flex-direction: column; }
+.watch-area[hidden] { display: none; }
+.workspace.behind-watch { visibility: hidden; }
+
+/* Watch mode: the player beside the instructional's outline, with its open parts as tabs. */
+.watch-view { flex: 1; min-height: 0; display: flex; flex-direction: column; background: #0d110e; color: #eff1ed; }
+.watch-view[hidden] { display: none; }
+.watch-header { display: flex; align-items: flex-end; gap: 14px; padding: 10px 20px 0; border-bottom: 1px solid #263027; background: #101410; }
+.watch-summary { flex: none; margin: 0 0 11px auto; color: #8e9b8c; font: 500 11px "DM Mono", monospace; }
+.watch-parts { display: flex; align-items: flex-end; gap: 3px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.watch-parts::-webkit-scrollbar { display: none; }
+.watch-part { display: flex; flex: 0 1 220px; align-items: center; min-width: 120px; margin-bottom: -1px; border: 1px solid transparent; border-bottom: 0; border-radius: 9px 9px 0 0; color: #9eaa9a; }
+.watch-part:hover { background: #161c17; color: #e6ede1; }
+.watch-part.selected { border-color: #263027; background: #0d110e; color: #f6f8f3; }
+.watch-part > button { border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.watch-part > button[role="tab"] { display: grid; flex: 1; min-width: 0; padding: 7px 6px 8px 12px; text-align: left; }
+.watch-part small { overflow: hidden; color: #8e9b8c; font: 500 10px "DM Mono", monospace; white-space: nowrap; text-overflow: ellipsis; }
+.watch-part.selected small { color: #d6ff62; }
+.watch-part span { overflow: hidden; font-size: 13px; font-weight: 600; white-space: nowrap; text-overflow: ellipsis; }
+.watch-part-close { display: grid; flex: none; place-items: center; width: 22px; height: 22px; margin-right: 6px; border-radius: 6px; opacity: .6; }
+.watch-part-close:hover { background: #263027; opacity: 1; }
+.watch-part-new { display: grid; flex: none; place-items: center; width: 30px; height: 30px; margin: 0 0 7px 4px; border: 1px solid #303831; border-radius: 8px; background: #151a16; color: #c8d3c6; cursor: pointer; }
+.watch-part-new:hover { background: #293129; color: #fff; }
 .watch-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 380px); }
 .watch-stage { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 18px 18px 14px 20px; gap: 12px; }
 .watch-frame { position: relative; flex: 1; min-height: 0; display: grid; place-items: center; overflow: hidden; border-radius: 12px; background: #000; }
@@ -44,6 +76,11 @@
 .watch-volume.playing > .watch-volume-title { color: #d6ff62; }
 .watch-volume-title.active, .watch-chapters button.active { background: #263027; box-shadow: inset 3px 0 0 #d6ff62; }
 .watch-chapters { margin: 0 0 4px 24px !important; border-left: 1px solid #263027; }
+.watch-chapter { position: relative; }
+/* Shown on hover: open this chapter in a new part. Specific enough to beat the chapter button rules. */
+.watch-chapters .watch-chapter-new { position: absolute; top: 3px; right: 4px; display: grid; place-items: center; width: 24px; height: 22px; padding: 0; border-radius: 6px; background: #1a201b; color: #9eaa9a; opacity: 0; }
+.watch-chapter:hover .watch-chapter-new, .watch-chapters .watch-chapter-new:focus-visible { opacity: 1; }
+.watch-chapters .watch-chapter-new:hover:not(:disabled) { background: #263027; color: #d6ff62; }
 .watch-chapters button { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 6px; padding: 5px 8px; border-radius: 0 7px 7px 0; font-size: 12.5px; line-height: 1.35; color: #c8d3c6; }
 .watch-chapters button:hover:not(:disabled) { background: #1a201b; color: #fff; }
 .watch-chapters button.active { color: #fff; }

@@ -141,8 +141,7 @@ body,
   gap: 6px;
 }
 .nav,
-.session,
-.retry {
+.session {
   border: 0;
   background: transparent;
   color: #aeb7ad;
@@ -1288,79 +1287,6 @@ body,
   font-size: 13px;
 }
 .instructional-pagination button { padding: 8px 12px; }
-.video-info span {
-  font-size: 11px;
-  color: #9ba59a;
-}
-.video-row {
-  display: flex;
-  align-items: center;
-  gap: 15px;
-  padding: 13px 20px;
-  border-top: 1px solid #303831;
-}
-.poster,
-.video-row img {
-  width: 74px;
-  height: 45px;
-  object-fit: cover;
-  border-radius: 5px;
-  background: #293129;
-  display: grid;
-  place-items: center;
-  color: #71816d;
-}
-.video-info {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  flex: 1;
-  min-width: 0;
-}
-.video-info strong {
-  font-size: 13px;
-}
-.video-info span {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 410px;
-}
-.status {
-  width: 185px;
-  display: grid;
-  grid-template-columns: 18px minmax(0, 1fr);
-  grid-template-rows: auto auto;
-  column-gap: 7px;
-  row-gap: 3px;
-  font-size: 11px;
-}
-.status > svg {
-  grid-row: 1 / span 2;
-  align-self: center;
-}
-.status.ready > svg { color: #b5e95a; }
-.status.attention > svg { color: #e8ad5e; }
-.status.active > svg { color: #81a9e5; }
-.status.muted > svg { color: #83907f; }
-.status-copy {
-  min-width: 0;
-  display: flex;
-  justify-content: space-between;
-  gap: 6px;
-}
-.status-copy span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.status-copy small {
-  color: #8e9b8c;
-  flex: none;
-}
-.retry {
-  padding: 7px;
-}
 .drop-empty {
   text-align: center;
   margin: 18vh auto;
@@ -1455,14 +1381,6 @@ body,
   cursor: pointer;
 }
 .import-error { margin: 14px 0 0; color: #e4867e; font-size: 13px; }
-.terminology-review { margin-top: 14px; padding: 12px; border: 1px solid #52634d; border-radius: 10px; background: #293126; }
-.terminology-review h4 { margin: 0 0 8px; font-size: 13px; }
-.terminology-review h4 span { color: #c8ed66; }
-.terminology-review-row { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-top: 1px solid #41503d; }
-.terminology-review-row:first-of-type { border-top: 0; }
-.terminology-review-row small, .terminology-review-row p { display: block; margin: 3px 0 0; color: #b8c3b2; font-size: 12px; }
-.terminology-review-row p { max-width: 620px; }
-.terminology-review-row button { margin-left: 6px; }
 .videos-page.dragging::after {
   position: fixed;
   z-index: 40;
@@ -1539,20 +1457,6 @@ body,
 @keyframes progress-slide {
   from { transform: translateX(-110%); }
   to { transform: translateX(290%); }
-}
-.health-warning {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 0;
-  color: #f4cf77;
-  font-size: 11px;
-}
-.health-warning svg {
-  width: 14px;
-}
-.video-entry + .video-entry {
-  border-top: 1px solid #303831;
 }
 @media (max-width: 840px) {
 }
@@ -1689,178 +1593,6 @@ body,
 .quiz-result .clip-preview { max-width: 420px; }
 @media (max-width: 900px) {
   .quiz-library, .quiz-detail-grid { grid-template-columns: 1fr; }
-}
-.video-row {
-  border-top: 0;
-}
-.video-facts {
-  width: 145px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: 11px;
-  color: #bdc6b9;
-}
-.video-facts span:last-child {
-  font-size: 10px;
-  color: #8e9b8c;
-}
-.status .progress-bar {
-  grid-column: 2;
-  width: 100%;
-}
-@media (max-width: 840px) {
-  .video-row { flex-wrap: wrap; }
-  .video-info { min-width: min(100%, 220px); }
-  .status { width: min(100%, 260px); }
-}
-.inspect-toggle {
-  min-width: 88px;
-  justify-content: center;
-}
-.inspect-toggle svg {
-  transition: transform 0.15s;
-}
-.inspect-toggle[aria-expanded="true"] svg {
-  transform: rotate(180deg);
-}
-.video-details {
-  border-top: 1px solid #303831;
-  padding: 17px 20px 20px;
-  background: #181e19;
-}
-.detail-grid {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(125px, 1fr));
-  gap: 10px;
-}
-.detail {
-  display: flex;
-  gap: 8px;
-  min-width: 0;
-}
-.detail-icon {
-  width: 27px;
-  height: 27px;
-  flex: none;
-  display: grid;
-  place-items: center;
-  color: #b6dd66;
-  background: #273027;
-  border-radius: 6px;
-}
-.detail-icon svg {
-  width: 14px;
-}
-.detail > div:last-child {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-.detail span {
-  font:
-    10px "DM Mono",
-    monospace;
-  color: #8e9b8c;
-  text-transform: uppercase;
-  letter-spacing: 0.35px;
-}
-.detail strong {
-  font-size: 12px;
-  font-weight: 700;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.detail small {
-  font-size: 10px;
-  color: #aeb7ad;
-  line-height: 1.35;
-}
-.detail-error {
-  margin-top: 14px;
-  padding: 9px 11px;
-  border: 1px solid #744d43;
-  border-radius: 7px;
-  color: #f4b4ae;
-  background: #392725;
-  font-size: 11px;
-  display: flex;
-  gap: 7px;
-  align-items: flex-start;
-}
-.detail-error svg {
-  width: 14px;
-  flex: none;
-}
-.source-path {
-  margin: 15px 0 0;
-  padding-top: 13px;
-  border-top: 1px solid #303831;
-  color: #aeb7ad;
-  font:
-    11px "DM Mono",
-    monospace;
-  word-break: break-all;
-}
-.source-path span {
-  display: block;
-  margin-bottom: 4px;
-  color: #8e9b8c;
-  font-size: 9px;
-  text-transform: uppercase;
-  letter-spacing: 0.8px;
-}
-.source-preview {
-  display: block;
-  width: min(620px, 100%);
-  max-height: 360px;
-  margin-top: 14px;
-  border-radius: 8px;
-  background: #0c0f0c;
-}
-.playback-position {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: min(620px, 100%);
-  margin-top: 8px;
-  font-size: 12px;
-}
-.playback-position input {
-  flex: 1;
-  min-width: 0;
-}
-.source-unavailable {
-  margin: 15px 0 0;
-  color: #8e9b8c;
-  font-size: 11px;
-}
-.native-actions {
-  display: flex;
-  gap: 8px;
-  margin-top: 13px;
-}
-.native-actions button {
-  background: #323d2f;
-  border: 0;
-  border-radius: 6px;
-  color: #e9f3dd;
-  padding: 8px 10px;
-  font: inherit;
-  font-size: 11px;
-  cursor: pointer;
-  display: flex;
-  gap: 6px;
-  align-items: center;
-}
-.native-actions button:hover {
-  background: #414f3c;
-}
-.native-actions button:disabled {
-  cursor: not-allowed;
-  opacity: 0.45;
 }
 .cover-picker {
   width: 100%;
@@ -2117,6 +1849,9 @@ body,
   content-visibility: auto;
   contain-intrinsic-size: auto 330px;
 }
+/* content-visibility: auto clips paint to the card, so an open menu would be cut off at its edges;
+   lift the card above its neighbours too, so the menu floats over them. */
+.instructional.menu-open { z-index: 5; content-visibility: visible; }
 .instructional button { font: inherit; cursor: pointer; }
 .instructional-cover-frame {
   position: relative;
@@ -2220,9 +1955,12 @@ body,
 }
 .instructional:hover .instructional-hover,
 .instructional-cover-frame:focus-within .instructional-hover { opacity: 1; }
-.instructional-hover button,
-.instructional-cover-frame.empty button,
-.instructional-video-drawer-header > button {
+/* The cover plays when clicked; the badge just says so, and lets the click through. */
+.instructional-hover { pointer-events: none; }
+.instructional-play { display: grid; place-items: center; width: 54px; height: 54px; border-radius: 50%; background: #c8ed66; color: #16200d; box-shadow: 0 8px 24px rgb(0 0 0 / 45%); transform: scale(.92); transition: transform 150ms ease; }
+.instructional:hover .instructional-play { transform: scale(1); }
+.instructional-play svg { width: 24px; height: 24px; margin-left: 3px; fill: currentColor; }
+.instructional-cover-frame.empty button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -2236,9 +1974,7 @@ body,
   font-size: 13px;
   font-weight: 700;
 }
-.instructional-hover button:hover { background: #263026; }
-.instructional .primary,
-.instructional-video-drawer-header > button:first-of-type { background: #c8ed66; border-color: #c8ed66; color: #16200d; }
+.instructional .primary { background: #c8ed66; border-color: #c8ed66; color: #16200d; }
 .instructional .primary:hover { background: #d6f483; }
 .instructional-menu { position: absolute; top: 8px; right: 8px; z-index: 3; }
 .instructional-menu-button {
@@ -2312,35 +2048,4 @@ body,
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.instructional-video-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 40;
-  display: flex;
-  justify-content: flex-end;
-  background: rgb(5 8 6 / 55%);
-}
-.instructional-video-drawer {
-  width: min(720px, 92vw);
-  height: 100%;
-  overflow: auto;
-  border-left: 1px solid #3c493b;
-  background: #1b211b;
-}
-.instructional-video-drawer-header {
-  position: sticky;
-  z-index: 1;
-  top: 0;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 14px 16px 14px 20px;
-  border-bottom: 1px solid #3c493b;
-  background: #263027;
-}
-.instructional-video-drawer-header > div { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 3px; }
-.instructional-video-drawer-header strong { overflow: hidden; font-size: 15px; text-overflow: ellipsis; white-space: nowrap; }
-.instructional-video-drawer-header span { overflow: hidden; color: #92a08f; font: 11px "DM Mono", monospace; text-overflow: ellipsis; white-space: nowrap; }
-.instructional-video-drawer-header > button:last-child { min-width: 0; padding: 8px; }
-.instructional-video-drawer > .health-warning { padding: 10px 20px 0; }
 
