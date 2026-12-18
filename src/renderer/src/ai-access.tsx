@@ -35,6 +35,7 @@ export function CreditBadge({ status }: { status: CreditStatus }): ReactElement 
       <>
         <Sparkles /> Free credit
         {status.state === "unreachable" && <span className="key-missing">offline</span>}
+        {status.state === "sign-in-required" && <span className="key-missing">sign in</span>}
       </>
     );
   const { account } = status;
@@ -102,7 +103,7 @@ export function CreditPanel({ status }: { status: CreditStatus }): ReactElement 
           </p>
         </>
       ) : (
-        <p>{status.state === "unreachable" ? status.message : "Checking your free credit…"}</p>
+        <p>{(status.state === "unreachable" || status.state === "sign-in-required") ? status.message : "Checking your free credit…"}</p>
       )}
       <p className="credit-privacy">
         With free credit, transcript excerpts and requested video stills go through the Rolla server to OpenAI. The server keeps only what each request cost.

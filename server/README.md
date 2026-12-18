@@ -15,7 +15,10 @@ not packaged with it.
 | Address | What it does |
 |---|---|
 | `POST /start` | Starts a session for a Mac, creating its account and free credit the first time. |
-| `GET /account` | The credit left, for the app's meter. |
+| `GET /account` | The credit left, for the app's meter, and the email the account is linked to. |
+| `POST /sign-in/code` | Emails a 6-digit sign-in code to an address. Works with or without a session. |
+| `POST /sign-in/verify` | Checks the code and signs the Mac in (see below). Returns a new session token. |
+| `POST /sign-out` | Ends the session. |
 | `POST /plan/interest` | Records that someone wants the paid plan, with an optional email, and alerts the owner. |
 | `POST /feedback` | Saves feedback written in the app and emails it to the owner, with replies going to the sender's email if they gave one. Needs no session; limited by `FEEDBACK_PER_IP_PER_DAY`. |
 | `POST /v1/responses` | OpenAI's Responses API, paid from the account's credit. Streaming works. |
@@ -28,6 +31,32 @@ points its OpenAI client at this server and sends the session token as the API k
 
 There is no sign-up. The app sends a hash that identifies the Mac it runs on, so a reinstall finds
 the same account and does not get new credit. Starting again ends the old session.
+
+## Signing in with email
+
+People can sign in with an email address and a one-time code, from the AI access dialog in the app.
+Signing in is optional for free credit. It exists so that a balance and a future paid plan follow
+the person from Mac to Mac, so the account can't be taken over by someone who learns the Mac's
+hash, and so the owner has a verified address for billing and support.
+
+- **The first address verified on a Mac** is linked to that Mac's account, which keeps its credit.
+- **Signing in on another Mac with an address that is already linked** moves that Mac onto the
+  linked account. Its own account, and its free credit, stay untouched for if it signs out.
+- **Once an account is linked, `POST /start` refuses it** (HTTP 403, `sign_in_required`): the device
+  hash alone no longer opens it, so a Mac that signs out must sign in again to use it.
+- **Codes** are 6 digits, stored only as hashes, work once for `EMAIL_CODE_MINUTES`, and allow
+  `EMAIL_CODE_ATTEMPTS` wrong tries. Asking for a new code cancels the old one.
+  `EMAIL_CODES_PER_ADDRESS_PER_HOUR` and `EMAIL_CODES_PER_IP_PER_HOUR` limit how many are sent.
+- **Codes are emailed through Resend** with `RESEND_API_KEY` and `EMAIL_FROM`. Without those, they
+  are only written to the log, which is handy locally but means no one can sign in on a live server.
+
+To list everyone signed in, for billing or to write to them:
+
+```bash
+npx wrangler d1 execute rolla-credits --remote --command "SELECT email, created_at, credit_micros FROM accounts WHERE email IS NOT NULL"
+```
+
+A plan request from a signed-in account uses its verified address when the person gives none.
 
 ## How credit works
 
@@ -64,8 +93,8 @@ changes a price. Any model not listed there is refused.
 
 ## Set up
 
-You need a Cloudflare account, an OpenAI API key, and a Resend account to email alerts. Run the
-commands in this folder.
+You need a Cloudflare account, an OpenAI API key, and a Resend account to email sign-in codes and
+alerts. Run the commands in this folder.
 
 1. Create the database, and put the id it prints into `wrangler.toml`:
 
@@ -86,8 +115,8 @@ commands in this folder.
    | `OPENAI_API_KEY` | The OpenAI key that pays for everyone's requests. Give its OpenAI project a monthly budget limit too. |
    | `IP_HASH_SECRET` | Any long random text. |
    | `ALERT_EMAIL` | Where alerts go: your own address. |
-   | `EMAIL_FROM` | The sender, such as `Rolla <alerts@yourdomain.com>`. |
-   | `RESEND_API_KEY` | Resend's API key. Without it, alerts are only written to the log. |
+   | `EMAIL_FROM` | The sender of sign-in codes and alerts, such as `Rolla <hello@yourdomain.com>`, on a domain verified in Resend. |
+   | `RESEND_API_KEY` | Resend's API key. Without it, sign-in codes and alerts are only written to the log. |
 
 4. Deploy:
 
@@ -100,7 +129,7 @@ commands in this folder.
 ## Run it locally
 
 Put the secrets in `server/.dev.vars` (git-ignored), one `NAME="value"` per line. Without the
-Resend settings, alerts are printed in the terminal.
+Resend settings, sign-in codes and alerts are printed in the terminal.
 
 ```bash
 npx wrangler d1 migrations apply rolla-credits --local
@@ -127,6 +156,8 @@ npm test -- tests/server
   a stream. If the app disconnects before that, the request is charged from the request size and the
   text sent so far, and marked `estimated` in `usage`. Hidden reasoning tokens are not in that estimate.
 - **No admin page.** Accounts and credit are changed with SQL (`npx wrangler d1 execute`).
+- **An account has one email address.** Verifying a new address on a signed-in Mac replaces it.
+  There is no way to merge two linked accounts.
 - **Built-in OpenAI tools and background requests are refused**, because they are not billed by
   tokens alone. Rolla uses only function tools.
 - **Nothing checks what people ask the models.**

@@ -72,6 +72,7 @@ function creditAvailability(credit: CreditStatus): ApiAvailability {
     // Assume the credit is there while the server is first asked: a request sent meanwhile reports its own error.
     case 'starting': return { source: 'credit', usable: true, models: [CREDIT_MODEL], message: null, fix: null }
     case 'unreachable': return { source: 'credit', usable: false, models: [], message: `${credit.message} Or add your own OpenAI API key.`, fix: 'check-again' }
+    case 'sign-in-required': return { source: 'credit', usable: false, models: [], message: `${credit.message} Or add your own OpenAI API key.`, fix: 'add-key' }
     case 'ready':
       if (credit.account.usable) return { source: 'credit', usable: true, models: [CREDIT_MODEL], message: null, fix: null }
       return credit.account.grantedMicros > 0

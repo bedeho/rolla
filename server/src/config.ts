@@ -34,6 +34,14 @@ export interface Config {
   feedbackPerIpPerDay: number
   /** The longest feedback accepted, in characters. */
   feedbackMaxChars: number
+  /** How long an emailed sign-in code works. */
+  emailCodeMs: number
+  /** Wrong tries a sign-in code allows before it stops working. */
+  emailCodeAttempts: number
+  /** Sign-in codes one email address may be sent, per hour. */
+  emailCodesPerAddressPerHour: number
+  /** Sign-in codes one network address may ask for, per hour. */
+  emailCodesPerIpPerHour: number
   /** A session's "last used" time is written at most this often. */
   sessionTouchMs: number
   /** What OpenAI charges for each model the server may call. Any other model is refused. */
@@ -44,7 +52,8 @@ export interface Config {
 export const CONFIG_VARIABLES = [
   'FREE_CREDIT_USD', 'FREE_CREDIT_PER_IP_PER_DAY', 'FREE_CREDIT_DAILY_BUDGET_USD', 'LOW_CREDIT_PERCENT', 'MARKUP_PERCENT',
   'MIN_BALANCE_USD', 'MAX_CONCURRENT_REQUESTS', 'MAX_OUTPUT_TOKENS', 'MAX_REQUEST_BYTES', 'REQUEST_HOLD_SECONDS',
-  'ESTIMATE_BYTES_PER_TOKEN', 'STARTS_PER_IP_PER_HOUR', 'PLAN_INTEREST_PER_IP_PER_DAY', 'FEEDBACK_PER_IP_PER_DAY', 'FEEDBACK_MAX_CHARS', 'SESSION_TOUCH_SECONDS', 'MODEL_PRICES_USD_PER_MTOK'
+  'ESTIMATE_BYTES_PER_TOKEN', 'STARTS_PER_IP_PER_HOUR', 'PLAN_INTEREST_PER_IP_PER_DAY', 'FEEDBACK_PER_IP_PER_DAY', 'FEEDBACK_MAX_CHARS',
+  'EMAIL_CODE_MINUTES', 'EMAIL_CODE_ATTEMPTS', 'EMAIL_CODES_PER_ADDRESS_PER_HOUR', 'EMAIL_CODES_PER_IP_PER_HOUR', 'SESSION_TOUCH_SECONDS', 'MODEL_PRICES_USD_PER_MTOK'
 ] as const
 
 export type ConfigEnv = Partial<Record<(typeof CONFIG_VARIABLES)[number], unknown>>
@@ -80,6 +89,10 @@ export function loadConfig(env: ConfigEnv): Config {
     planInterestPerIpPerDay: number('PLAN_INTEREST_PER_IP_PER_DAY', { min: 1, whole: true }),
     feedbackPerIpPerDay: number('FEEDBACK_PER_IP_PER_DAY', { min: 1, whole: true }),
     feedbackMaxChars: number('FEEDBACK_MAX_CHARS', { min: 1, whole: true }),
+    emailCodeMs: number('EMAIL_CODE_MINUTES', { min: 1 }) * 60_000,
+    emailCodeAttempts: number('EMAIL_CODE_ATTEMPTS', { min: 1, whole: true }),
+    emailCodesPerAddressPerHour: number('EMAIL_CODES_PER_ADDRESS_PER_HOUR', { min: 1, whole: true }),
+    emailCodesPerIpPerHour: number('EMAIL_CODES_PER_IP_PER_HOUR', { min: 1, whole: true }),
     sessionTouchMs: number('SESSION_TOUCH_SECONDS', { min: 1 }) * 1000,
     prices: prices(env.MODEL_PRICES_USD_PER_MTOK, problems)
   }

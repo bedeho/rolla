@@ -54,6 +54,8 @@ Only when you ask a question, make a quiz or draw a diagram does Rolla send anyt
 
 **Free credit:** builds of Rolla connected to a Rolla credits server give each new Mac some free credit, so you can try chat, quizzes and diagrams without a key. Requests then go through that server to OpenAI, which sees the same content as above. The server keeps a hash that identifies the Mac and what each request cost, never your questions or answers. A meter in the top bar shows what's left.
 
+**Rolla account:** in **AI access** you can sign in with your email and a code we send you. Your credit then goes with you to any Mac you sign in on, and the Rolla team can reach you about your account. The server keeps your address, and uses it only for that.
+
 **Feedback:** the Feedback button sends what you write, the email you give (if any), and the app's version and platform to the Rolla team. Nothing else is attached.
 
 ## Install

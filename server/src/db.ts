@@ -20,9 +20,11 @@ export interface Account {
   credit_micros: number
   /** All the credit the account was ever given. */
   granted_micros: number
+  /** The verified email address the account is linked to, if any. */
+  email: string | null
 }
 
-export const ACCOUNT_COLUMNS = 'id, created_at, credit_micros, granted_micros'
+export const ACCOUNT_COLUMNS = 'id, created_at, credit_micros, granted_micros, email'
 
 export function accountById(db: Database, id: string): Promise<Account | null> {
   return db.prepare(`SELECT ${ACCOUNT_COLUMNS} FROM accounts WHERE id = ?`).bind(id).first<Account>()

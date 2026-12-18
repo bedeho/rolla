@@ -107,6 +107,7 @@ import rollaMark from "../../../resources/brand/rolla-mark.svg";
 import rollaWordmark from "../../../resources/brand/rolla-wordmark-bone.svg";
 import "./styles.css";
 import { CreditBadge, CreditPanel, LowCreditNotice } from "./ai-access";
+import { RollaAccount } from "./rolla-account";
 import { CommunityButtons } from "./community";
 import { useFitTopbar } from "./topbar-fit";
 import type { CreditStatus } from "../../shared/credit";
@@ -1504,6 +1505,7 @@ function App(): ReactElement {
                 <h2>OpenAI API key</h2>
               </>
             )}
+            {creditStatus && <RollaAccount status={creditStatus} />}
             <p>
               Your key is encrypted with your operating system&apos;s secure
               storage and stays on this device. Analysis chat sends relevant

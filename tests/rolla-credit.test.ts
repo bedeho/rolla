@@ -4,7 +4,7 @@ import type { CreditStatus } from '../src/shared/credit'
 import { apiAvailability, usableModel } from '../src/shared/api-key'
 import { creditPercent } from '../src/shared/credit'
 
-const account = (remaining: number, extra: Partial<{ usable: boolean; low: boolean; grantedMicros: number }> = {}) => ({ remainingMicros: remaining, grantedMicros: 500_000, usable: remaining > 0, low: remaining <= 100_000, ...extra })
+const account = (remaining: number, extra: Partial<{ usable: boolean; low: boolean; grantedMicros: number; email: string | null }> = {}) => ({ remainingMicros: remaining, grantedMicros: 500_000, usable: remaining > 0, low: remaining <= 100_000, email: null, ...extra })
 const json = (status: number, body: unknown) => ({ ok: status >= 200 && status < 300, status, json: async () => body })
 
 /** A fake Rolla server: answers each path from a list, and records what it was sent. */

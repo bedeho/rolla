@@ -59,6 +59,8 @@ export class RollaCredit {
     if (!this.url) throw new Error('This copy of Rolla has no free credit.')
     if (!this.tokenLoaded) { this.token = await this.options.loadToken(); this.tokenLoaded = true }
     if (this.token) return { baseURL: `${this.url}/v1`, token: this.token }
+    // Asking again would be refused the same way until the person signs in.
+    if (this.status.state === 'sign-in-required') throw new Error(this.status.message)
     return this.start()
   }
 
@@ -74,7 +76,11 @@ export class RollaCredit {
       if (this.status.state !== 'ready') this.set({ state: 'starting' })
       try {
         const response = await this.request('POST', '/start', { device: await this.options.device() })
-        if (!response.ok) throw await serverError(response)
+        if (!response.ok) {
+          const error = await serverError(response)
+          if (error.code === 'sign_in_required') this.set({ state: 'sign-in-required', message: error.message })
+          throw error
+        }
         const body = await response.json() as { token?: unknown; account?: CreditAccount }
         if (typeof body.token !== 'string' || !body.account) throw new Error('The Rolla server sent an answer the app does not understand.')
         this.token = body.token
@@ -82,7 +88,7 @@ export class RollaCredit {
         this.ready(body.account)
         return { baseURL: `${this.url}/v1`, token: body.token }
       } catch (error) {
-        this.unreachable(error)
+        if (this.status.state !== 'sign-in-required') this.unreachable(error)
         throw error
       }
     })().finally(() => { this.starting = null })
@@ -102,7 +108,7 @@ export class RollaCredit {
         this.ready(await response.json() as CreditAccount)
       } catch (error) {
         // A session that failed to start has already said why.
-        if (this.status.state !== 'unreachable') this.unreachable(error)
+        if (this.status.state !== 'unreachable' && this.status.state !== 'sign-in-required') this.unreachable(error)
       }
       return this.status
     })().finally(() => { this.refreshing = null })
@@ -118,6 +124,42 @@ export class RollaCredit {
       this.ready({ ...this.status.account, remainingMicros: 0, usable: false, low: true })
     }
     this.noteRequest()
+  }
+
+  /** Emails a sign-in code to an address. Sent with the current session if there is one. */
+  async requestSignInCode(email: string): Promise<void> {
+    if (!this.url) throw new Error('This copy of Rolla cannot sign in.')
+    const response = await this.reach(() => this.request('POST', '/sign-in/code', { email: email.trim() }, this.token ?? undefined))
+    if (!response.ok) throw await serverError(response)
+  }
+
+  /**
+   * Signs this Mac in with the code from the email. The server links its account to the address,
+   * or moves it onto the account the address is linked to, and returns a new session.
+   */
+  async signIn(email: string, code: string): Promise<CreditStatus> {
+    if (!this.url) throw new Error('This copy of Rolla cannot sign in.')
+    if (!this.tokenLoaded) { this.token = await this.options.loadToken(); this.tokenLoaded = true }
+    const response = await this.reach(() => this.request('POST', '/sign-in/verify', { email: email.trim(), code: code.trim() }, this.token ?? undefined))
+    if (!response.ok) throw await serverError(response)
+    const body = await response.json() as { token?: unknown; account?: CreditAccount }
+    if (typeof body.token !== 'string' || !body.account) throw new Error('The Rolla server sent an answer the app does not understand.')
+    this.token = body.token
+    await this.options.saveToken(body.token)
+    this.ready(body.account)
+    return this.status
+  }
+
+  /** Signs this Mac out. It goes back to its own account, or must sign in if that is linked to an email. */
+  async signOut(): Promise<CreditStatus> {
+    if (!this.url || !this.token) return this.status
+    // Ended on the server if it can be reached; forgotten here either way.
+    await this.request('POST', '/sign-out', undefined, this.token).catch(() => null)
+    this.token = null; this.tokenLoaded = true
+    await this.options.saveToken(null)
+    this.set({ state: 'starting' })
+    await this.start().catch(() => null)
+    return this.status
   }
 
   /** Tells the server this person wants the paid plan, with an email address if they gave one. */
@@ -138,6 +180,13 @@ export class RollaCredit {
       throw new Error('Rolla could not reach its server to send your feedback. Check your internet connection and try again.')
     }
     if (!response.ok) throw await serverError(response)
+  }
+
+  /** A request whose failure to connect gets a plain message. */
+  private async reach<T>(send: () => Promise<T>): Promise<T> {
+    try { return await send() } catch {
+      throw new Error('Rolla could not reach its server. Check your internet connection and try again.')
+    }
   }
 
   private request(method: string, path: string, body?: unknown, token?: string) {

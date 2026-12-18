@@ -11,7 +11,8 @@ interface Env extends ConfigEnv {
   IP_HASH_SECRET: string
   /** Where OpenAI is reached. */
   OPENAI_BASE_URL: string
-  /** Where alerts for the owner are sent, and through which Resend account. */
+  /** Where alerts for the owner are sent, and through which Resend account. EMAIL_FROM and
+   * RESEND_API_KEY also send sign-in codes. */
   ALERT_EMAIL?: string
   EMAIL_FROM?: string
   RESEND_API_KEY?: string
@@ -37,6 +38,20 @@ async function sendAlert(env: Env, subject: string, text: string, options?: { re
   if (!response.ok) throw new Error(`Resend refused the email (HTTP ${response.status}): ${(await response.text()).slice(0, 300)}`)
 }
 
+async function sendEmail(env: Env, to: string, subject: string, text: string): Promise<void> {
+  if (!env.RESEND_API_KEY || !env.EMAIL_FROM) {
+    // For local development: the code shows in the server's log instead.
+    console.log(`[email, not sent: RESEND_API_KEY or EMAIL_FROM is not set] To ${to}: ${subject}\n${text}`)
+    return
+  }
+  const response = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ from: env.EMAIL_FROM, to: [to], subject, text })
+  })
+  if (!response.ok) throw new Error(`Resend refused the email (HTTP ${response.status}): ${(await response.text()).slice(0, 300)}`)
+}
+
 export default {
   async fetch(request: Request, env: Env, context: { waitUntil(work: Promise<unknown>): void }): Promise<Response> {
     let config: Config
@@ -51,6 +66,7 @@ export default {
       openaiBaseUrl: env.OPENAI_BASE_URL,
       ipHashSecret: env.IP_HASH_SECRET,
       sendAlert: (subject, text, options) => sendAlert(env, subject, text, options),
+      sendEmail: (to, subject, text) => sendEmail(env, to, subject, text),
       fetch: (url, init) => fetch(url, init),
       waitUntil: work => context.waitUntil(work),
       now: () => Date.now()

@@ -36,6 +36,14 @@ PLAN_INTEREST_PER_IP_PER_DAY = "5"
 FEEDBACK_PER_IP_PER_DAY = "20"
 # The longest feedback accepted, in characters.
 FEEDBACK_MAX_CHARS = "5000"
+# How long an emailed sign-in code works, in minutes.
+EMAIL_CODE_MINUTES = "15"
+# Wrong tries a sign-in code allows before it stops working.
+EMAIL_CODE_ATTEMPTS = "5"
+# Sign-in codes one email address may be sent, per hour.
+EMAIL_CODES_PER_ADDRESS_PER_HOUR = "5"
+# Sign-in codes one network address may ask for, per hour.
+EMAIL_CODES_PER_IP_PER_HOUR = "10"
 # A session's "last used" time is written at most this often, in seconds.
 SESSION_TOUCH_SECONDS = "3600"
 # The models free credit pays for, with OpenAI's standard prices in US dollars per million tokens,
@@ -56,4 +64,5 @@ migrations_dir = "migrations"
 
 # Secrets are not kept in this file. Set each with `npx wrangler secret put NAME`:
 #   OPENAI_API_KEY, IP_HASH_SECRET, RESEND_API_KEY, EMAIL_FROM, ALERT_EMAIL
+# RESEND_API_KEY and EMAIL_FROM also send sign-in codes. Without them, codes are only logged.
 # For local development, put them in server/.dev.vars (git-ignored).

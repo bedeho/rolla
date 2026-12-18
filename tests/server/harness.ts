@@ -46,6 +46,8 @@ export function testServer(overrides: Partial<Deps> = {}, env: ConfigEnv = {}) {
   let now = Date.parse('2026-12-18T12:00:00Z')
   const alerts: Array<{ subject: string; text: string; replyTo?: string }> = []
   const background: Promise<unknown>[] = []
+  /** Emails sent to people who use Rolla, such as sign-in codes. */
+  const emails: Array<{ to: string; subject: string; text: string }> = []
   /** Requests the server sent out, to OpenAI or Stripe. */
   const sent: Array<{ url: string; init: RequestInit }> = []
   let upstream: (url: string, init: RequestInit) => Response | Promise<Response> = () => new Response('{}', { status: 500 })
@@ -56,6 +58,7 @@ export function testServer(overrides: Partial<Deps> = {}, env: ConfigEnv = {}) {
     openaiBaseUrl: 'https://api.openai.com',
     ipHashSecret: 'pepper',
     sendAlert: async (subject, text, options) => { alerts.push({ subject, text, ...options }) },
+    sendEmail: async (to, subject, text) => { emails.push({ to, subject, text }) },
     fetch: async (url, init) => { sent.push({ url, init }); return upstream(url, init) },
     waitUntil: work => { background.push(work) },
     now: () => now,
@@ -77,7 +80,9 @@ export function testServer(overrides: Partial<Deps> = {}, env: ConfigEnv = {}) {
     return (await response.json() as { token: string }).token
   }
   return {
-    deps, raw, alerts, sent, call, startDevice,
+    deps, raw, alerts, emails, sent, call, startDevice,
+    /** The code in the latest email sent to an address. */
+    codeFor: (to: string) => /\b(\d{6})\b/.exec(emails.filter(email => email.to === to).at(-1)?.subject ?? '')?.[1] ?? '',
     /** Sets what OpenAI and Stripe answer. */
     respond(handler: typeof upstream) { upstream = handler },
     /** Waits for work the server left running after it replied, such as charging a stream. */

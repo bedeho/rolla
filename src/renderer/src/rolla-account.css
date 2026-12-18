@@ -1,0 +1,47 @@
+/* Signing in to Rolla, in the AI access dialog (rolla-account.tsx). */
+.rolla-account {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 16px;
+  border: 1px solid #3a4637;
+  border-radius: 10px;
+  background: #1a201a;
+}
+.rolla-account h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 15px;
+}
+.rolla-account svg { width: 16px; height: 16px; flex: none; }
+.modal .rolla-account p { margin: 0; }
+/* Signed in: one line, with sign-out at its end. */
+.rolla-account.signed-in {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  padding: 10px 16px;
+}
+.rolla-account.signed-in > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.rolla-account-form {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+}
+.rolla-account-form input { width: min(320px, 100%); }
+.rolla-account-links { display: flex; flex-wrap: wrap; gap: 12px; }
+.rolla-account button.quiet {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #b9cdf5;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.rolla-account button.quiet:disabled { opacity: 0.6; cursor: default; }
