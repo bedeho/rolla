@@ -87,7 +87,8 @@ function checkTools() {
 function foreignLibraries(binary) {
   if (MAC) return output('otool', ['-L', binary]).split('\n').slice(1).map(line => line.trim().split(' ')[0]).filter(lib => lib && !lib.startsWith('/usr/lib/') && !lib.startsWith('/System/'))
   if (LINUX) {
-    const system = /^(linux-vdso|ld-linux|libc|libm|libpthread|libdl|librt|libz)\.so/
+    // The dynamic loader is named for the architecture, such as ld-linux-x86-64.so.2.
+    const system = /^(linux-vdso|ld-linux(-[\w-]+)?|libc|libm|libpthread|libdl|librt|libz)\.so/
     return output('ldd', [binary]).split('\n').map(line => line.trim().split(' ')[0]).filter(lib => lib && !system.test(lib.replace(/^\/.*\//, '')))
   }
   // Windows: any DLL that MinGW or a package would ship (libwinpthread-1.dll, zlib1.dll, …).
@@ -156,7 +157,7 @@ export async function buildFfmpeg() {
     const configure = [...CONFIGURE, `--pkg-config=${posix(pkgConfig)}`, `--prefix=${posix(prefix)}`, `--extra-cflags=-I${posix(join(prefix, 'include'))}`, `--extra-ldflags=-L${posix(join(prefix, 'lib'))}`]
     if (MAC) configure.push(`--extra-cflags=-mmacosx-version-min=${MACOS_DEPLOYMENT_TARGET}`, `--extra-ldflags=-mmacosx-version-min=${MACOS_DEPLOYMENT_TARGET}`, '--extra-libs=-liconv')
     if (WINDOWS) configure.push('--extra-ldflags=-static')
-    sh(`./configure ${configure.map(quote).join(' ')} && make ${jobs} ffmpeg`, source)
+    sh(`./configure ${configure.map(quote).join(' ')} && make ${jobs} ffmpeg${WINDOWS ? '.exe' : ''}`, source)
 
     const built = join(source, `ffmpeg${WINDOWS ? '.exe' : ''}`)
     const version = output(built, ['-hide_banner', '-version'])
