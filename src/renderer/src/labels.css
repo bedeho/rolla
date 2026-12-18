@@ -1,4 +1,4 @@
-/* Labels: chips on cards, the library's label filter, the label editor and the Labels page. */
+/* Labels: chips, the library's chosen labels, the label editor and the Labels page. */
 
 /* Chips: instructors amber, academies violet, techniques green, other labels blue. */
 .label-chip { --chip: #9fc25a; --chip-bg: #222b1f; --chip-border: #3d4a37; display: inline-flex; align-items: center; max-width: 100%; border: 1px solid var(--chip-border); border-radius: 999px; background: var(--chip-bg); color: #dfe8d7; font: 600 11px Manrope, sans-serif; line-height: 1; overflow: hidden; }
@@ -13,30 +13,10 @@
 .label-chip .label-chip-remove { padding: 5px 7px 5px 2px; color: #9eaa9a; }
 .label-chip .label-chip-remove:hover { color: #fff; }
 
-/* Up to two rows of whole chips; a chip too long for the card is shortened. */
-.card-labels { display: flex; flex-wrap: wrap; gap: 5px; margin: 8px 2px 0; min-width: 0; max-height: 62px; overflow: hidden; }
-.card-labels .label-chip { flex: 0 0 auto; }
-.card-labels-more { flex: none; border: 1px solid #3a4537; border-radius: 999px; background: #1b221b; color: #aeb9aa; padding: 4px 8px; font: 600 11px Manrope, sans-serif; cursor: pointer; }
-.card-labels-more:hover { border-color: #b6dd66; color: #edffd0; }
-
-/* Library filter */
-.label-filter { position: relative; }
-.label-filter-button { display: inline-flex; align-items: center; gap: 7px; padding: 9px 12px; border: 1px solid #3b473a; border-radius: 9px; background: #192019; color: #c8d3c6; font: 700 12px Manrope, sans-serif; cursor: pointer; white-space: nowrap; }
-.label-filter-button:hover, .label-filter-button.active { border-color: #b6dd66; color: #edffd0; background: #243022; }
-.label-filter-popover { position: absolute; z-index: 60; top: calc(100% + 6px); left: 0; width: 340px; max-height: min(560px, 70vh); display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid #485343; border-radius: 12px; background: #1d241d; box-shadow: 0 18px 50px #000a; }
-.label-filter-hint { margin: 0 2px; color: #8e9b8c; font-size: 11px; }
-.label-filter-groups { overflow: auto; display: flex; flex-direction: column; gap: 10px; padding-right: 2px; }
-.label-filter-groups h4, .label-editor-applied h4 { margin: 0 0 4px; padding: 0 4px; color: #8e9b8c; font: 700 10px Manrope, sans-serif; letter-spacing: .08em; text-transform: uppercase; }
-.label-filter-groups button { width: 100%; display: grid; grid-template-columns: 16px 1fr auto; align-items: center; gap: 8px; padding: 6px 6px; border: 0; border-radius: 7px; background: none; color: #dfe8d7; font: 500 13px Manrope, sans-serif; text-align: left; cursor: pointer; }
-.label-filter-groups button:hover { background: #2a332a; }
-.label-filter-groups button.selected { color: #edffd0; }
-.label-filter-check { display: grid; place-items: center; width: 16px; height: 16px; border: 1px solid #4a5747; border-radius: 4px; color: #172008; }
-.label-filter-groups button.selected .label-filter-check { border-color: #d6ff62; background: #d6ff62; }
-.label-filter-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.label-filter-count { color: #8e9b8c; font: 500 11px "DM Mono", monospace; }
+.label-editor-applied h4 { margin: 0 0 4px; padding: 0 4px; color: #8e9b8c; font: 700 10px Manrope, sans-serif; letter-spacing: .08em; text-transform: uppercase; }
 .label-empty { margin: 8px 4px; color: #8e9b8c; font-size: 12px; }
 
-.selected-labels { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 10px 55px 0; }
+.selected-labels { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 14px 0 0; }
 .selected-labels .label-chip { font-size: 12px; }
 .selected-labels-clear { border: 0; background: none; color: #9eaa9a; font: 600 12px Manrope, sans-serif; cursor: pointer; text-decoration: underline; }
 .selected-labels-clear:hover { color: #edffd0; }

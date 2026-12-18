@@ -21,6 +21,7 @@ import {
   AudioLines,
   Bot,
   ChevronDown,
+  ChevronRight,
   CircleCheck,
   CircleHelp,
   Clock3,
@@ -34,6 +35,8 @@ import {
   ImageOff,
   ImagePlus,
   KeyRound,
+  LayoutGrid,
+  List,
   Languages,
   LoaderCircle,
   ListChecks,
@@ -54,7 +57,6 @@ import {
   Timer,
   Trash2,
   Upload,
-  Video as VideoIcon,
   X,
 } from "lucide-react";
 import {
@@ -108,7 +110,9 @@ import {
 } from "../../shared/citations";
 import { DiagramWorkspace } from "./diagram-workspace";
 import { WatchView } from "./watch-view";
-import { CardLabels, LabelEditor, LabelFilter, LabelsPage, SelectedLabels, useLabelFilter, useLabels, type LabelState } from "./labels";
+import { LabelEditor, LabelsPage, SelectedLabels, useLabelFilter, useLabels, type LabelState } from "./labels";
+import { LibraryRail, type LibraryView } from "./library-browse";
+import { buildShelves, LIBRARY_AREA_SORTS, LIBRARY_GROUPS, LIBRARY_SORTS, runtimeLabel, sortEntries, type LibraryAreaSort, type LibraryEntry, type LibraryGroupBy, type LibrarySort } from "../../shared/library-view";
 import { FanaticsPanel } from "./fanatics-panel";
 import rollaMark from "../../../resources/brand/rolla-mark.svg";
 import rollaWordmark from "../../../resources/brand/rolla-wordmark-bone.svg";
@@ -156,9 +160,31 @@ const stageLabel = (stage: Video["stage"]) =>
     cancelled: "Processing cancelled",
   })[stage];
 
-type LibraryPhase = "all" | "processing" | "ready" | "attention" | "empty";
+type LibraryPhase = "processing" | "ready" | "attention" | "empty";
+type LibraryLayout = "grid" | "list";
 const INSTRUCTIONAL_PAGE_SIZE = 24;
-const instructionalPhase = (videos: Video[]): Exclude<LibraryPhase, "all"> => {
+// Cards are at least this wide, and this far apart; see .instructional-grid.
+const CARD_MIN_WIDTH = 150;
+const CARD_GAP = 20;
+// Rows a shelf shows in list layout before "Show all".
+const LIST_SHELF_ROWS = 5;
+const LIBRARY_PREFERENCES_KEY = "rolla-library-view";
+// Technique-area shelves keep a sort of their own, which starts as the most relevant first.
+const libraryPreferences = (): { groupBy: LibraryGroupBy; sort: LibrarySort; areaSort: LibraryAreaSort; layout: LibraryLayout } => {
+  const fallback = { groupBy: "instructor" as LibraryGroupBy, sort: "title" as LibrarySort, areaSort: "relevance" as LibraryAreaSort, layout: "grid" as LibraryLayout };
+  try {
+    const saved = JSON.parse(window.localStorage.getItem(LIBRARY_PREFERENCES_KEY) ?? "{}") as Record<string, unknown>;
+    return {
+      groupBy: LIBRARY_GROUPS.find((item) => item.id === saved.groupBy)?.id ?? fallback.groupBy,
+      sort: LIBRARY_SORTS.find((item) => item.id === saved.sort)?.id ?? fallback.sort,
+      areaSort: LIBRARY_AREA_SORTS.find((item) => item.id === saved.areaSort)?.id ?? fallback.areaSort,
+      layout: saved.layout === "list" ? "list" : "grid",
+    };
+  } catch {
+    return fallback;
+  }
+};
+const instructionalPhase = (videos: Video[]): LibraryPhase => {
   if (!videos.length) return "empty";
   if (
     videos.some((video) =>
@@ -3667,7 +3693,21 @@ function Videos({
   // The instructional open in watch mode.
   const [watching, setWatching] = useState<string | null>(null);
   const [query, setQuery] = useState("");
-  const [phase, setPhase] = useState<LibraryPhase>("all");
+  const [view, setView] = useState<LibraryView>("all");
+  // The technique area filter: a category id.
+  const [area, setArea] = useState<string | null>(null);
+  const [preferences, setPreferences] = useState(libraryPreferences);
+  const { groupBy, sort, areaSort, layout } = preferences;
+  const prefer = (change: Partial<typeof preferences>) =>
+    setPreferences((current) => {
+      const next = { ...current, ...change };
+      window.localStorage.setItem(LIBRARY_PREFERENCES_KEY, JSON.stringify(next));
+      return next;
+    });
+  const [expandedShelves, setExpandedShelves] = useState<Set<string>>(() => new Set());
+  // How many cards fit in a row: collapsed shelves show exactly one.
+  const [columns, setColumns] = useState(5);
+  const mainRef = useRef<HTMLDivElement>(null);
   const [visibleInstructionals, setVisibleInstructionals] = useState(
     INSTRUCTIONAL_PAGE_SIZE,
   );
@@ -3789,29 +3829,40 @@ function Videos({
     return result;
   }, [jobs]);
   const phaseByInstructional = useMemo(() => {
-    const phases = new Map<string, Exclude<LibraryPhase, "all">>();
+    const phases = new Map<string, LibraryPhase>();
     for (const item of grouped)
       phases.set(item.id, instructionalPhase(item.videos));
     return phases;
   }, [grouped]);
-  const phaseCounts = useMemo(() => {
-    const counts: Record<LibraryPhase, number> = {
-      all: grouped.length,
-      processing: 0,
-      ready: 0,
-      attention: 0,
-      empty: 0,
-    };
+  const statusCounts = useMemo(() => {
+    const counts = { processing: 0, ready: 0, attention: 0, empty: 0 };
     for (const itemPhase of phaseByInstructional.values())
       counts[itemPhase] += 1;
     return counts;
-  }, [grouped.length, phaseByInstructional]);
-  // Phase and search, before labels: the label filter counts within these.
+  }, [phaseByInstructional]);
+  // What ordering and grouping read of each instructional.
+  const entryById = useMemo(() => {
+    const entries = new Map<string, LibraryEntry>();
+    for (const item of grouped)
+      entries.set(item.id, {
+        id: item.id,
+        title: displayTitle(item.title).title,
+        createdAt: item.createdAt,
+        runtimeMs: item.videos.reduce((total, video) => total + (video.durationMs ?? 0), 0),
+        labels: (labels.applied.get(item.id) ?? []).flatMap((assignment) => {
+          const label = labels.byId.get(assignment.labelId);
+          return label ? [{ id: label.id, kind: label.kind, name: label.name, category: label.category, score: assignment.score }] : [];
+        }),
+      });
+    return entries;
+  }, [grouped, labels.applied, labels.byId]);
+  const itemById = useMemo(() => new Map(grouped.map((item) => [item.id, item])), [grouped]);
+  // View and search, before labels: the rail counts within these.
   const searchedGrouped = useMemo(() => {
     const term = query.trim().toLocaleLowerCase();
     return grouped.filter(
       (item) =>
-        (phase === "all" || phaseByInstructional.get(item.id) === phase) &&
+        (view === "all" || view === "recent" || phaseByInstructional.get(item.id) === view) &&
         (!term ||
           item.title.toLocaleLowerCase().includes(term) ||
           item.videos.some((video) =>
@@ -3823,37 +3874,76 @@ function Videos({
             labels.byId.get(assignment.labelId)?.name.toLocaleLowerCase().includes(term),
           )),
     );
-  }, [grouped, phase, phaseByInstructional, query, labels.applied, labels.byId]);
+  }, [grouped, view, phaseByInstructional, query, labels.applied, labels.byId]);
   const passesLabels = useLabelFilter(labels, labelFilter);
   const filteredGrouped = useMemo(
-    () => searchedGrouped.filter((item) => passesLabels(item.id)),
-    [searchedGrouped, passesLabels],
+    () =>
+      searchedGrouped.filter(
+        (item) =>
+          passesLabels(item.id) &&
+          (!area || (entryById.get(item.id)?.labels ?? []).some((label) => label.kind === "technique" && label.category === area)),
+      ),
+    [searchedGrouped, passesLabels, area, entryById],
   );
   const searchedIds = useMemo(() => searchedGrouped.map((item) => item.id), [searchedGrouped]);
   const toggleLabelFilter = (labelId: string) =>
     onLabelFilterChange(labelFilter.includes(labelId) ? labelFilter.filter((id) => id !== labelId) : [...labelFilter, labelId]);
-  const displayedGrouped = useMemo(
-    () => filteredGrouped.slice(0, visibleInstructionals),
-    [filteredGrouped, visibleInstructionals],
+  // "Recently added" is the whole list, newest first, whatever the saved order and grouping.
+  const byArea = groupBy === "area" && view !== "recent";
+  const activeSort: LibraryAreaSort = view === "recent" ? "recent" : byArea ? areaSort : sort;
+  const sortedEntries = useMemo(
+    () => sortEntries(filteredGrouped.flatMap((item) => entryById.get(item.id) ?? []), activeSort),
+    [filteredGrouped, entryById, activeSort],
+  );
+  const shelves = useMemo(
+    () => (view === "all" && !query.trim() ? buildShelves(sortedEntries, groupBy, labels.library?.categories ?? [], activeSort === "relevance") : []),
+    [view, query, sortedEntries, groupBy, labels.library, activeSort],
+  );
+  // One shelf is no grouping: list it whole.
+  const shelved = shelves.length > 1;
+  const newest = useMemo(
+    () => (shelved && !labelFilter.length && !area && activeSort !== "recent" ? sortEntries(sortedEntries, "recent") : []),
+    [shelved, labelFilter, area, activeSort, sortedEntries],
+  );
+  const shelfLimit = layout === "list" ? LIST_SHELF_ROWS : columns;
+  const displayedEntries = useMemo(
+    () => (shelved ? [] : sortedEntries.slice(0, visibleInstructionals)),
+    [shelved, sortedEntries, visibleInstructionals],
   );
   useEffect(() => {
     setVisibleInstructionals(INSTRUCTIONAL_PAGE_SIZE);
-  }, [phase, query, labelFilter]);
+  }, [view, query, labelFilter, area, activeSort, groupBy]);
+  useEffect(() => {
+    setExpandedShelves(new Set());
+  }, [groupBy]);
+  useEffect(() => {
+    const main = mainRef.current;
+    if (!main) return;
+    const measure = () => {
+      const style = getComputedStyle(main);
+      const width = main.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      setColumns(Math.max(1, Math.floor((width + CARD_GAP) / (CARD_MIN_WIDTH + CARD_GAP))));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(main);
+    return () => observer.disconnect();
+  }, []);
   useEffect(() => {
     const sentinel = paginationSentinelRef.current;
-    if (!sentinel || displayedGrouped.length >= filteredGrouped.length) return;
+    if (!sentinel || displayedEntries.length >= sortedEntries.length) return;
     const observer = new IntersectionObserver(
       (entries) => {
         if (!entries.some((entry) => entry.isIntersecting)) return;
         setVisibleInstructionals((count) =>
-          Math.min(count + INSTRUCTIONAL_PAGE_SIZE, filteredGrouped.length),
+          Math.min(count + INSTRUCTIONAL_PAGE_SIZE, sortedEntries.length),
         );
       },
       { rootMargin: "320px" },
     );
     observer.observe(sentinel);
     return () => observer.disconnect();
-  }, [displayedGrouped.length, filteredGrouped.length]);
+  }, [displayedEntries.length, sortedEntries.length]);
   const toggleInspection = (video: Video) => {
     const opening = !expanded.has(video.id);
     setExpanded((current) => {
@@ -3973,6 +4063,8 @@ function Videos({
     <section
       className={`videos-page${dragging ? " dragging" : ""}`}
       onDragOver={(event) => {
+        // Files from outside the app; the rail's own drags are not an import.
+        if (!event.dataTransfer.types.includes("Files")) return;
         event.preventDefault();
         setDragging(true);
       }}
@@ -3980,6 +4072,7 @@ function Videos({
         if (event.currentTarget === event.target) setDragging(false);
       }}
       onDrop={(event) => {
+        if (!event.dataTransfer.types.includes("Files")) return;
         event.preventDefault();
         setDragging(false);
         void importPaths(
@@ -3989,13 +4082,40 @@ function Videos({
         );
       }}
     >
-      <div className="library-toolbar">
-        <LibraryMetrics
-          grouped={filteredGrouped}
-          inspections={inspectionByVideo}
+      {grouped.length > 0 && (
+        <LibraryRail
+          labels={labels}
+          scope={searchedIds}
+          total={grouped.length}
+          statusCounts={statusCounts}
+          view={view}
+          onView={setView}
+          selected={labelFilter}
+          onToggleLabel={toggleLabelFilter}
+          area={area}
+          onArea={setArea}
+          onReset={() => {
+            setView("all");
+            setArea(null);
+            onLabelFilterChange([]);
+          }}
         />
+      )}
+      <div className="library-main" ref={mainRef} style={{ "--library-columns": columns } as CSSProperties}>
+      <div className="library-head">
+        <div>
+          <h1>Instructionals</h1>
+          {grouped.length > 0 && <LibrarySummary grouped={grouped} />}
+        </div>
         <button
           className="import-media"
+          onClick={() => setFanaticsOpen(true)}
+          title="Add instructionals you bought on BJJ Fanatics"
+        >
+          <ShoppingBag size={17} /> BJJ Fanatics
+        </button>
+        <button
+          className="import-media primary"
           onClick={() => void chooseImportItems()}
           disabled={Boolean(importing)}
         >
@@ -4006,13 +4126,6 @@ function Videos({
           )}{" "}
           Add instructional
         </button>
-        <button
-          className="import-media"
-          onClick={() => setFanaticsOpen(true)}
-          title="Add instructionals you bought on BJJ Fanatics"
-        >
-          <ShoppingBag size={17} /> BJJ Fanatics
-        </button>
       </div>
       {fanaticsOpen && (
         <FanaticsPanel
@@ -4020,48 +4133,62 @@ function Videos({
           onLibraryChanged={() => void reload()}
         />
       )}
-      <div className="library-list-controls">
-        <label className="instructional-search">
-          <Search size={17} />
-          <input
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search instructionals and labels"
-            aria-label="Search instructionals"
-          />
-        </label>
-        <LabelFilter
-          state={labels}
-          scope={searchedIds}
-          selected={labelFilter}
-          onChange={onLabelFilterChange}
-        />
-        <div
-          className="phase-filters"
-          aria-label="Filter instructionals by phase"
-        >
-          {(["all", "processing", "ready", "attention", "empty"] as const).map(
-            (value) => (
-              <button
-                key={value}
-                className={phase === value ? "selected" : ""}
-                onClick={() => setPhase(value)}
-              >
-                {
-                  {
-                    all: "All",
-                    processing: "Processing",
-                    ready: "Ready",
-                    attention: "Needs attention",
-                    empty: "Empty",
-                  }[value]
-                }{" "}
-                ({phaseCounts[value]})
-              </button>
-            ),
+      {grouped.length > 0 && (
+        <div className="library-list-controls">
+          <label className="instructional-search">
+            <Search size={17} />
+            <input
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Search titles, instructors and techniques"
+              aria-label="Search instructionals"
+            />
+          </label>
+          {filteredGrouped.length !== grouped.length && (
+            <span className="library-count" aria-live="polite">
+              {filteredGrouped.length} of {grouped.length}
+            </span>
           )}
+          <div className="library-view-controls">
+          <label className="library-pick">
+            <span>Group</span>
+            <select
+              value={view === "recent" ? "none" : groupBy}
+              disabled={view === "recent"}
+              onChange={(event) => prefer({ groupBy: event.target.value as LibraryGroupBy })}
+            >
+              {LIBRARY_GROUPS.map((item) => (
+                <option key={item.id} value={item.id}>{item.name}</option>
+              ))}
+            </select>
+            <ChevronDown size={14} />
+          </label>
+          <label className="library-pick">
+            <span>Sort</span>
+            <select
+              value={activeSort}
+              disabled={view === "recent"}
+              onChange={(event) =>
+                prefer(byArea ? { areaSort: event.target.value as LibraryAreaSort } : { sort: event.target.value as LibrarySort })
+              }
+            >
+              {(byArea ? LIBRARY_AREA_SORTS : LIBRARY_SORTS).map((item) => (
+                <option key={item.id} value={item.id}>{item.name}</option>
+              ))}
+            </select>
+            <ChevronDown size={14} />
+          </label>
+          <div className="library-layout" role="group" aria-label="Layout">
+            <button type="button" className={layout === "grid" ? "selected" : ""} aria-pressed={layout === "grid"} aria-label="Grid" title="Grid" onClick={() => prefer({ layout: "grid" })}>
+              <LayoutGrid size={16} />
+            </button>
+            <button type="button" className={layout === "list" ? "selected" : ""} aria-pressed={layout === "list"} aria-label="List" title="List" onClick={() => prefer({ layout: "list" })}>
+              <List size={16} />
+            </button>
+          </div>
+          </div>
         </div>
-      </div>
+      )}
       <SelectedLabels state={labels} selected={labelFilter} onChange={onLabelFilterChange} />
       {importError && (
         <p className="import-error" role="alert">
@@ -4112,7 +4239,7 @@ function Videos({
         <div className="drop-empty search-empty">
           <Search size={42} />
           <h2>No matching instructionals</h2>
-          <p>Try another search, phase or label filter.</p>
+          <p>Try another search, or fewer filters.</p>
         </div>
       )}
       {watching && (() => {
@@ -4123,50 +4250,121 @@ function Videos({
         const item = grouped.find((entry) => entry.id === editingLabels);
         return item ? <LabelEditor instructionalId={item.id} title={item.title} state={labels} onClose={() => setEditingLabels(null)} /> : null;
       })()}
-      <div className="instructional-grid">
-        {displayedGrouped.map((item) => (
-          <InstructionalCard
-            key={item.id}
-            item={item}
-            inspections={inspectionByVideo}
-            latestJobByVideo={latestJobByVideo}
-            open={openInstructionals.has(item.id)}
-            expanded={expanded}
-            sourceUrls={sourceUrls}
-            onToggle={toggleInspection}
-            onToggleOpen={() => toggleInstructional(item.id)}
-            onWatch={() => setWatching(item.id)}
-            onChanged={() => void reload()}
-            labels={labels}
-            labelFilter={labelFilter}
-            onSelectLabel={toggleLabelFilter}
-            onEditLabels={() => setEditingLabels(item.id)}
-            onAdd={() =>
-              void window.rolla.library.addVideos(item.id).then(reload)
-            }
-            onDelete={() =>
-              void window.rolla.library
-                .deleteInstructional(item.id)
-                .then((deleted) => {
-                  if (deleted) {
-                    setInspectionRevision((revision) => revision + 1);
-                    void reload();
-                  }
-                })
-            }
-          />
-        ))}
-      </div>
-      {displayedGrouped.length < filteredGrouped.length && (
+      {(() => {
+        // An instructional can be on several shelves; only its first card opens the video drawer.
+        const drawn = new Set<string>();
+        const card = (id: string, subline: "instructor" | "techniques") => {
+          const item = itemById.get(id);
+          if (!item) return null;
+          const first = !drawn.has(id);
+          drawn.add(id);
+          return (
+            <InstructionalCard
+              key={id}
+              item={item}
+              layout={layout}
+              subline={subline}
+              inspections={inspectionByVideo}
+              latestJobByVideo={latestJobByVideo}
+              open={first && openInstructionals.has(id)}
+              expanded={expanded}
+              sourceUrls={sourceUrls}
+              onToggle={toggleInspection}
+              onToggleOpen={() => toggleInstructional(id)}
+              onWatch={() => setWatching(id)}
+              onChanged={() => void reload()}
+              labels={labels}
+              onEditLabels={() => setEditingLabels(id)}
+              onAdd={() =>
+                void window.rolla.library.addVideos(id).then(reload)
+              }
+              onDelete={() =>
+                void window.rolla.library
+                  .deleteInstructional(id)
+                  .then((deleted) => {
+                    if (deleted) {
+                      setInspectionRevision((revision) => revision + 1);
+                      void reload();
+                    }
+                  })
+              }
+            />
+          );
+        };
+        const listClass = layout === "list" ? "instructional-list" : "instructional-grid";
+        // Filtered to one instructor, every card would repeat the name.
+        const oneInstructor = labelFilter.filter((id) => labels.byId.get(id)?.kind === "instructor").length === 1;
+        if (!shelved)
+          return (
+            <div className={`${listClass} library-flat`}>
+              {displayedEntries.map((entry) => card(entry.id, oneInstructor ? "techniques" : "instructor"))}
+            </div>
+          );
+        return (
+          <>
+            {newest.length > shelfLimit && (
+              <section className="library-shelf" aria-label="Recently added">
+                <div className="library-shelf-head">
+                  <h2>Recently added</h2>
+                  <button type="button" onClick={() => setView("recent")}>
+                    Show all <ChevronRight size={15} />
+                  </button>
+                </div>
+                <div className={listClass}>
+                  {newest.slice(0, shelfLimit).map((entry) => card(entry.id, "instructor"))}
+                </div>
+              </section>
+            )}
+            {shelves.map((shelf) => {
+              const open = expandedShelves.has(shelf.id);
+              const runtime = shelf.items.reduce((total, id) => total + (entryById.get(id)?.runtimeMs ?? 0), 0);
+              return (
+                <section className="library-shelf" key={shelf.id} aria-label={shelf.name}>
+                  <div className="library-shelf-head">
+                    <h2>{shelf.name}</h2>
+                    <span>
+                      {shelf.items.length} instructional{shelf.items.length === 1 ? "" : "s"}
+                      {runtime >= 3_600_000 ? ` · ${Math.round(runtime / 3_600_000)}h` : ""}
+                    </span>
+                    {shelf.items.length > shelfLimit && (
+                      <button
+                        type="button"
+                        aria-expanded={open}
+                        onClick={() =>
+                          setExpandedShelves((current) => {
+                            const next = new Set(current);
+                            if (open) next.delete(shelf.id);
+                            else next.add(shelf.id);
+                            return next;
+                          })
+                        }
+                      >
+                        {open ? "Show fewer" : `Show all ${shelf.items.length}`}
+                        {open ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
+                      </button>
+                    )}
+                  </div>
+                  <div className={listClass}>
+                    {(open ? shelf.items : shelf.items.slice(0, shelfLimit)).map((id) =>
+                      card(id, groupBy === "instructor" && shelf.id !== "other" ? "techniques" : "instructor"),
+                    )}
+                  </div>
+                </section>
+              );
+            })}
+          </>
+        );
+      })()}
+      {!shelved && displayedEntries.length < sortedEntries.length && (
         <div
           ref={paginationSentinelRef}
           className="instructional-pagination"
           aria-live="polite"
         >
-          Showing {displayedGrouped.length} of {filteredGrouped.length}
+          Showing {displayedEntries.length} of {sortedEntries.length}
         </div>
       )}
-      {phase === "processing" && logs.length > 0 && (
+      {view === "processing" && logs.length > 0 && (
         <details className="processing-log">
           <summary>Processing activity</summary>
           {logs.slice(0, 8).map((entry, index) => (
@@ -4350,70 +4548,23 @@ function Videos({
           </form>
         </div>
       )}
+      </div>
     </section>
   );
 }
 
-function Metrics({
-  values,
-}: {
-  values: Array<{ label: string; value: string; icon: ReactElement }>;
-}): ReactElement {
-  return (
-    <div className="metrics">
-      {values.map((metric) => (
-        <div className="metric" key={metric.label}>
-          {metric.icon}
-          <div>
-            <strong>{metric.value}</strong>
-            <span>{metric.label}</span>
-          </div>
-        </div>
-      ))}
-    </div>
-  );
-}
-function LibraryMetrics({
-  grouped,
-  inspections,
-}: {
-  grouped: Array<Instructional & { videos: Video[] }>;
-  inspections: Map<string, VideoInspection>;
-}): ReactElement {
+/** The library in one line, under the page title. */
+function LibrarySummary({ grouped }: { grouped: Array<Instructional & { videos: Video[] }> }): ReactElement {
   const videos = grouped.flatMap((item) => item.videos);
   const ready = videos.filter((video) => video.stage === "ready").length;
-  const words = videos.reduce(
-    (total, video) => total + (inspections.get(video.id)?.transcriptWords ?? 0),
-    0,
-  );
-  return (
-    <div className="library-metrics">
-      <Metrics
-        values={[
-          {
-            label: "instructionals",
-            value: String(grouped.length),
-            icon: <Film />,
-          },
-          {
-            label: "videos",
-            value: String(videos.length),
-            icon: <VideoIcon />,
-          },
-          {
-            label: "ready to analyse",
-            value: `${ready}/${videos.length}`,
-            icon: <CircleCheck />,
-          },
-          {
-            label: "transcript words",
-            value: words.toLocaleString(),
-            icon: <FileText />,
-          },
-        ]}
-      />
-    </div>
-  );
+  const runtime = videos.reduce((total, video) => total + (video.durationMs ?? 0), 0);
+  const parts = [
+    `${grouped.length.toLocaleString()} instructional${grouped.length === 1 ? "" : "s"}`,
+    `${videos.length.toLocaleString()} video${videos.length === 1 ? "" : "s"}`,
+    runtime >= 3_600_000 ? `${Math.round(runtime / 3_600_000).toLocaleString()} hours` : runtime ? runtimeLabel(runtime) : null,
+    !videos.length ? null : ready === videos.length ? "all ready to analyse" : `${ready.toLocaleString()} of ${videos.length.toLocaleString()} ready to analyse`,
+  ].filter(Boolean);
+  return <p className="library-summary">{parts.join(" · ")}</p>;
 }
 const chipStage: Partial<Record<Video["stage"], string>> = {
   queued: "Queued",
@@ -4423,12 +4574,6 @@ const chipStage: Partial<Record<Video["stage"], string>> = {
   extracting_audio: "Preparing audio",
   transcribing: "Transcribing",
   indexing: "Indexing",
-};
-const shortRuntime = (ms: number) => {
-  const minutes = Math.round(ms / 60000);
-  return minutes >= 60
-    ? `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}m`
-    : `${minutes}m`;
 };
 function InstructionalCard({
   item,
@@ -4444,9 +4589,9 @@ function InstructionalCard({
   onDelete,
   onChanged,
   labels,
-  labelFilter,
-  onSelectLabel,
   onEditLabels,
+  layout,
+  subline,
 }: {
   item: Instructional & { videos: Video[] };
   inspections: Map<string, VideoInspection>;
@@ -4461,9 +4606,10 @@ function InstructionalCard({
   onDelete: () => void;
   onChanged: () => void;
   labels: LabelState;
-  labelFilter: string[];
-  onSelectLabel: (labelId: string) => void;
   onEditLabels: () => void;
+  layout: LibraryLayout;
+  /** The card's second line. A shelf that already names the instructor shows techniques instead. */
+  subline: "instructor" | "techniques";
 }): ReactElement {
   // A cover whose file can't be loaded falls back to the placeholder.
   const [failedCover, setFailedCover] = useState<string | null>(null);
@@ -4516,10 +4662,24 @@ function InstructionalCard({
       : missing
         ? { kind: "offline", icon: <CloudOff aria-hidden="true" />, label: `${missing} file${missing === 1 ? "" : "s"} offline` }
         : null;
+  // Labels come strongest first: the two techniques the instructional is most about.
+  const techniques = labelAssignments
+    .map((assignment) => labels.byId.get(assignment.labelId))
+    .filter((label) => label?.kind === "technique")
+    .slice(0, 2)
+    .map((label) => label!.name)
+    .join(" · ");
+  const row = layout === "list";
+  const sub = row ? instructor : subline === "techniques" ? techniques || instructor : instructor || techniques;
+  const chipNode = chip && (
+    <span className={`instructional-chip ${chip.kind}`}>
+      {chip.icon}
+      {chip.label}
+    </span>
+  );
   const meta = [
-    instructor,
     `${count} video${count === 1 ? "" : "s"}`,
-    duration ? shortRuntime(duration) : null,
+    duration ? runtimeLabel(duration) : null,
   ].filter(Boolean).join(" · ");
 
   useEffect(() => {
@@ -4550,7 +4710,7 @@ function InstructionalCard({
       onChanged();
     });
   return (
-    <section className={`instructional${menuOpen ? " menu-open" : ""}`} aria-label={item.title}>
+    <section className={`instructional${row ? " row" : ""}${menuOpen ? " menu-open" : ""}`} aria-label={item.title}>
       {count ? (
         <div className={`instructional-cover-frame${landscape ? " landscape" : ""}`} onClick={onToggleOpen}>
           {cover ? (
@@ -4569,12 +4729,7 @@ function InstructionalCard({
               <span><ImageOff aria-hidden="true" /> No cover image</span>
             </div>
           )}
-          {chip && (
-            <span className={`instructional-chip ${chip.kind}`}>
-              {chip.icon}
-              {chip.label}
-            </span>
-          )}
+          {!row && chipNode}
           {processingVideos.length > 0 && (
             <div className="instructional-progress" role="progressbar" aria-label={`Processing progress for ${item.title}`} aria-valuenow={Math.round(progress)} aria-valuemin={0} aria-valuemax={100}>
               <i style={{ width: `${progress}%` }} />
@@ -4638,15 +4793,29 @@ function InstructionalCard({
       <button className="instructional-name" title={item.title} onClick={count ? onToggleOpen : onAdd}>
         {title}
       </button>
+      <p className="instructional-sub" title={sub ?? undefined}>{sub}</p>
+      {row && <p className="instructional-techniques" title={techniques}>{techniques}</p>}
       <p className="instructional-meta" title={meta}>{meta}</p>
-      <CardLabels
-        assignments={labelAssignments}
-        state={labels}
-        selected={labelFilter}
-        hideInstructor={instructor}
-        onSelect={onSelectLabel}
-        onMore={onEditLabels}
-      />
+      {row && (
+        <div className="instructional-row-actions">
+          {chipNode}
+          {count ? (
+            <>
+              <button className="primary" onClick={onWatch}>
+                <Play size={14} /> Watch
+              </button>
+              <button onClick={onToggleOpen}>
+                {problem ? <AlertTriangle size={14} /> : <ListVideo size={14} />}
+                {problem ? `Review ${problem}` : "Videos"}
+              </button>
+            </>
+          ) : (
+            <button className="primary" onClick={onAdd}>
+              <Upload size={14} /> Add videos
+            </button>
+          )}
+        </div>
+      )}
       {open && createPortal(
         <div className="instructional-video-backdrop" onClick={onToggleOpen}>
           <aside

@@ -1,10 +1,10 @@
-// Labels in the app: chips on instructional cards, the label filter in the
-// library, the editor for one instructional's labels, and the Labels page
-// for browsing the whole label library.
+// Labels in the app: chips, the labels chosen as the library's filter, the
+// editor for one instructional's labels, and the Labels page for browsing the
+// whole label library. The library's browse rail is in library-browse.tsx.
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactElement } from "react";
 import { createPortal } from "react-dom";
-import { Check, ChevronDown, Pencil, Plus, RefreshCw, RotateCcw, Search, Sparkles, Tag, Trash2, X } from "lucide-react";
+import { Pencil, Plus, RefreshCw, RotateCcw, Search, Sparkles, Tag, Trash2, X } from "lucide-react";
 import type { LabelAssignment, LabelDefinition, LabelInput, LabelKind, LabelLibrary } from "../../shared/types";
 import { LABEL_KINDS, matchesLabelFilter, normalizeLabelText } from "../../shared/labels";
 import "./labels.css";
@@ -143,97 +143,6 @@ export function LabelChip({ label, assignment, selected, compact, onClick, onRem
         </button>
       )}
     </span>
-  );
-}
-
-/** The few labels shown on an instructional card. */
-export function CardLabels({ assignments, state, selected, hideInstructor, onSelect, onMore }: {
-  assignments: LabelAssignment[];
-  state: LabelState;
-  selected: string[];
-  /** The card already names this instructor. */
-  hideInstructor: string | null;
-  onSelect: (labelId: string) => void;
-  onMore: () => void;
-}): ReactElement | null {
-  const shown = assignments.filter((item) => {
-    const label = state.byId.get(item.labelId);
-    return label && !(label.kind === "instructor" && hideInstructor && normalizeLabelText(hideInstructor).includes(normalizeLabelText(label.name)));
-  });
-  if (!shown.length) return null;
-  const visible = shown.slice(0, 3);
-  return (
-    <div className="card-labels">
-      {visible.map((item) => (
-        <LabelChip key={item.labelId} compact label={state.byId.get(item.labelId)!} assignment={item} selected={selected.includes(item.labelId)} onClick={() => onSelect(item.labelId)} />
-      ))}
-      {shown.length > visible.length && (
-        <button type="button" className="card-labels-more" onClick={onMore} title="See and edit all labels">+{shown.length - visible.length}</button>
-      )}
-    </div>
-  );
-}
-
-/** The library's label filter: a button with a searchable list of labels in use, and the chosen labels. */
-export function LabelFilter({ state, scope, selected, onChange }: {
-  state: LabelState;
-  /** Instructionals the other filters leave, for the counts. */
-  scope: string[];
-  selected: string[];
-  onChange: (next: string[]) => void;
-}): ReactElement {
-  const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState("");
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const close = (event: Event) => {
-      if (event instanceof KeyboardEvent ? event.key === "Escape" : !ref.current?.contains(event.target as Node)) setOpen(false);
-    };
-    document.addEventListener("mousedown", close);
-    document.addEventListener("keydown", close);
-    return () => { document.removeEventListener("mousedown", close); document.removeEventListener("keydown", close); };
-  }, [open]);
-  const counts = useMemo(() => {
-    const result = new Map<string, number>();
-    for (const id of scope) for (const item of state.applied.get(id) ?? []) result.set(item.labelId, (result.get(item.labelId) ?? 0) + 1);
-    return result;
-  }, [scope, state.applied]);
-  const groups = useMemo(
-    () => groupLabels((state.library?.labels ?? []).filter((label) => (counts.get(label.id) || selected.includes(label.id)) && labelSearch(label, query)), state.library),
-    [state.library, counts, selected, query],
-  );
-  const toggle = (id: string) => onChange(selected.includes(id) ? selected.filter((item) => item !== id) : [...selected, id]);
-  return (
-    <div className="label-filter" ref={ref}>
-      <button type="button" className={`label-filter-button${selected.length ? " active" : ""}`} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
-        <Tag size={15} /> Labels{selected.length ? ` (${selected.length})` : ""} <ChevronDown size={14} />
-      </button>
-      {open && (
-        <div className="label-filter-popover" role="dialog" aria-label="Filter by label">
-          <label className="label-search">
-            <Search size={15} />
-            <input autoFocus value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Find an instructor, academy or technique" aria-label="Find a label" />
-          </label>
-          <p className="label-filter-hint">Any of the instructors you pick, any of the academies, and every other label.</p>
-          <div className="label-filter-groups">
-            {groups.map((group) => (
-              <section key={group.id}>
-                <h4>{group.name}</h4>
-                {group.labels.map((label) => (
-                  <button type="button" key={label.id} className={selected.includes(label.id) ? "selected" : ""} onClick={() => toggle(label.id)} title={label.description}>
-                    <span className="label-filter-check">{selected.includes(label.id) && <Check size={13} />}</span>
-                    <span className="label-filter-name">{label.name}</span>
-                    <span className="label-filter-count">{counts.get(label.id) ?? 0}</span>
-                  </button>
-                ))}
-              </section>
-            ))}
-            {!groups.length && <p className="label-empty">{state.library ? (query ? "No labels match." : "No labels yet. Rolla adds them as instructionals are imported and transcribed.") : "Loading labels…"}</p>}
-          </div>
-        </div>
-      )}
-    </div>
   );
 }
 

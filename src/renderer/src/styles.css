@@ -173,6 +173,12 @@ body,
 .key-button {
   margin-left: auto;
 }
+/* The narrowest window, with the setup pill and a key warning both showing. */
+@media (max-width: 1260px) {
+  .topbar { gap: 16px; padding: 0 18px; }
+  .view-switcher { gap: 2px; }
+  .nav { padding: 10px 11px; gap: 8px; font-size: 14px; }
+}
 .key-missing {
   margin-left: 6px;
   padding: 1px 7px;
@@ -1203,31 +1209,10 @@ body,
 }
 .videos-page {
   flex: 1;
-  overflow: auto;
-  padding-bottom: 50px;
-}
-.videos-page header {
-  padding: 35px 55px;
-}
-.library-toolbar {
-  padding: 24px 55px 18px;
+  min-height: 0;
   display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 18px;
+  overflow: hidden;
 }
-.library-toolbar .library-metrics {
-  flex: 1;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-}
-.library-toolbar .metrics { gap: 30px; }
-.library-toolbar .metric { min-width: 112px; gap: 10px; }
-.library-toolbar .metric > svg { width: 22px; height: 22px; }
-.library-toolbar .metric strong { font-size: 23px; }
-.library-toolbar .metric span { font-size: 10px; }
 .import-media {
   border: 1px solid #53624f;
   border-radius: 9px;
@@ -1242,29 +1227,21 @@ body,
   white-space: nowrap;
 }
 .import-media:hover { border-color: #b6dd66; background: #354331; }
+.import-media.primary { border-color: #d6ff62; background: #d6ff62; color: #172008; }
+.import-media.primary:hover { border-color: #e4ff91; background: #e4ff91; }
 .import-media:disabled { cursor: wait; opacity: .7; }
 .library-list-controls {
-  margin: 0 55px;
-  padding: 14px 0;
-  border-top: 1px solid #303831;
-  border-bottom: 1px solid #303831;
+  margin-top: 24px;
+  padding-bottom: 20px;
+  border-bottom: 1px solid #293129;
   display: flex;
   align-items: center;
-  gap: 18px;
+  gap: 10px;
 }
-.phase-filters { display: flex; flex-wrap: wrap; gap: 6px; }
-.phase-filters button {
-  border: 1px solid #3b473a;
-  border-radius: 999px;
-  padding: 7px 10px;
-  background: #1b221b;
-  color: #aeb9aa;
-  font: 600 11px Manrope, sans-serif;
-  cursor: pointer;
-}
-.phase-filters button:hover, .phase-filters button.selected { border-color: #b6dd66; background: #33402d; color: #edffd0; }
 .instructional-search {
-  width: min(440px, 100%);
+  flex: 1;
+  min-width: 180px;
+  max-width: 460px;
   display: flex;
   align-items: center;
   gap: 9px;
@@ -1297,9 +1274,8 @@ body,
 }
 .instructional-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(176px, 1fr));
-  gap: 28px 20px;
-  margin: 28px 55px;
+  grid-template-columns: repeat(var(--library-columns, 5), minmax(0, 1fr));
+  gap: 26px 20px;
   align-items: start;
 }
 .instructional-pagination {
@@ -1307,7 +1283,7 @@ body,
   align-items: center;
   justify-content: center;
   gap: 12px;
-  margin: 0 55px 28px;
+  margin: 26px 0 0;
   color: #a5afa3;
   font-size: 13px;
 }
@@ -1478,7 +1454,7 @@ body,
   font-size: 24px;
   cursor: pointer;
 }
-.import-error { margin: 12px 55px -4px; color: #e4867e; font-size: 13px; }
+.import-error { margin: 14px 0 0; color: #e4867e; font-size: 13px; }
 .terminology-review { margin-top: 14px; padding: 12px; border: 1px solid #52634d; border-radius: 10px; background: #293126; }
 .terminology-review h4 { margin: 0 0 8px; font-size: 13px; }
 .terminology-review h4 span { color: #c8ed66; }
@@ -1501,7 +1477,7 @@ body,
   pointer-events: none;
 }
 .processing-log {
-  margin: 14px 55px 0;
+  margin: 22px 0 0;
   border: 1px solid #303831;
   border-radius: 9px;
   padding: 10px 14px;
@@ -1535,46 +1511,6 @@ body,
 }
 .composer button {
   height: 40px;
-}
-.library-metrics {
-  margin: 22px 55px 0;
-  padding: 15px 18px;
-  border: 1px solid #303831;
-  border-radius: 11px;
-  background: #192019;
-}
-.metrics {
-  display: flex;
-  align-items: center;
-  gap: 22px;
-  flex-wrap: wrap;
-}
-.metric {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 90px;
-}
-.metric > svg {
-  width: 16px;
-  color: #b6dd66;
-}
-.metric div {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-.metric strong {
-  font-size: 14px;
-  line-height: 1.1;
-}
-.metric span {
-  font:
-    10px "DM Mono",
-    monospace;
-  color: #92a08f;
-  text-transform: uppercase;
-  letter-spacing: 0.4px;
 }
 /* No cover: a striped, dashed-edged card with an explicit label, so it can't
    be mistaken for a cover that is still loading. */
