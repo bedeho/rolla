@@ -169,12 +169,46 @@ async function waitForDownload(file) {
   return Date.now() - started
 }
 
+// Free space on the Mac's disk the way macOS counts it for a download: plain free space plus
+// "purgeable" space, mostly iCloud's own cache, which macOS empties by itself when space is needed.
+// Downloads and evictions keep moving space into that cache, so plain free space alone falls
+// steadily and would stall the copy while the disk is in fact far from full.
+const SPACE_HELPER_SOURCE = `import Foundation
+let url = URL(fileURLWithPath: CommandLine.arguments[1])
+let values = try url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+print(values.volumeAvailableCapacityForImportantUsage ?? 0)
+`
+let spaceHelper = null
+async function macFreeBytes() {
+  const plain = freeBytes(homedir())
+  if (spaceHelper === false) return plain
+  try {
+    if (!spaceHelper) {
+      const source = join(STATE, 'mac-free-space.swift'), binary = join(STATE, 'mac-free-space')
+      if (!existsSync(binary)) {
+        writeFileSync(source, SPACE_HELPER_SOURCE)
+        await run('/usr/bin/swiftc', ['-O', source, '-o', binary], { timeout: 180_000 })
+      }
+      spaceHelper = binary
+    }
+    const { stdout } = await run(spaceHelper, [homedir()], { timeout: 30_000 })
+    const usable = Number(stdout.trim())
+    return Number.isFinite(usable) && usable > plain ? usable : plain
+  } catch (error) {
+    spaceHelper = false
+    log(`  (couldn't count the Mac's purgeable space, so only plain free space counts: ${error.stderr?.trim() || error.message})`)
+    return plain
+  }
+}
+
 async function waitForLocalSpace(file) {
   const started = Date.now()
-  while (freeBytes(homedir()) < file.size + RESERVE) {
+  const need = file.size + RESERVE
+  // Plain free space is enough most of the time; ask macOS about purgeable space only when it is short.
+  while (freeBytes(homedir()) < need && (await macFreeBytes()) < need) {
     if (stopping) throw new Stopped()
-    if (Date.now() - started > 30 * 60_000) throw new Error(`The Mac's disk has less than ${gb(file.size + RESERVE)} free to download it into`)
-    if (Date.now() - started < 3000) log(`  waiting for space on the Mac's disk before downloading ${file.rel} (${gb(freeBytes(homedir()))} free)`)
+    if (Date.now() - started > 30 * 60_000) throw new Error(`The Mac's disk has less than ${gb(need)} free to download it into`)
+    if (Date.now() - started < 3000) log(`  waiting for space on the Mac's disk before downloading ${file.rel} (${gb(await macFreeBytes())} free)`)
     await sleep(15_000)
   }
 }

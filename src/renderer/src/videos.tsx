@@ -25,6 +25,7 @@ import {
   Search,
   ShoppingBag,
   Tag,
+  Tags,
   Trash2,
   Upload,
 } from "lucide-react";
@@ -37,7 +38,8 @@ import type {
 } from "../../shared/types";
 import { mediaUrl } from "../../shared/media-url";
 import { displayTitle } from "../../shared/instructional-title";
-import { LabelEditor, SelectedLabels, useLabelFilter, type LabelState } from "./labels";
+import { LabelEditor, LabelsPage, SelectedLabels } from "./labels";
+import { useLabelFilter, type LabelState } from "./label-state";
 import { LibraryRail, type LibraryView } from "./library-browse";
 import {
   buildShelves,
@@ -106,6 +108,7 @@ export function Videos({
   labelFilter,
   onLabelFilterChange,
   onWatch,
+  labelCount,
 }: {
   grouped: Array<Instructional & { videos: Video[] }>;
   addInstructional: (title: string) => Promise<Instructional>;
@@ -122,8 +125,12 @@ export function Videos({
   onLabelFilterChange: (next: string[]) => void;
   /** Open an instructional in its watch tab. */
   onWatch: (instructionalId: string) => void;
+  /** How many labels the Labels tab lists at first, for its count. */
+  labelCount: number;
 }): ReactElement {
   const [dragging, setDragging] = useState(false);
+  // The page's two tabs: the instructionals themselves, or the labels they are sorted by.
+  const [tab, setTab] = useState<"library" | "labels">("library");
   // The instructional whose labels are being edited.
   const [editingLabels, setEditingLabels] = useState<string | null>(null);
   const [fanaticsOpen, setFanaticsOpen] = useState(false);
@@ -461,12 +468,13 @@ export function Videos({
           total={grouped.length}
           statusCounts={statusCounts}
           view={view}
-          onView={setView}
+          onView={(next) => { setView(next); setTab("library"); }}
           selected={labelFilter}
-          onToggleLabel={toggleLabelFilter}
+          onToggleLabel={(labelId) => { toggleLabelFilter(labelId); setTab("library"); }}
           area={area}
-          onArea={setArea}
+          onArea={(next) => { setArea(next); setTab("library"); }}
           onReset={() => {
+            setTab("library");
             setView("all");
             setArea(null);
             onLabelFilterChange([]);
@@ -505,6 +513,25 @@ export function Videos({
           onLibraryChanged={() => void reload()}
         />
       )}
+      <div className="library-tabs" role="tablist" aria-label="Instructionals page">
+        <button type="button" role="tab" aria-selected={tab === "library"} className={tab === "library" ? "selected" : ""} onClick={() => setTab("library")}>
+          <LayoutGrid size={16} /> Library <span className="library-tab-count">{grouped.length}</span>
+        </button>
+        <button type="button" role="tab" aria-selected={tab === "labels"} className={tab === "labels" ? "selected" : ""} onClick={() => setTab("labels")}>
+          <Tags size={16} /> Labels <span className="library-tab-count">{labelCount}</span>
+        </button>
+      </div>
+      {tab === "labels" && (
+        <LabelsPage
+          embedded
+          state={labels}
+          onShowInstructionals={(labelId) => {
+            onLabelFilterChange([labelId]);
+            setTab("library");
+          }}
+        />
+      )}
+      {tab === "library" && (<>
       {grouped.length > 0 && (
         <div className="library-list-controls">
           <label className="instructional-search">
@@ -729,6 +756,7 @@ export function Videos({
           ))}
         </details>
       )}
+      </>)}
       {nameDialog && (
         <div className="modal-backdrop">
           <form

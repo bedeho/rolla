@@ -1,0 +1,132 @@
+#!/usr/bin/env node
+// Benchmarks the chat analyst's cost, speed and answer quality on a fixed set of questions
+// (bench/questions.json) against a frozen copy of your library, through the app's own code.
+//
+//   npm run bench -- snapshot                 copy the instructionals in bench/library.json, and
+//                                             nothing else, from your library to benchmark against
+//   npm run bench -- run                      dry run: no model is called and nothing is spent;
+//                                             checks the benchmark itself works
+//   npm run bench -- run --live               ask the real model, using the key saved in Rolla
+//   npm run bench -- compare <run> <run>      compare two runs on the questions both answered
+//   npm run bench -- report <run>             write a run's report.md and report.html again
+//   npm run bench -- html [run...]            one HTML page comparing runs side by side; with no
+//                                             runs, the latest live run of each model and effort
+//
+// Options for run:
+//   --budget USD     stop once this much is spent (default 2). The run stops before a request
+//                    that the question's previous request shows would go over it.
+//   --only a,b       ask only these question ids
+//   --model ID[,ID]  default: the app's default analysis model. Several models run one after
+//                    the other, each with its own budget, then an HTML page compares them.
+//   --effort LEVEL   default: the app's default reasoning effort
+//   --keychain-name NAME   the app name whose keychain entry protects the saved key (default
+//                    Rolla); a key saved before the rename needs bjj-instructional-analyser
+//
+// A live run spends real money: get the user's OK in chat for each one, with the budget.
+// Results go to $ROLLA_BENCH_DIR (default ~/Work/Data/rolla/benchmarks), never into the repo:
+// runs/<time>-<model>-<effort>/ holds results.json (the standard results format, RESULTS_FORMAT
+// in bench/report.ts), report.md and report.html built from it, requests.json (every model request
+// with its tokens, cost and latency) and one JSON file per question with the full answer.
+// Comparison pages go to comparisons/.
+import { spawn, spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { ROOT, electronBinary } from './lib/common.mjs'
+
+const DATA_DIR = resolve(process.env.ROLLA_BENCH_DIR || join(homedir(), 'Work', 'Data', 'rolla', 'benchmarks'))
+const argv = process.argv.slice(2)
+const command = argv[0]
+const option = (name, fallback) => { const index = argv.indexOf(`--${name}`); return index >= 0 ? argv[index + 1] : fallback }
+const flag = name => argv.includes(`--${name}`)
+
+function usage(code = 0) {
+  console.log(readFileSync(new URL(import.meta.url), 'utf8').split('\n').slice(1).filter(line => line.startsWith('//')).map(line => line.slice(3)).join('\n'))
+  process.exit(code)
+}
+
+/** Builds the Electron side into out/bench, next to node_modules so its packages resolve. */
+async function buildHarness() {
+  const { build } = await import('esbuild')
+  const outfile = join(ROOT, 'out', 'bench', 'harness.cjs')
+  await build({ entryPoints: [join(ROOT, 'bench', 'harness.ts')], outfile, bundle: true, platform: 'node', format: 'cjs', target: 'node22', packages: 'external', logLevel: 'warning' })
+  return outfile
+}
+
+async function runElectron(env) {
+  const electron = electronBinary()
+  if (!electron) { console.error('Electron is not installed. Run `npm ci` first.'); process.exit(1) }
+  const harness = await buildHarness()
+  const child = spawn(electron, [harness], { cwd: ROOT, stdio: 'inherit', env: { ...process.env, BENCH_DATA_DIR: DATA_DIR, ...env } })
+  for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => child.kill(signal))
+  return new Promise(done => child.on('exit', code => done(code ?? 1)))
+}
+
+const RUNS_DIR = join(DATA_DIR, 'runs')
+const runPath = dir => (existsSync(resolve(dir)) ? resolve(dir) : join(RUNS_DIR, dir))
+const readRun = async dir => (await import('../bench/report.ts')).parseResults(readFileSync(join(runPath(dir), 'results.json'), 'utf8'))
+
+/** Writes one HTML page comparing the given run folders, and returns its path. */
+async function writeComparison(dirs) {
+  const { renderHtml } = await import('../bench/report.ts')
+  const runs = await Promise.all(dirs.map(readRun))
+  mkdirSync(join(DATA_DIR, 'comparisons'), { recursive: true })
+  const name = `${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}-${runs.map(run => `${run.model}-${run.effort}`).join('-vs-')}.html`
+  const file = join(DATA_DIR, 'comparisons', name)
+  writeFileSync(file, renderHtml(runs))
+  return file
+}
+
+if (!command || command === '--help' || command === 'help') usage()
+
+if (command === 'snapshot') {
+  process.exit(await runElectron({ BENCH_MODE: 'snapshot', BENCH_LIBRARY: join(ROOT, 'bench', 'library.json') }))
+} else if (command === 'run') {
+  if (!existsSync(join(DATA_DIR, 'library-snapshot.sqlite'))) { console.error(`No library snapshot in ${DATA_DIR}. Run \`npm run bench -- snapshot\` first.`); process.exit(1) }
+  const models = await import('../src/shared/models.ts')
+  const chosen = option('model', models.DEFAULT_ANALYSIS_MODEL).split(',').filter(Boolean)
+  const effort = option('effort', models.DEFAULT_REASONING_EFFORT)
+  const live = flag('live')
+  const budget = Number(option('budget', '2'))
+  if (!Number.isFinite(budget) || budget <= 0) { console.error('--budget must be a positive number of US dollars.'); process.exit(1) }
+  const commit = spawnSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: ROOT, encoding: 'utf8' }).stdout.trim() || 'unknown'
+  const dirty = spawnSync('git', ['status', '--porcelain', '--', 'src', 'bench'], { cwd: ROOT, encoding: 'utf8' }).stdout.trim() ? '+changes' : ''
+  // One Electron process runs every model, so the keychain is asked for the saved key once, not
+  // once per model. The folders share the time the command started.
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
+  const runs = chosen.map(model => ({ model, runDir: join(RUNS_DIR, `${stamp}-${model}-${effort}${live ? '' : '-dry'}`) }))
+  console.log(`${live ? 'LIVE' : 'Dry'} run of ${chosen.join(', ')} at ${effort} effort, budget $${budget.toFixed(2)} each${live ? '' : ' (nothing is spent)'}.`)
+  const code = await runElectron({
+    BENCH_MODE: 'run', BENCH_RUNS: JSON.stringify(runs), BENCH_DRY: live ? '0' : '1', BENCH_BUDGET_USD: String(budget),
+    BENCH_EFFORT: effort, BENCH_ONLY: option('only', ''), BENCH_COMMIT: commit + dirty,
+    BENCH_QUESTIONS: join(ROOT, 'bench', 'questions.json'), BENCH_KEYCHAIN_NAME: option('keychain-name', 'Rolla'),
+  })
+  if (code !== 0) process.exit(code)
+  if (runs.length > 1) console.log(`[bench] Comparison: ${await writeComparison(runs.map(run => run.runDir))}`)
+} else if (command === 'compare') {
+  const [before, after] = argv.slice(1, 3)
+  if (!before || !after) usage(1)
+  const { renderComparison } = await import('../bench/report.ts')
+  console.log(renderComparison(await readRun(before), await readRun(after)))
+} else if (command === 'report') {
+  const dir = runPath(argv[1] ?? readdirSync(RUNS_DIR).sort().at(-1))
+  const { renderReport } = await import('../bench/report.ts')
+  const { renderHtml } = await import('../bench/report.ts')
+  const run = await readRun(dir)
+  writeFileSync(join(dir, 'report.md'), renderReport(run))
+  writeFileSync(join(dir, 'report.html'), renderHtml([run]))
+  console.log(join(dir, 'report.html'))
+} else if (command === 'html') {
+  let dirs = argv.slice(1)
+  if (!dirs.length) {
+    // The latest live run of each model and effort.
+    const latest = new Map()
+    for (const name of readdirSync(RUNS_DIR).sort()) {
+      if (name.endsWith('-dry') || !existsSync(join(RUNS_DIR, name, 'results.json'))) continue
+      latest.set(name.slice(20), name)
+    }
+    dirs = [...latest.values()]
+  }
+  if (!dirs.length) { console.error('No live runs yet.'); process.exit(1) }
+  console.log(await writeComparison(dirs))
+} else usage(1)

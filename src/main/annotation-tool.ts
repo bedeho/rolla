@@ -33,7 +33,7 @@ export function checkPrompt(id: string, frameId: string, annotations: StillAnnot
   const lines = [
     `Check ${id} above before you show it. For each mark, look at what is actually under it in the image:`,
     ...annotations.map(markName),
-    'A ring must have its target inside it, not background or the other athlete. An arrowhead must touch its target. A label must name what its mark shows.',
+    'A ring must enclose its whole target, not only part of it, and not background or the other athlete: move or enlarge one that clips its target. An arrowhead must touch its target. A label must name what its mark shows.',
   ]
   lines.push(remaining
     ? `If any mark misses or is ambiguous, call annotate_still again with frameId ${frameId} and corrected coordinates, check that result the same way, and show only the last still that passes. If every mark is on target, show ${id}.`

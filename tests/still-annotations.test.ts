@@ -47,6 +47,18 @@ it('draws marks in frame pixels, colours athletes and escapes label text', () =>
   expect(stillAnnotationSvg(grip, 1280, 720)).toContain('<circle cx="640" cy="180" r="64"')
 })
 
+it('keeps rings inside the frame, still around the point they were centred on', () => {
+  const ring = (svg: string) => { const m = svg.match(/<circle cx="([\d.]+)" cy="([\d.]+)" r="([\d.]+)"/)!; return { x: Number(m[1]), y: Number(m[2]), r: Number(m[3]) } }
+  // A foot at the very top of the frame, from a real answer: the ring was cut off.
+  const edge = ring(stillAnnotationSvg([{ type: 'circle', center: { x: 0.57, y: 0.04 }, radius: 0.055, label: 'Free foot', actor: 'you' }], 640, 360))
+  expect(edge).toEqual({ x: 364.8, y: 39.2, r: 35.2 })
+  // The halo (4 units) stays inside, and the original point stays inside the ring.
+  expect(edge.y - edge.r).toBeGreaterThanOrEqual(4)
+  expect(Math.hypot(edge.x - 364.8, edge.y - 14.4)).toBeLessThan(edge.r)
+  // A ring larger than the frame shrinks to fit its height.
+  expect(ring(stillAnnotationSvg([{ type: 'circle', center: { x: 0.5, y: 0.5 }, radius: 0.5 }], 640, 360))).toEqual({ x: 320, y: 180, r: 176 })
+})
+
 it('moves labels of marks drawn close together apart', () => {
   const close: StillAnnotation[] = [
     { type: 'circle', center: { x: 0.45, y: 0.42 }, radius: 0.055, label: 'Right hand', actor: 'you' },

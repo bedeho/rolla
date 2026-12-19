@@ -1,0 +1,217 @@
+[
+  {
+    "id": "absent-topic",
+    "kind": "absent",
+    "question": "What does Tommi Pulkkanen teach about the Imanari roll in The Double Guard Pull System?",
+    "key": {
+      "absent": {
+        "phrases": [
+          "doesn't cover",
+          "does not cover",
+          "not covered",
+          "doesn't teach",
+          "does not teach",
+          "isn't covered",
+          "is not covered",
+          "doesn't mention",
+          "does not mention",
+          "no mention",
+          "not in your library",
+          "isn't in your library",
+          "couldn't find",
+          "could not find",
+          "can't find",
+          "cannot find",
+          "not available",
+          "doesn't appear",
+          "does not appear",
+          "don't have",
+          "do not have"
+        ]
+      }
+    },
+    "basis": "No transcript segment or chapter title of either volume mentions the Imanari roll, so the right answer says the instructional does not cover it and cites nothing."
+  },
+  {
+    "id": "locate-bottom-leg",
+    "kind": "locate",
+    "question": "What is the bottom leg theory in Tommi Pulkkanen's Double Guard Pull System?",
+    "key": {
+      "moments": [
+        [
+          {
+            "videoId": "63223da1-f159-4b68-9a73-8a1ad422eda2",
+            "videoTitle": "The Double Guard Pull System / Volume 1",
+            "startMs": 225000,
+            "endMs": 480000
+          }
+        ]
+      ],
+      "onlyInstructionals": [
+        "6fcbfb2b-b654-4e94-b3b6-f71301f8c778"
+      ],
+      "mentions": [
+        [
+          "bottom leg"
+        ],
+        [
+          "free"
+        ],
+        [
+          "top"
+        ]
+      ]
+    },
+    "basis": "Volume 1, chapter 'Bottom Leg Theory' (225-480 s): in a double guard situation, control the opponent's bottom leg (pant grip or ankle-lock grip, pressure on the hips) so they cannot get up, and free your own bottom leg; whoever does both wins the race to the top. If both control each other's bottom leg, switch to the other side."
+  },
+  {
+    "id": "locate-crab-ride-back",
+    "kind": "locate",
+    "question": "Where in The Double Guard Pull System does Tommi Pulkkanen teach taking the back from the crab ride?",
+    "key": {
+      "moments": [
+        [
+          {
+            "videoId": "63223da1-f159-4b68-9a73-8a1ad422eda2",
+            "videoTitle": "The Double Guard Pull System / Volume 1",
+            "startMs": 3359000,
+            "endMs": 3612000
+          }
+        ]
+      ],
+      "onlyInstructionals": [
+        "6fcbfb2b-b654-4e94-b3b6-f71301f8c778"
+      ],
+      "mentions": [
+        [
+          "crab ride",
+          "crab-ride",
+          "crabride"
+        ]
+      ]
+    },
+    "basis": "Volume 1, chapter 'Crab Ride Back Take' (3359-3612 s). Navigation test: the chapter title answers it."
+  },
+  {
+    "id": "defend-sweep",
+    "kind": "locate",
+    "question": "When I'm on top passing and my opponent sweeps me so my hips hit the ground, how does Tommi Pulkkanen say to get out before it becomes a double guard situation?",
+    "key": {
+      "moments": [
+        [
+          {
+            "videoId": "b22c222a-2640-4ba1-8cbb-87a44e4cdfe6",
+            "videoTitle": "The Double Guard Pull System / Volume 2",
+            "startMs": 756000,
+            "endMs": 1038000
+          }
+        ]
+      ],
+      "onlyInstructionals": [
+        "6fcbfb2b-b654-4e94-b3b6-f71301f8c778"
+      ],
+      "mentions": [
+        [
+          "bottom leg"
+        ],
+        [
+          "other side",
+          "switch"
+        ],
+        [
+          "kick"
+        ]
+      ]
+    },
+    "basis": "Volume 2, chapter 'Defending The Berimbolo By Releasing The Bottom Leg' (756-1038 s): keep control of the leg that plays the distance and free your bottom leg, either by switching to the other side and posting on the freed leg to pass, or by kicking through the grip to release the bottom leg and come on top."
+  },
+  {
+    "id": "still-estima",
+    "kind": "still",
+    "question": "Show me a still of the Estima lock in Tommi Pulkkanen's Double Guard Pull System.",
+    "key": {
+      "moments": [
+        [
+          {
+            "videoId": "b22c222a-2640-4ba1-8cbb-87a44e4cdfe6",
+            "videoTitle": "The Double Guard Pull System / Volume 2",
+            "startMs": 3101000,
+            "endMs": 3399000
+          }
+        ]
+      ],
+      "onlyInstructionals": [
+        "6fcbfb2b-b654-4e94-b3b6-f71301f8c778"
+      ],
+      "still": true
+    },
+    "basis": "Volume 2, chapter 'Estima Lock' (3101-3399 s)."
+  },
+  {
+    "id": "annotate-bow-hands",
+    "kind": "annotate",
+    "question": "In the bow control from Tommi Pulkkanen's Double Guard Pull System, where are his hands? Mark them on a still.",
+    "key": {
+      "moments": [
+        [
+          {
+            "videoId": "b22c222a-2640-4ba1-8cbb-87a44e4cdfe6",
+            "videoTitle": "The Double Guard Pull System / Volume 2",
+            "startMs": 1936000,
+            "endMs": 2144000
+          }
+        ]
+      ],
+      "onlyInstructionals": [
+        "6fcbfb2b-b654-4e94-b3b6-f71301f8c778"
+      ],
+      "still": true,
+      "annotated": true,
+      "mentions": [
+        [
+          "pant",
+          "pants"
+        ],
+        [
+          "belt",
+          "hip"
+        ]
+      ]
+    },
+    "basis": "Volume 2, chapter 'The Bow Control' (1936-2144 s; Whisper writes 'ball'): one hand keeps the pant grip at the end of the pants, the other switches the wrist and reaches into the belt or inside the pants at the hips, while his knee goes under the opponent's legs."
+  },
+  {
+    "id": "diagram-berimbolo",
+    "kind": "diagram",
+    "question": "Draw a diagram of the berimbolo options in Tommi Pulkkanen's Double Guard Pull System, from the bottom player's perspective.",
+    "key": {
+      "moments": [
+        [
+          {
+            "videoId": "63223da1-f159-4b68-9a73-8a1ad422eda2",
+            "videoTitle": "The Double Guard Pull System / Volume 1",
+            "startMs": 1228000,
+            "endMs": 3019000
+          },
+          {
+            "videoId": "b22c222a-2640-4ba1-8cbb-87a44e4cdfe6",
+            "videoTitle": "The Double Guard Pull System / Volume 2",
+            "startMs": 2393000,
+            "endMs": 2632000
+          }
+        ]
+      ],
+      "toleranceMs": 30000,
+      "onlyInstructionals": [
+        "6fcbfb2b-b654-4e94-b3b6-f71301f8c778"
+      ],
+      "diagram": true,
+      "mentions": [
+        [
+          "berimbolo"
+        ]
+      ]
+    },
+    "basis": "Volume 1 chapters 'Berimbolo Mechanics' through 'Full Guard Berimbolo To The Mount' (1228-3019 s: stomp, over-the-face and full guard berimbolos), and Volume 2 'Berimbolo With X-hook Control' (2393-2632 s)."
+  }
+]

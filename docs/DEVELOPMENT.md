@@ -93,7 +93,7 @@ Local transcription needs a CPU with AVX2 (Intel since 2013, AMD since 2015) on 
 ## Development
 
 ```bash
-npm run dev          # app with hot reload
+npm run dev          # app with hot reload (UI edits update in place; main-process edits restart the app)
 npm test             # unit tests (on Electron's Node, so the native SQLite build never has to be switched)
 npm run test:watch
 npm run lint

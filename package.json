@@ -10,7 +10,7 @@
   "homepage": "https://github.com/bedeho/rolla",
   "main": "./out/main/index.js",
   "scripts": {
-    "dev": "electron-vite dev",
+    "dev": "electron-vite dev --watch",
     "start": "electron .",
     "build": "npm run typecheck && electron-vite build",
     "preview": "electron-vite preview",
@@ -29,6 +29,7 @@
     "library:copy": "node --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/copy-library.mjs",
     "smoke": "electron scripts/smoke.cjs",
     "smoke:app": "node scripts/smoke-app.mjs",
+    "bench": "node --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/bench.mjs",
     "brand": "node scripts/brand.mjs",
     "dist": "node scripts/dist.mjs",
     "catalog": "node scripts/catalog.mjs"

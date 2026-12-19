@@ -104,8 +104,14 @@ export function stillAnnotationSvg(
       twice((c, w) => `<polygon points="${points}" fill="${c}" stroke="${c}" stroke-width="${n(w - stroke + s)}" stroke-linejoin="round"/>`, color)
       if (mark.label) text(mark.label, from.x - ux * 8 * s, from.y - uy * 8 * s + font * 0.35, ux >= 0 ? 'end' : 'start', color)
     } else if (mark.type === 'circle') {
-      const center = px(mark.center)
-      const r = mark.radius * width
+      // A ring around a detail at the edge of the frame would be cut off by
+      // it. Keep the whole ring, halo included, inside: shift it inward,
+      // which still encloses the point it was centred on, and shrink it only
+      // when it is larger than the frame.
+      const margin = (stroke + 4 * s) / 2
+      const r = Math.min(mark.radius * width, width / 2 - margin, height / 2 - margin)
+      const wanted = px(mark.center)
+      const center = { x: clamp(wanted.x, r + margin, width - r - margin), y: clamp(wanted.y, r + margin, height - r - margin) }
       twice((c, w) => `<circle cx="${n(center.x)}" cy="${n(center.y)}" r="${n(r)}" fill="none" stroke="${c}" stroke-width="${n(w)}"/>`, color)
       if (mark.label) {
         const above = center.y - r - 8 * s
