@@ -1,7 +1,9 @@
 ; The Windows installer's speech model step (electron-builder.yml, nsis.include). It does what
 ; install-whisper-model.sh does on macOS and Linux: downloads the model into
-; %LOCALAPPDATA%\Rolla\whisper with a progress window, checks its size and SHA-256, and only then
-; moves it into place. The address, checksum and size come from whisper-model.conf.
+; %LOCALAPPDATA%\Rolla\whisper, checks its size and SHA-256, and only then moves it into place.
+; The address, checksum and size come from whisper-model.conf. The download uses the curl.exe that
+; Windows 10 (1803 and later) and 11 include, in a console window that shows its progress (hidden
+; when the installer runs silently); electron-builder's NSIS has no download plugin.
 ;
 ; It runs when the installer starts (customInit), before any file is installed, so a failed
 ; download stops the installation with nothing half-installed. An update skips it (electron-updater
@@ -56,6 +58,7 @@
     Var /GLOBAL rollaModel
     Var /GLOBAL rollaDownload
     Var /GLOBAL rollaResult
+    Var /GLOBAL rollaCurl
     ReadEnvStr $rollaModelDir LOCALAPPDATA
     StrCpy $rollaModelDir "$rollaModelDir\Rolla\whisper"
     StrCpy $rollaModel "$rollaModelDir\${WHISPER_MODEL_FILE}"
@@ -68,16 +71,28 @@
       Return
     ${EndIf}
 
+    ; The installer is 32-bit: Sysnative is the real System32 on 64-bit Windows.
+    StrCpy $rollaCurl "$WINDIR\Sysnative\curl.exe"
+    ${IfNot} ${FileExists} $rollaCurl
+      StrCpy $rollaCurl "$SYSDIR\curl.exe"
+    ${EndIf}
+    ${IfNot} ${FileExists} $rollaCurl
+      StrCpy $rollaResult "Installing Rolla's speech model needs curl.exe, which Windows 10 version 1803 and later include. Update Windows, then run the installer again."
+      Goto failed
+    ${EndIf}
+
     CreateDirectory $rollaModelDir
     Delete $rollaDownload
+    ClearErrors
     ${If} ${Silent}
-      inetc::get /SILENT /CONNECTTIMEOUT 30 /RECEIVETIMEOUT 60 "${WHISPER_MODEL_URL}" $rollaDownload /END
+      nsExec::Exec '"$rollaCurl" --fail --location --silent --show-error --retry 3 --connect-timeout 30 --output "$rollaDownload" "${WHISPER_MODEL_URL}"'
+      Pop $rollaResult
     ${Else}
-      inetc::get /CAPTION "Rolla: downloading the speech model" /POPUP "" /CONNECTTIMEOUT 30 /RECEIVETIMEOUT 60 "${WHISPER_MODEL_URL}" $rollaDownload /END
+      ExecWait '"$rollaCurl" --fail --location --progress-bar --retry 3 --connect-timeout 30 --output "$rollaDownload" "${WHISPER_MODEL_URL}"' $rollaResult
     ${EndIf}
-    Pop $rollaResult
-    ${If} $rollaResult != "OK"
-      StrCpy $rollaResult "Could not download the speech model from ${WHISPER_MODEL_URL} ($rollaResult). Check the internet connection and run the installer again."
+    ${If} ${Errors}
+    ${OrIf} $rollaResult != 0
+      StrCpy $rollaResult "Could not download the speech model from ${WHISPER_MODEL_URL} (curl exit code $rollaResult). Check the internet connection and run the installer again."
       Goto failed
     ${EndIf}
 
