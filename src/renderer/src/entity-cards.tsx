@@ -2,11 +2,13 @@
 // An instructional card opens the instructional; a store card opens the product page in the
 // browser, or the library copy when the library already has it.
 import { useState, type ReactElement } from "react";
-import { ExternalLink, Film, Library, ShoppingBag } from "lucide-react";
+import { AlertTriangle, ExternalLink, Film, Library, RefreshCw, ShoppingBag } from "lucide-react";
 import type { Instructional } from "../../shared/types";
-import type { StoreProductView } from "../../shared/store-catalog";
 import { mediaUrl } from "../../shared/media-url";
 import { displayTitle } from "../../shared/instructional-title";
+import { notifyError } from "./feedback";
+import { Skeleton } from "./feedback-ui";
+import { isStoreLookupFailure, type StoreLookup } from "./store-products";
 import "./entity-cards.css";
 
 function Cover({ src }: { src: string | null }): ReactElement {
@@ -66,17 +68,47 @@ export function StoreCard({
   fallback,
   onOpenInstructional,
 }: {
-  product: StoreProductView | null | undefined;
+  /** Undefined while loading, null when the store no longer has it, or a failed lookup to retry. */
+  product: StoreLookup | undefined;
   fallback: string;
   onOpenInstructional: (instructionalId: string) => void;
 }): ReactElement {
-  if (!product)
+  // Shaped like the finished card, with the title the answer already has. Spans, not divs,
+  // because the card sits inside a paragraph of the answer.
+  if (product === undefined)
     return (
-      <span className="entity-card missing">
+      <span className="entity-card entity-card-loading" role="status" aria-busy="true">
+        <span className="visually-hidden">Loading store details</span>
+        <Skeleton width={48} height={64} radius={6} style={{ flexShrink: 0 }} />
+        <span className="entity-card-text" aria-hidden="true">
+          <Skeleton width={150} height={10} />
+          <span className="entity-card-title">{fallback}</span>
+          <Skeleton width={110} height={10} />
+        </span>
+      </span>
+    );
+  if (isStoreLookupFailure(product))
+    return (
+      <span className="entity-card missing failed" role="alert">
         <Cover src={null} />
         <span className="entity-card-text">
           <span className="entity-card-kicker">
-            <ShoppingBag aria-hidden="true" /> {product === undefined ? "Loading…" : "No longer in the store"}
+            <AlertTriangle aria-hidden="true" /> Store details didn’t load
+          </span>
+          <span className="entity-card-title">{fallback}</span>
+        </span>
+        <button type="button" className="entity-card-retry" onClick={product.retry}>
+          <RefreshCw aria-hidden="true" /> Try again
+        </button>
+      </span>
+    );
+  if (!product)
+    return (
+      <span className="entity-card missing entity-card-arrived">
+        <Cover src={null} />
+        <span className="entity-card-text">
+          <span className="entity-card-kicker">
+            <ShoppingBag aria-hidden="true" /> No longer in the store
           </span>
           <span className="entity-card-title">{fallback}</span>
         </span>
@@ -90,7 +122,7 @@ export function StoreCard({
     return (
       <button
         type="button"
-        className="entity-card"
+        className="entity-card entity-card-arrived"
         data-kind="instructional"
         onClick={() => onOpenInstructional(owned.instructionalId)}
         title={`Open ${owned.title}, which is in your library`}
@@ -109,9 +141,11 @@ export function StoreCard({
   return (
     <button
       type="button"
-      className="entity-card"
+      className="entity-card entity-card-arrived"
       data-kind="store"
-      onClick={() => void window.rolla.catalog.open(product.key)}
+      onClick={() =>
+        window.rolla.catalog.open(product.key).catch((error: unknown) => notifyError(`${product.storeName} didn’t open`, error))
+      }
       title={`View ${product.title} on ${product.storeName}`}
     >
       <Cover src={product.imageUrl} />

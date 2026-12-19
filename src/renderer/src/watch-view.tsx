@@ -12,6 +12,8 @@ import { cueAt, PLAYBACK_RATES, PLAYER_SHORTCUTS, playerCommand, rateLabel, step
 import { filterTerms, highlightParts, matchesTerms } from "../../shared/chapter-filter";
 import { resumePlace } from "../../shared/watch-session";
 import { recordWatched } from "./watch-progress";
+import { notifyError, useDelayedFlag, useResource } from "./feedback";
+import { ErrorNotice, LoadingRegion, Skeleton } from "./feedback-ui";
 import { lastPlace, loadClips, saveClips } from "./watch-session";
 import "./watch-view.css";
 
@@ -56,6 +58,8 @@ function startingParts(instructionalId: string, videos: Video[]): { parts: Part[
   return { parts: [newPart(place)], active: 0 };
 }
 const firstPlayable = (videos: Video[]) => videos.find((video) => video.availability === "available")?.id ?? null;
+/** How long a closing tab takes to fold away before it is removed; matches watch-view.css. */
+const TAB_EXIT_MS = 160;
 /** Open a moment in a new tab: a ⌘- or Ctrl-click, or a middle click. */
 const wantsNewPart = (event: MouseEvent) => event.metaKey || event.ctrlKey || event.button === 1;
 
@@ -79,6 +83,18 @@ export function InstructionalTabStrip({ items, active, onSelect, onClose, onBrow
   onBrowse: () => void;
 }): ReactElement {
   const strip = useRef<HTMLDivElement | null>(null);
+  // Tabs being closed fold away first, so the row closes up instead of jumping.
+  const [leaving, setLeaving] = useState<ReadonlySet<string>>(() => new Set());
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  const close = (id: string) => {
+    if (leaving.has(id)) return;
+    setLeaving((current) => new Set(current).add(id));
+    window.setTimeout(() => {
+      setLeaving((current) => { const next = new Set(current); next.delete(id); return next; });
+      closeRef.current(id);
+    }, TAB_EXIT_MS);
+  };
   useEffect(() => {
     strip.current?.querySelector<HTMLElement>(".instructional-tab.selected")?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [active, items.length]);
@@ -105,17 +121,17 @@ export function InstructionalTabStrip({ items, active, onSelect, onClose, onBrow
         const selected = item.id === active;
         const name = displayTitle(item.title).title;
         return (
-          <div key={item.id} className={`instructional-tab${selected ? " selected" : ""}`} title={item.title}>
+          <div key={item.id} className={`instructional-tab${selected ? " selected" : ""}${leaving.has(item.id) ? " leaving" : ""}`} title={item.title}>
             <button
               role="tab"
               aria-selected={selected}
               onClick={() => onSelect(item.id)}
-              onAuxClick={(event) => { if (event.button === 1) onClose(item.id); }}
+              onAuxClick={(event) => { if (event.button === 1) close(item.id); }}
             >
               {item.coverThumbnailPath ? <img src={mediaUrl(item.coverThumbnailPath)} alt="" /> : <Film aria-hidden="true" />}
               <span>{name}</span>
             </button>
-            <button className="instructional-tab-close" aria-label={`Close ${name}`} title="Close tab" onClick={() => onClose(item.id)}>
+            <button className="instructional-tab-close" aria-label={`Close ${name}`} title="Close tab" onClick={() => close(item.id)}>
               <X size={14} />
             </button>
           </div>
@@ -140,7 +156,9 @@ const OUTLINE_MAX_SHARE = 0.6;
  * front plays; the others remember where they were and pick up there when brought back.
  */
 export function InstructionalWatch({ instructional, videos, active }: { instructional: Instructional; videos: Video[]; active: boolean }): ReactElement {
-  const [chapters, setChapters] = useState<VideoChapter[] | null>(null);
+  const outline = useResource(() => window.rolla.chapters.forInstructional(instructional.id), [instructional.id]);
+  // Null while the chapters are on their way. When they can't be read, the outline lists the videos alone.
+  const chapters = outline.data ?? (outline.error ? [] : null);
   const [start] = useState(() => startingParts(instructional.id, videos));
   const [parts, setParts] = useState<Part[]>(start.parts);
   const [tabs, setTabs] = useState<TabState>(() => ({ tabs: start.parts.map((part) => part.id), active: start.parts[start.active].id }));
@@ -153,15 +171,13 @@ export function InstructionalWatch({ instructional, videos, active }: { instruct
   const control = useRef<PlayerControl | null>(null);
   const body = useRef<HTMLDivElement | null>(null);
 
+  // Learn which volumes are still in iCloud, so the outline can say so. A failure here only costs
+  // the outline its iCloud marks: the player checks its own volume and reports a failure there.
   useEffect(() => {
     let live = true;
-    void window.rolla.chapters.forInstructional(instructional.id).then((rows) => { if (live) setChapters(rows); }).catch(() => { if (live) setChapters([]); });
-    return () => { live = false; };
-  }, [instructional.id]);
-  // Learn which volumes are still in iCloud, so the outline can say so.
-  useEffect(() => {
-    let live = true;
-    void window.rolla.media.fileStates(videos.map((item) => item.id)).then((states) => { if (live) setFileStates((previous) => ({ ...previous, ...states })); }).catch(() => undefined);
+    window.rolla.media.fileStates(videos.map((item) => item.id))
+      .then((states) => { if (live) setFileStates((previous) => ({ ...previous, ...states })); })
+      .catch((error: unknown) => console.warn("Checking where the video files are failed", error));
     return () => { live = false; };
   }, [videos]);
 
@@ -182,10 +198,18 @@ export function InstructionalWatch({ instructional, videos, active }: { instruct
     setParts((current) => [...current, part]);
     setTabs((current) => openTab(current, part.id));
   };
+  // A closing clip folds away before it goes, like the instructional tabs above it.
+  const [leavingParts, setLeavingParts] = useState<ReadonlySet<string>>(() => new Set());
   const closePart = (id: string) => {
-    places.current.delete(id);
-    setParts((current) => current.filter((part) => part.id !== id));
-    setTabs((current) => closeTab(current, id));
+    // One clip always stays open, even when two are closed in quick succession.
+    if (leavingParts.has(id) || parts.length - leavingParts.size <= 1) return;
+    setLeavingParts((current) => new Set(current).add(id));
+    window.setTimeout(() => {
+      setLeavingParts((current) => { const next = new Set(current); next.delete(id); return next; });
+      places.current.delete(id);
+      setParts((current) => current.filter((part) => part.id !== id));
+      setTabs((current) => closeTab(current, id));
+    }, TAB_EXIT_MS);
   };
   // The tab label and the outline follow the part from chapter to chapter, so re-render only when the chapter changes.
   const onPlace = useCallback((id: string, place: Place) => {
@@ -231,7 +255,7 @@ export function InstructionalWatch({ instructional, videos, active }: { instruct
               {parts.map((part) => {
                 const selected = part.id === frontPart.id;
                 return (
-                  <div key={part.id} className={`watch-part${selected ? " selected" : ""}`} title={`${volumeLabel(part.videoId)} · ${partName(part)}`}>
+                  <div key={part.id} className={`watch-part${selected ? " selected" : ""}${leavingParts.has(part.id) ? " leaving" : ""}`} title={`${volumeLabel(part.videoId)} · ${partName(part)}`}>
                     <button
                       role="tab"
                       aria-selected={selected}
@@ -275,6 +299,8 @@ export function InstructionalWatch({ instructional, videos, active }: { instruct
           active={active}
           videos={videos}
           chapters={chapters}
+          chaptersError={outline.data ? null : outline.error}
+          onRetryChapters={() => void outline.reload()}
           byVideo={byVideo}
           place={frontPart}
           fileStates={fileStates}
@@ -343,11 +369,14 @@ function OutlineSplitter({ body, width, onResize }: { body: MutableRefObject<HTM
  * the top narrows every list to the chapters whose titles hold the words typed. Clicking a
  * chapter plays it in the clip in front; its + button, or a ⌘-click, opens it in a new clip.
  */
-function WatchOutline({ hidden, active, videos, chapters, byVideo, place, fileStates, onPlay, onOpenPart }: {
+function WatchOutline({ hidden, active, videos, chapters, chaptersError, onRetryChapters, byVideo, place, fileStates, onPlay, onOpenPart }: {
   hidden: boolean;
   active: boolean;
   videos: Video[];
   chapters: VideoChapter[] | null;
+  /** Why the chapters could not be read, if they could not. */
+  chaptersError: unknown;
+  onRetryChapters: () => void;
   byVideo: Map<string, VideoChapter[]>;
   place: Place;
   fileStates: Record<string, VideoFileState>;
@@ -463,10 +492,13 @@ function WatchOutline({ hidden, active, videos, chapters, byVideo, place, fileSt
         )}
       </div>
       <div className="watch-outline-list" ref={(element) => { box.current = element; }}>
-        {chapters === null && <p className="watch-note"><LoaderCircle className="spin" size={14} /> Loading outline…</p>}
-        {chapters !== null && !chapterCount && <p className="watch-note">No chapter list for this instructional yet, so the outline shows its videos.</p>}
+        {chapters === null && <OutlineSkeleton volumes={videos.length} />}
+        {chapters !== null && Boolean(chaptersError) && (
+          <ErrorNotice compact className="watch-outline-error" title="Couldn’t load the chapters" error={chaptersError} onRetry={onRetryChapters} />
+        )}
+        {chapters !== null && !chapterCount && !chaptersError && <p className="watch-note">No chapter list for this instructional yet, so the outline shows its videos.</p>}
         {filtering && !matchCount && <p className="watch-note">No chapters match “{query.trim()}”.</p>}
-        <ol>
+        {chapters !== null && <ol className="stagger-in">
           {shown.map(({ item, label, list, visible, show }) => {
             if (!show) return null;
             const playing = item.id === videoId;
@@ -540,9 +572,35 @@ function WatchOutline({ hidden, active, videos, chapters, byVideo, place, fileSt
               </li>
             );
           })}
-        </ol>
+        </ol>}
       </div>
     </aside>
+  );
+}
+
+/** The outline while its chapters load: a few volume rows, the first one open on its chapters. */
+function OutlineSkeleton({ volumes }: { volumes: number }): ReactElement {
+  return (
+    <LoadingRegion label="Loading the outline" className="watch-outline-skeleton">
+      {Array.from({ length: Math.min(Math.max(volumes, 1), 5) }, (_, index) => (
+        <div key={index} className="watch-skeleton-volume">
+          <div className="watch-skeleton-head">
+            <Skeleton width={16} height={16} radius={4} />
+            <span>
+              <Skeleton width={`${40 + ((index * 13) % 25)}%`} height={14} />
+              <Skeleton width={`${60 + ((index * 11) % 30)}%`} height={11} />
+            </span>
+            <Skeleton width={42} height={12} />
+          </div>
+          {index === 0 && Array.from({ length: 6 }, (_, row) => (
+            <div key={row} className="watch-skeleton-chapter">
+              <Skeleton width={40} height={11} />
+              <Skeleton width={`${55 + ((row * 17) % 40)}%`} height={13} />
+            </div>
+          ))}
+        </div>
+      ))}
+    </LoadingRegion>
   );
 }
 
@@ -620,6 +678,14 @@ function WatchPlayer({ videos, byVideo, initial, fileStates, setFileStates, wide
   const [help, setHelp] = useState(false);
   const [flash, setFlash] = useState<{ text: string; key: number } | null>(null);
   const [cues, setCues] = useState<Cue[] | null>(null);
+  const [cuesFailed, setCuesFailed] = useState(false);
+  const [cuesAttempt, setCuesAttempt] = useState(0);
+  // The volume whose first frame is showing. Until then the video waits under a placeholder and
+  // fades in, instead of popping in black.
+  const [readyFor, setReadyFor] = useState<string | null>(null);
+  // Why the file of the playing volume could not be found, when it could not.
+  const [fileCheckError, setFileCheckError] = useState<unknown>(null);
+  const [fileAttempt, setFileAttempt] = useState(0);
   const [volume, setVolume] = useSetting("volume", 1);
   const [muted, setMuted] = useSetting("muted", false);
   const [rate, setRate] = useSetting("rate", 1);
@@ -738,25 +804,50 @@ function WatchPlayer({ videos, byVideo, initial, fileStates, setFileStates, wide
   useEffect(() => {
     if (!videoId || fileState === "local" || fileState === "missing") return;
     let live = true;
-    const check = () => void window.rolla.media.fileStates([videoId], [videoId]).then((states) => { if (live) setFileStates((previous) => ({ ...previous, ...states })); }).catch(() => undefined);
+    const check = () => {
+      window.rolla.media.fileStates([videoId], [videoId])
+        .then((states) => {
+          if (!live) return;
+          setFileCheckError(null);
+          setFileStates((previous) => ({ ...previous, ...states }));
+        })
+        .catch((error: unknown) => {
+          if (!live) return;
+          // While iCloud downloads, a missed check is simply made again in a moment. With nothing
+          // known about the file yet, the player would wait blank, so say what went wrong.
+          if (fileState === undefined) setFileCheckError(error);
+          else console.warn("Checking the video file failed", error);
+        });
+    };
     check();
     const timer = window.setInterval(check, 3000);
     return () => { live = false; window.clearInterval(timer); };
-  }, [videoId, fileState, setFileStates]);
-  // While one volume plays, fetch the next from iCloud so it is ready when this one ends.
+  }, [videoId, fileState, setFileStates, fileAttempt]);
+  // While one volume plays, fetch the next from iCloud so it is ready when this one ends. If the
+  // request fails, the next volume asks again when it starts, and reports a failure then.
   const nextId = nextVideo?.id;
   const nextState = nextId ? fileStates[nextId] : undefined;
   useEffect(() => {
-    if (fileState === "local" && nextId && nextState === "cloud") void window.rolla.media.fileStates([nextId], [nextId]).catch(() => undefined);
+    if (fileState === "local" && nextId && nextState === "cloud") {
+      window.rolla.media.fileStates([nextId], [nextId]).catch((error: unknown) => console.warn("Fetching the next volume from iCloud failed", error));
+    }
   }, [fileState, nextId, nextState]);
   // The playing volume's transcript, shown as subtitles.
   useEffect(() => {
     setCues(null);
+    setCuesFailed(false);
     if (!videoId) return;
     let live = true;
-    void window.rolla.media.subtitles(videoId).then((rows) => { if (live) setCues(rows); }).catch(() => { if (live) setCues([]); });
+    window.rolla.media.subtitles(videoId)
+      .then((rows) => { if (live) setCues(rows); })
+      .catch((error: unknown) => {
+        if (!live) return;
+        setCues([]);
+        setCuesFailed(true);
+        notifyError("Couldn’t load the subtitles", error, { label: "Try again", onAction: () => setCuesAttempt((count) => count + 1) });
+      });
     return () => { live = false; };
-  }, [videoId]);
+  }, [videoId, cuesAttempt]);
   // Follow full screen and picture in picture however they were entered or left.
   useEffect(() => {
     const update = () => setFullscreen(document.fullscreenElement !== null && document.fullscreenElement === stage.current);
@@ -793,6 +884,8 @@ function WatchPlayer({ videos, byVideo, initial, fileStates, setFileStates, wide
   };
   const volumeLabel = (item: Video, number: number) => byVideo.get(item.id)?.[0]?.volumeLabel ?? `Video ${number}`;
 
+  // play() is cut short whenever a pause or a new stream comes first, which is expected. A stream
+  // that really fails raises the video's error event, shown over the player.
   const togglePlay = () => {
     const element = player.current;
     if (!element) return;
@@ -800,14 +893,21 @@ function WatchPlayer({ videos, byVideo, initial, fileStates, setFileStates, wide
     else element.pause();
   };
   const toggleFullscreen = () => {
-    if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
-    else void stage.current?.requestFullscreen().catch(() => undefined);
+    if (document.fullscreenElement) document.exitFullscreen().catch((caught: unknown) => notifyError("Couldn’t leave full screen", caught));
+    else stage.current?.requestFullscreen().catch((caught: unknown) => notifyError("Couldn’t go full screen", caught));
   };
   const togglePictureInPicture = () => {
     const element = player.current;
     if (!element) return;
-    if (document.pictureInPictureElement) void document.exitPictureInPicture().catch(() => undefined);
-    else void element.requestPictureInPicture().catch(() => undefined);
+    if (document.pictureInPictureElement) document.exitPictureInPicture().catch((caught: unknown) => notifyError("Couldn’t leave picture in picture", caught));
+    else element.requestPictureInPicture().catch((caught: unknown) => notifyError("Picture in picture isn’t available right now", caught));
+  };
+  // Start the stream again at the place it failed.
+  const retryPlayback = () => {
+    setError(false);
+    setLoading(true);
+    const at = Math.round(position);
+    if (at !== start) { setStart(at); setBufferedMs(at); } else player.current?.load();
   };
   const changeVolume = (next: number) => {
     const level = Math.round(Math.max(0, Math.min(1, next)) * 100) / 100;
@@ -884,6 +984,14 @@ function WatchPlayer({ videos, byVideo, initial, fileStates, setFileStates, wide
   const hasSubtitles = (cues?.length ?? 0) > 0;
   const level = muted ? 0 : volume;
   const VolumeIcon = level === 0 ? VolumeX : level < 0.5 ? Volume1 : Volume2;
+  const videoReady = videoId !== null && readyFor === videoId;
+  const markReady = () => { if (videoId) setReadyFor(videoId); };
+  // Before the first frame a placeholder shows; after it, a spinner while the stream catches up,
+  // but only when that takes long enough to notice.
+  const waitingForFile = Boolean(video) && fileState === undefined;
+  // While iCloud downloads, the placeholder sits under the note that says so.
+  const placeholder = Boolean(video) && !error && (waitingForFile ? !fileCheckError : fileState === "cloud" || (fileState === "local" && !videoReady));
+  const buffering = useDelayedFlag(fileState === "local" && videoReady && loading && !error, 200);
   const updateBuffered = (element: HTMLVideoElement) => {
     const at = element.currentTime;
     for (let i = 0; i < element.buffered.length; i++) {
@@ -899,6 +1007,11 @@ function WatchPlayer({ videos, byVideo, initial, fileStates, setFileStates, wide
             onPointerMove={wake}
             onPointerLeave={() => { if (!paused) setIdle(true); }}
           >
+            {placeholder && (
+              <LoadingRegion label={waitingForFile ? "Finding the video file" : fileState === "cloud" ? "Downloading from iCloud" : "Loading the video"} className="watch-video-skeleton">
+                <Skeleton width="100%" height="100%" radius={0} />
+              </LoadingRegion>
+            )}
             {video && fileState === "cloud" ? (
               <div className="watch-empty watch-downloading">
                 <CloudDownload size={22} />
@@ -907,9 +1020,19 @@ function WatchPlayer({ videos, byVideo, initial, fileStates, setFileStates, wide
               </div>
             ) : video && fileState === "missing" ? (
               <p className="watch-empty"><AlertTriangle size={18} /> The original file for {video.title} is unavailable.</p>
-            ) : video && fileState === undefined ? null : video ? (
+            ) : video && fileState === undefined ? (
+              fileCheckError ? (
+                <ErrorNotice
+                  className="watch-file-error"
+                  title={`Couldn’t find the file for ${video.title}`}
+                  error={fileCheckError}
+                  onRetry={() => { setFileCheckError(null); setFileAttempt((count) => count + 1); }}
+                />
+              ) : null
+            ) : video ? (
               <video
                 ref={player}
+                className={videoReady ? "ready" : undefined}
                 src={playbackUrl(video.id, start)}
                 autoPlay={autoPlay || !holdFirst.current}
                 controls={false}
@@ -920,13 +1043,13 @@ function WatchPlayer({ videos, byVideo, initial, fileStates, setFileStates, wide
                 }}
                 onDoubleClick={() => { window.clearTimeout(clickTimer.current); toggleFullscreen(); }}
                 onLoadedMetadata={(event) => applySettings(event.currentTarget)}
-                onLoadedData={(event) => { if (holdPaused.current) { holdPaused.current = false; event.currentTarget.pause(); setLoading(false); } }}
+                onLoadedData={(event) => { markReady(); if (holdPaused.current) { holdPaused.current = false; event.currentTarget.pause(); setLoading(false); } }}
                 onPlay={() => { setPaused(false); holdFirst.current = false; onStarted(); wake(); }}
                 onPause={() => { setPaused(true); endStretch(); }}
                 onSeeking={endStretch}
                 onWaiting={() => setLoading(true)}
-                onPlaying={() => setLoading(false)}
-                onCanPlay={() => setLoading(false)}
+                onPlaying={() => { markReady(); setLoading(false); }}
+                onCanPlay={() => { markReady(); setLoading(false); }}
                 onSeeked={() => setLoading(false)}
                 onProgress={(event) => updateBuffered(event.currentTarget)}
                 onTimeUpdate={(event) => { const at = start + event.currentTarget.currentTime * 1000; setPosition(at); updateBuffered(event.currentTarget); extendStretch(event.currentTarget, at); }}
@@ -936,8 +1059,10 @@ function WatchPlayer({ videos, byVideo, initial, fileStates, setFileStates, wide
             ) : (
               <p className="watch-empty"><AlertTriangle size={18} /> None of this instructional's video files are available.</p>
             )}
-            {video && fileState !== "cloud" && fileState !== "missing" && loading && !error && <div className="watch-loading"><LoaderCircle className="spin" size={30} /></div>}
-            {error && <p className="watch-empty watch-error"><AlertTriangle size={18} /> Playback failed. Check that the original file is available.</p>}
+            {buffering && <div className="watch-loading"><LoaderCircle className="spin" size={30} /></div>}
+            {error && (
+              <ErrorNotice className="watch-error" title="Playback failed. Check that the original file is available." onRetry={retryPlayback} />
+            )}
             {cue && <div className={`player-subtitle ${subtitleSize}`} aria-live="off"><span>{cue.text.trim()}</span></div>}
             {flash && <div key={flash.key} className="player-flash" aria-live="polite">{flash.text}</div>}
             {video && (
@@ -1023,7 +1148,7 @@ function WatchPlayer({ videos, byVideo, initial, fileStates, setFileStates, wide
                     onClick={toggleSubtitles}
                     disabled={!hasSubtitles}
                     aria-pressed={subtitlesOn}
-                    title={hasSubtitles ? `Subtitles ${subtitlesOn ? "on" : "off"} (C)` : cues === null ? "Loading subtitles…" : "No transcript for this video yet, so no subtitles"}
+                    title={hasSubtitles ? `Subtitles ${subtitlesOn ? "on" : "off"} (C)` : cues === null ? "Loading subtitles…" : cuesFailed ? "The subtitles couldn’t load" : "No transcript for this video yet, so no subtitles"}
                     aria-label="Subtitles"
                   >
                     {subtitlesOn && hasSubtitles ? <Captions size={19} /> : <CaptionsOff size={19} />}

@@ -62,3 +62,28 @@
 .fanatics-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 4px; color: #8e9b8c; font: 500 11px "DM Mono", monospace; }
 .fanatics-footer button { border-color: transparent; background: transparent; color: #9eaa9a; font-weight: 600; }
 .fanatics-footer button:hover { color: #eff7e6; }
+
+/* ---------- Loading, change and motion ---------- */
+/* Placeholder toolbar and rows while the account's purchases are fetched. */
+.fanatics-loading { display: flex; flex-direction: column; gap: 14px; min-height: 0; }
+.fanatics-loading .fanatics-skeleton-field { flex: 1; }
+.fanatics-row.fanatics-skeleton-row { pointer-events: none; }
+.fanatics-skeleton-row .fanatics-row-main { gap: 9px; }
+/* A cover from BJJ Fanatics shimmers until it arrives, then fades in. */
+.fanatics-row img.skeleton {
+  background: linear-gradient(90deg, var(--skeleton-base) 0%, var(--skeleton-base) 35%, var(--skeleton-shine) 50%, var(--skeleton-base) 65%, var(--skeleton-base) 100%);
+  background-size: 300% 100%;
+}
+.fanatics-row img.loaded { animation: ui-fade-in var(--motion) var(--ease-out); }
+/* While Refresh runs, the old list stays, a little dimmed. */
+.fanatics-list { transition: opacity var(--motion) ease; }
+.fanatics-list.refreshing { opacity: 0.6; }
+.fanatics-row { transition: border-color var(--motion) ease, box-shadow var(--motion) ease; }
+/* Status lines, progress and problems appear instead of popping in. */
+.fanatics-problem,
+.fanatics-progress { animation: ui-rise-in var(--motion) var(--ease-out); }
+.fanatics-in-library,
+.fanatics-maybe { animation: ui-fade-in var(--motion) var(--ease-out); }
+.fanatics-progress > div > span { transition: width var(--motion-slow) var(--ease-out); }
+.fanatics-row-action button:disabled { cursor: progress; opacity: 0.7; }
+.fanatics-footer button:disabled { cursor: progress; opacity: 0.7; }

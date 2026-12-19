@@ -111,3 +111,44 @@
 .labels-page.embedded { flex: none; overflow: visible; padding: 0; background: none; }
 .labels-page.embedded .labels-controls { margin-top: 4px; border-top: 0; }
 .labels-page.embedded .labels-header-actions { margin-left: auto; }
+
+/* ---------- Loading, failure and motion ---------- */
+/* Chips: new ones pop in, removed ones shrink away before they go (see EXIT_MS in labels.tsx). */
+.label-chip.label-chip-new,
+.selected-labels .label-chip { animation: label-chip-in var(--motion) var(--ease-out) backwards; }
+.label-chip.label-chip-leaving { animation: label-chip-out 160ms var(--ease-in) forwards; pointer-events: none; }
+@keyframes label-chip-in {
+  from { opacity: 0; transform: scale(0.85); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes label-chip-out {
+  to { opacity: 0; transform: scale(0.85); }
+}
+.label-chip-skeletons { display: flex; flex-wrap: wrap; gap: 6px; padding: 18px 0 4px; }
+
+/* The editor's search results open downward rather than appearing at once. */
+.label-editor-results { animation: ui-expand-in var(--motion-fast) var(--ease-out) backwards; }
+.label-editor-results > button:disabled { cursor: default; opacity: 0.6; }
+.label-editor-create .new .spin { width: 15px; }
+.label-create-error { flex-basis: 100%; }
+.label-editor-removed > div { animation: ui-expand-in var(--motion) var(--ease-out) backwards; }
+
+/* Label forms animate in and out through data-presence (feedback.css); one without it still drops in. */
+.label-form:not([data-presence]) { animation: ui-expand-in var(--motion) var(--ease-out) backwards; }
+
+/* Cards: the one just made or edited glows briefly; one being deleted fades while it goes. */
+.label-card { transition: opacity var(--motion) ease, border-color var(--motion) ease; }
+.label-card.label-card-new { animation: label-card-highlight 1.4s var(--ease-out); }
+@keyframes label-card-highlight {
+  0% { opacity: 0; transform: translateY(4px); box-shadow: 0 0 0 0 #d6ff6200; }
+  15% { opacity: 1; transform: none; box-shadow: 0 0 0 2px #d6ff6266; }
+  100% { box-shadow: 0 0 0 0 #d6ff6200; }
+}
+.label-card.label-card-deleting { opacity: 0.45; pointer-events: none; }
+.label-card-actions .label-icon-button:disabled { cursor: default; opacity: 0.6; }
+.label-card-actions .spin { width: 14px; }
+.label-card-skeleton { --chip: #2c362c; gap: 8px; min-height: 104px; }
+
+.labels-header-skeleton { width: min(640px, 70vw); padding-top: 4px; }
+.labels-refresh-error { margin: 0 0 14px; }
+.labels-header-actions .label-secondary .spin { width: 15px; }

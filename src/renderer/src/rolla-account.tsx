@@ -3,11 +3,8 @@
 import { useState, type ReactElement } from "react";
 import { Mail } from "lucide-react";
 import type { CreditStatus } from "../../shared/credit";
+import { errorText } from "./feedback";
 import "./rolla-account.css";
-
-/** An error from the main process, without the wrapper Electron puts around its message. */
-const errorText = (error: unknown) =>
-  error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "") : String(error);
 
 export function RollaAccount({ status }: { status: CreditStatus }): ReactElement | null {
   const signedInAs = status.state === "ready" ? status.account.email : null;
@@ -17,29 +14,34 @@ export function RollaAccount({ status }: { status: CreditStatus }): ReactElement
   // The address a code was sent to; null until one is.
   const [sentTo, setSentTo] = useState<string | null>(null);
   const [code, setCode] = useState("");
-  const [busy, setBusy] = useState(false);
+  // Codes sent so far: a new code's note replays its entrance, so the resend visibly worked.
+  const [sends, setSends] = useState(0);
+  // Which step is running, so only its button says so.
+  const [running, setRunning] = useState<"send" | "resend" | "sign-in" | "sign-out" | null>(null);
+  const busy = running !== null;
   const [error, setError] = useState("");
   if (status.state === "off") return null;
 
-  const run = async (work: () => Promise<void>) => {
-    setBusy(true);
+  const run = async (step: NonNullable<typeof running>, work: () => Promise<void>) => {
+    setRunning(step);
     setError("");
     try {
       await work();
     } catch (nextError) {
       setError(errorText(nextError));
     } finally {
-      setBusy(false);
+      setRunning(null);
     }
   };
-  const sendCode = (to: string) =>
-    run(async () => {
+  const sendCode = (to: string, step: "send" | "resend" = "send") =>
+    run(step, async () => {
       await window.rolla.settings.requestSignInCode(to);
       setSentTo(to.trim().toLowerCase());
+      setSends((count) => count + 1);
       setCode("");
     });
   const signIn = () =>
-    run(async () => {
+    run("sign-in", async () => {
       await window.rolla.settings.signIn(sentTo ?? email, code);
       setOpen(false);
       setSentTo(null);
@@ -53,20 +55,20 @@ export function RollaAccount({ status }: { status: CreditStatus }): ReactElement
 
   if (signedInAs)
     return (
-      <section className="rolla-account signed-in" aria-label="Rolla account">
+      <section key="signed-in" className="rolla-account signed-in fade-in" aria-label="Rolla account">
         <Mail />
         <span>
           Signed in as <strong>{signedInAs}</strong>
         </span>
-        <button type="button" className="quiet" disabled={busy} onClick={() => void run(async () => { await window.rolla.settings.signOut(); })}>
-          {busy ? "Signing out…" : "Sign out"}
+        <button type="button" className="quiet" disabled={busy} onClick={() => void run("sign-out", async () => { await window.rolla.settings.signOut(); })}>
+          {running === "sign-out" ? "Signing out…" : "Sign out"}
         </button>
-        {error && <p className="key-status error">{error}</p>}
+        {error && <p key={error} className="key-status error" role="alert">{error}</p>}
       </section>
     );
 
   return (
-    <section className="rolla-account" aria-labelledby="rolla-account-title">
+    <section key="signed-out" className="rolla-account" aria-labelledby="rolla-account-title">
       <h3 id="rolla-account-title">
         <Mail /> Rolla account
       </h3>
@@ -81,7 +83,8 @@ export function RollaAccount({ status }: { status: CreditStatus }): ReactElement
         </button>
       ) : sentTo === null ? (
         <form
-          className="rolla-account-form"
+          key="email"
+          className="rolla-account-form rise-in"
           onSubmit={(event) => {
             event.preventDefault();
             void sendCode(email);
@@ -97,18 +100,19 @@ export function RollaAccount({ status }: { status: CreditStatus }): ReactElement
             autoFocus
           />
           <button type="submit" className="key-test" disabled={busy || !email.trim()}>
-            {busy ? "Sending…" : "Email me a code"}
+            {running === "send" ? "Sending…" : "Email me a code"}
           </button>
         </form>
       ) : (
         <form
-          className="rolla-account-form"
+          key="code"
+          className="rolla-account-form rise-in"
           onSubmit={(event) => {
             event.preventDefault();
             void signIn();
           }}
         >
-          <p role="status">We sent a 6-digit code to {sentTo}. It works for 15 minutes.</p>
+          <p key={sends} className="rise-in" role="status">We sent a 6-digit code to {sentTo}. It works for 15 minutes.</p>
           <input
             value={code}
             onChange={(event) => setCode(event.target.value)}
@@ -120,11 +124,11 @@ export function RollaAccount({ status }: { status: CreditStatus }): ReactElement
             autoFocus
           />
           <button type="submit" className="key-test" disabled={busy || code.replace(/\s/g, "").length !== 6}>
-            {busy ? "Signing in…" : "Sign in"}
+            {running === "sign-in" ? "Signing in…" : "Sign in"}
           </button>
           <span className="rolla-account-links">
-            <button type="button" className="quiet" disabled={busy} onClick={() => void sendCode(sentTo)}>
-              Send a new code
+            <button type="button" className="quiet" disabled={busy} onClick={() => void sendCode(sentTo, "resend")}>
+              {running === "resend" ? "Sending a new code…" : "Send a new code"}
             </button>
             <button type="button" className="quiet" disabled={busy} onClick={startOver}>
               Use another address
@@ -132,7 +136,7 @@ export function RollaAccount({ status }: { status: CreditStatus }): ReactElement
           </span>
         </form>
       )}
-      {error && <p className="key-status error">{error}</p>}
+      {error && <p key={error} className="key-status error" role="alert">{error}</p>}
     </section>
   );
 }

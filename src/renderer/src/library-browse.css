@@ -96,3 +96,81 @@
 .library-tabs button:focus-visible { outline: 2px solid #b6dd66; outline-offset: 2px; border-radius: 4px; }
 .library-tab-count { min-width: 20px; padding: 1px 7px; border-radius: 999px; background: #2e382d; color: #c3cdbf; font: 400 11px "DM Mono", monospace; text-align: center; }
 .library-tabs button.selected .library-tab-count { background: #3d4a3c; color: #edffd0; }
+
+/* ---------- Loading, change and motion on the Instructionals page ---------- */
+/* Placeholders while the library is first read, shaped like the cards and rail they stand in for. */
+.library-skeleton { margin-top: 28px; }
+.instructional.instructional-skeleton { content-visibility: visible; pointer-events: none; }
+.instructional-skeleton-cover { width: 100%; aspect-ratio: 3 / 4; }
+.library-summary-skeleton { margin-top: 10px; }
+.library-rail-skeleton > * { opacity: 0; animation: ui-fade-in var(--motion) var(--ease-out) 120ms forwards; }
+.rail-skeleton-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 10px; }
+.library-rail-skeleton .rail-skeleton-heading { margin: 30px 10px 12px; }
+/* The real rail fades in where the placeholder was. */
+.library-rail:not(.library-rail-skeleton) { animation: ui-fade-in var(--motion) var(--ease-out); }
+
+/* Switching between the Library and Labels tabs. No fill, so nothing lingers on the panel afterwards. */
+.library-tab-panel { animation: ui-fade-in var(--motion) var(--ease-out); }
+
+/* Cards arriving (a new instructional, a filter, "Show all") rise in, a few at a time. Only the
+   delay is filled, so a card keeps no transform once it's in place. */
+.library-main .instructional:not(.instructional-skeleton) { animation: ui-rise-in var(--motion) var(--ease-out) backwards; }
+.library-main :is(.instructional-grid, .instructional-list) > :nth-child(2) { animation-delay: 20ms; }
+.library-main :is(.instructional-grid, .instructional-list) > :nth-child(3) { animation-delay: 40ms; }
+.library-main :is(.instructional-grid, .instructional-list) > :nth-child(4) { animation-delay: 60ms; }
+.library-main :is(.instructional-grid, .instructional-list) > :nth-child(5) { animation-delay: 80ms; }
+.library-main :is(.instructional-grid, .instructional-list) > :nth-child(6) { animation-delay: 100ms; }
+.library-main :is(.instructional-grid, .instructional-list) > :nth-child(7) { animation-delay: 120ms; }
+.library-main :is(.instructional-grid, .instructional-list) > :nth-child(8) { animation-delay: 140ms; }
+.library-main :is(.instructional-grid, .instructional-list) > :nth-child(n + 9) { animation-delay: 160ms; }
+/* A deleted card fades out before the list closes the gap. */
+.library-main .instructional.removing { animation: ui-pop-out 180ms var(--ease-in) forwards; pointer-events: none; }
+/* A card action is running: its menu button shows a spinner instead of hiding. */
+.library-main .instructional.pending .instructional-menu-button { opacity: 1; cursor: progress; }
+
+/* A cover shimmers until its picture has loaded, then the picture fades in. */
+.library-main .instructional-cover-frame.cover-loading {
+  background: linear-gradient(90deg, var(--skeleton-base) 0%, var(--skeleton-base) 35%, var(--skeleton-shine) 50%, var(--skeleton-base) 65%, var(--skeleton-base) 100%);
+  background-size: 300% 100%;
+  animation: skeleton-shimmer 1.5s ease-in-out infinite;
+}
+.library-main img.instructional-cover { opacity: 0; transition: opacity var(--motion) var(--ease-out); }
+.library-main img.instructional-cover.loaded { opacity: 1; }
+
+/* Status chips and progress bars fade in when they appear, and bars slide to their new width. */
+.library-main .instructional-chip,
+.library-main .instructional-progress,
+.library-main .instructional-watched,
+.library-main .instructional-watched-label { animation: ui-fade-in var(--motion) var(--ease-out); }
+.library-main .instructional-watched i { transition: width var(--motion-slow) var(--ease-out); }
+.library-main .instructional-progress i { transition: width var(--motion-slow) var(--ease-out); }
+
+/* The card's menu drops down from its button, and fades away when closed. */
+.instructional-menu-list { transform-origin: top right; }
+.instructional-menu-list[data-presence="entering"] { animation: library-menu-in 160ms var(--ease-out) both; }
+.instructional-menu-list[data-presence="exiting"] { animation: ui-fade-out 120ms var(--ease-in) forwards; }
+@keyframes library-menu-in {
+  from { opacity: 0; transform: translateY(-4px) scale(0.97); }
+  to { opacity: 1; transform: none; }
+}
+
+/* Import: the dialogs share a backdrop, so going from one to the next swaps only the card. */
+.import-backdrop > .modal { animation: ui-pop-in var(--motion-slow) var(--ease-out) both; }
+.folder-import-row.import-review-row { cursor: default; }
+.library-main .import-notice { margin-top: 14px; }
+.modal .import-notice { margin-top: 0; align-self: stretch; }
+.import-notice-dismiss { align-self: flex-start; margin-top: 4px; padding: 0; border: 0; background: none; color: #ffd9d0; font: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; }
+.import-paused { animation: ui-rise-in var(--motion) var(--ease-out); }
+.import-paused button { display: inline-flex; align-items: center; gap: 6px; }
+.import-paused button:disabled { cursor: progress; opacity: 0.7; }
+
+/* The processing activity: its loading bar and failure take its place, and its rows unfold when opened. */
+.library-main .processing-log-notice,
+.library-main .processing-log-loading { margin-top: 22px; }
+.processing-log[open] > div { animation: ui-expand-in var(--motion) var(--ease-out); }
+
+/* Rail: rows a "Show all" or an opened area reveals slide in; the area chevron turns. */
+.rail-row.appear { animation: ui-expand-in var(--motion) var(--ease-out); }
+.rail-chevron { transition: transform var(--motion-fast) var(--ease-out); }
+.rail-chevron.open { transform: rotate(90deg); }
+.rail-section { transition: box-shadow var(--motion-fast) ease, opacity var(--motion-fast) ease; }
