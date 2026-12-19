@@ -114,7 +114,10 @@ export async function buildFfmpeg() {
     if (output('git', ['-C', x264, 'rev-parse', 'HEAD']).trim() !== X264.commit) die('The fetched x264 is not the pinned commit.')
     const sources = join(work, 'sources')
     mkdirSync(sources)
-    run('git', ['-C', x264, 'archive', '--format=tar.gz', `--prefix=x264-${X264.commit}/`, '-o', join(sources, `x264-${X264.commit}.tar.gz`), 'HEAD'])
+    // Every platform publishes this archive under the same name, so it must come out byte-identical:
+    // line-ending conversion off (Git for Windows would write CRLF into it) and no compression (gzip
+    // output differs between git builds).
+    run('git', ['-c', 'core.autocrlf=false', '-c', 'core.eol=lf', '-C', x264, 'archive', '--format=tar', `--prefix=x264-${X264.commit}/`, '-o', join(sources, `x264-${X264.commit}.tar`), 'HEAD'])
     copyFileSync(join(x264, 'COPYING'), join(licenses, 'x264-COPYING'))
 
     info('Building x264…')
