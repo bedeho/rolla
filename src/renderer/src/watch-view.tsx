@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type Dispatch, type MouseEvent as ReactMouseEvent, type MutableRefObject, type ReactElement, type SetStateAction } from "react";
 import {
-  AlertTriangle, Captions, CaptionsOff, ChevronRight, ChevronsDownUp, ChevronsUpDown, Cloud, CloudDownload, Film, Keyboard, ListVideo, LoaderCircle,
+  AlertTriangle, ArrowLeft, Captions, CaptionsOff, ChevronRight, ChevronsDownUp, ChevronsUpDown, Cloud, CloudDownload, Film, Keyboard, ListVideo, LoaderCircle,
   Maximize, Minimize, MonitorPlay, PanelRightOpen, Pause, PictureInPicture2, Play, RectangleHorizontal, RotateCcw, RotateCw, Search, Settings, SkipBack, SkipForward,
   SquarePlus, Volume1, Volume2, VolumeX, X,
 } from "lucide-react";
@@ -37,6 +37,8 @@ function currentChapterIndex(chapters: Array<{ startMs: number }>, positionMs: n
 export type OpenInstructional = Instructional & { videos: Video[] };
 /** Where a part is in the instructional: a video and a time in it. */
 type Place = { videoId: string | null; positionMs: number };
+/** A place to open from elsewhere in the app, such as a clip in a chat. A new key is a new request. */
+export type WatchRequest = { key: number; videoId: string; positionMs: number };
 /** A clip open in an instructional. One restored from the last session waits to be played. */
 type Part = Place & { id: string; restored?: boolean };
 
@@ -75,12 +77,14 @@ function chaptersByVideo(chapters: VideoChapter[] | null): Map<string, VideoChap
  * front; closing one stops its players. With many open, the row scrolls sideways, and the
  * tab in front is kept in view.
  */
-export function InstructionalTabStrip({ items, active, onSelect, onClose, onBrowse }: {
+export function InstructionalTabStrip({ items, active, onSelect, onClose, onBrowse, back }: {
   items: OpenInstructional[];
   active: string | null;
   onSelect: (id: string) => void;
   onClose: (id: string) => void;
   onBrowse: () => void;
+  /** The page a clip was left from, to go back to as it was. */
+  back?: { label: string; onBack: () => void };
 }): ReactElement {
   const strip = useRef<HTMLDivElement | null>(null);
   // Tabs being closed fold away first, so the row closes up instead of jumping.
@@ -117,6 +121,11 @@ export function InstructionalTabStrip({ items, active, onSelect, onClose, onBrow
       // A mouse wheel scrolls the row sideways.
       onWheel={(event) => { if (Math.abs(event.deltaY) > Math.abs(event.deltaX)) event.currentTarget.scrollLeft += event.deltaY; }}
     >
+      {back && (
+        <button className="watch-back" onClick={back.onBack} title={`${back.label}, as you left it`}>
+          <ArrowLeft size={14} aria-hidden="true" /> {back.label}
+        </button>
+      )}
       {items.map((item) => {
         const selected = item.id === active;
         const name = displayTitle(item.title).title;
@@ -155,7 +164,7 @@ const OUTLINE_MAX_SHARE = 0.6;
  * the clips open in it, each a player at its own place in the instructional. Only the clip in
  * front plays; the others remember where they were and pick up there when brought back.
  */
-export function InstructionalWatch({ instructional, videos, active }: { instructional: Instructional; videos: Video[]; active: boolean }): ReactElement {
+export function InstructionalWatch({ instructional, videos, active, request }: { instructional: Instructional; videos: Video[]; active: boolean; request?: WatchRequest | null }): ReactElement {
   const outline = useResource(() => window.rolla.chapters.forInstructional(instructional.id), [instructional.id]);
   // Null while the chapters are on their way. When they can't be read, the outline lists the videos alone.
   const chapters = outline.data ?? (outline.error ? [] : null);
@@ -225,6 +234,22 @@ export function InstructionalWatch({ instructional, videos, active }: { instruct
   const resume = places.current.get(frontPart.id) ?? frontPart;
   // Clips that have played this session start playing when brought back; restored ones wait.
   const started = useRef(new Set<string>());
+  // A place asked for from elsewhere opens in a clip of its own, so the clips already open keep
+  // their places. A tab opened just for it, whose one clip has not played, goes there instead.
+  const handledRequest = useRef<number | null>(null);
+  useEffect(() => {
+    if (!request || handledRequest.current === request.key) return;
+    handledRequest.current = request.key;
+    if (!videos.some((video) => video.id === request.videoId)) return;
+    const place = { videoId: request.videoId, positionMs: Math.max(0, Math.round(request.positionMs)) };
+    const only = parts.length === 1 ? parts[0] : null;
+    if (only && !only.restored && !started.current.has(only.id)) {
+      const part = newPart(place);
+      places.current.delete(only.id);
+      setParts([part]);
+      setTabs({ tabs: [part.id], active: part.id });
+    } else openPart(place);
+  });
 
   // Keep the clips and where each one is, so they are all back the next time the app opens.
   const latest = useRef({ parts, front: frontPart.id });

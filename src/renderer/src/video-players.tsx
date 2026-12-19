@@ -1,4 +1,5 @@
 import {
+  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -6,11 +7,12 @@ import {
   type CSSProperties,
   type ReactElement,
 } from "react";
-import { LoaderCircle, Maximize2, Minimize2, Play, X } from "lucide-react";
+import { LoaderCircle, Maximize2, Minimize2, MonitorPlay, Play, X } from "lucide-react";
 import type { Citation, CitationCue } from "../../shared/types";
 import { stillAnnotationSvg } from "../../shared/still-annotations";
 import { time } from "./ui-helpers";
 import { useResource } from "./feedback";
+import { WatchOpenerContext } from "./watch-opener";
 import { ErrorNotice, LoadingRegion, Skeleton } from "./feedback-ui";
 // The loading and transition rules for clips live with the Watch page's.
 import "./watch-view.css";
@@ -26,13 +28,48 @@ export type FloatingPlayer = {
 };
 export type PlayerConnector = { id: string; path: string };
 
+/** Where a clip's video is in the whole video: the clip starts a little before its citation. */
+const clipStartMs = (citation: Citation) => Math.max(0, citation.startMs - 3000);
+
+/** The header button that leaves the clip for the whole video, carrying on from where the clip is. */
+function WatchFullButton({
+  citation,
+  player,
+  compact,
+}: {
+  citation: Citation;
+  player: React.RefObject<HTMLVideoElement | null>;
+  compact?: boolean;
+}): ReactElement | null {
+  const opener = useContext(WatchOpenerContext);
+  if (!opener?.canOpen(citation.videoId)) return null;
+  const open = () => {
+    const element = player.current;
+    element?.pause();
+    opener.open(citation.videoId, clipStartMs(citation) + (element?.currentTime ?? 0) * 1000);
+  };
+  return (
+    <button
+      type="button"
+      className="watch-full-video"
+      onPointerDown={(event) => event.stopPropagation()}
+      onClick={open}
+      aria-label="Watch the full video from here"
+      title="Watch the full video from here. The chat stays as it is."
+    >
+      <MonitorPlay size={compact ? 14 : 15} />
+      {!compact && <span>Full video</span>}
+    </button>
+  );
+}
+
 const snippetCache = new Map<string, Promise<string | null>>();
 /**
  * The clip around a citation, cut once and shared by every chip and player that shows it. Null
  * when the source video is gone. A failed cut is forgotten, so trying again cuts it afresh.
  */
 const cachedSnippet = (citation: Citation): Promise<string | null> => {
-  const start = Math.max(0, citation.startMs - 3000);
+  const start = clipStartMs(citation);
   const end = citation.endMs + 3000;
   const key = `${citation.videoId}:${start}:${end}`;
   if (!snippetCache.has(key)) {
@@ -290,6 +327,7 @@ function FloatingVideoPlayer({
           {time(item.citation.startMs)}
         </span>
         <div>
+          <WatchFullButton citation={item.citation} player={player} compact={!item.maximized} />
           <button
             type="button"
             onPointerDown={(event) => event.stopPropagation()}
@@ -468,7 +506,7 @@ export function VideoPlayerOverlay({
   useEffect(() => {
     if (!visibleCitation) return;
     let current = true;
-    const clipStart = Math.max(0, visibleCitation.startMs - 3000);
+    const clipStart = clipStartMs(visibleCitation);
     const clipEnd = visibleCitation.endMs + 3000;
     setCues([]);
     setPlaybackMs(clipStart);
@@ -492,7 +530,7 @@ export function VideoPlayerOverlay({
     return () => window.removeEventListener("keydown", closeOnEscape);
   }, [visibleCitation, onClose]);
   if (!visibleCitation) return null;
-  const clipStart = Math.max(0, visibleCitation.startMs - 3000);
+  const clipStart = clipStartMs(visibleCitation);
   const activeCue =
     cues.find((cue) => playbackMs >= cue.startMs && playbackMs <= cue.endMs) ??
     cues.reduce<CitationCue | undefined>(
@@ -530,9 +568,12 @@ export function VideoPlayerOverlay({
             <Play size={14} /> {visibleCitation.label ?? "Video clip"} ·{" "}
             {time(visibleCitation.startMs)}
           </span>
-          <button type="button" aria-label="Close player" onClick={onClose}>
-            <X size={18} />
-          </button>
+          <div className="player-overlay-actions">
+            <WatchFullButton citation={visibleCitation} player={player} />
+            <button type="button" aria-label="Close player" onClick={onClose}>
+              <X size={18} />
+            </button>
+          </div>
         </header>
         <div className="player-frame">
           {clip.loading && <ClipLoading />}

@@ -3,6 +3,10 @@
 .instructional-tabs { flex: none; display: flex; align-items: flex-end; gap: 3px; padding: 8px 16px 0; overflow-x: auto; border-bottom: 1px solid #2c362c; background: #080a08; scrollbar-width: thin; scrollbar-color: #2c362c transparent; }
 .instructional-tab { position: relative; display: flex; flex: 0 1 250px; align-items: center; min-width: 185px; margin-bottom: -1px; border: 1px solid #1a201a; border-bottom-color: #2c362c; border-radius: 10px 10px 0 0; background: #111611; color: #8f9b8c; transition: background .12s, color .12s; }
 .instructional-tab:hover { background: #171e17; color: #e6ede1; }
+/* Back to the page a clip was left from, such as the chat, before the tabs. */
+.watch-back { flex: none; display: inline-flex; align-items: center; gap: 6px; align-self: center; margin: 0 8px 8px 0; padding: 6px 11px 6px 8px; border: 1px solid #344033; border-radius: 8px; background: #111611; color: #d6ff62; font-family: inherit; font-size: 12px; font-weight: 600; line-height: 1; cursor: pointer; transition: background .12s, color .12s; }
+.watch-back:hover { background: #1e291e; color: #e8ff9e; }
+.watch-back:focus-visible { outline: 2px solid rgba(255, 255, 255, .6); outline-offset: 2px; }
 .instructional-tab.selected { border-color: #344033; border-bottom-color: #171e17; background: #171e17; color: #fff; }
 .instructional-tab > button { border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
 .instructional-tab > button[role="tab"] { display: flex; flex: 1; align-items: center; gap: 10px; min-width: 0; padding: 8px 8px 8px 9px; font-size: 14px; font-weight: 600; text-align: left; }

@@ -49,7 +49,7 @@ import {
   type ApiKeyFix,
   type ApiKeyStatus,
 } from "../../shared/api-key";
-import { InstructionalTabStrip, InstructionalWatch } from "./watch-view";
+import { InstructionalTabStrip, InstructionalWatch, type WatchRequest } from "./watch-view";
 import { forgetClips, loadWatchTabs, saveWatchTabs } from "./watch-session";
 import { closeTab, keepTabs, openTab, type TabState } from "../../shared/watch-tabs";
 import { useLabels } from "./label-state";
@@ -69,6 +69,7 @@ import { Message } from "./message";
 import { Videos } from "./videos";
 import { DiagramDrawer } from "./mermaid-diagram";
 import { VideoPlayerOverlay } from "./video-players";
+import { WatchOpenerContext, type WatchOpener } from "./watch-opener";
 import { ErrorBoundary, ErrorNotice, LoadingRegion, Skeleton, SkeletonText, Toaster } from "./feedback-ui";
 import { notifyError, useDelayedFlag, usePresence, useUnhandledRejectionToasts } from "./feedback";
 
@@ -107,13 +108,23 @@ export function App(): ReactElement {
   const [watchTabs, setWatchTabs] = useState<TabState>(loadWatchTabs);
   useEffect(() => saveWatchTabs(watchTabs), [watchTabs]);
   const [watching, setWatching] = useState(false);
+  // A clip's whole video, asked for from a clip player, and the page it was asked from: the
+  // Watch page offers to go back there, and that page is kept as it was in the meantime.
+  const [watchRequest, setWatchRequest] = useState<{ instructionalId: string; request: WatchRequest } | null>(null);
+  const [watchReturn, setWatchReturn] = useState<typeof view | null>(null);
   const leaveWatch = () => setWatching(false);
   const showWatch = () => { setSetupOpen(false); setWatching(true); };
   const openWatch = (id: string) => { setWatchTabs((current) => openTab(current, id)); showWatch(); };
-  const closeWatch = (id: string) => { forgetClips(id); setWatchTabs((current) => closeTab(current, id)); };
+  const closeWatch = (id: string) => {
+    forgetClips(id);
+    setWatchTabs((current) => closeTab(current, id));
+    // Reopened later, the tab starts afresh instead of going back to the clip it was opened for.
+    setWatchRequest((current) => (current?.instructionalId === id ? null : current));
+  };
   const showView = (next: typeof view) => {
     setSetupOpen(false);
     leaveWatch();
+    setWatchReturn(null);
     setView(next);
   };
   // How many quizzes there are, for the Quizzes button; the Quizzes page updates it as it loads them.
@@ -538,6 +549,28 @@ export function App(): ReactElement {
       videos: videosByInstructional.get(instructional.id) ?? [],
     }));
   }, [instructionals, videos]);
+  const watchOpener = useMemo((): WatchOpener => {
+    const instructionalOf = (videoId: string) => {
+      const id = videos.find((video) => video.id === videoId)?.instructionalId;
+      return id && instructionals.some((item) => item.id === id) ? id : null;
+    };
+    return {
+      canOpen: (videoId) => instructionalOf(videoId) !== null,
+      open: (videoId, positionMs) => {
+        const instructionalId = instructionalOf(videoId);
+        if (!instructionalId) return;
+        setPlayingCitation(null);
+        setWatchReturn(setupOpen ? null : view);
+        setWatchRequest((current) => ({ instructionalId, request: { key: (current?.request.key ?? 0) + 1, videoId, positionMs } }));
+        openWatch(instructionalId);
+      },
+    };
+  }, [videos, instructionals, setupOpen, view]);
+  // Clips left playing on a page behind the Watch page would play over it.
+  useEffect(() => {
+    if (!watching) return;
+    for (const video of document.querySelectorAll<HTMLVideoElement>(".workspace video, .diagram-drawer video")) video.pause();
+  }, [watching]);
   // Close the tab of an instructional that has been deleted.
   useEffect(() => {
     if (libraryLoaded) setWatchTabs((current) => keepTabs(current, (id) => grouped.some((item) => item.id === id)));
@@ -855,6 +888,7 @@ export function App(): ReactElement {
   // Each page fades up as it opens; staying on a page never replays it.
   const pageKey = setupOpen ? "setup" : view;
   return (
+    <WatchOpenerContext.Provider value={watchOpener}>
     <main
       className={`shell${resizingSessionList ? " resizing-session-list" : ""}`}
       style={
@@ -1351,18 +1385,26 @@ export function App(): ReactElement {
           onSelect={openWatch}
           onClose={closeWatch}
           onBrowse={() => showView("videos")}
+          back={watchReturn ? { label: watchReturn === "analyses" ? "Back to chat" : watchReturn === "quizzes" ? "Back to quiz" : "Back to Instructionals", onBack: () => showView(watchReturn) } : undefined}
         />
         {watchTabs.tabs.map((id) => {
           const item = grouped.find((entry) => entry.id === id);
           return item ? (
             <ErrorBoundary key={id} label={`“${item.title}”`} hidden={!(watching && !setupOpen && id === watchTabs.active)}>
-              <InstructionalWatch instructional={item} videos={item.videos} active={watching && !setupOpen && id === watchTabs.active} />
+              <InstructionalWatch
+                instructional={item}
+                videos={item.videos}
+                active={watching && !setupOpen && id === watchTabs.active}
+                request={watchRequest?.instructionalId === id ? watchRequest.request : null}
+              />
             </ErrorBoundary>
           ) : null;
         })}
       </div>
-      {active && !watching && diagramCount > 0 && (
+      {/* Kept while the Watch page is in front, so the diagrams are as they were on coming back. */}
+      {active && diagramCount > 0 && (
         <DiagramDrawer
+          hidden={watching}
           open={diagramDrawerOpen}
           session={sessions.find((session) => session.id === active) ?? null}
           instructionals={instructionals}
@@ -1414,5 +1456,6 @@ export function App(): ReactElement {
       />
       <Toaster />
     </main>
+    </WatchOpenerContext.Provider>
   );
 }

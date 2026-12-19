@@ -21,6 +21,7 @@ import { type FloatingPlayer, FloatingVideoPlayers, type PlayerConnector } from 
 import { classicFlowchartSource, decorateMermaidSvg, embedMermaidStateFrames, hasWellFormedSvg, mermaidEvidenceReferences, type MermaidStatePreview, normalizeMermaidSource, reserveMermaidPreviewSpace } from "./mermaid-svg";
 
 export function DiagramDrawer({
+  hidden,
   open,
   session,
   instructionals,
@@ -28,6 +29,8 @@ export function DiagramDrawer({
   effort,
   onClose,
 }: {
+  /** Out of sight behind another page, but kept as it is. */
+  hidden?: boolean;
   open: boolean;
   session: ChatSession | null;
   instructionals: Instructional[];
@@ -49,6 +52,8 @@ export function DiagramDrawer({
     <aside
       className={`diagram-drawer${open ? "" : " closing"}`}
       aria-label="Diagrams for this analysis"
+      style={hidden ? { visibility: "hidden" } : undefined}
+      aria-hidden={hidden || undefined}
     >
       {/* A diagram that fails to draw keeps the rest of the window working. */}
       <ErrorBoundary label="Diagrams" resetKey={session?.id}>
