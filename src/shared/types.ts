@@ -97,18 +97,16 @@ export type QuizGenerationResult =
   | { feasible: true; quiz: QuizDetail }
 export interface QuizGenerationEvent { status: string }
 
-/** The Whisper model the packaged app downloads on first launch (src/main/whisper-model.ts). */
-export interface SpeechModelStatus { state: 'ready' | 'missing' | 'downloading' | 'failed'; received: number; total: number; error?: string }
 /**
  * The auto-updater (src/main/updater.ts). `install` builds download updates and install them on
  * restart; `notify` builds (unsigned Mac builds, which macOS will not let update themselves) only
  * say that a new version is out and open its download page.
  */
 export interface UpdateStatus { state: 'idle' | 'checking' | 'available' | 'downloading' | 'ready' | 'error'; mode: 'install' | 'notify'; version?: string; percent?: number; url?: string; error?: string }
-export interface AppStatus { speechModel: SpeechModelStatus | null; update: UpdateStatus | null }
+export interface AppStatus { update: UpdateStatus | null }
 
 export interface RollaApi {
-  app: { status(): Promise<AppStatus>; onStatus(listener: (status: AppStatus) => void): () => void; installUpdate(): Promise<void>; openUpdatePage(): Promise<void>; retrySpeechModel(): Promise<void> }
+  app: { status(): Promise<AppStatus>; onStatus(listener: (status: AppStatus) => void): () => void; installUpdate(): Promise<void>; openUpdatePage(): Promise<void> }
   library: { list(): Promise<LibraryStatus>; inspections(videoIds?: string[]): Promise<VideoInspection[]>; createInstructional(title: string, coverPath?: string | null): Promise<Instructional>; deleteInstructional(id: string): Promise<boolean>; addVideos(instructionalId: string): Promise<Video[]>; chooseImportItems(): Promise<string[]>; importFiles(instructionalId: string, paths: string[]): Promise<Video[]>; inspectFiles(paths: string[]): Promise<MediaSelection>; previewFolders(paths: string[]): Promise<FolderImportPreview[]>; queueFolders(folders: Array<{ folder: string; title: string }>): Promise<FolderImportJob[]>; importSample(): Promise<FolderImportJob>; imports(): Promise<FolderImportJob[]>; queueHealth(): Promise<ImportQueueHealth>; resumeImports(): Promise<ImportQueueHealth>; retry(videoId: string): Promise<void>; cancel(videoId: string): Promise<void>; refreshTerminology(instructionalId?: string): Promise<number>; setCover(instructionalId: string): Promise<boolean>; jobs(videoId?: string): Promise<ProcessingJob[]>; jobEvents(jobId: string): Promise<ProcessingEvent[]>; logs(): Promise<ProcessingLogEntry[]>; logPath(): Promise<string>; terminologyReview(videoId: string): Promise<TerminologyReviewItem[]>; reviewTerminology(id: string, status: 'accepted'|'rejected', termId?: string): Promise<boolean>; onProgress(listener: (video: Video) => void): () => void; onJobEvent(listener: (event: ProcessingEvent) => void): () => void; onImport(listener: (job: FolderImportJob) => void): () => void }
   files: { path(file: File): string }
   sessions: { list(): Promise<ChatSession[]>; create(title?: string): Promise<ChatSession>; start(firstPrompt: string, model?: PickableModel): Promise<ChatSession>; delete(id: string): Promise<boolean>; messages(sessionId: string): Promise<ChatMessage[]>; turns(sessionId: string): Promise<AnalysisTurn[]>; audit(turnId: string): Promise<AnalysisToolCall[]>; send(sessionId: string, text: string, model?: PickableModel, effort?: ReasoningEffort, retry?: boolean): Promise<void>; onEvent(listener: (event: AnalysisEvent) => void): () => void }

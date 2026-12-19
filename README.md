@@ -66,16 +66,16 @@ Download Rolla for your computer from the [Releases page](https://github.com/bed
 
 | Computer | Download |
 | --- | --- |
-| Mac with Apple Silicon (M1 or later), macOS 12+ | `Rolla-<version>-mac-arm64.dmg`: open it and drag Rolla to Applications |
-| Mac with an Intel processor, macOS 12+ | `Rolla-<version>-mac-x64.dmg`: open it and drag Rolla to Applications |
+| Mac with Apple Silicon (M1 or later), macOS 12+ | `Rolla-<version>-mac-arm64.pkg`: open it and follow the installer |
+| Mac with an Intel processor, macOS 12+ | `Rolla-<version>-mac-x64.pkg`: open it and follow the installer |
 | Windows 10 or 11 (x64) | `Rolla-<version>-windows-x64-setup.exe` |
 | Linux (x64) | `Rolla-<version>-linux-x86_64.AppImage` (make it executable with `chmod +x`, then run it), or the `.deb` for Debian and Ubuntu (`sudo apt install ./Rolla-*.deb`) |
 
-Everything Rolla needs is inside, except the speech model for local transcription (466 MB). Rolla downloads it once, the first time it opens, and a **Speech model** counter in the top bar shows the progress. Videos with subtitles don't need it; the others are transcribed as soon as it finishes.
+The installer also downloads the speech model Rolla transcribes with (465 MB), so installing needs an internet connection and takes a few minutes. The AppImage has the model inside instead, which makes it the bigger download. If the model goes missing, videos without subtitles can't be transcribed until you install Rolla again; videos with subtitles don't need it.
 
 The downloads aren't signed yet, so your system warns about them the first time:
 
-- **macOS:** open Rolla and click **Done** when macOS says it can't verify the app. Then go to **System Settings → Privacy & Security**, scroll down to the message about Rolla, click **Open Anyway** and confirm. After that it opens normally.
+- **macOS:** open the `.pkg` and click **Done** when macOS says it can't verify it. Then go to **System Settings → Privacy & Security**, scroll down to the message about the installer, click **Open Anyway** and confirm. Rolla itself then opens normally.
 - **Windows:** when SmartScreen says it protected your PC, click **More info**, then **Run anyway**.
 
 **Updates:** Rolla checks for new versions by itself. On Windows and Linux it downloads them in the background and installs them the next time you quit; **Restart to update** in the top bar installs one at once. On a Mac, **Rolla x.y.z is out** appears in the top bar instead and opens the download page (Macs only let signed apps update themselves).

@@ -29,8 +29,7 @@ import { checkApiKey, fallbackSessionTitle, formatProblem } from './openai-check
 import { checkAnthropicKey } from './anthropic-check'
 import { keyFor } from '../shared/api-key-format'
 import { ffmpegPath } from './ffmpeg'
-import { whisperMissing } from './whisper'
-import { WhisperModelDownload } from './whisper-model'
+import { installedModelDir, whisperMissing } from './whisper'
 import { AppUpdater, RELEASES_URL, updateMode } from './updater'
 import { appMenuTemplate, windowFrameOptions, windowShortcut } from './window-frame'
 import { autoUpdater } from 'electron-updater'
@@ -91,8 +90,9 @@ process.on('uncaughtExceptionMonitor', (error, origin) => console.error(`[main] 
 process.on('warning', warning => console.warn('[main] Warning:', warning.stack ?? warning.message))
 app.on('render-process-gone', (_event, contents, details) => console.error(`[renderer] Process gone (${details.reason}, exit code ${details.exitCode}) at ${contents.getURL()}`))
 app.on('child-process-gone', (_event, details) => console.error(`[process] ${details.name ?? details.type} gone (${details.reason}, exit code ${details.exitCode})`))
-// Where the packaged app keeps the model it downloads. Set before any worker starts: they inherit it.
-if (app.isPackaged && !process.env.ROLLA_WHISPER_MODEL_DIR) process.env.ROLLA_WHISPER_MODEL_DIR = join(app.getPath('userData'), 'whisper')
+// Where the packaged app finds the speech model its installer downloaded (whisper.ts). Set before any
+// worker starts: they inherit it. The app never downloads the model itself.
+if (app.isPackaged && !process.env.ROLLA_WHISPER_MODEL_DIR) process.env.ROLLA_WHISPER_MODEL_DIR = installedModelDir()
 const processingLog: ProcessingLogEntry[] = []
 const dataRoot = () => app.getPath('userData'); const settingsPath = () => join(dataRoot(), 'settings.json')
 const processorLogPath = () => join(dataRoot(), 'logs', 'processor.log')
@@ -205,25 +205,15 @@ function setUpWindowFrame(target: BrowserWindow): void {
     else contents.setZoomLevel(shortcut === 'zoom-reset' ? 0 : contents.getZoomLevel() + (shortcut === 'zoom-in' ? 0.5 : -0.5))
   })
 }
-// The packaged app downloads the Whisper model on first launch and updates itself (see whisper-model.ts
-// and updater.ts). Neither runs from source, where `npm run setup` provides the model.
-let speechModel: WhisperModelDownload | null = null
+// The packaged app updates itself (updater.ts); from source it doesn't.
 let updater: AppUpdater | null = null
-const appStatus = (): AppStatus => ({ speechModel: speechModel?.status() ?? null, update: updater?.status() ?? null })
+const appStatus = (): AppStatus => ({ update: updater?.status() ?? null })
 function startPackagedServices(): void {
   if (!app.isPackaged) return
-  if (!process.env.WHISPER_CPP_MODEL && process.env.ROLLA_WHISPER_MODEL_DIR) {
-    speechModel = new WhisperModelDownload({ dir: process.env.ROLLA_WHISPER_MODEL_DIR!, onStatus: status => { sendToRenderer('app:status', appStatus()); if (status.state === 'ready') transcribeWaitingVideos() } })
-    void speechModel.ensure()
-  }
   if (!process.env.ROLLA_DISABLE_UPDATES) {
     updater = new AppUpdater(autoUpdater, updateMode(app.getAppPath()), () => sendToRenderer('app:status', appStatus()), url => shell.openExternal(url))
     updater.start()
   }
-}
-/** Videos that could not be transcribed while the model was downloading get another go. */
-function transcribeWaitingVideos(): void {
-  for (const video of db.listVideos()) if (video.stage === 'failed' && video.error?.startsWith('WHISPER_MISSING')) processor.enqueue(video.id)
 }
 function sendToRenderer(channel: string, ...args: unknown[]): void {
   if (!window || window.isDestroyed() || window.webContents.isDestroyed()) return
@@ -419,7 +409,6 @@ async function bootstrap(): Promise<void> {
   ipcMain.handle('app:status', () => appStatus())
   ipcMain.handle('app:install-update', () => updater?.install())
   ipcMain.handle('app:open-update-page', () => updater?.openPage())
-  ipcMain.handle('app:retry-speech-model', async () => { await speechModel?.ensure() })
   ipcMain.handle('community:open-discord', () => DISCORD_INVITE_URL ? shell.openExternal(DISCORD_INVITE_URL) : undefined)
   ipcMain.handle('credit:ask-plan', (_, email: unknown) => credit.askForPlan(typeof email === 'string' ? email : ''))
   // A key is checked before it is saved, and one OpenAI refuses is not saved, so a typo never replaces a working key.
@@ -522,7 +511,7 @@ app.on('before-quit', event => {
   event.preventDefault()
   stopPlaybackStreams()
   fanatics?.shutdown()
-  speechModel?.stop(); updater?.stop(); catalogUpdates?.stop()
+  updater?.stop(); catalogUpdates?.stop()
   void Promise.all([processor.shutdown(), folderImporter.shutdown()])
     .catch(error => console.error('[shutdown] Failed to stop background work:', error instanceof Error ? error.message : error))
     // Quit again on a later task. After SIGTERM or SIGINT, Electron emits before-quit from native code and runs promise

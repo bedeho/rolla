@@ -44,7 +44,7 @@ You can also write the sample instructional to a folder with `npm run demo` (it 
 | What | Where |
 | --- | --- |
 | Library database, transcripts, thumbnails, logs, encrypted API key, and the sample instructional if you added it | `~/Library/Application Support/Rolla/` on macOS, `%APPDATA%\Rolla\` on Windows, `~/.config/Rolla/` on Linux |
-| Whisper model (packaged app) | `whisper/` in that same folder, downloaded on first launch |
+| Whisper model (packaged app) | Downloaded by the installer: `/Library/Application Support/Rolla/whisper/` on macOS, `%LOCALAPPDATA%\Rolla\whisper\` on Windows, `/var/lib/rolla/whisper/` with the `.deb`; inside the AppImage |
 | Whisper runtime and model (from source) | `resources/whisper/` in the repository (git-ignored) |
 | Store catalogue from `npm run catalog` | `resources/catalog/store-catalog.sqlite` (git-ignored; shipped inside the app) |
 | Sample library from `npm run demo` | `local-data/demo-library/` (git-ignored) |
@@ -110,10 +110,10 @@ npm run setup        # if you haven't already: the app bundles this Whisper buil
 npm run catalog      # compile the store catalogue the app ships (about a minute)
 npm run dist         # → dist/, for the platform you run it on (see below)
 npm run demo         # a sample library to test with
-npm run smoke:app -- dist/Rolla-<version>-mac-arm64.dmg --library local-data/demo-library
+npm run smoke:app -- dist/Rolla-<version>-mac-arm64.pkg --library local-data/demo-library
 ```
 
-`npm run dist` packages Rolla for the computer it runs on: a DMG and an update zip on macOS, an installer on Windows, an AppImage and a `.deb` on Linux. The Whisper model isn't bundled; the packaged app downloads it on first launch ([src/main/whisper-model.ts](../src/main/whisper-model.ts)). The first time, `npm run dist` builds the app's own ffmpeg (about 5 minutes, longer on Windows; see [Licenses](#licenses) for why). On Linux that needs `nasm` and `zlib1g-dev`, and on an Intel Mac `nasm` (`brew install nasm`). On Windows it needs [MSYS2](https://www.msys2.org) with `pacman -S --needed make diffutils tar xz mingw-w64-x86_64-gcc mingw-w64-x86_64-nasm`. `npm run smoke:app` runs the packaged app the way a user would (pass the DMG, or `dist/win-unpacked` or `dist/linux-unpacked`), imports the sample library, and checks transcription and video playback.
+`npm run dist` packages Rolla for the computer it runs on: a `.pkg` installer and an update zip on macOS, an installer on Windows, an AppImage and a `.deb` on Linux. The app never downloads the Whisper model. The `.pkg`, the Windows installer and the `.deb` download it when they install, check its size and SHA-256, and fail the installation if they can't ([resources/installer/](../resources/installer/)). The AppImage, which has no install step, carries the model `npm run setup` downloaded. The model's address, checksum and size are defined once, in [whisper-model.conf](../resources/installer/whisper-model.conf). The first time, `npm run dist` builds the app's own ffmpeg (about 5 minutes, longer on Windows; see [Licenses](#licenses) for why). On Linux that needs `nasm` and `zlib1g-dev`, and on an Intel Mac `nasm` (`brew install nasm`). On Windows it needs [MSYS2](https://www.msys2.org) with `pacman -S --needed make diffutils tar xz mingw-w64-x86_64-gcc mingw-w64-x86_64-nasm`. `npm run smoke:app` runs the packaged app the way a user would (pass the `.pkg`, which it unpacks without installing, or `dist/win-unpacked` or `dist/linux-unpacked`), imports the sample library, and checks transcription and video playback. Without an installed model it uses the one from `npm run setup`. The release workflow runs each installer for real on its CI machine, then runs `smoke:app --installed` on the installed app.
 
 `npm run catalog` reads BJJ Fanatics' public product list once (about 13 requests, spaced out, identified as an automated agent as its `agents.md` asks) and compiles it into a SQLite file with a ready-made search index. The app opens that file read-only: clients never contact the store. Run it before each release so the chat knows about the newest instructionals; `npm run dist` refuses to build without it. From source, the app uses the copy in `resources/catalog/` (or `ROLLA_STORE_CATALOG`); without one, the chat simply cannot suggest store instructionals.
 
@@ -132,7 +132,7 @@ The workflow compiles the store catalogue once, builds and tests all four platfo
 
 Signing is optional. The workflow's header lists the repository secrets that switch it on:
 
-- **macOS:** a Developer ID Application certificate and an App Store Connect API key, from the Apple Developer Program ($99 a year). Signed Mac builds open without a warning and install their own updates.
+- **macOS:** a Developer ID Application certificate (signs the app), a Developer ID Installer certificate (signs the `.pkg`; a separate certificate, from the same account) and an App Store Connect API key (notarizes both), from the Apple Developer Program ($99 a year). Signed Mac builds install without a warning and install their own updates. A signed build stops if the installer certificate is missing.
 - **Windows:** an Azure Artifact Signing account (about $10 a month). Signed installers open without a SmartScreen warning.
 
 To sign a local build, set the same variables that [scripts/dist.mjs](../scripts/dist.mjs) lists before running `npm run dist`.

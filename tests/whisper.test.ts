@@ -1,8 +1,8 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, truncateSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { MODEL_DOWNLOADING_MESSAGE, whisperMissing, whisperMissingMessage, whisperPaths } from '../src/main/whisper'
+import { REINSTALL_MESSAGE, WHISPER_MODEL, installedModelDir, whisperMissing, whisperMissingMessage, whisperPaths } from '../src/main/whisper'
 import { removeTemp } from './helpers/temp'
 
 const temporary: string[] = []
@@ -37,17 +37,38 @@ describe('whisperPaths', () => {
     expect(whisperPaths({}, join(root, 'out', 'main'), 'win32').binary).toBe(join(bin, 'whisper-cli.exe'))
   })
 
-  it('uses the downloaded model in the packaged app, unless one is bundled', () => {
-    const root = project(); const downloads = join(root, 'user-data', 'whisper')
-    expect(whisperPaths({ ROLLA_WHISPER_MODEL_DIR: downloads }, join(root, 'out', 'main')).model).toBe(join(downloads, 'ggml-small.bin'))
+  it("uses the installer's model in the packaged app, unless one is bundled (the AppImage)", () => {
+    const root = project(); const installed = join(root, 'installed', 'whisper')
+    expect(whisperPaths({ ROLLA_WHISPER_MODEL_DIR: installed }, join(root, 'out', 'main')).model).toBe(join(installed, 'ggml-small.bin'))
     mkdirSync(join(root, 'resources', 'whisper', 'models'), { recursive: true }); writeFileSync(join(root, 'resources', 'whisper', 'models', 'ggml-small.bin'), '')
-    expect(whisperPaths({ ROLLA_WHISPER_MODEL_DIR: downloads }, join(root, 'out', 'main')).model).toBe(join(root, 'resources', 'whisper', 'models', 'ggml-small.bin'))
-    expect(whisperPaths({ ROLLA_WHISPER_MODEL_DIR: downloads, WHISPER_CPP_MODEL: '/m.bin' }, join(root, 'out', 'main')).model).toBe('/m.bin')
+    expect(whisperPaths({ ROLLA_WHISPER_MODEL_DIR: installed }, join(root, 'out', 'main')).model).toBe(join(root, 'resources', 'whisper', 'models', 'ggml-small.bin'))
+    expect(whisperPaths({ ROLLA_WHISPER_MODEL_DIR: installed, WHISPER_CPP_MODEL: '/m.bin' }, join(root, 'out', 'main')).model).toBe('/m.bin')
   })
 
-  it('explains a missing model as a download in progress in the packaged app', () => {
-    expect(whisperMissingMessage({ ROLLA_WHISPER_MODEL_DIR: '/data/whisper' })).toBe(MODEL_DOWNLOADING_MESSAGE)
+  it("knows where each platform's installer puts the model", () => {
+    expect(installedModelDir('darwin')).toBe('/Library/Application Support/Rolla/whisper')
+    expect(installedModelDir('win32', { LOCALAPPDATA: 'C:\\Users\\ana\\AppData\\Local' })).toBe('C:\\Users\\ana\\AppData\\Local\\Rolla\\whisper')
+    expect(installedModelDir('linux')).toBe('/var/lib/rolla/whisper')
+  })
+
+  it('asks for a reinstall when the packaged app has no model', () => {
+    expect(whisperMissingMessage({ ROLLA_WHISPER_MODEL_DIR: '/var/lib/rolla/whisper' })).toBe(REINSTALL_MESSAGE)
+    expect(REINSTALL_MESSAGE).toMatch(/Install Rolla again/)
     expect(whisperMissingMessage({})).toMatch(/npm run setup/)
+  })
+
+  it("treats the packaged app's model as missing unless it is the full size", () => {
+    const root = project(); const installed = join(root, 'installed')
+    const env = { ROLLA_WHISPER_MODEL_DIR: installed }
+    const paths = whisperPaths(env, join(root, 'out', 'main'))
+    mkdirSync(join(paths.root, 'source'), { recursive: true }); writeFileSync(paths.binary, '')
+    expect(whisperMissing(paths, env)).toBe(true)
+    mkdirSync(installed, { recursive: true }); writeFileSync(paths.model, 'cut short')
+    expect(whisperMissing(paths, env)).toBe(true)
+    truncateSync(paths.model, WHISPER_MODEL.bytes)
+    expect(whisperMissing(paths, env)).toBe(false)
+    // From source, `npm run setup` checked the model's checksum when it downloaded it.
+    expect(whisperMissing({ ...paths, model: join(installed, 'other.bin') }, {})).toBe(true)
   })
 
   it('honours environment overrides', () => {
@@ -58,9 +79,9 @@ describe('whisperPaths', () => {
   it('reports a missing runtime', () => {
     const root = project()
     const paths = whisperPaths({}, join(root, 'out', 'main'))
-    expect(whisperMissing(paths)).toBe(true)
+    expect(whisperMissing(paths, {})).toBe(true)
     mkdirSync(join(paths.root, 'source'), { recursive: true }); mkdirSync(join(paths.root, 'models'), { recursive: true })
     writeFileSync(paths.binary, ''); writeFileSync(paths.model, '')
-    expect(whisperMissing(paths)).toBe(false)
+    expect(whisperMissing(paths, {})).toBe(false)
   })
 })

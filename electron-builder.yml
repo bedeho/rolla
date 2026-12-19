@@ -16,8 +16,9 @@ files:
   # Development-only binary; the app ships its own ffmpeg (see extraResources).
   - '!node_modules/ffmpeg-static/ffmpeg'
   - '!node_modules/ffmpeg-static/ffmpeg.*'
-# The Whisper model is not bundled: the app downloads it on first launch (src/main/whisper-model.ts),
-# which keeps installers and updates small.
+# The Whisper speech model is not in the app: each platform's installer downloads it (see
+# resources/installer/), so updates stay small and the app never installs anything itself. The
+# AppImage, which has no install step, carries it inside (scripts/dist.mjs adds it).
 extraResources:
   - from: resources/ffmpeg/licenses
     to: licenses/ffmpeg
@@ -38,8 +39,9 @@ publish:
   owner: bedeho
   repo: rolla
 mac:
-  # zip is what the auto-updater downloads; the DMG is for first installs.
-  target: [dmg, zip]
+  # The .pkg is for first installs: it puts Rolla in /Applications and downloads the speech model
+  # (resources/installer/rolla-postinstall). The zip is what the auto-updater downloads.
+  target: [pkg, zip]
   category: public.app-category.education
   icon: resources/icon.icns
   minimumSystemVersion: '12.0'
@@ -53,10 +55,20 @@ mac:
       to: ffmpeg/ffmpeg
     - from: resources/whisper/source/main
       to: whisper/source/main
-dmg:
-  title: Rolla ${version}
+pkg:
   artifactName: Rolla-${version}-mac-${arch}.${ext}
-  writeUpdateInfo: false
+  # rolla-postinstall and what it runs (relative to resources/).
+  scripts: installer
+  installLocation: /Applications
+  # Always install into /Applications, not over some other copy of Rolla.app found on the disk, and
+  # only for the whole computer: rolla-postinstall writes to /Library, which needs the administrator.
+  isRelocatable: false
+  # Install even over the same or a newer version, so installing again always runs rolla-postinstall
+  # (and repairs a missing model).
+  isVersionChecked: false
+  allowAnywhere: false
+  allowCurrentUserHome: false
+  allowRootDirectory: true
 win:
   target: [nsis]
   icon: resources/icon.ico
@@ -71,8 +83,12 @@ nsis:
   oneClick: true
   perMachine: false
   deleteAppDataOnUninstall: false
+  # Downloads the speech model when installing (relative to resources/).
+  include: installer/whisper-model.nsh
 linux:
-  # AppImage updates itself; the .deb is updated by the app too (it asks for the password).
+  # AppImage updates itself; the .deb is updated by the app too (it asks for the password). The .deb
+  # downloads the speech model when installing (scripts/dist.mjs adds that to its install script)
+  # and the AppImage carries it inside, so dist.mjs builds them one after the other.
   target: [AppImage, deb]
   category: Education
   # One PNG per size, as Linux desktops look icons up by size.
@@ -85,3 +101,7 @@ linux:
       to: ffmpeg/ffmpeg
     - from: resources/whisper/source/main
       to: whisper/source/main
+    # What the .deb's install script runs to download the speech model.
+    - from: resources/installer
+      to: installer
+      filter: [install-whisper-model.sh, whisper-model.conf]

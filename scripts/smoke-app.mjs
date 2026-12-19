@@ -1,39 +1,43 @@
 #!/usr/bin/env node
 // End-to-end check of the packaged app, the way someone who downloads it would run it.
 //
-//   npm run smoke:app -- dist/Rolla-0.1.0-mac-arm64.dmg           launch, render the UI, quit
-//   npm run smoke:app -- dist/Rolla-0.1.0-mac-arm64.dmg --library local-data/demo-library
+//   npm run smoke:app -- dist/Rolla-0.1.0-mac-arm64.pkg           launch, render the UI, quit
+//   npm run smoke:app -- dist/Rolla-0.1.0-mac-arm64.pkg --library local-data/demo-library
 //                                     also import that library (`npm run demo` makes one), wait
 //                                     for every transcript, and stream a video, which exercises
 //                                     the bundled ffmpeg and Whisper
 //   npm run smoke:app -- dist/win-unpacked             Windows: the folder the installer installs
-//   npm run smoke:app -- dist/linux-unpacked           Linux: the files the AppImage and .deb contain
+//   npm run smoke:app -- dist/linux-unpacked           Linux: the files the .deb contains
+//   npm run smoke:app -- /Applications/Rolla.app --installed
+//                                     an installed Rolla, with the speech model its installer
+//                                     downloaded (CI installs the .pkg, the .deb and the Windows
+//                                     installer, then runs this)
 //
-// Accepts a .dmg (mounted read-only and copied out, like dragging to Applications), a Rolla.app,
-// or the unpacked app folder electron-builder leaves next to the Windows and Linux packages. Uses a
+// Accepts a .pkg (its app is unpacked without installing anything), a Rolla.app, or an unpacked
+// app folder such as those electron-builder leaves next to the Windows and Linux packages. Uses a
 // throwaway data folder, so it never touches your own library, and fails on renderer errors. It
-// drives the app through the Chrome DevTools Protocol. The packaged app downloads the Whisper model
-// on first launch; when `npm run setup` has put one in resources/whisper, the app uses that instead
-// (WHISPER_CPP_MODEL), so the test does not download 466 MB.
-import { closeSync, cpSync, mkdtempSync, openSync, readSync, readdirSync, rmSync, statSync } from 'node:fs'
+// drives the app through the Chrome DevTools Protocol. Without --installed, when the installer's
+// speech model is not on this computer, the app uses the one `npm run setup` downloaded
+// (WHISPER_CPP_MODEL).
+import { closeSync, mkdtempSync, openSync, readSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { spawn, spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { existsSync } from 'node:fs'
-import { fail, ok, info, whisperPaths } from './lib/common.mjs'
+import { WHISPER_MODEL, fail, ok, info, whisperPaths } from './lib/common.mjs'
+import { installedModelDir } from './lib/installer.mjs'
 
 const argv = process.argv.slice(2)
 const libraryIndex = argv.indexOf('--library')
 const library = libraryIndex >= 0 ? resolve(argv[libraryIndex + 1]) : null
+const installed = argv.includes('--installed')
 const target = argv.find((value, index) => !value.startsWith('--') && index !== libraryIndex + 1)
-if (!target) { fail('Pass the path to a Rolla .dmg, Rolla.app or unpacked app folder.'); process.exit(1) }
+if (!target) { fail('Pass the path to a Rolla .pkg, Rolla.app or unpacked app folder.'); process.exit(1) }
 
 const work = mkdtempSync(join(tmpdir(), 'rolla-smoke-app-'))
-let mountPoint = null
 let child = null
 const cleanup = () => {
   if (child && child.exitCode === null) child.kill()
-  if (mountPoint) spawnSync('hdiutil', ['detach', mountPoint, '-quiet', '-force'])
   // The app may still be writing its data as it exits.
   try { rmSync(work, { recursive: true, force: true, maxRetries: 5 }) } catch (error) { console.warn(`Could not remove ${work}: ${error.message}`) }
 }
@@ -43,17 +47,17 @@ const timeoutMs = library ? 10 * 60_000 : 90_000
 setTimeout(() => finish(1, `Timed out after ${timeoutMs / 1000}s.`), timeoutMs).unref()
 
 let app = resolve(target)
-if (app.endsWith('.dmg')) {
-  mountPoint = join(work, 'mount')
-  const attached = spawnSync('hdiutil', ['attach', app, '-nobrowse', '-readonly', '-mountpoint', mountPoint], { encoding: 'utf8' })
-  if (attached.status !== 0) finish(1, `Could not mount ${app}: ${attached.stderr}`)
-  const bundle = readdirSync(mountPoint).find(name => name.endsWith('.app'))
-  if (!bundle) finish(1, 'The DMG has no .app in it.')
-  if (!readdirSync(mountPoint).includes('Applications')) finish(1, 'The DMG has no Applications shortcut to drag the app onto.')
-  info(`Copying ${bundle} out of the DMG…`)
-  cpSync(join(mountPoint, bundle), join(work, bundle), { recursive: true, verbatimSymlinks: true })
-  spawnSync('hdiutil', ['detach', mountPoint, '-quiet']); mountPoint = null
-  app = join(work, bundle)
+if (app.endsWith('.pkg')) {
+  // The app as the .pkg would install it, without installing it (or running its postinstall).
+  info(`Unpacking ${app}…`)
+  const expanded = join(work, 'pkg')
+  const unpacked = spawnSync('pkgutil', ['--expand-full', app, expanded], { encoding: 'utf8' })
+  if (unpacked.status !== 0) finish(1, `Could not unpack ${app}: ${unpacked.stderr}`)
+  const component = readdirSync(expanded).find(name => name.endsWith('.pkg') && existsSync(join(expanded, name, 'Payload', 'Rolla.app')))
+  if (!component) finish(1, 'The .pkg has no Rolla.app in it.')
+  const scripts = join(expanded, component, 'Scripts')
+  for (const name of ['rolla-postinstall', 'install-whisper-model.sh', 'whisper-model.conf']) if (!existsSync(join(scripts, name))) finish(1, `The .pkg is missing its ${name} script.`)
+  app = join(expanded, component, 'Payload', 'Rolla.app')
 }
 let executable
 if (app.endsWith('.app')) {
@@ -72,8 +76,18 @@ const asar = app.endsWith('.app') ? join(app, 'Contents', 'Resources', 'app.asar
 if (!asarHas(asar, ['resources', 'icon.png'])) finish(1, 'The app is missing resources/icon.png, its window icon.')
 
 const env = { ...process.env, ROLLA_USER_DATA_DIR: join(work, 'data'), ROLLA_DISABLE_UPDATES: '1' }
-const localModel = whisperPaths().model
-if (!env.WHISPER_CPP_MODEL && existsSync(localModel)) env.WHISPER_CPP_MODEL = localModel
+// The model the app will use: the one inside it (the AppImage), or the one its installer downloaded.
+const resourcesDir = app.endsWith('.app') ? join(app, 'Contents', 'Resources') : join(app, 'resources')
+const appModel = [join(resourcesDir, 'whisper', 'models', WHISPER_MODEL.file), join(installedModelDir(), WHISPER_MODEL.file)].find(path => existsSync(path))
+if (installed) {
+  delete env.WHISPER_CPP_MODEL
+  if (!appModel) finish(1, `The speech model is not installed: no ${join(installedModelDir(), WHISPER_MODEL.file)}.`)
+  if (statSync(appModel).size !== WHISPER_MODEL.bytes) finish(1, `The installed speech model ${appModel} is ${statSync(appModel).size} bytes, not ${WHISPER_MODEL.bytes}.`)
+  ok(`The speech model is installed: ${appModel}`)
+} else if (!env.WHISPER_CPP_MODEL && !appModel && existsSync(whisperPaths().model)) {
+  info(`No installed speech model on this computer, so the app uses ${whisperPaths().model} (npm run setup).`)
+  env.WHISPER_CPP_MODEL = whisperPaths().model
+}
 // Chromium's sandbox needs a setuid helper that an unpacked folder (and CI) does not have.
 const args = ['--remote-debugging-port=0', ...(process.platform === 'linux' ? ['--no-sandbox'] : [])]
 child = spawn(executable, args, { env, stdio: ['ignore', 'pipe', 'pipe'] })
@@ -118,7 +132,7 @@ try {
   if (!rendered) finish(1, 'The window opened but the UI did not render.')
   if (!(await evaluate("typeof window.rolla === 'object'"))) finish(1, 'The preload API (window.rolla) is missing.')
   const status = await evaluate('window.rolla.app.status()')
-  if (!status.speechModel && !env.WHISPER_CPP_MODEL) finish(1, 'The packaged app did not start its speech model download.')
+  if ('speechModel' in status) finish(1, 'The app reports a speech model download, which it should never do.')
   ok('The packaged app starts and renders')
 
   if (library) {

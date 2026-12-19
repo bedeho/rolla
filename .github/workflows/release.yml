@@ -8,6 +8,8 @@
 #
 # Signing is optional and switched on by repository secrets (Settings → Secrets → Actions):
 #   macOS     MAC_CERTIFICATE_P12 (base64 of a Developer ID Application .p12), MAC_CERTIFICATE_PASSWORD,
+#             MAC_INSTALLER_CERTIFICATE_P12 (base64 of a Developer ID Installer .p12, which signs the .pkg),
+#             MAC_INSTALLER_CERTIFICATE_PASSWORD,
 #             APPLE_API_KEY_P8 (contents of an App Store Connect API key), APPLE_API_KEY_ID, APPLE_API_ISSUER
 #   Windows   AZURE_TENANT_ID, AZURE_CLIENT_ID, AZURE_CLIENT_SECRET, ROLLA_AZURE_ENDPOINT,
 #             ROLLA_AZURE_ACCOUNT, ROLLA_AZURE_PROFILE, ROLLA_AZURE_PUBLISHER (Azure Artifact Signing)
@@ -29,7 +31,11 @@ on:
       - scripts/brand.mjs
       - scripts/brand-render.cjs
       - scripts/release-assets.mjs
+      - scripts/smoke-app.mjs
       - scripts/lib/common.mjs
+      - scripts/lib/installer.mjs
+      - resources/installer/**
+      - src/main/whisper.ts
       - src/main/updater.ts
       - package.json
   workflow_dispatch:
@@ -95,11 +101,11 @@ jobs:
       fail-fast: ${{ github.event_name != 'pull_request' }}
       matrix:
         include:
-          - { name: macOS (Apple Silicon), os: macos-15, target: darwin-arm64, unpacked: '' }
-          - { name: macOS (Intel), os: macos-15-intel, target: darwin-x64, unpacked: '' }
+          - { name: macOS (Apple Silicon), os: macos-15, target: darwin-arm64 }
+          - { name: macOS (Intel), os: macos-15-intel, target: darwin-x64 }
           # The oldest supported Ubuntu, so the app's binaries run on older distributions too.
-          - { name: Linux (x64), os: ubuntu-22.04, target: linux-x64, unpacked: dist/linux-unpacked }
-          - { name: Windows (x64), os: windows-2025, target: win32-x64, unpacked: dist/win-unpacked }
+          - { name: Linux (x64), os: ubuntu-22.04, target: linux-x64 }
+          - { name: Windows (x64), os: windows-2025, target: win32-x64 }
     steps:
       - uses: actions/checkout@v5
         with:
@@ -172,6 +178,8 @@ jobs:
         env:
           MAC_CERTIFICATE_P12: ${{ secrets.MAC_CERTIFICATE_P12 }}
           MAC_CERTIFICATE_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
+          MAC_INSTALLER_CERTIFICATE_P12: ${{ secrets.MAC_INSTALLER_CERTIFICATE_P12 }}
+          MAC_INSTALLER_CERTIFICATE_PASSWORD: ${{ secrets.MAC_INSTALLER_CERTIFICATE_PASSWORD }}
           APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
           APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
@@ -179,6 +187,9 @@ jobs:
           if [ -z "$MAC_CERTIFICATE_P12" ]; then echo "No Developer ID certificate: building an ad-hoc signed app."; exit 0; fi
           echo "CSC_LINK=$MAC_CERTIFICATE_P12" >> "$GITHUB_ENV"
           echo "CSC_KEY_PASSWORD=$MAC_CERTIFICATE_PASSWORD" >> "$GITHUB_ENV"
+          # The .pkg needs its own certificate; scripts/dist.mjs stops if it is missing.
+          echo "CSC_INSTALLER_LINK=$MAC_INSTALLER_CERTIFICATE_P12" >> "$GITHUB_ENV"
+          echo "CSC_INSTALLER_KEY_PASSWORD=$MAC_INSTALLER_CERTIFICATE_PASSWORD" >> "$GITHUB_ENV"
           if [ -n "$APPLE_API_KEY_P8" ]; then
             key="$RUNNER_TEMP/AuthKey_$APPLE_API_KEY_ID.p8"
             printf '%s' "$APPLE_API_KEY_P8" > "$key"
@@ -225,12 +236,53 @@ jobs:
             grep -q "usr/share/icons/hicolor/${size}x${size}/apps/rolla.png" <<<"$files" || { echo "::error::The .deb has no ${size}x${size} icon"; exit 1; }
           done
 
-      - name: Test the packaged app
+      # Each platform's installer is run for real: it downloads the speech model (resources/installer/),
+      # and the installed app is tested with that model. A second install must keep the model.
+      - name: Make the demo library
+        run: npm run demo
+
+      - name: Install and test the .pkg
+        if: runner.os == 'macOS'
         run: |
-          npm run demo
-          app="${{ matrix.unpacked }}"
-          [ -n "$app" ] || app=$(ls dist/Rolla-*-mac-*.dmg)
-          ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}npm run smoke:app -- "$app" --library local-data/demo-library
+          sudo installer -pkg dist/Rolla-*-mac-*.pkg -target /
+          npm run smoke:app -- /Applications/Rolla.app --installed --library local-data/demo-library
+          # The Installer logs the scripts' output; read only what the second install added.
+          before=$(sudo wc -l < /var/log/install.log)
+          sudo installer -pkg dist/Rolla-*-mac-*.pkg -target /
+          sudo tail -n +$((before + 1)) /var/log/install.log | grep -q "speech model is already installed" || { echo "::error::Installing again downloaded the model again"; exit 1; }
+
+      - name: Install and test the .deb
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y ./dist/Rolla-*.deb
+          xvfb-run -a npm run smoke:app -- /opt/Rolla --installed --library local-data/demo-library
+          sudo apt-get install -y --reinstall ./dist/Rolla-*.deb 2>&1 | tee reinstall.log
+          grep -q "speech model is already installed" reinstall.log || { echo "::error::Reinstalling downloaded the model again"; exit 1; }
+          sudo apt-get remove -y rolla
+          [ ! -e /var/lib/rolla/whisper ] || { echo "::error::Removing the .deb left the speech model behind"; exit 1; }
+
+      # The AppImage has no install step: it carries the model (tested after the .deb is removed, so
+      # the app can only be using its own).
+      - name: Test the AppImage
+        if: runner.os == 'Linux'
+        run: |
+          appimage=$(ls "$PWD"/dist/Rolla-*.AppImage)
+          cd "$RUNNER_TEMP" && "$appimage" --appimage-extract > /dev/null && cd "$GITHUB_WORKSPACE"
+          xvfb-run -a npm run smoke:app -- "$RUNNER_TEMP/squashfs-root" --installed --library local-data/demo-library
+
+      - name: Install and test the Windows installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $setup = (Get-Item dist\Rolla-*-windows-x64-setup.exe).FullName
+          $app = "$env:LOCALAPPDATA\Programs\rolla"
+          $installer = Start-Process -FilePath $setup -ArgumentList '/S' -Wait -PassThru
+          if ($installer.ExitCode -ne 0) { throw "The installer failed with exit code $($installer.ExitCode)" }
+          npm run smoke:app -- $app --installed --library local-data/demo-library
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # Uninstalling removes the model (an update's uninstall step keeps it).
+          Start-Process -FilePath "$app\Uninstall Rolla.exe" -ArgumentList '/S', "_?=$app" -Wait
+          if (Test-Path "$env:LOCALAPPDATA\Rolla\whisper") { throw 'Uninstalling left the speech model behind' }
 
       - uses: actions/upload-artifact@v4
         with:
@@ -241,7 +293,7 @@ jobs:
             dist/Rolla-*
             dist/latest*.yml
             dist/SHA256SUMS-*.txt
-            dist/*.tar.*
+            dist/*.tar*
 
   release:
     name: Release files
@@ -270,8 +322,13 @@ jobs:
           rm -rf artifacts/store-catalog
           node scripts/release-assets.mjs artifacts release
 
+      # The GPL needs the exact ffmpeg sources next to the downloads, so a missing one stops the release.
       - name: List the release files
-        run: ls -l release
+        run: |
+          ls -l release
+          for archive in 'ffmpeg-*.tar.xz' 'x264-*.tar' 'zlib-*.tar.gz'; do
+            compgen -G "release/$archive" > /dev/null || { echo "::error::The release has no $archive source archive"; exit 1; }
+          done
 
       - name: Draft the release
         if: env.DRY_RUN != 'true'

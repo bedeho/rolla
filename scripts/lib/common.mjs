@@ -12,17 +12,24 @@ export const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
 export const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'))
 const require = createRequire(join(ROOT, 'package.json'))
 
+/** Reads the speech model's definition: KEY=value lines (resources/installer/whisper-model.conf). */
+export function parseWhisperModel(text) {
+  const values = Object.fromEntries(text.split(/\r?\n/).map(line => line.trim()).filter(line => line && !line.startsWith('#')).map(line => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]))
+  return { file: values.WHISPER_MODEL_FILE, url: values.WHISPER_MODEL_URL, sha256: values.WHISPER_MODEL_SHA256, bytes: Number(values.WHISPER_MODEL_BYTES) }
+}
+// The speech model is defined once, in the file the installers read too.
+export const WHISPER_MODEL = parseWhisperModel(readFileSync(join(ROOT, 'resources', 'installer', 'whisper-model.conf'), 'utf8'))
+
 // Pinned so that every developer builds and downloads exactly the same bytes.
-// The tarball is GitHub's archive of the v1.5.5 tag; the model is the upstream
-// ggml "small" multilingual model (its SHA-1 matches the one whisper.cpp publishes).
+// The tarball is GitHub's archive of the v1.5.5 tag.
 export const WHISPER = {
   version: 'v1.5.5',
   commit: '7395c70a748753e3800b63e3422a2b558a097c80',
   tarballUrl: 'https://codeload.github.com/ggml-org/whisper.cpp/tar.gz/7395c70a748753e3800b63e3422a2b558a097c80',
   tarballSha256: 'a04395cb9772a77f7ad77e2248f950fc281f37be65cd3dc343952d27ad20ddc1',
-  modelUrl: 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin',
-  modelSha256: '1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b',
-  modelBytes: 487601967
+  modelUrl: WHISPER_MODEL.url,
+  modelSha256: WHISPER_MODEL.sha256,
+  modelBytes: WHISPER_MODEL.bytes
 }
 
 // Supported targets. Each is built and tested on its own CI runner (see .github/workflows).
@@ -78,7 +85,7 @@ export const ZLIB = {
 export const FFMPEG_STAMP = `ffmpeg ${FFMPEG.version} ${FFMPEG.tarballSha256} x264 ${X264.commit}${process.platform === 'win32' ? ` zlib ${ZLIB.version}` : ''}${TARGET === 'darwin-arm64' ? '' : ` ${TARGET}`}`
 export function ffmpegBuildPaths() {
   const root = join(ROOT, 'resources', 'ffmpeg')
-  // `sources` holds the exact source archives; they are published next to the DMG, not inside it.
+  // `sources` holds the exact source archives; they are published next to the installers, not inside them.
   return { root, binary: join(root, `ffmpeg${EXE}`), stamp: join(root, '.rolla-ffmpeg-build'), licenses: join(root, 'licenses'), sources: join(ROOT, 'resources', 'ffmpeg-sources') }
 }
 
@@ -90,7 +97,7 @@ export function whisperPaths(env = process.env) {
   // a whisper.cpp built by hand puts it.
   const candidates = [join(source, `main${EXE}`), join(source, 'build', 'bin', `whisper-cli${EXE}`), join(source, 'build', 'bin', `main${EXE}`)]
   const binary = env.WHISPER_CPP_BIN || candidates.find(path => existsSync(path)) || candidates[0]
-  const model = env.WHISPER_CPP_MODEL || join(root, 'models', 'ggml-small.bin')
+  const model = env.WHISPER_CPP_MODEL || join(root, 'models', WHISPER_MODEL.file)
   return { root, source, binary, model, stamp: join(source, '.bjj-whisper-commit') }
 }
 
