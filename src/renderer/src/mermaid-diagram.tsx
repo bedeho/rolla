@@ -10,15 +10,15 @@ import {
   type ReactElement,
   type ReactNode,
 } from "react";
-import mermaid from "mermaid";
-import { AlertTriangle, Copy, GitBranch, Maximize2, X } from "lucide-react";
+import { AlertTriangle, Copy, FileDown, GitBranch, Image as ImageIcon, ImageOff, LoaderCircle, Maximize2, X } from "lucide-react";
 import type { AnalysisModel, ChatSession, Citation, Instructional, ReasoningEffort } from "../../shared/types";
 import { diagramActorsInSource } from "../../shared/diagram-actors";
 import { DiagramSkeleton, DiagramWorkspace } from "./diagram-workspace";
 import { usePresence } from "./feedback";
-import { ErrorBoundary } from "./feedback-ui";
+import { ErrorBoundary, ErrorNotice } from "./feedback-ui";
 import { type FloatingPlayer, FloatingVideoPlayers, type PlayerConnector } from "./video-players";
-import { classicFlowchartSource, decorateMermaidSvg, embedMermaidStateFrames, hasWellFormedSvg, mermaidEvidenceReferences, type MermaidStatePreview, normalizeMermaidSource, reserveMermaidPreviewSpace } from "./mermaid-svg";
+import { drawMermaid, measureDiagramBoxes } from "./mermaid-draw";
+import { embedMermaidStateFrames, mermaidEvidenceReferences, type MermaidStatePreview, normalizeMermaidSource, reserveMermaidPreviewSpace } from "./mermaid-svg";
 
 export function DiagramDrawer({
   hidden,
@@ -70,6 +70,22 @@ export function DiagramDrawer({
 }
 let nextDiagramId = 0;
 
+// Whether diagram states show their video frames. One choice for every diagram, kept between
+// launches; on until turned off.
+const IMAGES_KEY = "rolla.diagramStateImages";
+function storedShowImages(): boolean {
+  try {
+    return window.localStorage.getItem(IMAGES_KEY) !== "off";
+  } catch {
+    return true;
+  }
+}
+
+// A Mermaid `title:` names the PDF; otherwise it is just "Diagram".
+function diagramTitle(source: string): string {
+  return source.match(/^\s*title:\s*(.+?)\s*$/m)?.[1]?.replace(/^["']|["']$/g, "") || "Diagram";
+}
+
 // Stands in for each state's video frame while the frames load: a gray block that pulses like
 // the other placeholders. The frames replace it as they arrive.
 const PREVIEW_PLACEHOLDER = `data:image/svg+xml,${encodeURIComponent(
@@ -92,6 +108,16 @@ function MermaidDiagram({
   const id = useRef(`mermaid-${nextDiagramId++}`);
   const [error, setError] = useState<string | null>(null);
   const [baseSvg, setBaseSvg] = useState("");
+  // Whether baseSvg was drawn with room for frames, so frames are only ever placed into a drawing
+  // made for them, even while a toggle is still redrawing.
+  const [baseHasImageSpace, setBaseHasImageSpace] = useState(false);
+  const [showImages, setShowImages] = useState(storedShowImages);
+  const [framesLoading, setFramesLoading] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [exportStatus, setExportStatus] = useState("");
+  const [exportError, setExportError] = useState<unknown>(null);
+  // The state frames last loaded, reused for the print copy of the diagram.
+  const frames = useRef<Map<string, MermaidStatePreview>>(new Map());
   const [svg, setSvg] = useState("");
   // Counts finished renders, so a newly drawn diagram fades in, while frames added to the same
   // drawing do not make it fade again.
@@ -273,45 +299,15 @@ function MermaidDiagram({
       };
     }
 
+    // Without frames, states are drawn without the room kept for them, so the diagram is compact.
+    const withImages = showImages && stateReferences.length > 0;
+    const drawnSource = withImages ? presentationSource : normalizedSource;
     const render = async () => {
       try {
-        mermaid.initialize({
-          startOnLoad: false,
-          securityLevel: "strict",
-          theme: "dark",
-          themeVariables: {
-            primaryColor: "#485535",
-            primaryTextColor: "#f0f3ec",
-            primaryBorderColor: "#93a37f",
-            lineColor: "#b7c5ac",
-            secondaryColor: "#202720",
-            tertiaryColor: "#121812",
-          },
-        });
-        let svg: string;
-        try {
-          ({ svg } = await mermaid.render(id.current, presentationSource));
-        } catch (firstError) {
-          const fallbackSource = classicFlowchartSource(presentationSource);
-          if (!fallbackSource) throw firstError;
-          mermaid.initialize({
-            startOnLoad: false,
-            securityLevel: "strict",
-            theme: "dark",
-            flowchart: { defaultRenderer: "dagre-d3", htmlLabels: false },
-          });
-          ({ svg } = await mermaid.render(
-            `${id.current}-classic`,
-            fallbackSource,
-          ));
-        }
-        const decorated = decorateMermaidSvg(svg, actors);
-        // Avoid injecting Mermaid's XML error document: Chromium otherwise
-        // displays it as “This page contains the following errors”.
-        if (!hasWellFormedSvg(decorated))
-          throw new Error("Mermaid produced malformed SVG.");
+        const decorated = await drawMermaid(id.current, drawnSource, actors, "screen");
         if (!cancelled) {
           setBaseSvg(decorated);
+          setBaseHasImageSpace(withImages);
           setSvg(decorated);
           setDrawing((count) => count + 1);
           setError(null);
@@ -330,11 +326,15 @@ function MermaidDiagram({
     return () => {
       cancelled = true;
     };
-  }, [normalizedSource, actors]);
+  }, [normalizedSource, presentationSource, actors, showImages, stateReferences.length]);
 
   useEffect(() => {
     let cancelled = false;
-    if (!baseSvg || !stateReferences.length) return;
+    if (!baseSvg || !stateReferences.length || !showImages || !baseHasImageSpace) {
+      setFramesLoading(false);
+      return;
+    }
+    setFramesLoading(true);
     const uniqueReferences = [
       ...new Map(
         stateReferences.map((reference) => [reference.citation.id, reference]),
@@ -380,14 +380,15 @@ function MermaidDiagram({
     void Promise.all(Array.from({ length: workers }, loadPreview)).then(
       (groups) => {
         if (cancelled) return;
-        const frames = new Map(groups.flat());
-        setSvg(embedMermaidStateFrames(baseSvg, stateReferences, frames));
+        frames.current = new Map(groups.flat());
+        setSvg(embedMermaidStateFrames(baseSvg, stateReferences, frames.current));
+        setFramesLoading(false);
       },
     );
     return () => {
       cancelled = true;
     };
-  }, [baseSvg, stateReferences]);
+  }, [baseSvg, baseHasImageSpace, showImages, stateReferences]);
 
   useEffect(() => {
     if (!viewing) return;
@@ -439,7 +440,47 @@ function MermaidDiagram({
     };
     element.addEventListener("wheel", zoomWithWheel, { passive: false });
     return () => element.removeEventListener("wheel", zoomWithWheel);
-  }, [viewing]);
+    // The full-screen view mounts a render after `viewing` turns on, so wait for it: until then
+    // there is no canvas to listen on.
+  }, [viewing, fullScreen.mounted]);
+
+  const toggleImages = () => {
+    const next = !showImages;
+    setShowImages(next);
+    try {
+      window.localStorage.setItem(IMAGES_KEY, next ? "on" : "off");
+    } catch {
+      // Not remembered, but still applied to this diagram.
+    }
+  };
+
+  const exportPdf = async () => {
+    setExportStatus("");
+    setExportError(null);
+    setExporting(true);
+    try {
+      // The diagram as shown, drawn again in print colours: with the state frames when they are
+      // on, without them (and without their room) when they are off.
+      const withImages = showImages && stateReferences.length > 0;
+      let printSvg = await drawMermaid(
+        `${id.current}-print-${nextDiagramId++}`,
+        withImages ? presentationSource : normalizedSource,
+        actors,
+        "print",
+      );
+      if (withImages) printSvg = embedMermaidStateFrames(printSvg, stateReferences, frames.current);
+      const path = await window.rolla.diagrams.exportMermaidPdf(
+        diagramTitle(normalizedSource),
+        printSvg,
+        measureDiagramBoxes(printSvg),
+      );
+      if (path) setExportStatus("PDF saved.");
+    } catch (error) {
+      setExportError(error);
+    } finally {
+      setExporting(false);
+    }
+  };
 
   const copyText = async (text: string) => {
     try {
@@ -492,6 +533,48 @@ function MermaidDiagram({
     event.stopPropagation();
     openFloatingPlayer(citation);
   };
+
+  const imagesButton = stateReferences.length > 0 && (
+    <button
+      type="button"
+      onClick={toggleImages}
+      aria-pressed={showImages}
+      title={showImages ? "Hide the video frames inside the states" : "Show the video frames inside the states"}
+    >
+      {showImages ? <ImageOff /> : <ImageIcon />} {showImages ? "Hide images" : "Show images"}
+    </button>
+  );
+  const exportButton = (
+    <button
+      type="button"
+      onClick={() => void exportPdf()}
+      // While frames load the drawing still has placeholders in their place; wait for the real ones.
+      disabled={!svg || exporting || framesLoading}
+      aria-busy={exporting || undefined}
+      title="Save the diagram as a PDF that prints on A4"
+    >
+      {exporting ? <LoaderCircle className="spin" /> : <FileDown />}{" "}
+      {exporting ? "Exporting…" : framesLoading ? "Loading images…" : "Export PDF"}
+    </button>
+  );
+  const exportFeedback = (
+    <>
+      {exportStatus && (
+        <p className="diagram-export-status fade-in" role="status">
+          {exportStatus}
+        </p>
+      )}
+      {Boolean(exportError) && (
+        <ErrorNotice
+          compact
+          title="Couldn’t export the PDF"
+          error={exportError}
+          onRetry={() => void exportPdf()}
+          retrying={exporting}
+        />
+      )}
+    </>
+  );
 
   // While the answer streams the diagram is still being written; after that it takes a moment to
   // draw. Either way, a placeholder of its shape holds its place.
@@ -592,7 +675,10 @@ function MermaidDiagram({
           >
             <Maximize2 /> View
           </button>
+          {imagesButton}
+          {exportButton}
         </div>
+        {!viewing && exportFeedback}
       </div>
       {fullScreen.mounted && (
         <div
@@ -668,6 +754,8 @@ function MermaidDiagram({
               <button type="button" onClick={() => void copySource()}>
                 <Copy /> {copied ? "Copied" : "Copy"}
               </button>
+              {imagesButton}
+              {exportButton}
               <button
                 type="button"
                 onClick={closeDiagram}
@@ -679,6 +767,7 @@ function MermaidDiagram({
                 Drag to pan · Scroll or +/− to zoom · 0 to reset
               </span>
             </div>
+            {exportFeedback}
           </section>
         </div>
       )}

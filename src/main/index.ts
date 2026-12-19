@@ -1,6 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, protocol, safeStorage, shell } from 'electron'
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, statSync } from 'node:fs'
-import { extname, join, resolve } from 'node:path'
+import { extname, isAbsolute, join, relative, resolve } from 'node:path'
 import { AppDatabase } from './database'
 import { mediaResponse } from './media-response'
 import { playbackStream, stopPlaybackStreams } from './playback-stream'
@@ -17,6 +17,7 @@ import { migrateLegacyDataFolder, rebaseLegacyDataPaths } from './legacy-data'
 import { captureConsole, fileLog } from './main-log'
 import type { AnalysisEvent, AppStatus, AnalysisModel, Diagram, DiagramAnnotation, DiagramKind, FolderImportJob, FolderImportPreview, Instructional, ProcessingLogEntry, QuizGenerationInput, ReasoningEffort, Video } from '../shared/types'
 import { mediaPathFromUrl, mediaUrl } from '../shared/media-url'
+import { diagramBoxes, mermaidPdfHtml } from '../shared/diagram-pdf'
 import { DEFAULT_ANALYSIS_MODEL, DEFAULT_REASONING_EFFORT, isAnalysisModel, isClaudeAnalysisModel, isPickableModel, isReasoningEffort, CLAUDE_TITLE_MODEL, QUIZ_MODEL, TITLE_MODEL, type PickableModel } from '../shared/models'
 import { apiAvailability, claudeAvailability, usableModel, type ApiAvailability } from '../shared/api-key'
 import { ApiKeyMonitor } from './api-key-monitor'
@@ -251,6 +252,31 @@ async function exportDiagramPdf(id: string): Promise<string | null> {
   const printer = new BrowserWindow({ show: false, webPreferences: { sandbox: true } })
   try { await printer.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(diagramPdfHtml(diagram, db.annotations(id)))}`); writeFileSync(result.filePath, await printer.webContents.printToPDF({ printBackground: true, landscape: true, pageSize: 'A4' })); return result.filePath } finally { if (!printer.isDestroyed()) printer.destroy() }
 }
+// A diagram drawn in a chat answer, saved as it is shown. Its state images are local frame files;
+// the PDF page may load nothing but itself, so each is inlined, and only from the frames folder.
+function inlineDiagramFrames(svg: string): string {
+  const framesRoot = join(dataRoot(), 'assets')
+  return svg.replace(/\bhref="(rolla-media:\/\/[^"]+)"/g, (_, url: string) => {
+    let path: string | null = null
+    try { path = mediaPathFromUrl(url.replace(/&amp;/g, '&')) } catch { path = null }
+    const file = path ? resolve(path) : null
+    const inside = file ? relative(framesRoot, file) : ''
+    if (!file || !inside || inside.startsWith('..') || isAbsolute(inside) || extname(file).toLowerCase() !== '.jpg' || !existsSync(file)) return 'href=""'
+    return `href="data:image/jpeg;base64,${readFileSync(file).toString('base64')}"`
+  })
+}
+async function exportMermaidPdf(title: unknown, svg: unknown, boxes: unknown): Promise<string | null> {
+  if (typeof svg !== 'string' || !svg.trim().startsWith('<svg') || svg.length > 20_000_000) throw new Error('This diagram can’t be exported.')
+  const name = typeof title === 'string' && title.trim() ? title.trim().slice(0, 120) : 'Diagram'
+  const html = mermaidPdfHtml(name, inlineDiagramFrames(svg), diagramBoxes(boxes))
+  const result = await dialog.showSaveDialog(window!, { title: 'Export diagram as PDF', defaultPath: `${name.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '') || 'diagram'}.pdf`, filters: [{ name: 'PDF document', extensions: ['pdf'] }] })
+  if (result.canceled || !result.filePath) return null
+  // The drawing came from model output: print it with scripts off, in a window that is never shown.
+  const printer = new BrowserWindow({ show: false, webPreferences: { sandbox: true, javascript: false } })
+  // A file, not a data: URL: a large diagram (or one with frames) is past Chromium's 2 MB URL limit.
+  const page = join(app.getPath('temp'), `rolla-diagram-${randomUUID()}.html`)
+  try { writeFileSync(page, html); await printer.loadFile(page); writeFileSync(result.filePath, await printer.webContents.printToPDF({ printBackground: true, preferCSSPageSize: true, pageSize: 'A4', margins: { top: 0, bottom: 0, left: 0, right: 0 } })); return result.filePath } finally { if (!printer.isDestroyed()) printer.destroy(); rmSync(page, { force: true }) }
+}
 function importFiles(instructionalId: string, files: ImportedFile[]) { if (!files.length) log('No valid video files were received.'); return files.map(file => { const video = db.createVideo({ instructionalId, title: MediaProcessor.title(file.path), sourcePath: file.path, sourceSize: file.size, sourceMtimeMs: file.mtimeMs }); log(`Queued ${video.title}`, video.id); processor.enqueue(video.id); return video }) }
 async function importPaths(instructionalId: string, paths: string[]) { const folder = await inspectInstructionalFolderForPaths(paths); return importFiles(instructionalId, folder) }
 async function inspectInstructionalFolderForPaths(paths: string[]): Promise<ImportedFile[]> { return (await inspectMediaPaths(paths)).videoPaths.map(path => { const stat = statSync(path); return { path, size: stat.size, mtimeMs: stat.mtimeMs } }) }
@@ -396,6 +422,7 @@ async function bootstrap(): Promise<void> {
   ipcMain.handle('diagrams:save-annotation', (_, input) => db.saveDiagramAnnotation(input))
   ipcMain.handle('diagrams:delete-annotation', (_, id: string) => db.deleteDiagramAnnotation(id))
   ipcMain.handle('diagrams:export-pdf', (_, id: string) => exportDiagramPdf(id))
+  ipcMain.handle('diagrams:export-mermaid-pdf', (_, title: unknown, svg: unknown, boxes: unknown) => exportMermaidPdf(title, svg, boxes))
   ipcMain.handle('settings:has-key', () => Boolean(apiKey()))
   ipcMain.handle('settings:key-status', () => keyMonitor.current())
   ipcMain.handle('settings:refresh-key', () => keyMonitor.refresh())
