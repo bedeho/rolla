@@ -36,14 +36,19 @@
       Goto done
     ${EndIf}
     ; The path goes to PowerShell through the environment, so no character in it needs quoting.
+    ; The hash comes from .NET, not Get-FileHash: run from PowerShell 7, Windows PowerShell
+    ; inherits a module path whose modules it cannot load, and then has no Get-FileHash.
     System::Call 'kernel32::SetEnvironmentVariable(t "ROLLA_SPEECH_MODEL", t r0)'
-    nsExec::ExecToStack '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "(Get-FileHash -Algorithm SHA256 -LiteralPath $$env:ROLLA_SPEECH_MODEL).Hash"'
+    nsExec::ExecToStack `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$file = [IO.File]::OpenRead($$env:ROLLA_SPEECH_MODEL); try { [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($$file)).Replace('-', '') } finally { $$file.Dispose() }"`
     Pop $1
     Pop $2
-    StrCpy $2 $2 64
-    ; LogicLib's string comparison ignores case, and Get-FileHash answers in upper case.
     ${If} $1 != 0
-    ${OrIf} $2 != "${WHISPER_MODEL_SHA256}"
+      StrCpy $0 "Could not check the speech model's checksum: $2"
+      Goto done
+    ${EndIf}
+    StrCpy $2 $2 64
+    ; LogicLib's string comparison ignores case, and .NET answers in upper case.
+    ${If} $2 != "${WHISPER_MODEL_SHA256}"
       StrCpy $0 "The downloaded speech model did not match its checksum (expected ${WHISPER_MODEL_SHA256}, got $2), so it was deleted."
       Goto done
     ${EndIf}
