@@ -457,17 +457,17 @@ async function bootstrap(): Promise<void> {
   // These are source subtitles, kept separate from the model's optional citation
   // label. The renderer uses their original timestamps to keep the cue in sync.
   ipcMain.handle('media:citation-cues', (_, id: string, start: number, end: number) => db.transcriptRange(id, start, end).map(segment => ({ startMs: segment.startMs, endMs: segment.endMs, text: segment.text })))
+  ipcMain.handle('media:subtitles', (_, id: string) => db.subtitles(id))
+  // What has been watched of each video, for the share watched shown on the Instructionals page.
+  ipcMain.handle('watch:record', (_, id: string, startMs: number, endMs: number) => (Number.isFinite(startMs) && Number.isFinite(endMs) ? db.recordWatched(id, startMs, endMs) : 0))
+  ipcMain.handle('watch:watched', () => db.watchedByVideo())
+  ipcMain.handle('watch:clear', (_, instructionalId: string) => db.clearWatched(instructionalId))
 }
 if (!isPrimaryInstance) app.quit()
 else {
   app.on('second-instance', () => {
     if (!window) return
     if (window.isMinimized()) window.restore()
-  ipcMain.handle('media:subtitles', (_, id: string) => db.subtitles(id))
-  // What has been watched of each video, for the share watched shown on the Instructionals page.
-  ipcMain.handle('watch:record', (_, id: string, startMs: number, endMs: number) => (Number.isFinite(startMs) && Number.isFinite(endMs) ? db.recordWatched(id, startMs, endMs) : 0))
-  ipcMain.handle('watch:watched', () => db.watchedByVideo())
-  ipcMain.handle('watch:clear', (_, instructionalId: string) => db.clearWatched(instructionalId))
     window.focus()
   })
   app.whenReady().then(async () => { const icon = appIconPath(); if (icon && process.platform === 'darwin') app.dock?.setIcon(icon); await bootstrap(); const rootArg = process.argv.find(value => value.startsWith('--import-instructionals-root=')); if (rootArg) { const root = rootArg.slice('--import-instructionals-root='.length); const imports = await importInstructionalRoot(root); console.info(`[import] Imported ${imports.length} instructionals from ${root}.`); app.quit(); return } window = new BrowserWindow({ width: 1440, height: 900, minWidth: 1100, minHeight: 700, icon: appIconPath(), ...MAC_TITLE_BAR, webPreferences: { preload: join(__dirname, '../preload/index.js'), contextIsolation: true, nodeIntegration: false, sandbox: true } }); window.webContents.on('console-message', event => console.error(`[renderer:${event.level}] ${event.sourceId}:${event.lineNumber} ${event.message}`)); window.webContents.on('did-fail-load', (_event, code, description, url) => console.error(`[renderer] Failed to load ${url}: ${code} ${description}`)); window.once('closed', () => { window = null }); window.on('enter-full-screen', () => sendToRenderer('window:full-screen', true)); window.on('leave-full-screen', () => sendToRenderer('window:full-screen', false)); void window.loadURL(process.env.ELECTRON_RENDERER_URL || `file://${join(__dirname, '../renderer/index.html')}`); backfillCoverThumbnails(); labels.schedule(3000); const thumbnailRetry = setInterval(backfillCoverThumbnails, 5 * 60_000); thumbnailRetry.unref(); if (process.env.ELECTRON_RENDERER_URL) window.webContents.openDevTools({ mode: 'detach' }); app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) void bootstrap() }) }).catch(error => { console.error('[import] Failed:', error instanceof Error ? error.message : error); app.exit(1) })
