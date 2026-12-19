@@ -19,6 +19,7 @@ npm run check   # lint, tests, typecheck + production build, and a launch smoke 
 - Never commit generated or large files: built output (`out/`), the Whisper runtime and model (`resources/whisper/`), rendered icons, sample videos, logs or databases. `.gitignore` covers these.
 - Don't commit API keys. Rolla stores the key encrypted in your app-data folder, not in the repo.
 - Don't add real instructional footage or transcripts to the repo or to issues; use `npm run demo` to make test videos.
+- For UI changes and UI copy, follow the [brand guide](docs/BRAND.md) and its checklist.
 
 ## Useful commands
 
