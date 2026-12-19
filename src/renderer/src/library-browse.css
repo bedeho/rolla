@@ -87,3 +87,12 @@
 .instructional-row-actions .instructional-chip { position: static; }
 .instructional.row .instructional-menu { position: relative; top: auto; right: auto; grid-column: 7; grid-row: 1; }
 .instructional.row .instructional-menu-button { border-color: transparent; background: none; opacity: 1; }
+
+/* The page's tabs under its header: the instructionals, or the labels they're sorted by. */
+.library-tabs { display: flex; gap: 26px; margin-top: 18px; border-bottom: 1px solid #293129; }
+.library-tabs button { display: inline-flex; align-items: center; gap: 8px; margin-bottom: -1px; padding: 10px 2px 11px; border: 0; border-bottom: 2px solid transparent; background: none; color: #8e9b8c; font: 700 14px Manrope, sans-serif; cursor: pointer; }
+.library-tabs button:hover { color: #f6f8f3; }
+.library-tabs button.selected { border-bottom-color: #d6ff62; color: #f6f8f3; }
+.library-tabs button:focus-visible { outline: 2px solid #b6dd66; outline-offset: 2px; border-radius: 4px; }
+.library-tab-count { min-width: 20px; padding: 1px 7px; border-radius: 999px; background: #2e382d; color: #c3cdbf; font: 400 11px "DM Mono", monospace; text-align: center; }
+.library-tabs button.selected .library-tab-count { background: #3d4a3c; color: #edffd0; }

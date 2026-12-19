@@ -21,7 +21,6 @@ import {
   MonitorPlay,
   Plus,
   RefreshCw,
-  Tag,
   Send,
   Trash2,
 } from "lucide-react";
@@ -53,7 +52,6 @@ import {
 import { InstructionalTabStrip, InstructionalWatch } from "./watch-view";
 import { forgetClips, loadWatchTabs, saveWatchTabs } from "./watch-session";
 import { closeTab, keepTabs, openTab, type TabState } from "../../shared/watch-tabs";
-import { LabelsPage } from "./labels";
 import { useLabels } from "./label-state";
 import rollaMark from "../../../resources/brand/rolla-mark.svg";
 import rollaWordmark from "../../../resources/brand/rolla-wordmark-bone.svg";
@@ -90,9 +88,9 @@ function NavCount({ count }: { count: number }): ReactElement | null {
 }
 
 export function App(): ReactElement {
-  const [view, setView] = useState<"analyses" | "quizzes" | "videos" | "labels">("analyses");
+  const [view, setView] = useState<"analyses" | "quizzes" | "videos">("analyses");
   const labels = useLabels();
-  // Labels the library is filtered by; the Labels page sets it to show one label's instructionals.
+  // Labels the library is filtered by; the Labels tab sets it to show one label's instructionals.
   const [labelFilter, setLabelFilter] = useState<string[]>([]);
   // The Get started page: shown in place of the current view, not as a tab of its own.
   const [setupOpen, setSetupOpen] = useState(false);
@@ -114,7 +112,7 @@ export function App(): ReactElement {
   // How many quizzes there are, for the Quizzes button; the Quizzes page updates it as it loads them.
   const [quizCount, setQuizCount] = useState(0);
   useEffect(() => { void window.rolla.quizzes.list().then((list) => setQuizCount(list.length)); }, []);
-  // How many labels the Labels page lists at first: those in use, and every label of your own.
+  // How many labels the Labels tab lists at first: those in use, and every label of your own.
   const labelCount = useMemo(() => {
     const used = new Set([...labels.applied.values()].flat().map((item) => item.labelId));
     return (labels.library?.labels ?? []).filter((label) => used.has(label.id) || !label.builtin).length;
@@ -777,14 +775,6 @@ export function App(): ReactElement {
             <MonitorPlay /> <span className="nav-label">Watch</span>
             <NavCount count={watchTabs.tabs.length} />
           </button>
-          <button
-            className={!setupOpen && !watching && view === "labels" ? "nav selected" : "nav"}
-            onClick={() => showView("labels")}
-            title="Labels"
-          >
-            <Tag /> <span className="nav-label">Labels</span>
-            <NavCount count={labelCount} />
-          </button>
         </div>
         {chatLocked && !setupOpen && (
           <button
@@ -1156,14 +1146,6 @@ export function App(): ReactElement {
           </>
         ) : view === "quizzes" ? (
           <Quizzes onOpenClip={setPlayingCitation} blocker={quizBlocker} onCount={setQuizCount} />
-        ) : view === "labels" ? (
-          <LabelsPage
-            state={labels}
-            onShowInstructionals={(labelId) => {
-              setLabelFilter([labelId]);
-              showView("videos");
-            }}
-          />
         ) : (
           <Videos
             grouped={grouped}
@@ -1178,6 +1160,7 @@ export function App(): ReactElement {
             labelFilter={labelFilter}
             onLabelFilterChange={setLabelFilter}
             onWatch={openWatch}
+            labelCount={labelCount}
           />
         )}{" "}
       </div>

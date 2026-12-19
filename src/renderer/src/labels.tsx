@@ -233,8 +233,9 @@ function otherNames(label: LabelDefinition): string[] {
 
 type KindTab = "all" | LabelKind | "yours";
 
-/** The Labels page: browse the whole library, filter it, make and edit your own labels. */
-export function LabelsPage({ state, onShowInstructionals }: { state: LabelState; onShowInstructionals: (labelId: string) => void }): ReactElement {
+/** The Labels page: browse the whole library, filter it, make and edit your own labels. `embedded`
+    draws it as a tab of the Instructionals page, under that page's own header. */
+export function LabelsPage({ state, onShowInstructionals, embedded = false }: { state: LabelState; onShowInstructionals: (labelId: string) => void; embedded?: boolean }): ReactElement {
   const [query, setQuery] = useState("");
   const [tab, setTab] = useState<KindTab>("all");
   const [category, setCategory] = useState<string | null>(null);
@@ -262,9 +263,19 @@ export function LabelsPage({ state, onShowInstructionals }: { state: LabelState;
   }, [labels, usedOnly, counts]);
   const groups = groupLabels(visible, state.library);
   const used = labels.filter((label) => counts.get(label.id)).length;
+  const actions = (
+    <div className="labels-header-actions">
+      <button type="button" className="label-secondary" disabled={state.relabelling} onClick={() => void state.relabel().catch(() => undefined)} title="Apply labels again to every instructional. Labels you added or removed stay as they are.">
+        <RefreshCw size={15} className={state.relabelling ? "spin" : ""} /> {state.relabelling ? "Labelling…" : "Label again"}
+      </button>
+      <button type="button" className="new" onClick={() => { setCreating(true); setEditing(null); }}>
+        <Plus size={16} /> New label
+      </button>
+    </div>
+  );
   return (
-    <section className="labels-page">
-      <header className="labels-header">
+    <section className={`labels-page${embedded ? " embedded" : ""}`}>
+      {!embedded && <header className="labels-header">
         <div>
           <p className="eyebrow">LIBRARY</p>
           <h1>Labels</h1>
@@ -275,15 +286,8 @@ export function LabelsPage({ state, onShowInstructionals }: { state: LabelState;
             transcripts. {used} label{used === 1 ? " is" : "s are"} in use across your instructionals.
           </p>
         </div>
-        <div className="labels-header-actions">
-          <button type="button" className="label-secondary" disabled={state.relabelling} onClick={() => void state.relabel().catch(() => undefined)} title="Apply labels again to every instructional. Labels you added or removed stay as they are.">
-            <RefreshCw size={15} className={state.relabelling ? "spin" : ""} /> {state.relabelling ? "Labelling…" : "Label again"}
-          </button>
-          <button type="button" className="new" onClick={() => { setCreating(true); setEditing(null); }}>
-            <Plus size={16} /> New label
-          </button>
-        </div>
-      </header>
+        {actions}
+      </header>}
       {creating && (
         <LabelForm
           onCancel={() => setCreating(false)}
@@ -306,6 +310,7 @@ export function LabelsPage({ state, onShowInstructionals }: { state: LabelState;
         <label className="labels-used-toggle">
           <input type="checkbox" checked={usedOnly} onChange={(event) => setUsedOnly(event.target.checked)} /> Only labels in my library
         </label>
+        {embedded && actions}
       </div>
       {(tab === "technique" || tab === "all") && (
         <div className="phase-filters labels-categories" aria-label="Filter techniques by category">

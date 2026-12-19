@@ -106,3 +106,8 @@
 .phase-filters { display: flex; flex-wrap: wrap; gap: 6px; }
 .phase-filters button { border: 1px solid #3b473a; border-radius: 999px; padding: 7px 10px; background: #1b221b; color: #aeb9aa; font: 600 11px Manrope, sans-serif; cursor: pointer; }
 .phase-filters button:hover, .phase-filters button.selected { border-color: #b6dd66; background: #33402d; color: #edffd0; }
+
+/* As a tab of the Instructionals page, the Labels page sits in that page's own column and header. */
+.labels-page.embedded { flex: none; overflow: visible; padding: 0; background: none; }
+.labels-page.embedded .labels-controls { margin-top: 4px; border-top: 0; }
+.labels-page.embedded .labels-header-actions { margin-left: auto; }
