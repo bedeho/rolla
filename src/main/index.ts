@@ -36,6 +36,7 @@ import { CATALOG_FORMAT, catalogPath, StoreCatalog, STORES } from './store-catal
 import { CatalogUpdater, newestCatalog, removeOtherDownloads } from './store-catalog-update'
 import { localInstructionals } from './fanatics-match'
 import { LabelService } from './labels'
+import { createMainWindow, reopenMainWindow } from './main-window'
 import type { LabelInput } from '../shared/labels'
 import type { DownloadedVolume } from './fanatics-download'
 
@@ -185,6 +186,16 @@ const CREDITS_URL = process.env.ROLLA_CREDITS_URL || import.meta.env.MAIN_VITE_R
 // On macOS the native title bar is hidden and Rolla's own top bar takes its place, with the
 // window buttons drawn over its left end, centred in its height (styles.css --topbar-height).
 const MAC_TITLE_BAR: Electron.BrowserWindowConstructorOptions = process.platform === 'darwin' ? { titleBarStyle: 'hidden', trafficLightPosition: { x: 24, y: 32 }, backgroundColor: '#101410' } : {}
+// Run again by activate after the window was closed: keep one-time work (bootstrap, IPC handlers) out of it.
+function createWindow(): void {
+  window = createMainWindow({
+    constructorOptions: { width: 1440, height: 900, minWidth: 1100, minHeight: 700, icon: appIconPath(), ...MAC_TITLE_BAR, webPreferences: { preload: join(__dirname, '../preload/index.js'), contextIsolation: true, nodeIntegration: false, sandbox: true } },
+    url: process.env.ELECTRON_RENDERER_URL || `file://${join(__dirname, '../renderer/index.html')}`,
+    devTools: Boolean(process.env.ELECTRON_RENDERER_URL),
+    onFullScreen: fullScreen => sendToRenderer('window:full-screen', fullScreen),
+    onClosed: closed => { if (window === closed) window = null }
+  })
+}
 function sendToRenderer(channel: string, ...args: unknown[]): void {
   if (!window || window.isDestroyed() || window.webContents.isDestroyed()) return
   window.webContents.send(channel, ...args)
@@ -470,7 +481,7 @@ else {
     if (window.isMinimized()) window.restore()
     window.focus()
   })
-  app.whenReady().then(async () => { const icon = appIconPath(); if (icon && process.platform === 'darwin') app.dock?.setIcon(icon); await bootstrap(); const rootArg = process.argv.find(value => value.startsWith('--import-instructionals-root=')); if (rootArg) { const root = rootArg.slice('--import-instructionals-root='.length); const imports = await importInstructionalRoot(root); console.info(`[import] Imported ${imports.length} instructionals from ${root}.`); app.quit(); return } window = new BrowserWindow({ width: 1440, height: 900, minWidth: 1100, minHeight: 700, icon: appIconPath(), ...MAC_TITLE_BAR, webPreferences: { preload: join(__dirname, '../preload/index.js'), contextIsolation: true, nodeIntegration: false, sandbox: true } }); window.webContents.on('console-message', event => console.error(`[renderer:${event.level}] ${event.sourceId}:${event.lineNumber} ${event.message}`)); window.webContents.on('did-fail-load', (_event, code, description, url) => console.error(`[renderer] Failed to load ${url}: ${code} ${description}`)); window.once('closed', () => { window = null }); window.on('enter-full-screen', () => sendToRenderer('window:full-screen', true)); window.on('leave-full-screen', () => sendToRenderer('window:full-screen', false)); void window.loadURL(process.env.ELECTRON_RENDERER_URL || `file://${join(__dirname, '../renderer/index.html')}`); backfillCoverThumbnails(); labels.schedule(3000); const thumbnailRetry = setInterval(backfillCoverThumbnails, 5 * 60_000); thumbnailRetry.unref(); if (process.env.ELECTRON_RENDERER_URL) window.webContents.openDevTools({ mode: 'detach' }); app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) void bootstrap() }) }).catch(error => { console.error('[import] Failed:', error instanceof Error ? error.message : error); app.exit(1) })
+  app.whenReady().then(async () => { const icon = appIconPath(); if (icon && process.platform === 'darwin') app.dock?.setIcon(icon); await bootstrap(); const rootArg = process.argv.find(value => value.startsWith('--import-instructionals-root=')); if (rootArg) { const root = rootArg.slice('--import-instructionals-root='.length); const imports = await importInstructionalRoot(root); console.info(`[import] Imported ${imports.length} instructionals from ${root}.`); app.quit(); return } createWindow(); backfillCoverThumbnails(); labels.schedule(3000); const thumbnailRetry = setInterval(backfillCoverThumbnails, 5 * 60_000); thumbnailRetry.unref(); app.on('activate', () => reopenMainWindow(createWindow)) }).catch(error => { console.error('[import] Failed:', error instanceof Error ? error.message : error); app.exit(1) })
 }
 let quitting = false
 app.on('before-quit', event => {
