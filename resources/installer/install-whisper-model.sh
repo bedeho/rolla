@@ -7,7 +7,9 @@
 #
 #   install-whisper-model.sh <folder>
 #
-# Exits non-zero on failure, with the reason as the last line on stderr.
+# Exits non-zero on failure, with the reason as the last line on stderr. Keep this file ASCII: without
+# a UTF-8 locale, macOS's /bin/sh reads the bytes of a character such as an ellipsis after $name as
+# part of the variable's name.
 set -u
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -34,7 +36,7 @@ fi
 
 mkdir -p "$folder" || fail "Could not create $folder for the speech model."
 rm -f "$temporary"
-echo "Downloading Rolla's speech model ($megabytes MB) from $WHISPER_MODEL_URL…"
+echo "Downloading Rolla's speech model ($megabytes MB) from ${WHISPER_MODEL_URL}..."
 if command -v curl > /dev/null 2>&1; then
   curl --fail --location --silent --show-error --retry 3 --connect-timeout 30 --output "$temporary" "$WHISPER_MODEL_URL" ||
     fail "Could not download the speech model ($megabytes MB) from $WHISPER_MODEL_URL. Check the internet connection and install Rolla again."

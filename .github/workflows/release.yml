@@ -78,11 +78,32 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
 
+      # A dry run reuses the catalogue an earlier run compiled, so testing a pull request doesn't
+      # read BJJ Fanatics' product list again (it answers 429 to runs close together). A release
+      # always compiles a fresh one.
+      - name: Restore an earlier store catalogue
+        id: catalog-cache
+        if: env.DRY_RUN == 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: resources/catalog/store-catalog.sqlite
+          key: store-catalog-${{ github.run_id }}
+          restore-keys: store-catalog-
+
       - name: Install dependencies
+        if: steps.catalog-cache.outputs.cache-matched-key == ''
         run: npm ci
 
       - name: Compile the store catalogue
+        if: steps.catalog-cache.outputs.cache-matched-key == ''
         run: npm run catalog
+
+      - name: Keep the store catalogue for later dry runs
+        if: steps.catalog-cache.outputs.cache-matched-key == ''
+        uses: actions/cache/save@v4
+        with:
+          path: resources/catalog/store-catalog.sqlite
+          key: store-catalog-${{ github.run_id }}
 
       - uses: actions/upload-artifact@v4
         with:
