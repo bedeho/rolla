@@ -3,6 +3,8 @@
 //
 //   npm run dist                      → dist/ (see below)
 //   npm run dist -- --out <folder>    write the packages somewhere else (or set ROLLA_DIST_DIR)
+//   ROLLA_VERSION=99.0.0 npm run dist package under another version than package.json's, for
+//                                     the update test (scripts/update-test.mjs)
 //
 //   macOS    Rolla-<version>-mac-<arch>.pkg, plus a .zip and latest-mac.yml for the auto-updater
 //   Windows  Rolla-<version>-windows-x64-setup.exe, plus latest.yml
@@ -48,7 +50,8 @@ const argv = process.argv.slice(2)
 const outIndex = argv.indexOf('--out')
 const out = resolve(outIndex >= 0 && argv[outIndex + 1] ? argv[outIndex + 1] : process.env.ROLLA_DIST_DIR || join(ROOT, 'dist'))
 
-console.log(`\nPackaging Rolla ${pkg.version}\n`)
+const version = process.env.ROLLA_VERSION || pkg.version
+console.log(`\nPackaging Rolla ${version}\n`)
 const platform = platformSupport()
 if (!platform.supported) die(`Rolla cannot be packaged on ${platform.label}.`)
 ok(`Packaging for ${platform.label}`)
@@ -84,6 +87,8 @@ run('npm', ['run', 'build'])
 
 const env = { ...process.env, CSC_IDENTITY_AUTO_DISCOVERY: 'false' }
 const builderArgs = [`--${process.arch}`, '--publish', 'never', `-c.directories.output=${out}`]
+// The app reads its version from its package.json, and electron-builder names the files after it.
+if (version !== pkg.version) builderArgs.push(`-c.extraMetadata.version=${version}`)
 let signed = false
 if (MAC) {
   signed = Boolean(process.env.CSC_NAME || process.env.CSC_LINK)
@@ -131,7 +136,7 @@ if (MAC) {
   const app = join(out, process.arch === 'arm64' ? 'mac-arm64' : 'mac', 'Rolla.app')
   run('codesign', ['--verify', '--deep', '--strict', app])
   ok('The app\'s code signature is valid')
-  const installer = join(out, `Rolla-${pkg.version}-mac-${process.arch}.pkg`)
+  const installer = join(out, `Rolla-${version}-mac-${process.arch}.pkg`)
   const installerSigned = spawnSync('pkgutil', ['--check-signature', installer], { stdio: 'ignore' }).status === 0
   if (signed && !installerSigned) die('The app is signed but the .pkg is not: no "Developer ID Installer" certificate was found.', 'Add it to your keychain (CSC_NAME), or set CSC_INSTALLER_LINK and CSC_INSTALLER_KEY_PASSWORD.')
   ok(installerSigned ? 'The .pkg is signed' : 'The .pkg is unsigned')
@@ -139,7 +144,7 @@ if (MAC) {
 
 // Everything to upload: the installers, the auto-updater's files and, for the GPL, the exact
 // ffmpeg and x264 (and on Windows zlib) sources.
-const prefix = `Rolla-${pkg.version}-`
+const prefix = `Rolla-${version}-`
 const published = readdirSync(out).filter(name => (name.startsWith(prefix) && !name.endsWith('.yaml')) || /^latest.*\.yml$/.test(name))
 if (!published.some(name => /\.(pkg|exe|AppImage)$/.test(name))) die(`electron-builder finished, but no installer is in ${out}.`)
 for (const name of readdirSync(ffmpeg.sources)) { copyFileSync(join(ffmpeg.sources, name), join(out, name)); published.push(name) }

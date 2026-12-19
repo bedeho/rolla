@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { AppUpdater, RELEASES_URL, updateMode, type Updater } from '../src/main/updater'
+import { AppUpdater, RELEASES_URL, testFeed, updateMode, type Updater } from '../src/main/updater'
 import type { UpdateStatus } from '../src/shared/types'
 import { removeTemp } from './helpers/temp'
 
@@ -62,5 +62,12 @@ describe('updateMode', () => {
     expect(updateMode(app({ rollaUpdates: 'install' }))).toBe('install')
     expect(updateMode(app({}))).toBe('install')
     expect(updateMode('/nonexistent')).toBe('install')
+  })
+})
+
+describe('testFeed', () => {
+  it('uses GitHub unless the update test points the updater at its own server', () => {
+    expect(testFeed({})).toBeNull()
+    expect(testFeed({ ROLLA_UPDATE_URL: 'http://127.0.0.1:4100/' })).toEqual({ provider: 'generic', url: 'http://127.0.0.1:4100/' })
   })
 })

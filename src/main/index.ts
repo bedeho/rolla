@@ -30,7 +30,7 @@ import { checkAnthropicKey } from './anthropic-check'
 import { keyFor } from '../shared/api-key-format'
 import { ffmpegPath } from './ffmpeg'
 import { installedModelDir, whisperMissing } from './whisper'
-import { AppUpdater, RELEASES_URL, updateMode } from './updater'
+import { AppUpdater, RELEASES_URL, testFeed, updateMode } from './updater'
 import { appMenuTemplate, windowFrameOptions, windowShortcut } from './window-frame'
 import { autoUpdater } from 'electron-updater'
 import { createSampleInstructional, SAMPLE_INSTRUCTIONAL_TITLE, sampleInstructionalFolder, sampleIsComplete } from './sample-library'
@@ -211,6 +211,8 @@ const appStatus = (): AppStatus => ({ update: updater?.status() ?? null })
 function startPackagedServices(): void {
   if (!app.isPackaged) return
   if (!process.env.ROLLA_DISABLE_UPDATES) {
+    const feed = testFeed()
+    if (feed) autoUpdater.setFeedURL(feed)
     updater = new AppUpdater(autoUpdater, updateMode(app.getAppPath()), () => sendToRenderer('app:status', appStatus()), url => shell.openExternal(url))
     updater.start()
   }

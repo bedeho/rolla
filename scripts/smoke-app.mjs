@@ -19,13 +19,14 @@
 // drives the app through the Chrome DevTools Protocol. Without --installed, when the installer's
 // speech model is not on this computer, the app uses the one `npm run setup` downloaded
 // (WHISPER_CPP_MODEL).
-import { closeSync, mkdtempSync, openSync, readSync, readdirSync, rmSync, statSync } from 'node:fs'
-import { spawn, spawnSync } from 'node:child_process'
+import { mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { existsSync } from 'node:fs'
 import { WHISPER_MODEL, fail, ok, info, whisperPaths } from './lib/common.mjs'
 import { installedModelDir } from './lib/installer.mjs'
+import { appExecutable, launchApp, readAsarFile } from './lib/app-driver.mjs'
 
 const argv = process.argv.slice(2)
 const libraryIndex = argv.indexOf('--library')
@@ -59,21 +60,19 @@ if (app.endsWith('.pkg')) {
   for (const name of ['rolla-postinstall', 'install-whisper-model.sh', 'whisper-model.conf']) if (!existsSync(join(scripts, name))) finish(1, `The .pkg is missing its ${name} script.`)
   app = join(expanded, component, 'Payload', 'Rolla.app')
 }
-let executable
+const executable = appExecutable(app)
+if (!executable) finish(1, `No Rolla executable in ${app}.`)
 if (app.endsWith('.app')) {
   const verify = spawnSync('codesign', ['--verify', '--deep', '--strict', app], { encoding: 'utf8' })
   if (verify.status !== 0) finish(1, `The app's code signature is invalid: ${verify.stderr}`)
-  executable = join(app, 'Contents', 'MacOS', readdirSync(join(app, 'Contents', 'MacOS'))[0])
 } else {
-  executable = [join(app, 'Rolla.exe'), join(app, 'rolla')].find(path => existsSync(path))
-  if (!executable) finish(1, `No Rolla executable in ${app}.`)
   const resources = join(app, 'resources')
   for (const name of process.platform === 'win32' ? ['ffmpeg/ffmpeg.exe', 'whisper/source/main.exe'] : ['ffmpeg/ffmpeg', 'whisper/source/main']) if (!existsSync(join(resources, name))) finish(1, `The app is missing resources/${name}.`)
   if (!existsSync(join(resources, 'app-update.yml'))) finish(1, 'The app is missing resources/app-update.yml, which the auto-updater reads.')
 }
 // The window icon is read from inside the app (src/main/index.ts); Linux shows it in the taskbar.
 const asar = app.endsWith('.app') ? join(app, 'Contents', 'Resources', 'app.asar') : join(app, 'resources', 'app.asar')
-if (!asarHas(asar, ['resources', 'icon.png'])) finish(1, 'The app is missing resources/icon.png, its window icon.')
+if (!readAsarFile(asar, ['resources', 'icon.png'])) finish(1, 'The app is missing resources/icon.png, its window icon.')
 
 const env = { ...process.env, ROLLA_USER_DATA_DIR: join(work, 'data'), ROLLA_DISABLE_UPDATES: '1' }
 // The model the app will use: the one inside it (the AppImage), or the one its installer downloaded.
@@ -88,48 +87,12 @@ if (installed) {
   info(`No installed speech model on this computer, so the app uses ${whisperPaths().model} (npm run setup).`)
   env.WHISPER_CPP_MODEL = whisperPaths().model
 }
-// Chromium's sandbox needs a setuid helper that an unpacked folder (and CI) does not have.
-const args = ['--remote-debugging-port=0', ...(process.platform === 'linux' ? ['--no-sandbox'] : [])]
-child = spawn(executable, args, { env, stdio: ['ignore', 'pipe', 'pipe'] })
-child.on('exit', code => finish(1, `The app exited early (code ${code}).`))
-let output = ''
-const port = await new Promise(resolvePort => {
-  const read = chunk => { output += chunk; const match = output.match(/DevTools listening on ws:\/\/[^:]+:(\d+)\//); if (match) resolvePort(Number(match[1])) }
-  child.stderr.on('data', read); child.stdout.on('data', read)
-})
-
-let page
-for (let i = 0; i < 100 && !page; i++) {
-  const targets = await fetch(`http://127.0.0.1:${port}/json/list`).then(response => response.json()).catch(() => [])
-  page = targets.find(item => item.type === 'page' && item.url.endsWith('index.html'))
-  if (!page) await new Promise(r => setTimeout(r, 200))
-}
-if (!page) finish(1, 'The app did not open its window.')
-
-const socket = new WebSocket(page.webSocketDebuggerUrl)
-await new Promise((resolveOpen, reject) => { socket.onopen = resolveOpen; socket.onerror = reject })
-let nextId = 1
-const pending = new Map()
-const rendererErrors = []
-socket.onmessage = event => {
-  const message = JSON.parse(event.data)
-  if (message.id && pending.has(message.id)) { pending.get(message.id)(message); pending.delete(message.id); return }
-  if (message.method === 'Runtime.consoleAPICalled' && message.params.type === 'error') rendererErrors.push(message.params.args.map(arg => arg.value ?? arg.description).join(' '))
-  if (message.method === 'Runtime.exceptionThrown') rendererErrors.push(message.params.exceptionDetails.exception?.description ?? message.params.exceptionDetails.text)
-  if (message.method === 'Log.entryAdded' && message.params.entry.level === 'error') rendererErrors.push(message.params.entry.text)
-}
-const send = (method, params = {}) => new Promise(resolveSend => { const id = nextId++; pending.set(id, resolveSend); socket.send(JSON.stringify({ id, method, params })) })
-const evaluate = async expression => {
-  const { result } = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })
-  if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text)
-  return result.result.value
-}
-await send('Runtime.enable'); await send('Log.enable')
+let evaluate, rendererErrors, output
+try {
+  ({ child, evaluate, rendererErrors, output } = await launchApp(executable, env, { onExit: code => finish(1, `The app exited early (code ${code}).`) }))
+} catch (error) { finish(1, error.message) }
 
 try {
-  let rendered = 0
-  for (let i = 0; i < 50 && !rendered; i++) { await new Promise(r => setTimeout(r, 200)); rendered = await evaluate("document.getElementById('root')?.childElementCount ?? 0") }
-  if (!rendered) finish(1, 'The window opened but the UI did not render.')
   if (!(await evaluate("typeof window.rolla === 'object'"))) finish(1, 'The preload API (window.rolla) is missing.')
   const status = await evaluate('window.rolla.app.status()')
   if ('speechModel' in status) finish(1, 'The app reports a speech model download, which it should never do.')
@@ -162,18 +125,5 @@ try {
   if (rendererErrors.length) finish(1, `The renderer logged errors:\n  ${rendererErrors.join('\n  ')}`)
   finish(0, 'Packaged app passed.')
 } catch (error) {
-  finish(1, `Smoke test failed: ${error.stack || error}\n${output.slice(-2000)}`)
-}
-
-/** Whether the app.asar archive at `path` contains the file at `parts`, read from its JSON header. */
-function asarHas(path, parts) {
-  const fd = openSync(path, 'r')
-  try {
-    // The header: a 16-byte prefix whose last four bytes give the length of the JSON that follows.
-    const prefix = Buffer.alloc(16); readSync(fd, prefix, 0, 16, 0)
-    const json = Buffer.alloc(prefix.readUInt32LE(12)); readSync(fd, json, 0, json.length, 16)
-    let node = JSON.parse(json.toString('utf8'))
-    for (const part of parts) node = node?.files?.[part]
-    return Boolean(node && !node.files)
-  } finally { closeSync(fd) }
+  finish(1, `Smoke test failed: ${error.stack || error}\n${output().slice(-2000)}`)
 }

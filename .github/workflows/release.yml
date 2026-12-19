@@ -32,8 +32,11 @@ on:
       - scripts/brand-render.cjs
       - scripts/release-assets.mjs
       - scripts/smoke-app.mjs
+      - scripts/update-test.mjs
       - scripts/lib/common.mjs
       - scripts/lib/installer.mjs
+      - scripts/lib/app-driver.mjs
+      - scripts/lib/update-feed.mjs
       - resources/installer/**
       - src/main/whisper.ts
       - src/main/updater.ts
@@ -247,6 +250,12 @@ jobs:
           if [ "$DRY_RUN" = true ]; then unset AZURE_TENANT_ID AZURE_CLIENT_ID AZURE_CLIENT_SECRET ROLLA_AZURE_ENDPOINT ROLLA_AZURE_ACCOUNT ROLLA_AZURE_PROFILE ROLLA_AZURE_PUBLISHER; fi
           # Rendering the app icons runs Electron, which needs a display on Linux.
           ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}npm run dist
+          # The same app under a higher version, for the installed app to update to (scripts/update-test.mjs).
+          # Signed the same way: Windows refuses an update signed differently from the installed app.
+          # An unsigned Mac only announces updates, so it needs none.
+          if [ "$RUNNER_OS" != macOS ]; then
+            ROLLA_VERSION=99.0.0 ROLLA_DIST_DIR=dist-update ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}npm run dist
+          fi
 
       # Linux menus and launchers look the icon up by size, so check the common sizes are installed.
       - name: Check the Linux icons
@@ -271,6 +280,10 @@ jobs:
           before=$(sudo wc -l < /var/log/install.log)
           sudo installer -pkg dist/Rolla-*-mac-*.pkg -target /
           sudo tail -n +$((before + 1)) /var/log/install.log | grep -q "speech model is already installed" || { echo "::error::Installing again downloaded the model again"; exit 1; }
+          # Unsigned, the installed app only announces a newer version: offer it one.
+          mkdir -p "$RUNNER_TEMP/feed"
+          sed 's/^version: .*/version: 99.0.0/' dist/latest-mac.yml > "$RUNNER_TEMP/feed/latest-mac.yml"
+          node scripts/update-test.mjs /Applications/Rolla.app --feed "$RUNNER_TEMP/feed"
 
       - name: Install and test the .deb
         if: runner.os == 'Linux'
@@ -279,6 +292,9 @@ jobs:
           xvfb-run -a npm run smoke:app -- /opt/Rolla --installed --library local-data/demo-library
           sudo apt-get install -y --reinstall ./dist/Rolla-*.deb 2>&1 | tee reinstall.log
           grep -q "speech model is already installed" reinstall.log || { echo "::error::Reinstalling downloaded the model again"; exit 1; }
+          # Updating: as root, as the update installs with dpkg and nobody is there to type a password.
+          xvfb-run -a sudo -E env "PATH=$PATH" node scripts/update-test.mjs /opt/Rolla --feed dist-update
+          xvfb-run -a npm run smoke:app -- /opt/Rolla --installed
           sudo apt-get remove -y rolla
           [ ! -e /var/lib/rolla/whisper ] || { echo "::error::Removing the .deb left the speech model behind"; exit 1; }
 
@@ -290,6 +306,11 @@ jobs:
           appimage=$(ls "$PWD"/dist/Rolla-*.AppImage)
           cd "$RUNNER_TEMP" && "$appimage" --appimage-extract > /dev/null && cd "$GITHUB_WORKSPACE"
           xvfb-run -a npm run smoke:app -- "$RUNNER_TEMP/squashfs-root" --installed --library local-data/demo-library
+          # Updating replaces the AppImage file, so it runs from a copy (the original is uploaded), for
+          # real, which needs FUSE.
+          sudo apt-get install -y --no-install-recommends libfuse2t64 || sudo apt-get install -y --no-install-recommends libfuse2
+          mkdir -p "$RUNNER_TEMP/appimage" && cp dist/Rolla-*.AppImage "$RUNNER_TEMP/appimage/"
+          xvfb-run -a node scripts/update-test.mjs "$(ls "$RUNNER_TEMP"/appimage/Rolla-*.AppImage)" --feed dist-update
 
       - name: Install and test the Windows installer
         if: runner.os == 'Windows'
@@ -303,6 +324,11 @@ jobs:
             throw "The installer failed with exit code $($installer.ExitCode)"
           }
           npm run smoke:app -- $app --installed --library local-data/demo-library
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node scripts/update-test.mjs $app --feed dist-update
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # The updated app still has its speech model and works.
+          npm run smoke:app -- $app --installed
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           # Uninstalling removes the model (an update's uninstall step keeps it).
           Start-Process -FilePath "$app\Uninstall Rolla.exe" -ArgumentList '/S', "_?=$app" -Wait

@@ -27,6 +27,16 @@ export interface Updater {
   quitAndInstall(isSilent?: boolean, isForceRunAfter?: boolean): void
 }
 
+/**
+ * Where to look for updates instead of GitHub's releases: a folder served over HTTP with the
+ * latest*.yml and installers of a newer build. Only scripts/update-test.mjs sets it, to check that
+ * an installed Rolla updates itself without publishing a release. Someone who can set this
+ * variable for Rolla can already run any program as that person, so it opens nothing new.
+ */
+export function testFeed(env: NodeJS.ProcessEnv = process.env): { provider: 'generic'; url: string } | null {
+  return env.ROLLA_UPDATE_URL ? { provider: 'generic', url: env.ROLLA_UPDATE_URL } : null
+}
+
 export function updateMode(appPath: string): UpdateStatus['mode'] {
   try { return JSON.parse(readFileSync(join(appPath, 'package.json'), 'utf8')).rollaUpdates === 'notify' ? 'notify' : 'install' } catch { return 'install' }
 }
