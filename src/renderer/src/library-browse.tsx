@@ -7,7 +7,7 @@ import { useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type Rea
 import { ChevronDown, ChevronRight, GripVertical } from "lucide-react";
 import type { LabelDefinition } from "../../shared/types";
 import { arrange, EMPTY_RAIL_ORDER, isCustomRailOrder, parseRailOrder, RAIL_SECTIONS, reorder, type RailOrder } from "../../shared/rail-order";
-import type { LabelState } from "./labels";
+import type { LabelState } from "./label-state";
 import "./library-browse.css";
 
 /** What the page lists: everything, the newest first, or one processing state. */

@@ -89,7 +89,7 @@ Reports from other platforms are welcome; see [CONTRIBUTING.md](../CONTRIBUTING.
 ## Development
 
 ```bash
-npm run dev          # app with hot reload
+npm run dev          # app with hot reload (UI edits update in place; main-process edits restart the app)
 npm test             # unit tests (on Electron's Node, so the native SQLite build never has to be switched)
 npm run test:watch
 npm run lint

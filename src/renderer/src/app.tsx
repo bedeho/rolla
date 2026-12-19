@@ -53,7 +53,8 @@ import {
 import { InstructionalTabStrip, InstructionalWatch } from "./watch-view";
 import { forgetClips, loadWatchTabs, saveWatchTabs } from "./watch-session";
 import { closeTab, keepTabs, openTab, type TabState } from "../../shared/watch-tabs";
-import { LabelsPage, useLabels } from "./labels";
+import { LabelsPage } from "./labels";
+import { useLabels } from "./label-state";
 import rollaMark from "../../../resources/brand/rolla-mark.svg";
 import rollaWordmark from "../../../resources/brand/rolla-wordmark-bone.svg";
 import { OwnKeyCard } from "./own-key-card";

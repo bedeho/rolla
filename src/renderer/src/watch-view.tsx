@@ -26,7 +26,7 @@ const clock = (ms: number) => {
 const END_MARGIN_MS = 250;
 
 /** The chapter playing at `positionMs`: the last one that has started. */
-export function currentChapterIndex(chapters: Array<{ startMs: number }>, positionMs: number): number {
+function currentChapterIndex(chapters: Array<{ startMs: number }>, positionMs: number): number {
   let index = -1;
   for (let i = 0; i < chapters.length; i++) if (chapters[i].startMs <= positionMs + 500) index = i;
   return index;

@@ -37,7 +37,8 @@ import type {
 } from "../../shared/types";
 import { mediaUrl } from "../../shared/media-url";
 import { displayTitle } from "../../shared/instructional-title";
-import { LabelEditor, SelectedLabels, useLabelFilter, type LabelState } from "./labels";
+import { LabelEditor, SelectedLabels } from "./labels";
+import { useLabelFilter, type LabelState } from "./label-state";
 import { LibraryRail, type LibraryView } from "./library-browse";
 import {
   buildShelves,

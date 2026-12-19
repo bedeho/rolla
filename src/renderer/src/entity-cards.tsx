@@ -1,7 +1,7 @@
 // Cards for instructionals and store products in chat answers (see src/shared/entity-links.ts).
 // An instructional card opens the instructional; a store card opens the product page in the
 // browser, or the library copy when the library already has it.
-import { useEffect, useMemo, useState, type ReactElement } from "react";
+import { useState, type ReactElement } from "react";
 import { ExternalLink, Film, Library, ShoppingBag } from "lucide-react";
 import type { Instructional } from "../../shared/types";
 import type { StoreProductView } from "../../shared/store-catalog";
@@ -126,32 +126,4 @@ export function StoreCard({
       <ExternalLink className="entity-card-action" aria-hidden="true" />
     </button>
   );
-}
-
-/**
- * The store products linked in an answer, by key: undefined while loading, null for one the
- * catalogue no longer has. Asked for once per answer rather than once per card.
- */
-export function useStoreProducts(keys: string[], enabled: boolean): Map<string, StoreProductView | null> | null {
-  const joined = keys.join("\n");
-  const wanted = useMemo(() => (joined ? joined.split("\n") : []), [joined]);
-  const [products, setProducts] = useState<Map<string, StoreProductView | null> | null>(null);
-  useEffect(() => {
-    if (!enabled || !wanted.length) return;
-    let current = true;
-    void window.rolla.catalog
-      .products(wanted)
-      .then((list) => {
-        if (!current) return;
-        const found = new Map(list.map((product) => [product.key, product]));
-        setProducts(new Map(wanted.map((key) => [key, found.get(key) ?? null])));
-      })
-      .catch(() => {
-        if (current) setProducts(new Map(wanted.map((key) => [key, null])));
-      });
-    return () => {
-      current = false;
-    };
-  }, [wanted, enabled]);
-  return products;
 }
