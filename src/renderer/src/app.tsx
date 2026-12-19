@@ -68,10 +68,14 @@ import { Message } from "./message";
 import { Videos } from "./videos";
 import { DiagramDrawer } from "./mermaid-diagram";
 import { VideoPlayerOverlay } from "./video-players";
+import { ErrorBoundary, ErrorNotice, LoadingRegion, Skeleton, SkeletonText, Toaster } from "./feedback-ui";
+import { notifyError, useDelayedFlag, usePresence, useUnhandledRejectionToasts } from "./feedback";
 
 const SESSION_LIST_MIN_WIDTH = 200;
 const SESSION_LIST_MAX_WIDTH = 480;
 const ANALYSIS_SPLASH_EXIT_MS = 300;
+// How long a deleted analysis takes to fold out of the list before it is removed.
+const SESSION_ROW_EXIT_MS = 180;
 
 const clampSessionListWidth = (width: number) =>
   Math.min(SESSION_LIST_MAX_WIDTH, Math.max(SESSION_LIST_MIN_WIDTH, width));
@@ -84,10 +88,12 @@ const KEY_FIX_LABELS: Record<ApiKeyFix, string> = {
 
 /** A page button's count, left out while there is nothing to count. */
 function NavCount({ count }: { count: number }): ReactElement | null {
-  return count > 0 ? <span className="nav-count">{count.toLocaleString()}</span> : null;
+  // Keyed by the number, so each change replays the small pop instead of swapping digits in place.
+  return count > 0 ? <span key={count} className="nav-count">{count.toLocaleString()}</span> : null;
 }
 
 export function App(): ReactElement {
+  useUnhandledRejectionToasts();
   const [view, setView] = useState<"analyses" | "quizzes" | "videos">("analyses");
   const labels = useLabels();
   // Labels the library is filtered by; the Labels tab sets it to show one label's instructionals.
@@ -111,7 +117,10 @@ export function App(): ReactElement {
   };
   // How many quizzes there are, for the Quizzes button; the Quizzes page updates it as it loads them.
   const [quizCount, setQuizCount] = useState(0);
-  useEffect(() => { void window.rolla.quizzes.list().then((list) => setQuizCount(list.length)); }, []);
+  // Only a count: if the lookup fails the button shows none, and the Quizzes page reports why.
+  useEffect(() => {
+    window.rolla.quizzes.list().then((list) => setQuizCount(list.length), (error) => console.warn("Couldn’t count quizzes", error));
+  }, []);
   // How many labels the Labels tab lists at first: those in use, and every label of your own.
   const labelCount = useMemo(() => {
     const used = new Set([...labels.applied.values()].flat().map((item) => item.labelId));
@@ -144,8 +153,12 @@ export function App(): ReactElement {
     availability?.source === "credit" && creditStatus?.state === "ready" ? creditStatus.account : null;
   // What the main process knows about the saved Anthropic key, for Claude models; null until it has answered.
   const [anthropicStatus, setAnthropicStatus] = useState<ApiKeyStatus | null>(null);
+  const loadAnthropicStatus = () =>
+    window.rolla.settings.anthropicStatus().then(setAnthropicStatus, (error) =>
+      notifyError("Couldn’t check your Anthropic key", error, { label: "Try again", onAction: () => void loadAnthropicStatus() }),
+    );
   useEffect(() => {
-    void window.rolla.settings.anthropicStatus().then(setAnthropicStatus);
+    void loadAnthropicStatus();
     return window.rolla.settings.onAnthropicStatus(setAnthropicStatus);
   }, []);
   const hasAnthropicKey = anthropicStatus ? anthropicStatus.state !== "missing" : null;
@@ -175,12 +188,22 @@ export function App(): ReactElement {
   const [sampleJobId, setSampleJobId] = useState<string | null>(null);
   const [samplePending, setSamplePending] = useState(false);
   const [sampleError, setSampleError] = useState("");
+  // Without these two answers the app can't tell whether AI features work, so a failure says so
+  // and offers another try instead of leaving the setup state unknown.
+  const loadKeyStatus = () =>
+    window.rolla.settings.keyStatus().then(setKeyStatus, (error) =>
+      notifyError("Couldn’t check your OpenAI key", error, { label: "Try again", onAction: () => void loadKeyStatus() }),
+    );
+  const loadCreditStatus = () =>
+    window.rolla.settings.creditStatus().then(setCreditStatus, (error) =>
+      notifyError("Couldn’t check your Rolla credit", error, { label: "Try again", onAction: () => void loadCreditStatus() }),
+    );
   useEffect(() => {
-    void window.rolla.settings.keyStatus().then(setKeyStatus);
+    void loadKeyStatus();
     return window.rolla.settings.onKeyStatus(setKeyStatus);
   }, []);
   useEffect(() => {
-    void window.rolla.settings.creditStatus().then(setCreditStatus);
+    void loadCreditStatus();
     return window.rolla.settings.onCreditStatus(setCreditStatus);
   }, []);
   const recheckKey = async () => {
@@ -188,20 +211,36 @@ export function App(): ReactElement {
     try {
       if (availability?.source === "credit") await window.rolla.settings.refreshCredit();
       else await window.rolla.settings.refreshKey();
+    } catch (error) {
+      notifyError("Couldn’t check AI access", error);
     } finally {
       setRecheckingKey(false);
     }
   };
   // A check that failed for lack of a connection may pass once the Mac is back online.
+  // Quiet on failure: the status events report the outcome, and the Mac may still be reconnecting.
   useEffect(() => {
     const onOnline = () => {
-      void window.rolla.settings.refreshKey();
-      void window.rolla.settings.refreshCredit();
+      window.rolla.settings.refreshKey().catch((error) => console.warn("Key check after reconnecting failed", error));
+      window.rolla.settings.refreshCredit().catch((error) => console.warn("Credit check after reconnecting failed", error));
     };
     window.addEventListener("online", onOnline);
     return () => window.removeEventListener("online", onOnline);
   }, []);
   const [busy, setBusy] = useState(false);
+  // The analysis list, and why it or the library could not be read; null while all is well.
+  const [sessionsLoaded, setSessionsLoaded] = useState(false);
+  const [libraryError, setLibraryError] = useState<unknown>(null);
+  const [retryingLibrary, setRetryingLibrary] = useState(false);
+  // The open analysis's messages: loading while they are read, or why they could not be.
+  const [messagesLoading, setMessagesLoading] = useState(false);
+  const [messagesError, setMessagesError] = useState<unknown>(null);
+  const [messagesAttempt, setMessagesAttempt] = useState(0);
+  // Messages that were already there when the analysis opened; newer ones animate in.
+  const historyIdsRef = useRef(new Set<string>());
+  // An analysis being deleted, and then folding out of the list once it is gone.
+  const [deletingSessionId, setDeletingSessionId] = useState<string | null>(null);
+  const [removingSessionId, setRemovingSessionId] = useState<string | null>(null);
   const [startingAnalysis, setStartingAnalysis] = useState(false);
   const [enteringAnalysis, setEnteringAnalysis] = useState(false);
   const [toolStatus, setToolStatus] = useState("");
@@ -227,33 +266,75 @@ export function App(): ReactElement {
   const pinnedToBottomRef = useRef(true);
   const messageScrollPositionsRef = useRef(new Map<string, number>());
   const restoreScrollForSessionRef = useRef<string | null>(null);
+  // Reads the library and the analysis list. Throws, so callers that add something can report
+  // the failure where it happened; the initial load and the retry button use loadOrReport.
   const load = async () => {
     const library = await window.rolla.library.list();
     setInstructionals(library.instructionals);
     setVideos(library.videos);
     setLibraryLoaded(true);
+    setLibraryError(null);
     const all = await window.rolla.sessions.list();
     setSessions(all);
+    setSessionsLoaded(true);
+    sessionsLoadedRef.current = true;
     if (!active && all[0]) setActive(all[0].id);
   };
+  const sessionsLoadedRef = useRef(false);
+  // One full read at a time: the poll may ask for one while a slow first read is still going.
+  const fullLoadRunningRef = useRef(false);
+  const loadOrReport = async () => {
+    if (fullLoadRunningRef.current) return;
+    fullLoadRunningRef.current = true;
+    try {
+      await load();
+    } catch (error) {
+      setLibraryError(error);
+    } finally {
+      fullLoadRunningRef.current = false;
+    }
+  };
+  const retryLibrary = async () => {
+    setRetryingLibrary(true);
+    await loadOrReport();
+    setRetryingLibrary(false);
+  };
+  // The library poll runs every 1.2 s: one failure in a row is worth reporting, the next
+  // hundred are not, and a later success clears the banner by itself.
+  const pollFailingRef = useRef(false);
+  // A slow read must not let the next ones pile up behind it, or answer after a newer one.
+  const pollRunningRef = useRef(false);
   useEffect(() => {
-    void load();
-    const timer = window.setInterval(
-      () =>
-        void window.rolla.library
-          .list()
-          .then((library) =>
-            {
-              setInstructionals((current) =>
-                reuseShallowEqualArray(current, library.instructionals),
-              );
-              setVideos((current) =>
-                reuseShallowEqualArray(current, library.videos),
-              );
-            },
-          ),
-      1200,
-    );
+    void loadOrReport();
+    const timer = window.setInterval(() => {
+      if (pollRunningRef.current) return;
+      pollRunningRef.current = true;
+      void window.rolla.library
+        .list()
+        .then(
+          (library) => {
+            // Back after a failure, or the analysis list never loaded: read everything again.
+            if (pollFailingRef.current || !sessionsLoadedRef.current) void loadOrReport();
+            pollFailingRef.current = false;
+            setLibraryError(null);
+            setLibraryLoaded(true);
+            setInstructionals((current) =>
+              reuseShallowEqualArray(current, library.instructionals),
+            );
+            setVideos((current) =>
+              reuseShallowEqualArray(current, library.videos),
+            );
+          },
+          (error) => {
+            if (pollFailingRef.current) return;
+            pollFailingRef.current = true;
+            setLibraryError(error);
+          },
+        )
+        .finally(() => {
+          pollRunningRef.current = false;
+        });
+    }, 1200);
     return () => clearInterval(timer);
   }, []);
   useEffect(() => {
@@ -263,15 +344,28 @@ export function App(): ReactElement {
     }
     let cancelled = false;
     setMessages([]);
-    void window.rolla.sessions.messages(active).then((loadedMessages) => {
-      if (cancelled) return;
-      restoreScrollForSessionRef.current = active;
-      setMessages(loadedMessages);
-    });
+    setMessagesError(null);
+    setMessagesLoading(true);
+    window.rolla.sessions.messages(active).then(
+      (loadedMessages) => {
+        if (cancelled) return;
+        historyIdsRef.current = new Set(loadedMessages.map((message) => message.id));
+        restoreScrollForSessionRef.current = active;
+        setMessages(loadedMessages);
+        setMessagesLoading(false);
+      },
+      (error) => {
+        if (cancelled) return;
+        setMessagesError(error);
+        setMessagesLoading(false);
+      },
+    );
     return () => {
       cancelled = true;
     };
-  }, [active]);
+  }, [active, messagesAttempt]);
+  // Placeholders only for a read that takes a moment, so switching between short chats stays calm.
+  const showMessagesSkeleton = useDelayedFlag(messagesLoading, 120);
   useEffect(() => {
     if (active || startingAnalysis) return;
     const frame = window.requestAnimationFrame(() =>
@@ -295,9 +389,14 @@ export function App(): ReactElement {
     setDiagramDrawerOpen(false);
     setDiagramCount(0);
     if (active)
-      void window.rolla.diagrams.list(active).then((items) => {
-        if (current) setDiagramCount(items.length);
-      });
+      window.rolla.diagrams.list(active).then(
+        (items) => {
+          if (current) setDiagramCount(items.length);
+        },
+        (error) => {
+          if (current) notifyError("Couldn’t load this analysis’s diagrams", error);
+        },
+      );
     return () => {
       current = false;
     };
@@ -319,7 +418,7 @@ export function App(): ReactElement {
           setDraft("");
           setBusy(false);
           setToolStatus("");
-          void load();
+          void loadOrReport();
         }
         if (event.type === "error") {
           setDraft("");
@@ -475,7 +574,8 @@ export function App(): ReactElement {
     try {
       const job = await window.rolla.library.importSample();
       setSampleJobId(job.id);
-      await load();
+      // The sample is on its way even if this refresh fails; the next poll picks it up.
+      await load().catch((error) => console.warn("Library refresh after the sample failed", error));
     } catch (error) {
       setSamplePending(false);
       setSampleError(
@@ -510,14 +610,19 @@ export function App(): ReactElement {
       keyFix === "check-again"
         ? () => void recheckKey()
         : keyFix === "add-credit"
-          ? () => void window.rolla.settings.openBilling()
+          ? () =>
+              void window.rolla.settings
+                .openBilling()
+                .catch((error) => notifyError("Couldn’t open the OpenAI billing page", error))
           : openKeyDialog,
   };
   // Credit is added in the browser. Coming back to Rolla checks the account again, so the
   // features turn on without another click.
   useEffect(() => {
     if (keyFix !== "add-credit") return;
-    const onFocus = () => void window.rolla.settings.refreshKey();
+    // Quiet on failure: the status event reports the outcome, and focus can come back often.
+    const onFocus = () =>
+      void window.rolla.settings.refreshKey().catch((error) => console.warn("Key check on focus failed", error));
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
   }, [keyFix]);
@@ -617,18 +722,24 @@ export function App(): ReactElement {
       )
     )
       return;
+    setDeletingSessionId(id);
     try {
       if (await window.rolla.sessions.delete(id)) {
-        const remaining = sessions.filter((item) => item.id !== id);
-        setSessions(remaining);
+        // Let the row fold away before the list closes the gap.
+        setRemovingSessionId(id);
+        await new Promise<void>((resolve) => window.setTimeout(resolve, SESSION_ROW_EXIT_MS));
+        setSessions((current) => current.filter((item) => item.id !== id));
         if (active === id) {
-          setActive(remaining[0]?.id ?? null);
+          setActive(sessions.find((item) => item.id !== id)?.id ?? null);
           setMessages([]);
           setDiagramDrawerOpen(false);
         }
-      }
+      } else notifyError(`Couldn’t delete “${session.title}”`, "It may already have been removed.");
     } catch (error) {
-      setStartError(error instanceof Error ? error.message : String(error));
+      notifyError(`Couldn’t delete “${session.title}”`, error);
+    } finally {
+      setDeletingSessionId(null);
+      setRemovingSessionId(null);
     }
   };
   const addInstructional = async (title: string) => {
@@ -727,9 +838,21 @@ export function App(): ReactElement {
       setCopiedSessionId(active);
       window.setTimeout(() => setCopiedSessionId(null), 1600);
     } catch (error) {
-      setStartError(error instanceof Error ? error.message : String(error));
+      notifyError("Couldn’t copy the session ID", error);
     }
   };
+  const accessModal = usePresence(keyOpen, 180);
+  // Escape closes the AI access dialog, like the close button.
+  useEffect(() => {
+    if (!keyOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setKeyOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [keyOpen]);
+  // Each page fades up as it opens; staying on a page never replays it.
+  const pageKey = setupOpen ? "setup" : view;
   return (
     <main
       className={`shell${resizingSessionList ? " resizing-session-list" : ""}`}
@@ -818,7 +941,20 @@ export function App(): ReactElement {
         </button>
         <CommunityButtons />
       </nav>
-      <div className={`workspace${watching && !setupOpen ? " behind-watch" : ""}`}>
+      {libraryError !== null && (
+        <div className="shell-banner">
+          <ErrorNotice
+            compact
+            title="Couldn’t read your library"
+            error={libraryError}
+            onRetry={() => void retryLibrary()}
+            retrying={retryingLibrary}
+          />
+        </div>
+      )}
+      <div key={pageKey} className={`workspace view-enter${watching && !setupOpen ? " behind-watch" : ""}`}>
+        {/* A page that crashes shows the failure in its place; the top bar keeps working. */}
+        <ErrorBoundary label="This page" resetKey={pageKey}>
         {setupOpen ? (
           <div className="start-page">
             <SetupChecklist
@@ -843,12 +979,20 @@ export function App(): ReactElement {
                 <Plus /> New analysis
               </button>
               <p className="eyebrow">YOUR ANALYSES</p>
+              {!sessionsLoaded && libraryError === null && (
+                <LoadingRegion label="Loading your analyses…" className="session-skeletons">
+                  {[78, 64, 86, 58, 72].map((width, index) => (
+                    <div key={index} className="session-skeleton">
+                      <Skeleton width={`${width}%`} height={13} />
+                      <Skeleton width="38%" height={9} />
+                    </div>
+                  ))}
+                </LoadingRegion>
+              )}
               {sessions.map((s) => (
                 <div
                   key={s.id}
-                  className={
-                    s.id === active ? "session-row active" : "session-row"
-                  }
+                  className={`session-row${s.id === active ? " active" : ""}${s.id === removingSessionId ? " removing" : ""}`}
                 >
                   <button
                     onClick={() => {
@@ -864,6 +1008,7 @@ export function App(): ReactElement {
                     className="delete-session"
                     aria-label={`Delete ${s.title}`}
                     title="Delete analysis"
+                    disabled={deletingSessionId !== null}
                     onClick={() => void deleteSession(s.id)}
                   >
                     <Trash2 size={15} />
@@ -899,7 +1044,7 @@ export function App(): ReactElement {
               {active && diagramCount > 0 && (
                 <button
                   type="button"
-                  className="chat-diagram-toggle"
+                  className="chat-diagram-toggle fade-in"
                   onClick={() => setDiagramDrawerOpen((open) => !open)}
                   aria-expanded={diagramDrawerOpen}
                 >
@@ -921,7 +1066,9 @@ export function App(): ReactElement {
                     </button>
                   </div>
                 )}
-                {!active && !chatBlocker && (
+                {/* Until the library and AI access are known, neither welcome is shown: it would
+                    say "ready" and then switch to "almost ready". */}
+                {!active && !chatBlocker && setup.known && (
                   <div className="empty" aria-hidden={startingAnalysis}>
                     <Bot size={42} />
                     <h2>What would you like to analyze?</h2>
@@ -952,9 +1099,34 @@ export function App(): ReactElement {
                     )}
                   </div>
                 )}
+                {active && showMessagesSkeleton && (
+                  <LoadingRegion label="Loading this analysis…" className="message-skeletons" delay={0}>
+                    <div className="message-skeleton user">
+                      <Skeleton width="min(420px, 70%)" height={44} radius="14px 4px 14px 14px" />
+                    </div>
+                    <div className="message-skeleton assistant">
+                      <SkeletonText lines={4} lineHeight={12} gap={10} />
+                    </div>
+                    <div className="message-skeleton user">
+                      <Skeleton width="min(320px, 55%)" height={44} radius="14px 4px 14px 14px" />
+                    </div>
+                    <div className="message-skeleton assistant">
+                      <SkeletonText lines={3} lineHeight={12} gap={10} />
+                    </div>
+                  </LoadingRegion>
+                )}
+                {active && messagesError !== null && (
+                  <ErrorNotice
+                    className="messages-error"
+                    title="Couldn’t open this analysis"
+                    error={messagesError}
+                    onRetry={() => setMessagesAttempt((attempt) => attempt + 1)}
+                  />
+                )}
                 {messages.map((m) => (
                   <Message
                     key={m.id}
+                    entering={m.role !== "assistant" && !historyIdsRef.current.has(m.id)}
                     message={m}
                     onOpenEvidence={setPlayingCitation}
                     onCompactifyDiagram={compactifyDiagram}
@@ -982,7 +1154,7 @@ export function App(): ReactElement {
                   />
                 )}{" "}
                 {busy && (
-                  <div className="tool-status">
+                  <div className="tool-status fade-in" role="status">
                     <RefreshCw className="spin" />{" "}
                     {toolStatus ||
                       (active
@@ -1003,7 +1175,7 @@ export function App(): ReactElement {
                 </div>
               )}
               {active && chatBlocker && (
-                <div className="composer-blocker" role="status">
+                <div className="composer-blocker rise-in" role="status">
                   <span>{chatBlocker.message}</span>
                   <button type="button" onClick={chatBlocker.onAction}>
                     {chatBlocker.action}
@@ -1018,7 +1190,7 @@ export function App(): ReactElement {
                 />
               )}
               {active && !chatBlocker && unanswered && (
-                <div className="composer-blocker" role="status">
+                <div className="composer-blocker rise-in" role="status">
                   <span>Your last question was not answered.</span>
                   <button
                     type="button"
@@ -1152,6 +1324,7 @@ export function App(): ReactElement {
         ) : (
           <Videos
             grouped={grouped}
+            libraryLoaded={libraryLoaded}
             addInstructional={addInstructional}
             reload={load}
             importRequested={importRequested}
@@ -1166,6 +1339,7 @@ export function App(): ReactElement {
             labelCount={labelCount}
           />
         )}{" "}
+        </ErrorBoundary>
       </div>
       {/* Every open instructional stays mounted, so each keeps its parts while another is in front. */}
       <div className="watch-area" hidden={!watching || setupOpen}>
@@ -1178,7 +1352,11 @@ export function App(): ReactElement {
         />
         {watchTabs.tabs.map((id) => {
           const item = grouped.find((entry) => entry.id === id);
-          return item ? <InstructionalWatch key={id} instructional={item} videos={item.videos} active={watching && !setupOpen && id === watchTabs.active} /> : null;
+          return item ? (
+            <ErrorBoundary key={id} label={`“${item.title}”`} hidden={!(watching && !setupOpen && id === watchTabs.active)}>
+              <InstructionalWatch instructional={item} videos={item.videos} active={watching && !setupOpen && id === watchTabs.active} />
+            </ErrorBoundary>
+          ) : null;
         })}
       </div>
       {active && !watching && diagramCount > 0 && (
@@ -1191,10 +1369,16 @@ export function App(): ReactElement {
           onClose={() => setDiagramDrawerOpen(false)}
         />
       )}
-      {keyOpen && (
-        <div className="modal-backdrop">
-          <div className="modal access-modal" role="dialog" aria-labelledby="access-title">
-            <button className="close" onClick={() => setKeyOpen(false)}>
+      {accessModal.mounted && (
+        <div
+          className="modal-backdrop"
+          data-presence={accessModal.state}
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setKeyOpen(false);
+          }}
+        >
+          <div className="modal access-modal" role="dialog" aria-modal="true" aria-labelledby="access-title">
+            <button className="close" aria-label="Close" onClick={() => setKeyOpen(false)}>
               ×
             </button>
             <h2 id="access-title">AI access</h2>
@@ -1226,6 +1410,7 @@ export function App(): ReactElement {
         citation={playingCitation}
         onClose={() => setPlayingCitation(null)}
       />
+      <Toaster />
     </main>
   );
 }

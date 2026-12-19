@@ -1,0 +1,308 @@
+/* Loading, failure and motion, shared by every page. Components are in feedback-ui.tsx.
+   Durations: --motion-fast for hover and press, --motion for things appearing,
+   --motion-slow for whole pages. Everything here stops under reduced motion. */
+:root {
+  --motion-fast: 140ms;
+  --motion: 220ms;
+  --motion-slow: 320ms;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
+  --skeleton-base: #1f261f;
+  --skeleton-shine: #2c362c;
+}
+
+/* ---------- Skeletons ---------- */
+.skeleton {
+  display: block;
+  max-width: 100%;
+  border-radius: 6px;
+  background: linear-gradient(90deg, var(--skeleton-base) 0%, var(--skeleton-base) 35%, var(--skeleton-shine) 50%, var(--skeleton-base) 65%, var(--skeleton-base) 100%);
+  background-size: 300% 100%;
+  animation: skeleton-shimmer 1.5s ease-in-out infinite;
+}
+.skeleton-circle {
+  flex: none;
+}
+.skeleton-text {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+}
+@keyframes skeleton-shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: 0 0; }
+}
+/* Placeholders appear only after a short wait (set inline), so instant answers never flash them. */
+.loading-region {
+  opacity: 0;
+  animation: ui-fade-in var(--motion) var(--ease-out) forwards;
+}
+
+/* ---------- Errors ---------- */
+.error-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid #5a3a32;
+  border-radius: 10px;
+  background: #2a1d1a;
+  color: #f2ddd7;
+  font-size: 13px;
+  line-height: 1.45;
+  text-align: left;
+  animation: ui-rise-in var(--motion) var(--ease-out) both;
+}
+.error-notice.compact {
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+}
+.error-notice-icon {
+  flex: none;
+  margin-top: 1px;
+  color: #ff9d8a;
+}
+.error-notice-body {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+}
+.error-notice-body strong {
+  color: #ffd9d0;
+  font-weight: 700;
+}
+.error-notice-detail {
+  color: #d7b9b1;
+  overflow-wrap: anywhere;
+}
+.error-notice-retry,
+.crash-reload {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border: 1px solid #6b463d;
+  border-radius: 7px;
+  background: #3a2622;
+  color: #ffd9d0;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color var(--motion-fast) ease, border-color var(--motion-fast) ease;
+}
+.error-notice-retry:hover:not(:disabled),
+.crash-reload:hover {
+  border-color: #8a5a4e;
+  background: #4a302a;
+}
+.error-notice-retry:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+.crash-reload {
+  align-self: flex-start;
+  margin-top: 8px;
+}
+.crash-panel {
+  display: grid;
+  flex: 1;
+  place-items: center;
+  padding: 32px;
+}
+.crash-panel > .error-notice {
+  width: min(560px, 100%);
+}
+.crash-panel.full {
+  position: fixed;
+  inset: 0;
+  background: #111512;
+}
+
+/* ---------- Toasts ---------- */
+.toaster {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 1000;
+  display: flex;
+  width: min(380px, calc(100vw - 36px));
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+}
+.toast {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 12px 12px 14px;
+  border: 1px solid #354035;
+  border-radius: 10px;
+  background: #1a201b;
+  box-shadow: 0 12px 32px #0009;
+  color: #eff1ed;
+  font-size: 13px;
+  line-height: 1.4;
+  pointer-events: auto;
+  animation: toast-in var(--motion) var(--ease-out) both;
+}
+.toast.leaving {
+  animation: toast-out 200ms var(--ease-in) forwards;
+}
+.toast.error {
+  border-color: #5a3a32;
+  background: #2a1d1a;
+}
+.toast.error .toast-icon { color: #ff9d8a; }
+.toast.success .toast-icon { color: #d6ff62; }
+.toast.info .toast-icon { color: #aeb7ad; }
+.toast-icon {
+  flex: none;
+  margin-top: 1px;
+}
+.toast-body {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+}
+.toast-body span {
+  color: #c9cfc6;
+  overflow-wrap: anywhere;
+}
+.toast.error .toast-body span { color: #d7b9b1; }
+.toast-count {
+  margin-left: 6px;
+  color: #aeb7ad;
+  font-weight: 500;
+}
+.toast-action {
+  align-self: flex-start;
+  margin-top: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #d6ff62;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.toast-close {
+  display: grid;
+  flex: none;
+  place-items: center;
+  padding: 3px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: #aeb7ad;
+  cursor: pointer;
+  transition: background-color var(--motion-fast) ease, color var(--motion-fast) ease;
+}
+.toast-close:hover {
+  background: #ffffff14;
+  color: #fff;
+}
+@keyframes toast-in {
+  from { opacity: 0; transform: translateY(12px) scale(0.97); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes toast-out {
+  to { opacity: 0; transform: translateX(24px); }
+}
+
+/* ---------- Motion helpers ---------- */
+@keyframes ui-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes ui-fade-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+@keyframes ui-rise-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes ui-sink-out {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: translateY(6px); }
+}
+@keyframes ui-pop-in {
+  from { opacity: 0; transform: translateY(8px) scale(0.97); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes ui-pop-out {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: translateY(6px) scale(0.98); }
+}
+@keyframes ui-expand-in {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* Content that has just arrived: fades up into place. */
+.fade-in { animation: ui-fade-in var(--motion) var(--ease-out) both; }
+.rise-in { animation: ui-rise-in var(--motion) var(--ease-out) both; }
+/* A whole page switching in. */
+.view-enter { animation: ui-rise-in var(--motion-slow) var(--ease-out) both; }
+/* Rows of a list arriving: each a little after the one before, up to the first dozen. */
+.stagger-in > * { animation: ui-rise-in var(--motion) var(--ease-out) both; }
+.stagger-in > :nth-child(2) { animation-delay: 25ms; }
+.stagger-in > :nth-child(3) { animation-delay: 50ms; }
+.stagger-in > :nth-child(4) { animation-delay: 75ms; }
+.stagger-in > :nth-child(5) { animation-delay: 100ms; }
+.stagger-in > :nth-child(6) { animation-delay: 125ms; }
+.stagger-in > :nth-child(7) { animation-delay: 150ms; }
+.stagger-in > :nth-child(8) { animation-delay: 175ms; }
+.stagger-in > :nth-child(9) { animation-delay: 200ms; }
+.stagger-in > :nth-child(10) { animation-delay: 225ms; }
+.stagger-in > :nth-child(11) { animation-delay: 250ms; }
+.stagger-in > :nth-child(n + 12) { animation-delay: 275ms; }
+
+/* Things rendered with usePresence: animate in, and out before they unmount. */
+[data-presence="entering"] { animation: ui-pop-in var(--motion) var(--ease-out) both; }
+[data-presence="exiting"] { animation: ui-pop-out 180ms var(--ease-in) forwards; pointer-events: none; }
+.modal-backdrop[data-presence="entering"] { animation: ui-fade-in var(--motion) var(--ease-out) both; }
+.modal-backdrop[data-presence="exiting"] { animation: ui-fade-out 180ms var(--ease-in) forwards; }
+.modal-backdrop[data-presence="entering"] > .modal { animation: ui-pop-in var(--motion-slow) var(--ease-out) both; }
+.modal-backdrop[data-presence="exiting"] > .modal { animation: ui-pop-out 180ms var(--ease-in) forwards; }
+
+/* Controls respond to hover and press instead of switching colour at once. Rules that set
+   their own transition keep it. */
+button,
+select,
+input,
+textarea,
+a {
+  transition:
+    background-color var(--motion-fast) ease,
+    border-color var(--motion-fast) ease,
+    color var(--motion-fast) ease,
+    box-shadow var(--motion-fast) ease,
+    opacity var(--motion-fast) ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+  }
+  .skeleton {
+    animation: none;
+    background: var(--skeleton-base);
+  }
+}
+.crash-panel[hidden] {
+  display: none;
+}

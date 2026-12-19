@@ -59,3 +59,32 @@ button.entity-card:focus-visible {
 }
 .entity-card-meta { overflow: hidden; color: #c3cfbf; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .entity-card-action { width: 16px; height: 16px; flex-shrink: 0; color: #aebcab; }
+
+/* ---------- Loading and failure ---------- */
+/* Placeholder while the store is asked; it shows only after a moment, so a quick answer never flashes it. */
+.entity-card.entity-card-loading {
+  cursor: default;
+  border-style: dashed;
+  border-color: #354035;
+  animation: ui-fade-in var(--motion) var(--ease-out) 120ms backwards;
+}
+.entity-card-loading .entity-card-title { color: #8f9b8d; }
+/* A loaded store card fades in over where its placeholder was. */
+.entity-card.entity-card-arrived { animation: ui-fade-in var(--motion) var(--ease-out) backwards; }
+.entity-card.missing.failed { border-color: #5a3a32; opacity: 0.85; }
+.entity-card.failed .entity-card-kicker { color: #ff9d8a; }
+.entity-card-retry {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 9px;
+  border: 1px solid #6b463d;
+  border-radius: 7px;
+  background: #3a2622;
+  color: #ffd9d0;
+  font: 700 12px Manrope, sans-serif;
+  cursor: pointer;
+}
+.entity-card-retry:hover { border-color: #8a5a4e; background: #4a302a; }
+.entity-card-retry svg { width: 13px; height: 13px; }

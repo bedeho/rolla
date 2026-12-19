@@ -111,6 +111,7 @@ function nodeText(node: ReactNode): string {
 export function Message({
   message,
   streaming = false,
+  entering = false,
   onOpenEvidence,
   onCompactifyDiagram,
   compactifyingDisabled,
@@ -119,6 +120,8 @@ export function Message({
 }: {
   message: ChatMessage;
   streaming?: boolean;
+  /** Just added to an open chat (a question sent, or a failure note): rises into place. */
+  entering?: boolean;
   onOpenEvidence: (citation: Citation) => void;
   onCompactifyDiagram: (source: string) => void;
   compactifyingDisabled: boolean;
@@ -206,7 +209,7 @@ export function Message({
     ],
   );
   return (
-    <article className={`message ${message.role}`}>
+    <article className={`message ${message.role}${entering ? " rise-in" : ""}${streaming ? " streaming" : ""}`}>
       {message.role === "assistant" && !streaming && (
         <AssistantMessageMenu message={message} />
       )}

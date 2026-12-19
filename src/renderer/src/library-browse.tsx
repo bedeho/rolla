@@ -4,10 +4,11 @@
 // with Alt and the arrow keys), which is kept between launches.
 
 import { useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type ReactElement, type ReactNode } from "react";
-import { ChevronDown, ChevronRight, GripVertical } from "lucide-react";
+import { ChevronRight, GripVertical } from "lucide-react";
 import type { LabelDefinition } from "../../shared/types";
 import { arrange, EMPTY_RAIL_ORDER, isCustomRailOrder, parseRailOrder, RAIL_SECTIONS, reorder, type RailOrder } from "../../shared/rail-order";
 import type { LabelState } from "./label-state";
+import { Skeleton } from "./feedback-ui";
 import "./library-browse.css";
 
 /** What the page lists: everything, the newest first, or one processing state. */
@@ -35,11 +36,13 @@ interface Sortable {
 /** `ids` is the list in its automatic order; `list` names it in the saved order. */
 type MakeSortable = (list: string, id: string, ids: string[]) => Sortable;
 
-function Row({ name, count, selected, nested, title, icon, sortable, onClick }: {
+function Row({ name, count, selected, nested, appear, title, icon, sortable, onClick }: {
   name: string;
   count?: number;
   selected: boolean;
   nested?: boolean;
+  /** Slides in when it mounts: a row a "Show all" or an opened area just revealed. */
+  appear?: boolean;
   title?: string;
   icon?: ReactNode;
   sortable?: Sortable;
@@ -47,7 +50,7 @@ function Row({ name, count, selected, nested, title, icon, sortable, onClick }: 
 }): ReactElement {
   const { className, ...drag } = sortable ?? { className: "" };
   return (
-    <button type="button" className={`rail-row${selected ? " selected" : ""}${nested ? " nested" : ""}${className}`} aria-pressed={selected} title={title} onClick={onClick} {...drag}>
+    <button type="button" className={`rail-row${selected ? " selected" : ""}${nested ? " nested" : ""}${appear ? " appear" : ""}${className}`} aria-pressed={selected} title={title} onClick={onClick} {...drag}>
       {icon}
       <span>{name}</span>
       {count !== undefined && <b>{count}</b>}
@@ -76,13 +79,14 @@ function LabelRows({ list, labels, pinned, counts, selected, onToggle, limit, ne
   const shown = all ? arranged : arranged.filter((label, index) => index < limit || selected.includes(label.id));
   return (
     <>
-      {shown.map((label) => (
+      {shown.map((label, index) => (
         <Row
           key={label.id}
           name={label.name}
           count={counts.get(label.id) ?? 0}
           selected={selected.includes(label.id)}
           nested={nested}
+          appear={nested || index >= limit}
           title={[label.description, REORDER_HINT].filter(Boolean).join("\n")}
           sortable={sortable(list, label.id, ids)}
           onClick={() => onToggle(label.id)}
@@ -247,7 +251,7 @@ export function LibraryRail({ labels, scope, total, statusCounts, view, onView, 
                 name={category.name}
                 count={areaCounts.get(id) ?? 0}
                 selected={open}
-                icon={open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                icon={<ChevronRight size={13} className={`rail-chevron${open ? " open" : ""}`} />}
                 title={`${open ? "" : `Show instructionals on ${category.name.toLocaleLowerCase()}, and the techniques in it\n`}${REORDER_HINT}`}
                 sortable={sortable("areas", id, areaIds)}
                 onClick={() => onArea(open ? null : id)}
@@ -291,6 +295,27 @@ export function LibraryRail({ labels, scope, total, statusCounts, view, onView, 
           Reset order
         </button>
       )}
+    </nav>
+  );
+}
+
+/** The rail's shape while the library is first read: a few gray rows under its headings. */
+export function LibraryRailSkeleton(): ReactElement {
+  const rows = (widths: number[]) =>
+    widths.map((width, index) => (
+      <span key={index} className="rail-skeleton-row">
+        <Skeleton width={`${width}%`} height={12} />
+        <Skeleton width={18} height={10} />
+      </span>
+    ));
+  return (
+    <nav className="library-rail library-rail-skeleton" aria-hidden="true">
+      <h4>Library</h4>
+      {rows([62, 48])}
+      <Skeleton className="rail-skeleton-heading" width={84} height={10} />
+      {rows([70, 54, 66, 46, 58])}
+      <Skeleton className="rail-skeleton-heading" width={110} height={10} />
+      {rows([52, 64, 44])}
     </nav>
   );
 }

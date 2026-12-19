@@ -24,3 +24,10 @@
 .feedback-actions button:disabled { opacity: 0.5; cursor: default; }
 .feedback-modal > .new { align-self: flex-end; }
 .modal .feedback-error { color: #e4867e; }
+
+/* Sent: the thanks replaces the form with a short rise, and a tick in the accent colour. */
+.feedback-sent { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; animation: ui-rise-in var(--motion) var(--ease-out) backwards; }
+.feedback-sent > .new { align-self: flex-end; }
+.feedback-sent-icon { width: 28px; height: 28px; color: #d6ff62; animation: ui-pop-in var(--motion-slow) var(--ease-out) 60ms backwards; }
+.modal .feedback-error { animation: ui-rise-in var(--motion) var(--ease-out) backwards; }
+.community-buttons .nav:disabled { cursor: progress; opacity: 0.7; }

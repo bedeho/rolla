@@ -1,14 +1,10 @@
 // The right end of the top bar: send feedback to the Rolla team, or join Rolla's Discord.
-import { useEffect, useRef, useState, type ReactElement } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
 import { createPortal } from "react-dom";
-import { MessageCircleHeart } from "lucide-react";
+import { CheckCircle2, MessageCircleHeart } from "lucide-react";
 import { DISCORD_INVITE_URL } from "../../shared/community";
+import { errorText, notifyError, usePresence, type PresenceState } from "./feedback";
 import "./community.css";
-
-const errorText = (error: unknown) =>
-  error instanceof Error
-    ? error.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "")
-    : String(error);
 
 /** Discord's mark, which lucide does not ship. */
 function DiscordMark(): ReactElement {
@@ -19,7 +15,7 @@ function DiscordMark(): ReactElement {
   );
 }
 
-function FeedbackDialog({ onClose }: { onClose: () => void }): ReactElement {
+function FeedbackDialog({ presence, onClose }: { presence: PresenceState; onClose: () => void }): ReactElement {
   const [message, setMessage] = useState("");
   const [email, setEmail] = useState("");
   const [sending, setSending] = useState(false);
@@ -45,15 +41,16 @@ function FeedbackDialog({ onClose }: { onClose: () => void }): ReactElement {
     }
   };
   return createPortal(
-    <div className="modal-backdrop feedback-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+    <div className="modal-backdrop feedback-backdrop" data-presence={presence} role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
       <div className="modal feedback-modal" role="dialog" aria-modal="true" aria-labelledby="feedback-title">
         <button type="button" className="close" aria-label="Close" onClick={onClose}>×</button>
         <h2 id="feedback-title">Send feedback</h2>
         {sent ? (
-          <>
-            <p>Thanks, it&apos;s on its way to the Rolla team.{email.trim() ? ` We may reply to ${email.trim()}.` : ""}</p>
+          <div className="feedback-sent">
+            <CheckCircle2 className="feedback-sent-icon" aria-hidden="true" />
+            <p role="status">Thanks, it&apos;s on its way to the Rolla team.{email.trim() ? ` We may reply to ${email.trim()}.` : ""}</p>
             <button type="button" className="new" onClick={onClose}>Done</button>
-          </>
+          </div>
         ) : (
           <>
             <p>What&apos;s working, what isn&apos;t, what you&apos;d like next. It goes straight to the people building Rolla.</p>
@@ -72,7 +69,7 @@ function FeedbackDialog({ onClose }: { onClose: () => void }): ReactElement {
               onChange={(event) => setEmail(event.target.value)}
               placeholder="Your email, if you'd like a reply (optional)"
             />
-            {error && <p className="feedback-error" role="alert">{error}</p>}
+            {error && <p key={error} className="feedback-error" role="alert">{error}</p>}
             <div className="feedback-actions">
               <button type="button" className="key-test" onClick={onClose}>Cancel</button>
               <button type="button" className="new" disabled={!message.trim() || sending} onClick={() => void send()}>
@@ -90,17 +87,29 @@ function FeedbackDialog({ onClose }: { onClose: () => void }): ReactElement {
 /** The Feedback and Discord buttons at the right of the top bar. */
 export function CommunityButtons(): ReactElement {
   const [feedbackOpen, setFeedbackOpen] = useState(false);
+  // The dialog stays mounted while it animates out.
+  const feedback = usePresence(feedbackOpen);
+  // Stable, so the dialog's focus and Escape handling are set up once rather than on each render.
+  const closeFeedback = useCallback(() => setFeedbackOpen(false), []);
+  const [openingDiscord, setOpeningDiscord] = useState(false);
+  const openDiscord = () => {
+    setOpeningDiscord(true);
+    window.rolla.community
+      .openDiscord()
+      .catch((error: unknown) => notifyError("Discord didn’t open", error, { label: "Try again", onAction: openDiscord }))
+      .finally(() => setOpeningDiscord(false));
+  };
   return (
     <div className="community-buttons">
       <button type="button" className="nav" title="Send feedback" onClick={() => setFeedbackOpen(true)}>
         <MessageCircleHeart /> <span className="community-label">Feedback</span>
       </button>
       {DISCORD_INVITE_URL && (
-        <button type="button" className="nav" title="Join the Rolla Discord" onClick={() => void window.rolla.community.openDiscord()}>
+        <button type="button" className="nav" title="Join the Rolla Discord" disabled={openingDiscord} aria-busy={openingDiscord || undefined} onClick={openDiscord}>
           <DiscordMark /> <span className="community-label">Discord</span>
         </button>
       )}
-      {feedbackOpen && <FeedbackDialog onClose={() => setFeedbackOpen(false)} />}
+      {feedback.mounted && <FeedbackDialog presence={feedback.state} onClose={closeFeedback} />}
     </div>
   );
 }

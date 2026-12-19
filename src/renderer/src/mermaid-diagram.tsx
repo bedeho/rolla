@@ -11,10 +11,12 @@ import {
   type ReactNode,
 } from "react";
 import mermaid from "mermaid";
-import { AlertTriangle, Copy, GitBranch, LoaderCircle, Maximize2, X } from "lucide-react";
+import { AlertTriangle, Copy, GitBranch, Maximize2, X } from "lucide-react";
 import type { AnalysisModel, ChatSession, Citation, Instructional, ReasoningEffort } from "../../shared/types";
 import { diagramActorsInSource } from "../../shared/diagram-actors";
-import { DiagramWorkspace } from "./diagram-workspace";
+import { DiagramSkeleton, DiagramWorkspace } from "./diagram-workspace";
+import { usePresence } from "./feedback";
+import { ErrorBoundary } from "./feedback-ui";
 import { type FloatingPlayer, FloatingVideoPlayers, type PlayerConnector } from "./video-players";
 import { classicFlowchartSource, decorateMermaidSvg, embedMermaidStateFrames, hasWellFormedSvg, mermaidEvidenceReferences, type MermaidStatePreview, normalizeMermaidSource, reserveMermaidPreviewSpace } from "./mermaid-svg";
 
@@ -48,17 +50,26 @@ export function DiagramDrawer({
       className={`diagram-drawer${open ? "" : " closing"}`}
       aria-label="Diagrams for this analysis"
     >
-      <DiagramWorkspace
-        session={session}
-        instructionals={instructionals}
-        model={model}
-        effort={effort}
-        onClose={onClose}
-      />
+      {/* A diagram that fails to draw keeps the rest of the window working. */}
+      <ErrorBoundary label="Diagrams" resetKey={session?.id}>
+        <DiagramWorkspace
+          session={session}
+          instructionals={instructionals}
+          model={model}
+          effort={effort}
+          onClose={onClose}
+        />
+      </ErrorBoundary>
     </aside>
   );
 }
 let nextDiagramId = 0;
+
+// Stands in for each state's video frame while the frames load: a gray block that pulses like
+// the other placeholders. The frames replace it as they arrive.
+const PREVIEW_PLACEHOLDER = `data:image/svg+xml,${encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 9" preserveAspectRatio="none"><rect width="16" height="9" fill="#1f261f"><animate attributeName="fill" values="#1f261f;#2c362c;#1f261f" dur="1.5s" repeatCount="indefinite"/></rect></svg>',
+)}`;
 
 function MermaidDiagram({
   source,
@@ -77,10 +88,15 @@ function MermaidDiagram({
   const [error, setError] = useState<string | null>(null);
   const [baseSvg, setBaseSvg] = useState("");
   const [svg, setSvg] = useState("");
+  // Counts finished renders, so a newly drawn diagram fades in, while frames added to the same
+  // drawing do not make it fade again.
+  const [drawing, setDrawing] = useState(0);
   const [floatingPlayers, setFloatingPlayers] = useState<FloatingPlayer[]>([]);
   const [connectors, setConnectors] = useState<PlayerConnector[]>([]);
   const [copied, setCopied] = useState(false);
   const [viewing, setViewing] = useState(false);
+  // The full-screen view fades in and out instead of appearing at once.
+  const fullScreen = usePresence(viewing, 180);
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   // Keep these in sync with state so rapid wheel events always use the most
@@ -292,6 +308,7 @@ function MermaidDiagram({
         if (!cancelled) {
           setBaseSvg(decorated);
           setSvg(decorated);
+          setDrawing((count) => count + 1);
           setError(null);
         }
       } catch (renderError) {
@@ -319,6 +336,20 @@ function MermaidDiagram({
       ).values(),
     ];
     const workers = Math.min(3, uniqueReferences.length);
+    // Placeholders first, so each state shows where its frame will be.
+    setSvg(
+      embedMermaidStateFrames(
+        baseSvg,
+        stateReferences,
+        new Map(
+          uniqueReferences.flatMap((reference) =>
+            reference.citation.id
+              ? [[reference.citation.id, { frameUrl: PREVIEW_PLACEHOLDER }]]
+              : [],
+          ),
+        ),
+      ),
+    );
     let nextIndex = 0;
     const loadPreview = async (): Promise<
       Array<[string, MermaidStatePreview]>
@@ -328,11 +359,16 @@ function MermaidDiagram({
         const reference = uniqueReferences[nextIndex++];
         const id = reference.citation.id;
         if (!id) continue;
-        const frameUrl = await window.rolla.media.frame(
-          reference.citation.videoId,
-          reference.citation.startMs,
-        );
-        if (frameUrl) entries.push([id, { frameUrl }]);
+        // A frame that can't be made leaves its state without a picture; the rest still load.
+        try {
+          const frameUrl = await window.rolla.media.frame(
+            reference.citation.videoId,
+            reference.citation.startMs,
+          );
+          if (frameUrl) entries.push([id, { frameUrl }]);
+        } catch (frameError) {
+          console.warn("A diagram frame couldn’t be made", frameError);
+        }
       }
       return entries;
     };
@@ -452,10 +488,16 @@ function MermaidDiagram({
     openFloatingPlayer(citation);
   };
 
-  if (streaming && !svg) {
+  // While the answer streams the diagram is still being written; after that it takes a moment to
+  // draw. Either way, a placeholder of its shape holds its place.
+  if (!svg && (streaming || !error)) {
     return (
-      <div className="diagram diagram-loading" role="status" aria-live="polite">
-        <LoaderCircle />
+      <div className="diagram-shell">
+        <DiagramSkeleton
+          label={streaming ? "Writing the diagram" : "Drawing the diagram"}
+          status={streaming ? "Writing the diagram…" : undefined}
+          height={220}
+        />
       </div>
     );
   }
@@ -463,13 +505,18 @@ function MermaidDiagram({
   if (error) {
     return (
       <div className="diagram-shell">
-        <div className="diagram diagram-error" role="status">
+        <div className="diagram diagram-error fade-in" role="status">
           <AlertTriangle />
           <div>
             <p>This Mermaid diagram could not be rendered.</p>
             <small>
               {error || "Copy the source to inspect or correct it."}
             </small>
+            {/* The source still says what the diagram meant, so it can be read even when it can't be drawn. */}
+            <details className="diagram-source">
+              <summary>Show the source</summary>
+              <pre>{normalizedSource}</pre>
+            </details>
           </div>
         </div>
         <div className="diagram-actions">
@@ -497,7 +544,8 @@ function MermaidDiagram({
     <>
       <div className="diagram-shell">
         <div
-          className="diagram"
+          key={drawing}
+          className="diagram diagram-drawn"
           ref={diagramElement}
           aria-label="Mermaid diagram. Click to view full screen."
           role="button"
@@ -541,9 +589,10 @@ function MermaidDiagram({
           </button>
         </div>
       </div>
-      {viewing && (
+      {fullScreen.mounted && (
         <div
           className="diagram-modal"
+          data-presence={fullScreen.state}
           role="presentation"
           onMouseDown={closeDiagram}
         >

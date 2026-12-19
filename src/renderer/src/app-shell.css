@@ -1,0 +1,113 @@
+/* Loading, failure and motion in the app shell and the Analyses page (app.tsx). Loads last. */
+
+/* Pages fade rather than slide: a moving ancestor would carry any fixed dialog inside it along. */
+.workspace.view-enter {
+  animation-name: ui-fade-in;
+  animation-duration: var(--motion);
+}
+
+/* The Watch page fades in over the page it covers. */
+.watch-area:not([hidden]) {
+  animation: ui-fade-in var(--motion) var(--ease-out) both;
+}
+
+/* A page-button count pops a little whenever its number changes. */
+.nav-count {
+  animation: nav-count-pop var(--motion-slow) var(--ease-out) both;
+}
+@keyframes nav-count-pop {
+  0% { opacity: 0; transform: scale(0.6); }
+  60% { opacity: 1; transform: scale(1.12); }
+  100% { transform: scale(1); }
+}
+
+/* The library could not be read: a strip under the top bar, on every page. */
+.shell-banner {
+  padding: 8px 16px 0;
+  background: #111512;
+}
+.shell-banner .error-notice {
+  max-width: 980px;
+  margin: 0 auto;
+}
+
+/* Analysis list */
+.session-row {
+  animation: ui-fade-in var(--motion) var(--ease-out) both;
+  transition: background-color var(--motion-fast) ease;
+}
+.session-row.removing {
+  overflow: hidden;
+  pointer-events: none;
+  animation: session-row-out 180ms var(--ease-in) forwards;
+}
+@keyframes session-row-out {
+  from { max-height: 64px; opacity: 1; transform: none; }
+  to { max-height: 0; margin: 0; opacity: 0; transform: translateX(-10px); }
+}
+.delete-session:disabled {
+  cursor: default;
+}
+.session-skeletons {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 4px;
+}
+.session-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px 10px 11px;
+}
+
+/* Chat */
+.message.streaming {
+  animation: ui-fade-in var(--motion) var(--ease-out) both;
+}
+.message-skeletons {
+  display: flex;
+  max-width: 820px;
+  flex-direction: column;
+  gap: 24px;
+}
+.message-skeleton {
+  display: flex;
+}
+.message-skeleton.user {
+  justify-content: flex-end;
+}
+.message-skeleton.assistant {
+  width: min(640px, 92%);
+  padding: 15px 16px;
+  border-radius: 4px 14px 14px 14px;
+  background: #1a201b;
+}
+.messages-error {
+  max-width: 820px;
+  margin-bottom: 24px;
+}
+.chat .empty {
+  animation: ui-rise-in var(--motion-slow) var(--ease-out) both;
+}
+.chat-diagram-toggle {
+  transition: border-color var(--motion-fast) ease, color var(--motion-fast) ease, background-color var(--motion-fast) ease;
+}
+
+/* Get started: steps arrive one after another, and a step that gets done eases into its
+   finished look instead of switching. */
+.setup-steps > li {
+  animation: ui-rise-in var(--motion) var(--ease-out) both;
+  transition: background-color var(--motion) ease, border-color var(--motion) ease, opacity var(--motion) ease;
+}
+.setup-steps > li:nth-child(2) { animation-delay: 50ms; }
+.setup-steps > li:nth-child(3) { animation-delay: 100ms; }
+.setup-marker {
+  transition: background-color var(--motion) ease, border-color var(--motion) ease, color var(--motion) ease;
+}
+.setup-steps li.done .setup-marker svg {
+  animation: nav-count-pop var(--motion-slow) var(--ease-out) both;
+}
+.setup-error {
+  animation: ui-rise-in var(--motion) var(--ease-out) both;
+}
