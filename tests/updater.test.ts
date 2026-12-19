@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { AppUpdater, RELEASES_URL, updateMode, type Updater } from '../src/main/updater'
+import { AppUpdater, RELEASES_URL, testFeed, updateMode, type Updater } from '../src/main/updater'
 import type { UpdateStatus } from '../src/shared/types'
 import { removeTemp } from './helpers/temp'
 
@@ -62,5 +62,25 @@ describe('updateMode', () => {
     expect(updateMode(app({ rollaUpdates: 'install' }))).toBe('install')
     expect(updateMode(app({}))).toBe('install')
     expect(updateMode('/nonexistent')).toBe('install')
+  })
+})
+
+describe('a failed download', () => {
+  it('is reported as an error, and does not end the app', async () => {
+    const { fake, updater, statuses } = setup('install')
+    // electron-updater rejects the download it started and also emits 'error'.
+    fake.checkForUpdates = (() => { fake.checks++; return Promise.resolve({ downloadPromise: Promise.reject(new Error('EACCES: permission denied')) }) }) as never
+    await updater.check()
+    fake.emit('error', new Error('EACCES: permission denied'))
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(fake.checks).toBe(1)
+    expect(statuses.at(-1)).toMatchObject({ state: 'error', error: 'EACCES: permission denied' })
+  })
+})
+
+describe('testFeed', () => {
+  it('uses GitHub unless the update test points the updater at its own server', () => {
+    expect(testFeed({})).toBeNull()
+    expect(testFeed({ ROLLA_UPDATE_URL: 'http://127.0.0.1:4100/' })).toEqual({ provider: 'generic', url: 'http://127.0.0.1:4100/' })
   })
 })

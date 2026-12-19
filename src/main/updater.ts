@@ -23,8 +23,18 @@ export interface Updater {
   on(event: 'update-available' | 'update-downloaded', listener: (info: { version: string }) => void): unknown
   on(event: 'download-progress', listener: (progress: { percent: number }) => void): unknown
   on(event: 'error', listener: (error: Error) => void): unknown
-  checkForUpdates(): Promise<unknown>
+  checkForUpdates(): Promise<{ downloadPromise?: Promise<unknown> | null } | null>
   quitAndInstall(isSilent?: boolean, isForceRunAfter?: boolean): void
+}
+
+/**
+ * Where to look for updates instead of GitHub's releases: a folder served over HTTP with the
+ * latest*.yml and installers of a newer build. Only scripts/update-test.mjs sets it, to check that
+ * an installed Rolla updates itself without publishing a release. Someone who can set this
+ * variable for Rolla can already run any program as that person, so it opens nothing new.
+ */
+export function testFeed(env: NodeJS.ProcessEnv = process.env): { provider: 'generic'; url: string } | null {
+  return env.ROLLA_UPDATE_URL ? { provider: 'generic', url: env.ROLLA_UPDATE_URL } : null
 }
 
 export function updateMode(appPath: string): UpdateStatus['mode'] {
@@ -52,10 +62,21 @@ export class AppUpdater {
   status(): UpdateStatus { return this.current }
 
   start(): void {
-    const check = () => { if (this.current.state !== 'ready' && this.current.state !== 'downloading') this.updater.checkForUpdates().catch(error => console.warn(`[updates] Check failed: ${error instanceof Error ? error.message : error}`)) }
+    const check = () => { void this.check() }
     const first = setTimeout(check, FIRST_CHECK_MS); first.unref()
     const every = setInterval(check, CHECK_EVERY_MS); every.unref()
     this.timers.push(first, every)
+  }
+
+  /** Asks for a newer version, which builds that install updates then download. */
+  async check(): Promise<void> {
+    if (this.current.state === 'ready' || this.current.state === 'downloading') return
+    try {
+      const result = await this.updater.checkForUpdates()
+      // electron-updater also returns the download it started. A failed download already arrives
+      // as an 'error' event; left unhandled, its rejection would end the app.
+      void result?.downloadPromise?.catch(() => undefined)
+    } catch (error) { console.warn(`[updates] Check failed: ${error instanceof Error ? error.message : error}`) }
   }
 
   stop(): void { for (const timer of this.timers) clearTimeout(timer); this.timers = [] }
