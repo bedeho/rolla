@@ -16,6 +16,7 @@
 // the script then checks the installed version (or, for the AppImage, the new file). The
 // AppImage must download only what changed: the speech model inside it is the same.
 import { createHash } from 'node:crypto'
+import { spawnSync } from 'node:child_process'
 import { createReadStream, existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
@@ -107,6 +108,16 @@ for (const started = Date.now(); Date.now() - started < 5 * 60_000; await new Pr
     if (!(statSync(replacement).mode & 0o100)) finish(1, `${replacement} is not executable.`)
     finish(0, `The AppImage replaced itself with ${basename(replacement)}.`)
   }
-  if (installedVersion() === update.version) finish(0, `Rolla updated itself from ${before} to ${update.version}.`)
+  // The Windows installer writes the new version before it has copied every file: wait for it to finish.
+  if (installedVersion() === update.version && !installerRunning()) finish(0, `Rolla updated itself from ${before} to ${update.version}.`)
 }
 finish(1, appImage ? `The AppImage was not replaced by ${basename(updateFile.url)}.` : `The installed Rolla is still ${installedVersion() ?? 'unreadable'}, not ${update.version}.`)
+
+/** Whether the update's Windows installer, which electron-updater starts as the app quits, is still running. */
+function installerRunning() {
+  if (process.platform !== 'win32') return false
+  // CSV, as the table format cuts long names short.
+  const name = basename(updateFile.url)
+  const tasks = spawnSync('tasklist', ['/FI', `IMAGENAME eq ${name}`, '/FO', 'CSV', '/NH'], { encoding: 'utf8' }).stdout ?? ''
+  return tasks.toLowerCase().includes(name.toLowerCase())
+}

@@ -292,8 +292,9 @@ jobs:
           xvfb-run -a npm run smoke:app -- /opt/Rolla --installed --library local-data/demo-library
           sudo apt-get install -y --reinstall ./dist/Rolla-*.deb 2>&1 | tee reinstall.log
           grep -q "speech model is already installed" reinstall.log || { echo "::error::Reinstalling downloaded the model again"; exit 1; }
-          # Updating: as root, as the update installs with dpkg and nobody is there to type a password.
-          xvfb-run -a sudo -E env "PATH=$PATH" node scripts/update-test.mjs /opt/Rolla --feed dist-update
+          # Updating: as root, as the update installs with dpkg and nobody is there to type a password. -H gives
+          # root its own home, so its update cache doesn't end up root-owned in the runner's.
+          xvfb-run -a sudo -E -H env "PATH=$PATH" node scripts/update-test.mjs /opt/Rolla --feed dist-update
           xvfb-run -a npm run smoke:app -- /opt/Rolla --installed
           sudo apt-get remove -y rolla
           [ ! -e /var/lib/rolla/whisper ] || { echo "::error::Removing the .deb left the speech model behind"; exit 1; }

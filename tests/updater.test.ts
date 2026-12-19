@@ -65,6 +65,19 @@ describe('updateMode', () => {
   })
 })
 
+describe('a failed download', () => {
+  it('is reported as an error, and does not end the app', async () => {
+    const { fake, updater, statuses } = setup('install')
+    // electron-updater rejects the download it started and also emits 'error'.
+    fake.checkForUpdates = (() => { fake.checks++; return Promise.resolve({ downloadPromise: Promise.reject(new Error('EACCES: permission denied')) }) }) as never
+    await updater.check()
+    fake.emit('error', new Error('EACCES: permission denied'))
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(fake.checks).toBe(1)
+    expect(statuses.at(-1)).toMatchObject({ state: 'error', error: 'EACCES: permission denied' })
+  })
+})
+
 describe('testFeed', () => {
   it('uses GitHub unless the update test points the updater at its own server', () => {
     expect(testFeed({})).toBeNull()
