@@ -2064,3 +2064,4 @@ body,
   text-overflow: ellipsis;
 }
 
+.setup-pill.selected { background: #2a3420; border-color: #6d8243; color: #e4ff91; }

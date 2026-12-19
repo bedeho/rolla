@@ -776,10 +776,13 @@ export function App(): ReactElement {
             <NavCount count={watchTabs.tabs.length} />
           </button>
         </div>
-        {chatLocked && !setupOpen && (
+        {/* Shown on the setup page too, as its selected tab: if it came and went with that page, the
+            top bar would refit and every tab would shift whenever you left or opened it. */}
+        {chatLocked && (
           <button
             type="button"
-            className="nav setup-pill"
+            className={setupOpen ? "nav setup-pill selected" : "nav setup-pill"}
+            aria-pressed={setupOpen}
             onClick={() => {
               setSetupOpen(true);
               leaveWatch();
