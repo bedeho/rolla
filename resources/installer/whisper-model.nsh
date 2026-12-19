@@ -9,6 +9,7 @@
 ; download stops the installation with nothing half-installed. An update skips it (electron-updater
 ; runs the installer silently with --updated), and so does a reinstall that finds the model already
 ; there and correct. Uninstalling removes the model; an update's uninstall step leaves it.
+; A failure is explained in a message box and, for silent installs, in %TEMP%\Rolla-install.log.
 !include LogicLib.nsh
 
 !searchparse /file "${BUILD_RESOURCES_DIR}\installer\whisper-model.conf" "WHISPER_MODEL_FILE=" WHISPER_MODEL_FILE
@@ -85,14 +86,17 @@
     Delete $rollaDownload
     ClearErrors
     ${If} ${Silent}
-      nsExec::Exec '"$rollaCurl" --fail --location --silent --show-error --retry 3 --connect-timeout 30 --output "$rollaDownload" "${WHISPER_MODEL_URL}"'
+      ; curl's error, if any, is all it prints here.
+      nsExec::ExecToStack '"$rollaCurl" --fail --location --silent --show-error --retry 3 --connect-timeout 30 --output "$rollaDownload" "${WHISPER_MODEL_URL}"'
       Pop $rollaResult
+      Pop $rollaCurl
     ${Else}
       ExecWait '"$rollaCurl" --fail --location --progress-bar --retry 3 --connect-timeout 30 --output "$rollaDownload" "${WHISPER_MODEL_URL}"' $rollaResult
+      StrCpy $rollaCurl ""
     ${EndIf}
     ${If} ${Errors}
     ${OrIf} $rollaResult != 0
-      StrCpy $rollaResult "Could not download the speech model from ${WHISPER_MODEL_URL} (curl exit code $rollaResult). Check the internet connection and run the installer again."
+      StrCpy $rollaResult "Could not download the speech model from ${WHISPER_MODEL_URL} (curl exit code $rollaResult) $rollaCurl Check the internet connection and run the installer again."
       Goto failed
     ${EndIf}
 
@@ -115,6 +119,12 @@
     failed:
     Delete $rollaDownload
     DetailPrint "Rolla: $rollaResult"
+    FileOpen $rollaCurl "$TEMP\Rolla-install.log" a
+    ${IfNot} ${Errors}
+      FileSeek $rollaCurl 0 END
+      FileWrite $rollaCurl "Rolla could not install its speech model. $rollaResult$\r$\n"
+      FileClose $rollaCurl
+    ${EndIf}
     MessageBox MB_OK|MB_ICONSTOP "Rolla could not install its speech model.$\r$\n$\r$\n$rollaResult" /SD IDOK
     SetErrorLevel 1
     Quit

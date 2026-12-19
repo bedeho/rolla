@@ -298,7 +298,10 @@ jobs:
           $setup = (Get-Item dist\Rolla-*-windows-x64-setup.exe).FullName
           $app = "$env:LOCALAPPDATA\Programs\rolla"
           $installer = Start-Process -FilePath $setup -ArgumentList '/S' -Wait -PassThru
-          if ($installer.ExitCode -ne 0) { throw "The installer failed with exit code $($installer.ExitCode)" }
+          if ($installer.ExitCode -ne 0) {
+            Get-Content "$env:TEMP\Rolla-install.log" -ErrorAction SilentlyContinue
+            throw "The installer failed with exit code $($installer.ExitCode)"
+          }
           npm run smoke:app -- $app --installed --library local-data/demo-library
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           # Uninstalling removes the model (an update's uninstall step keeps it).
