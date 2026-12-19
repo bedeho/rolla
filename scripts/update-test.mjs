@@ -27,7 +27,7 @@ import { serveUpdates } from './lib/update-feed.mjs'
 const argv = process.argv.slice(2)
 const feedIndex = argv.indexOf('--feed')
 const feed = feedIndex >= 0 ? resolve(argv[feedIndex + 1]) : null
-const target = argv.find((value, index) => !value.startsWith('--') && index !== feedIndex + 1)
+const target = argv.find((value, index) => !value.startsWith('--') && (feedIndex < 0 || index !== feedIndex + 1))
 if (!target || !feed) { fail('Usage: node scripts/update-test.mjs <installed app> --feed <folder>'); process.exit(1) }
 const app = resolve(target)
 const appImage = app.endsWith('.AppImage')

@@ -32,7 +32,7 @@ const argv = process.argv.slice(2)
 const libraryIndex = argv.indexOf('--library')
 const library = libraryIndex >= 0 ? resolve(argv[libraryIndex + 1]) : null
 const installed = argv.includes('--installed')
-const target = argv.find((value, index) => !value.startsWith('--') && index !== libraryIndex + 1)
+const target = argv.find((value, index) => !value.startsWith('--') && (libraryIndex < 0 || index !== libraryIndex + 1))
 if (!target) { fail('Pass the path to a Rolla .pkg, Rolla.app or unpacked app folder.'); process.exit(1) }
 
 const work = mkdtempSync(join(tmpdir(), 'rolla-smoke-app-'))
