@@ -26,6 +26,8 @@ on:
       - electron-builder.yml
       - scripts/dist.mjs
       - scripts/build-ffmpeg.mjs
+      - scripts/brand.mjs
+      - scripts/brand-render.cjs
       - scripts/release-assets.mjs
       - scripts/lib/common.mjs
       - src/main/updater.ts
@@ -147,8 +149,11 @@ jobs:
           path: resources/whisper
           key: whisper-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/lib/common.mjs', 'scripts/setup.mjs') }}
 
-      - name: Cache ffmpeg
-        uses: actions/cache@v4
+      # ffmpeg is restored here and saved as soon as it is built, not at the end of the job, so a
+      # later failure doesn't throw away a 20-minute build.
+      - name: Restore ffmpeg
+        id: ffmpeg-cache
+        uses: actions/cache/restore@v4
         with:
           path: |
             resources/ffmpeg
@@ -179,6 +184,21 @@ jobs:
             printf '%s' "$APPLE_API_KEY_P8" > "$key"
             { echo "APPLE_API_KEY=$key"; echo "APPLE_API_KEY_ID=$APPLE_API_KEY_ID"; echo "APPLE_API_ISSUER=$APPLE_API_ISSUER"; } >> "$GITHUB_ENV"
           fi
+
+      - name: Build ffmpeg
+        if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        env:
+          MSYS2_ROOT: ${{ steps.msys2.outputs.msys2-location }}
+        run: node scripts/build-ffmpeg.mjs
+
+      - name: Save ffmpeg
+        if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            resources/ffmpeg
+            resources/ffmpeg-sources
+          key: ${{ steps.ffmpeg-cache.outputs.cache-primary-key }}
 
       - name: Package
         env:
