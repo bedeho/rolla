@@ -59,6 +59,7 @@ import { OwnKeyCard } from "./own-key-card";
 import { CreditBadge, CreditPanel, LowCreditNotice, PlanCard } from "./ai-access";
 import { RollaAccount } from "./rolla-account";
 import { CommunityButtons } from "./community";
+import { AppStatusPill } from "./app-status";
 import { useFitTopbar } from "./topbar-fit";
 import type { CreditStatus } from "../../shared/credit";
 import { ipcErrorMessage, reuseShallowEqualArray } from "./ui-helpers";
@@ -899,6 +900,7 @@ export function App(): ReactElement {
             <NavCount count={watchTabs.tabs.length} />
           </button>
         </div>
+        <AppStatusPill />
         {/* Shown on the setup page too, as its selected tab: if it came and went with that page, the
             top bar would refit and every tab would shift whenever you left or opened it. */}
         {chatLocked && (

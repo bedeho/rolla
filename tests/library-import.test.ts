@@ -1,10 +1,11 @@
 import { execFileSync } from 'node:child_process'
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import ffmpegPath from 'ffmpeg-static'
 import { describe, expect, it } from 'vitest'
 import { inspectMediaFile } from '../src/main/library-import'
+import { removeTemp } from './helpers/temp'
 
 describe('instructional media validation', () => {
   it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('reports an unreadable source so folder imports can retry it', async () => {
@@ -15,7 +16,7 @@ describe('instructional media validation', () => {
       chmodSync(file, 0)
       await expect(inspectMediaFile(file)).rejects.toMatchObject({ code: 'EACCES' })
     } finally {
-      rmSync(directory, { recursive: true, force: true })
+      removeTemp(directory)
     }
   })
 
@@ -40,7 +41,7 @@ describe('instructional media validation', () => {
       encode(2)
       expect(await inspectMediaFile(movie)).toBe('video')
     } finally {
-      rmSync(directory, { recursive: true, force: true })
+      removeTemp(directory)
     }
   })
 })

@@ -1,8 +1,9 @@
 // Generates Rolla's sample instructional, so people can try the app before importing their own.
 // It is one folder with a cover and two short videos with test-pattern pictures:
 //   01 has an embedded subtitle track, so it gets a transcript without Whisper;
-//   02 has spoken narration and no subtitles (macOS `say`), so it exercises local Whisper.
-//      Without `speak` (other systems, or no Whisper) 02 gets subtitles too.
+//   02 has spoken narration and no subtitles, so it exercises local Whisper. The narration comes
+//      from the system's own voice (see speechCommand). Without `speak`, or where no voice is
+//      available, 02 gets subtitles too.
 // Used by the app's "Try with a sample" button and by `npm run demo` (scripts/demo.mjs).
 //
 // Keep this file to node: imports and type annotations only: `npm run demo` loads it directly
@@ -13,6 +14,21 @@ import { join } from 'node:path'
 import { promisify } from 'node:util'
 
 const exec = promisify(execFile)
+
+/**
+ * How to read `text` aloud into an audio file with the system's own voice: `say` on macOS, the
+ * Windows speech synthesizer through PowerShell, espeak-ng on Linux (installed on many desktops,
+ * not all). The text goes to PowerShell in an environment variable, so it needs no quoting.
+ */
+export function speechCommand(platform: NodeJS.Platform, text: string, base: string): { command: string; args: string[]; env?: NodeJS.ProcessEnv; file: string } {
+  if (platform === 'darwin') return { command: 'say', args: ['-r', '165', '-o', `${base}.aiff`, text], file: `${base}.aiff` }
+  const file = `${base}.wav`
+  if (platform === 'win32') {
+    const script = `Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; $s.SetOutputToWaveFile($env:ROLLA_SPEECH_FILE); $s.Speak($env:ROLLA_SPEECH_TEXT); $s.Dispose()`
+    return { command: 'powershell.exe', args: ['-NoProfile', '-NonInteractive', '-Command', script], env: { ...process.env, ROLLA_SPEECH_FILE: file, ROLLA_SPEECH_TEXT: text }, file }
+  }
+  return { command: 'espeak-ng', args: ['-s', '150', '-w', file, text], file }
+}
 
 export const SAMPLE_INSTRUCTIONAL_TITLE = 'Demo - Closed Guard Fundamentals'
 const COVER = 'cover.jpg'
@@ -48,7 +64,7 @@ const LESSONS: SampleLesson[] = [
 export interface SampleOptions {
   /** The ffmpeg executable. */
   ffmpeg: string
-  /** Narrate the second lesson with macOS `say` instead of giving it subtitles. */
+  /** Narrate the second lesson with the system's voice instead of giving it subtitles. */
   speak: boolean
   /** Called after each video is written, with how it will get its transcript. */
   onLesson?: (file: string, transcript: 'spoken' | 'subtitles') => void
@@ -98,10 +114,10 @@ export async function createSampleInstructional(parent: string, options: SampleO
       const output = join(staging, lesson.file)
       const pattern = `${index === 0 ? 'testsrc2' : 'smptebars'}=${PICTURE}`
       if (lesson.spoken && options.speak) {
-        const speech = join(work, `lesson-${index}.aiff`)
-        const spoke = await exec('say', ['-r', '165', '-o', speech, lesson.lines.join(' ')]).then(() => true, () => false)
+        const speech = speechCommand(process.platform, lesson.lines.join(' '), join(work, `lesson-${index}`))
+        const spoke = await exec(speech.command, speech.args, { env: speech.env }).then(() => existsSync(speech.file), () => false)
         if (spoke) {
-          await encode(['-f', 'lavfi', '-i', pattern, '-i', speech], ['-map', '0:v', '-map', '1:a'], ['-c:a', 'aac', '-ar', '44100', '-shortest', output])
+          await encode(['-f', 'lavfi', '-i', pattern, '-i', speech.file], ['-map', '0:v', '-map', '1:a'], ['-c:a', 'aac', '-ar', '44100', '-shortest', output])
           options.onLesson?.(lesson.file, 'spoken')
           continue
         }

@@ -1,14 +1,15 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import Database from 'better-sqlite3'
 import { AppDatabase } from '../src/main/database'
 import { transcriptTools } from '../src/main/transcript-tools'
 import { forOpenAIAgents } from '../src/main/agent-tools'
+import { removeTemp } from './helpers/temp'
 
 const roots: string[] = []
-afterEach(() => roots.splice(0).forEach(root => rmSync(root, { recursive: true, force: true })))
+afterEach(() => roots.splice(0).forEach(root => removeTemp(root)))
 describe('local transcript library', () => {
   it('displays numbered chapters and their folders in source order, including recovered lessons', () => {
     const root = mkdtempSync(join(tmpdir(), 'rolla-db-'))

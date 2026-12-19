@@ -10,7 +10,7 @@
 // The pictures are test patterns, so visual answers will not be meaningful; the transcripts are.
 import { existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { ROOT, commandWorks, ffmpegBinary, fail, info, ok } from './lib/common.mjs'
+import { ROOT, ffmpegBinary, fail, info, ok } from './lib/common.mjs'
 import { createSampleInstructional } from '../src/main/sample-library.ts'
 
 const target = resolve(process.argv[2] || join(ROOT, 'local-data', 'demo-library'))
@@ -22,7 +22,8 @@ let instructional
 try {
   instructional = await createSampleInstructional(target, {
     ffmpeg,
-    speak: process.platform === 'darwin' && commandWorks('say', ['-v', '?']),
+    // Narrated with the system's voice where there is one; otherwise subtitled.
+    speak: true,
     onLesson: (file, transcript) => ok(transcript === 'spoken'
       ? `${file} (spoken narration, no subtitles: transcribed by local Whisper)`
       : `${file} (embedded subtitles: no Whisper needed)`),

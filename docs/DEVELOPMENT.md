@@ -1,12 +1,15 @@
 # Developing Rolla
 
-Everything you need to run Rolla from source, configure it, build the Mac app and work on the code. For what Rolla is and how to install the app, see the [README](../README.md).
+Everything you need to run Rolla from source, configure it, build and release the app and work on the code. For what Rolla is and how to install the app, see the [README](../README.md).
 
 ## Quick start (from source)
 
 You need:
 
-- **macOS on Apple Silicon** with the Xcode Command Line Tools (`xcode-select --install`)
+- a C/C++ toolchain to build native modules and local Whisper:
+  - **macOS:** the Xcode Command Line Tools (`xcode-select --install`); on Intel Macs also CMake (`brew install cmake`)
+  - **Linux:** `build-essential`, `python3` and `cmake`
+  - **Windows:** Visual Studio Build Tools with **Desktop development with C++** (which includes CMake), and Python 3
 - **Node 22.12 or newer 22.x**. With [nvm](https://github.com/nvm-sh/nvm), run `nvm install` in the repository folder.
 - about **1.3 GB of disk space**: ~800 MB of dependencies, plus the ~490 MB Whisper model
 - an **OpenAI API key** for the chat, quiz and diagram features, or an **Anthropic API key** for chat with Claude. Importing and transcribing videos works without either.
@@ -40,14 +43,15 @@ You can also write the sample instructional to a folder with `npm run demo` (it 
 
 | What | Where |
 | --- | --- |
-| Library database, transcripts, thumbnails, logs, encrypted API key, and the sample instructional if you added it | `~/Library/Application Support/Rolla/` |
+| Library database, transcripts, thumbnails, logs, encrypted API key, and the sample instructional if you added it | `~/Library/Application Support/Rolla/` on macOS, `%APPDATA%\Rolla\` on Windows, `~/.config/Rolla/` on Linux |
+| Whisper model (packaged app) | Downloaded by the installer: `/Library/Application Support/Rolla/whisper/` on macOS, `%LOCALAPPDATA%\Rolla\whisper\` on Windows, `/var/lib/rolla/whisper/` with the `.deb`; inside the AppImage |
 | Whisper runtime and model (from source) | `resources/whisper/` in the repository (git-ignored) |
 | Store catalogue from `npm run catalog` | `resources/catalog/store-catalog.sqlite` (git-ignored; shipped inside the app) |
 | Sample library from `npm run demo` | `local-data/demo-library/` (git-ignored) |
 
 Your original videos are referenced where they are and are never copied.
 
-**Uninstall:** delete the app (or the repository folder) and `~/Library/Application Support/Rolla/`.
+**Uninstall:** delete the app (on Windows, uninstall it from **Settings → Apps**; or delete the repository folder) and the data folder above.
 
 ## Labels
 
@@ -68,7 +72,7 @@ On macOS, if your videos are in iCloud Drive, give your terminal access to it. F
 
 | Symptom | Fix |
 | --- | --- |
-| `npm ci` fails building `better-sqlite3` | Install the Xcode Command Line Tools (`xcode-select --install`), check that you are on Node 22, then run `npm ci` again. |
+| `npm ci` fails building `better-sqlite3` | Install the C/C++ toolchain listed under [Quick start](#quick-start-from-source), check that you are on Node 22, then run `npm ci` again. |
 | The app won't start after an interrupted install or test run | `npm run rebuild`, then `npm run doctor`. |
 | A video fails with *Local transcription is not set up* | Run `npm run setup`, then click the video's retry button. |
 | `npm run setup` reports a checksum mismatch | Run it again. If it keeps failing, the upstream file changed, so please open an issue. |
@@ -79,12 +83,12 @@ On macOS, if your videos are in iCloud Drive, give your terminal access to it. F
 
 | Platform | Status |
 | --- | --- |
-| macOS, Apple Silicon | Supported and tested in CI |
-| macOS, Intel | Untested; expected to work |
-| Linux | Untested. Needs `build-essential` and `python3` to compile native modules, and a desktop keyring (GNOME Keyring or KWallet) to save the API key. |
-| Windows | Untested. Building local Whisper needs `make`, so point `WHISPER_CPP_BIN` at a prebuilt whisper.cpp instead. |
+| macOS 12+, Apple Silicon | Supported; built and tested in CI |
+| macOS 12+, Intel | Supported; built and tested in CI. Transcription runs on the CPU. |
+| Windows 10/11, x64 | Supported; built and tested in CI |
+| Linux, x64 | Supported; built and tested in CI on Ubuntu 22.04. Saving the API key needs a desktop keyring (GNOME Keyring or KWallet). |
 
-Reports from other platforms are welcome; see [CONTRIBUTING.md](../CONTRIBUTING.md).
+Local transcription needs a CPU with AVX2 (Intel since 2013, AMD since 2015) on Windows, Linux and Intel Macs. Reports from other setups are welcome; see [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 ## Development
 
@@ -99,27 +103,42 @@ npm run check        # lint + tests + typecheck + production build + launch smok
 
 `npm run smoke` launches the production build with a throwaway data folder and fails on any renderer error. `SMOKE_LIBRARY=local-data/demo-library npm run smoke` additionally imports the sample library and waits until every video has a transcript. CI runs both.
 
-## Building the Mac app
+## Building the app
 
 ```bash
-npm run setup        # if you haven't already: the app bundles this Whisper build and model
+npm run setup        # if you haven't already: the app bundles this Whisper build
 npm run catalog      # compile the store catalogue the app ships (about a minute)
-npm run dist         # → dist/Rolla-<version>-arm64.dmg
-npm run smoke:app -- dist/Rolla-<version>-arm64.dmg --library local-data/demo-library
+npm run dist         # → dist/, for the platform you run it on (see below)
+npm run demo         # a sample library to test with
+npm run smoke:app -- dist/Rolla-<version>-mac-arm64.pkg --library local-data/demo-library
 ```
 
-`npm run dist` builds the app's own ffmpeg the first time (about 5 minutes; see [Licenses](#licenses) for why), then packages the app with electron-builder. It needs a Mac with Apple Silicon. `npm run smoke:app` installs the DMG into a temporary folder the way a user would, imports the sample library from `npm run demo`, and checks transcription and video playback in the packaged app.
+`npm run dist` packages Rolla for the computer it runs on: a `.pkg` installer and an update zip on macOS, an installer on Windows, an AppImage and a `.deb` on Linux. The app never downloads the Whisper model. The `.pkg`, the Windows installer and the `.deb` download it when they install, check its size and SHA-256, and fail the installation if they can't ([resources/installer/](../resources/installer/)). The AppImage, which has no install step, carries the model `npm run setup` downloaded. The model's address, checksum and size are defined once, in [whisper-model.conf](../resources/installer/whisper-model.conf). The first time, `npm run dist` builds the app's own ffmpeg (about 5 minutes, longer on Windows; see [Licenses](#licenses) for why). On Linux that needs `nasm` and `zlib1g-dev`, and on an Intel Mac `nasm` (`brew install nasm`). On Windows it needs [MSYS2](https://www.msys2.org) with `pacman -S --needed make diffutils tar xz mingw-w64-x86_64-gcc mingw-w64-x86_64-nasm`. `npm run smoke:app` runs the packaged app the way a user would (pass the `.pkg`, which it unpacks without installing, or `dist/win-unpacked` or `dist/linux-unpacked`), imports the sample library, and checks transcription and video playback. Without an installed model it uses the one from `npm run setup`. The release workflow runs each installer for real on its CI machine, then runs `smoke:app --installed` on the installed app.
 
 `npm run catalog` reads BJJ Fanatics' public product list once (about 13 requests, spaced out, identified as an automated agent as its `agents.md` asks) and compiles it into a SQLite file with a ready-made search index. The app opens that file read-only: clients never contact the store. Run it before each release so the chat knows about the newest instructionals; `npm run dist` refuses to build without it. From source, the app uses the copy in `resources/catalog/` (or `ROLLA_STORE_CATALOG`); without one, the chat simply cannot suggest store instructionals.
 
 Between releases, `ROLLA_CREDITS_URL=… ROLLA_CATALOG_TOKEN=… npm run catalog -- --publish` compiles the catalogue and uploads it to the Rolla server (`--publish-only` uploads the one already compiled). The app asks that server a minute after launch and every 12 hours whether it has a newer catalogue of the same file format, downloads it into `catalog/` in its data folder, checks it, and switches to it without a restart. It always uses whichever of the shipped and downloaded copies was compiled last. See [server/README.md](../server/README.md#store-catalogue).
 
-To publish a release, upload everything `npm run dist` lists: the DMG, the ffmpeg and x264 source archives, and `SHA256SUMS.txt`.
+### Releasing
 
-Without a certificate the app gets an ad-hoc signature, which is why people have to click **Open Anyway** once. To sign and notarize, join the Apple Developer Program and create a **Developer ID Application** certificate. Then set `CSC_NAME` to its name, plus `APPLE_API_KEY`, `APPLE_API_KEY_ID` and `APPLE_API_ISSUER` (or `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD` and `APPLE_TEAM_ID`) before running `npm run dist`. This signed path is not tested yet.
+Releases are built by CI ([.github/workflows/release.yml](../.github/workflows/release.yml)):
+
+```bash
+npm version 0.2.0 --no-git-tag-version   # then commit and push
+git tag v0.2.0 && git push origin v0.2.0
+```
+
+The workflow compiles the store catalogue once, builds and tests all four platforms with it, and drafts a GitHub release. It attaches the installers, the auto-updater's `latest*.yml` files, the ffmpeg sources and `SHA256SUMS.txt`. Check the draft, then publish it. Installed copies of Rolla only see published releases, and they update themselves from them ([src/main/updater.ts](../src/main/updater.ts)). The repository must be public for that, because the updater downloads from GitHub without signing in.
+
+Signing is optional. The workflow's header lists the repository secrets that switch it on:
+
+- **macOS:** a Developer ID Application certificate (signs the app), a Developer ID Installer certificate (signs the `.pkg`; a separate certificate, from the same account) and an App Store Connect API key (notarizes both), from the Apple Developer Program ($99 a year). Signed Mac builds install without a warning and install their own updates. A signed build stops if the installer certificate is missing.
+- **Windows:** an Azure Artifact Signing account (about $10 a month). Signed installers open without a SmartScreen warning.
+
+To sign a local build, set the same variables that [scripts/dist.mjs](../scripts/dist.mjs) lists before running `npm run dist`.
 
 ## Licenses
 
 Rolla is released under the [MIT License](../LICENSE). It uses whisper.cpp (MIT) and the OpenAI Whisper model weights (MIT). The Manrope and DM Mono fonts are bundled under the SIL Open Font License.
 
-FFmpeg is GPL software. When you run from source, Rolla uses the development binary from [`ffmpeg-static`](https://github.com/eugeneware/ffmpeg-static). That build reports itself as not legally redistributable, so the Mac app never includes it. Instead, `npm run dist` builds FFmpeg with x264 from pinned, unmodified sources ([scripts/build-ffmpeg.mjs](../scripts/build-ffmpeg.mjs)) and publishes those sources next to each DMG. [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) lists everything the app contains.
+FFmpeg is GPL software. When you run from source, Rolla uses the development binary from [`ffmpeg-static`](https://github.com/eugeneware/ffmpeg-static). That build reports itself as not legally redistributable, so the packaged app never includes it. Instead, `npm run dist` builds FFmpeg with x264 (and, on Windows, zlib) from pinned, unmodified sources ([scripts/build-ffmpeg.mjs](../scripts/build-ffmpeg.mjs)), and each release publishes those sources next to the downloads. [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) lists everything the app contains.

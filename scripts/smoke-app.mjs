@@ -1,34 +1,45 @@
 #!/usr/bin/env node
-// End-to-end check of the packaged Mac app, the way someone who downloads it would run it.
+// End-to-end check of the packaged app, the way someone who downloads it would run it.
 //
-//   npm run smoke:app -- dist/Rolla-0.1.0-arm64.dmg               launch, render the UI, quit
-//   npm run smoke:app -- dist/Rolla-0.1.0-arm64.dmg --library local-data/demo-library
+//   npm run smoke:app -- dist/Rolla-0.1.0-mac-arm64.pkg           launch, render the UI, quit
+//   npm run smoke:app -- dist/Rolla-0.1.0-mac-arm64.pkg --library local-data/demo-library
 //                                     also import that library (`npm run demo` makes one), wait
 //                                     for every transcript, and stream a video, which exercises
-//                                     the bundled ffmpeg, Whisper and model
+//                                     the bundled ffmpeg and Whisper
+//   npm run smoke:app -- dist/win-unpacked             Windows: the folder the installer installs
+//   npm run smoke:app -- dist/linux-unpacked           Linux: the files the .deb contains
+//   npm run smoke:app -- /Applications/Rolla.app --installed
+//                                     an installed Rolla, with the speech model its installer
+//                                     downloaded (CI installs the .pkg, the .deb and the Windows
+//                                     installer, then runs this)
 //
-// Accepts a .dmg (mounted read-only and copied out, like dragging to Applications) or a
-// Rolla.app. Uses a throwaway data folder, so it never touches your own library, and fails on
-// renderer errors. It drives the app through the Chrome DevTools Protocol.
-import { cpSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs'
+// Accepts a .pkg (its app is unpacked without installing anything), a Rolla.app, or an unpacked
+// app folder such as those electron-builder leaves next to the Windows and Linux packages. Uses a
+// throwaway data folder, so it never touches your own library, and fails on renderer errors. It
+// drives the app through the Chrome DevTools Protocol. Without --installed, when the installer's
+// speech model is not on this computer, the app uses the one `npm run setup` downloaded
+// (WHISPER_CPP_MODEL).
+import { closeSync, mkdtempSync, openSync, readSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { spawn, spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { fail, ok, info } from './lib/common.mjs'
+import { existsSync } from 'node:fs'
+import { WHISPER_MODEL, fail, ok, info, whisperPaths } from './lib/common.mjs'
+import { installedModelDir } from './lib/installer.mjs'
 
 const argv = process.argv.slice(2)
 const libraryIndex = argv.indexOf('--library')
 const library = libraryIndex >= 0 ? resolve(argv[libraryIndex + 1]) : null
+const installed = argv.includes('--installed')
 const target = argv.find((value, index) => !value.startsWith('--') && index !== libraryIndex + 1)
-if (!target) { fail('Pass the path to a Rolla .dmg or Rolla.app.'); process.exit(1) }
+if (!target) { fail('Pass the path to a Rolla .pkg, Rolla.app or unpacked app folder.'); process.exit(1) }
 
 const work = mkdtempSync(join(tmpdir(), 'rolla-smoke-app-'))
-let mountPoint = null
 let child = null
 const cleanup = () => {
   if (child && child.exitCode === null) child.kill()
-  if (mountPoint) spawnSync('hdiutil', ['detach', mountPoint, '-quiet', '-force'])
-  rmSync(work, { recursive: true, force: true })
+  // The app may still be writing its data as it exits.
+  try { rmSync(work, { recursive: true, force: true, maxRetries: 5 }) } catch (error) { console.warn(`Could not remove ${work}: ${error.message}`) }
 }
 const finish = (code, message) => { (code ? fail : ok)(message); cleanup(); process.exit(code) }
 process.on('SIGINT', () => finish(130, 'Interrupted.'))
@@ -36,23 +47,50 @@ const timeoutMs = library ? 10 * 60_000 : 90_000
 setTimeout(() => finish(1, `Timed out after ${timeoutMs / 1000}s.`), timeoutMs).unref()
 
 let app = resolve(target)
-if (app.endsWith('.dmg')) {
-  mountPoint = join(work, 'mount')
-  const attached = spawnSync('hdiutil', ['attach', app, '-nobrowse', '-readonly', '-mountpoint', mountPoint], { encoding: 'utf8' })
-  if (attached.status !== 0) finish(1, `Could not mount ${app}: ${attached.stderr}`)
-  const bundle = readdirSync(mountPoint).find(name => name.endsWith('.app'))
-  if (!bundle) finish(1, 'The DMG has no .app in it.')
-  if (!readdirSync(mountPoint).includes('Applications')) finish(1, 'The DMG has no Applications shortcut to drag the app onto.')
-  info(`Copying ${bundle} out of the DMG…`)
-  cpSync(join(mountPoint, bundle), join(work, bundle), { recursive: true, verbatimSymlinks: true })
-  spawnSync('hdiutil', ['detach', mountPoint, '-quiet']); mountPoint = null
-  app = join(work, bundle)
+if (app.endsWith('.pkg')) {
+  // The app as the .pkg would install it, without installing it (or running its postinstall).
+  info(`Unpacking ${app}…`)
+  const expanded = join(work, 'pkg')
+  const unpacked = spawnSync('pkgutil', ['--expand-full', app, expanded], { encoding: 'utf8' })
+  if (unpacked.status !== 0) finish(1, `Could not unpack ${app}: ${unpacked.stderr}`)
+  const component = readdirSync(expanded).find(name => name.endsWith('.pkg') && existsSync(join(expanded, name, 'Payload', 'Rolla.app')))
+  if (!component) finish(1, 'The .pkg has no Rolla.app in it.')
+  const scripts = join(expanded, component, 'Scripts')
+  for (const name of ['rolla-postinstall', 'install-whisper-model.sh', 'whisper-model.conf']) if (!existsSync(join(scripts, name))) finish(1, `The .pkg is missing its ${name} script.`)
+  app = join(expanded, component, 'Payload', 'Rolla.app')
 }
-const verify = spawnSync('codesign', ['--verify', '--deep', '--strict', app], { encoding: 'utf8' })
-if (verify.status !== 0) finish(1, `The app's code signature is invalid: ${verify.stderr}`)
+let executable
+if (app.endsWith('.app')) {
+  const verify = spawnSync('codesign', ['--verify', '--deep', '--strict', app], { encoding: 'utf8' })
+  if (verify.status !== 0) finish(1, `The app's code signature is invalid: ${verify.stderr}`)
+  executable = join(app, 'Contents', 'MacOS', readdirSync(join(app, 'Contents', 'MacOS'))[0])
+} else {
+  executable = [join(app, 'Rolla.exe'), join(app, 'rolla')].find(path => existsSync(path))
+  if (!executable) finish(1, `No Rolla executable in ${app}.`)
+  const resources = join(app, 'resources')
+  for (const name of process.platform === 'win32' ? ['ffmpeg/ffmpeg.exe', 'whisper/source/main.exe'] : ['ffmpeg/ffmpeg', 'whisper/source/main']) if (!existsSync(join(resources, name))) finish(1, `The app is missing resources/${name}.`)
+  if (!existsSync(join(resources, 'app-update.yml'))) finish(1, 'The app is missing resources/app-update.yml, which the auto-updater reads.')
+}
+// The window icon is read from inside the app (src/main/index.ts); Linux shows it in the taskbar.
+const asar = app.endsWith('.app') ? join(app, 'Contents', 'Resources', 'app.asar') : join(app, 'resources', 'app.asar')
+if (!asarHas(asar, ['resources', 'icon.png'])) finish(1, 'The app is missing resources/icon.png, its window icon.')
 
-const executable = join(app, 'Contents', 'MacOS', readdirSync(join(app, 'Contents', 'MacOS'))[0])
-child = spawn(executable, ['--remote-debugging-port=0'], { env: { ...process.env, ROLLA_USER_DATA_DIR: join(work, 'data') }, stdio: ['ignore', 'pipe', 'pipe'] })
+const env = { ...process.env, ROLLA_USER_DATA_DIR: join(work, 'data'), ROLLA_DISABLE_UPDATES: '1' }
+// The model the app will use: the one inside it (the AppImage), or the one its installer downloaded.
+const resourcesDir = app.endsWith('.app') ? join(app, 'Contents', 'Resources') : join(app, 'resources')
+const appModel = [join(resourcesDir, 'whisper', 'models', WHISPER_MODEL.file), join(installedModelDir(), WHISPER_MODEL.file)].find(path => existsSync(path))
+if (installed) {
+  delete env.WHISPER_CPP_MODEL
+  if (!appModel) finish(1, `The speech model is not installed: no ${join(installedModelDir(), WHISPER_MODEL.file)}.`)
+  if (statSync(appModel).size !== WHISPER_MODEL.bytes) finish(1, `The installed speech model ${appModel} is ${statSync(appModel).size} bytes, not ${WHISPER_MODEL.bytes}.`)
+  ok(`The speech model is installed: ${appModel}`)
+} else if (!env.WHISPER_CPP_MODEL && !appModel && existsSync(whisperPaths().model)) {
+  info(`No installed speech model on this computer, so the app uses ${whisperPaths().model} (npm run setup).`)
+  env.WHISPER_CPP_MODEL = whisperPaths().model
+}
+// Chromium's sandbox needs a setuid helper that an unpacked folder (and CI) does not have.
+const args = ['--remote-debugging-port=0', ...(process.platform === 'linux' ? ['--no-sandbox'] : [])]
+child = spawn(executable, args, { env, stdio: ['ignore', 'pipe', 'pipe'] })
 child.on('exit', code => finish(1, `The app exited early (code ${code}).`))
 let output = ''
 const port = await new Promise(resolvePort => {
@@ -93,6 +131,8 @@ try {
   for (let i = 0; i < 50 && !rendered; i++) { await new Promise(r => setTimeout(r, 200)); rendered = await evaluate("document.getElementById('root')?.childElementCount ?? 0") }
   if (!rendered) finish(1, 'The window opened but the UI did not render.')
   if (!(await evaluate("typeof window.rolla === 'object'"))) finish(1, 'The preload API (window.rolla) is missing.')
+  const status = await evaluate('window.rolla.app.status()')
+  if ('speechModel' in status) finish(1, 'The app reports a speech model download, which it should never do.')
   ok('The packaged app starts and renders')
 
   if (library) {
@@ -123,4 +163,17 @@ try {
   finish(0, 'Packaged app passed.')
 } catch (error) {
   finish(1, `Smoke test failed: ${error.stack || error}\n${output.slice(-2000)}`)
+}
+
+/** Whether the app.asar archive at `path` contains the file at `parts`, read from its JSON header. */
+function asarHas(path, parts) {
+  const fd = openSync(path, 'r')
+  try {
+    // The header: a 16-byte prefix whose last four bytes give the length of the JSON that follows.
+    const prefix = Buffer.alloc(16); readSync(fd, prefix, 0, 16, 0)
+    const json = Buffer.alloc(prefix.readUInt32LE(12)); readSync(fd, json, 0, json.length, 16)
+    let node = JSON.parse(json.toString('utf8'))
+    for (const part of parts) node = node?.files?.[part]
+    return Boolean(node && !node.files)
+  } finally { closeSync(fd) }
 }

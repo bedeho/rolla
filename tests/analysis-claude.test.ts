@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import ffmpeg from 'ffmpeg-static'
@@ -8,6 +8,7 @@ import { AnalysisService, providerOptions } from '../src/main/analysis'
 import { OpenAIAccess } from '../src/main/openai-access'
 import { AppDatabase } from '../src/main/database'
 import { classifyOpenAIError } from '../src/shared/openai-failure'
+import { removeTemp } from './helpers/temp'
 import { toModelOutput } from '../src/main/agent-tools'
 
 // The analysis agent runs on the AI SDK, so the same code can answer with Claude. These tests fake
@@ -16,7 +17,7 @@ import { toModelOutput } from '../src/main/agent-tools'
 const roots: string[] = []
 afterEach(() => {
   vi.unstubAllGlobals()
-  roots.splice(0).forEach(root => rmSync(root, { recursive: true, force: true }))
+  roots.splice(0).forEach(removeTemp)
 })
 
 type Block = { type: 'thinking'; signature: string } | { type: 'tool_use'; id: string; name: string; input: object } | { type: 'text'; text: string }

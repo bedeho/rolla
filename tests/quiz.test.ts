@@ -1,12 +1,13 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { AppDatabase } from '../src/main/database'
 import { validateQuizOutput } from '../src/shared/quiz'
+import { removeTemp } from './helpers/temp'
 
 const roots: string[] = []
-afterEach(() => roots.splice(0).forEach(root => rmSync(root, { recursive: true, force: true })))
+afterEach(() => roots.splice(0).forEach(root => removeTemp(root)))
 
 const question = (overrides: Record<string, unknown> = {}) => ({
   prompt: 'When should the top player switch to the back step?',

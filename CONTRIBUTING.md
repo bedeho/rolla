@@ -6,7 +6,7 @@ Thanks for helping. Rolla is a small, developer-oriented project; issues and pul
 
 Follow the [quick start in the developer guide](docs/DEVELOPMENT.md#quick-start-from-source). If anything fails, run `npm run doctor` and include its output in your issue.
 
-Only **macOS on Apple Silicon** is officially supported so far. Reports and fixes for Linux, Windows and Intel Macs are very welcome; please say which platform you tested on.
+Rolla supports macOS (Apple Silicon and Intel), Windows x64 and Linux x64, and CI builds and tests each of them. When you report a bug, please say which platform you saw it on.
 
 ## Before you open a pull request
 

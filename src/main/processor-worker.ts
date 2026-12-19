@@ -7,7 +7,7 @@ import { ffmpegPath } from './ffmpeg'
 import { discardWhisperAudio, normalizeSrt, videoInspectionArgs, videoSeekArgs, videoStreamInfo } from './media'
 import type { ProcessingStage } from '../shared/types'
 import { selectWhisperPrompt, whisperPromptFingerprint } from '../shared/terminology'
-import { WHISPER_MISSING_MESSAGE, whisperMissing, whisperPaths } from './whisper'
+import { whisperMissing, whisperMissingMessage, whisperPaths } from './whisper'
 
 type Command = { type: 'start'; jobId: string; videoId: string; sourcePath: string; assetsRoot: string; logPath: string; instructionalTitle: string; videoTitle: string; forceTranscription?: boolean } | { type: 'cancel'; jobId: string }
 type JobLog = Pick<ReturnType<typeof createWriteStream>, 'write'|'end'>
@@ -131,7 +131,7 @@ async function run(command: Extract<Command, { type: 'start' }>): Promise<void> 
           }
           stage('transcribing')
           const whisper = whisperPaths(); const { binary, model } = whisper
-          if (whisperMissing(whisper)) throw new Error(`WHISPER_MISSING: ${WHISPER_MISSING_MESSAGE}`)
+          if (whisperMissing(whisper)) throw new Error(`WHISPER_MISSING: ${whisperMissingMessage()}`)
           await execute(jobId, binary, ['-m', model, '-f', audio, '-t', '2', '--prompt', whisperPrompt, '-osrt', '-of', whisperBase], log, line => {
             const processedMs = timeMs(line)
             if (processedMs !== null && durationMs) send({ type: 'progress', jobId, progress: Math.min(.99, processedMs / durationMs), processedMs })

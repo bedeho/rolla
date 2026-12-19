@@ -403,7 +403,7 @@ export function Videos({
         ? {
             title:
               media.videoPaths[0]
-                .split("/")
+                .split(/[\\/]/)
                 .pop()
                 ?.replace(/\.[^.]+$/, "") || "New instructional",
             paths: media.videoPaths,
@@ -962,7 +962,7 @@ export function Videos({
                     <option value="">No cover image</option>
                     {shownName.coverPaths.map((path) => (
                       <option key={path} value={path}>
-                        {path.split("/").pop()}
+                        {path.split(/[\\/]/).pop()}
                       </option>
                     ))}
                   </select>

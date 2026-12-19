@@ -1,16 +1,26 @@
 // Renders an SVG to a square, transparent PNG with Electron. Used by scripts/brand.mjs:
-//   electron scripts/brand-render.cjs <input.svg> <output.png> <size>
+//   ROLLA_RENDER_PROFILE=<empty folder> electron scripts/brand-render.cjs <input.svg> <output.png> <size>
 // The SVG is drawn onto a canvas rather than screenshotted, which keeps real transparency
 // and avoids the tile seams a page capture can leave in smooth gradients.
 const { app, BrowserWindow } = require('electron')
-const { mkdtempSync, readFileSync, rmSync, writeFileSync } = require('node:fs')
-const { tmpdir } = require('node:os')
-const { join } = require('node:path')
+const { readFileSync, writeFileSync } = require('node:fs')
 
-// A throwaway profile, so rendering leaves no caches in a shared Electron data folder.
-const profile = mkdtempSync(join(tmpdir(), 'rolla-render-'))
-app.setPath('userData', profile)
-app.on('quit', () => rmSync(profile, { recursive: true, force: true }))
+// Any failure ends the process with an error. Left alone, Electron would show an error dialog
+// (Windows) or keep running, and a build machine would wait for it until the job timed out.
+function fail(error) {
+  console.error(`Could not render the icon: ${error?.stack ?? error?.message ?? 'the page could not draw the SVG (is it valid?)'}`)
+  app.exit(1)
+}
+process.on('uncaughtException', fail)
+process.on('unhandledRejection', fail)
+setTimeout(() => fail(new Error('timed out after 60 seconds')), 60_000).unref()
+
+// A throwaway profile, so rendering leaves no caches in a shared Electron data folder. scripts/brand.mjs
+// makes it inside its own temporary folder and deletes it afterwards: Windows keeps the profile's
+// files locked until this process has exited, so this process can't delete them itself.
+const profile = process.env.ROLLA_RENDER_PROFILE
+if (!profile) fail(new Error('ROLLA_RENDER_PROFILE is not set; run `npm run brand` instead'))
+else app.setPath('userData', profile)
 
 const [input, output, sizeArg] = process.argv.slice(-3)
 const size = Number(sizeArg)
@@ -27,4 +37,4 @@ app.whenReady().then(async () => {
   })()`)
   writeFileSync(output, Buffer.from(dataUrl.split(',')[1], 'base64'))
   app.quit()
-})
+}).catch(fail)

@@ -18,11 +18,8 @@ if (nodeProblem) problem(nodeProblem); else ok(`Node ${process.versions.node}`)
 
 const platform = platformSupport()
 if (platform.supported) ok(`Platform: ${platform.label}`)
-else {
-  warn(`Platform ${platform.label} is not officially supported yet; only macOS on Apple Silicon is tested.`)
-  if (process.platform === 'linux') hint('Saving the API key needs a desktop keyring (gnome-keyring or KWallet via libsecret).')
-  if (process.platform === 'win32') hint('Local Whisper is built with make; use WHISPER_CPP_BIN to point at a prebuilt whisper.cpp instead.')
-}
+else warn(`Platform ${platform.label} is not supported; Rolla is built for macOS (Apple Silicon and Intel), Windows x64 and Linux x64.`)
+if (process.platform === 'linux') hint('Saving the API key needs a desktop keyring (GNOME Keyring or KWallet, through libsecret).')
 
 const electron = electronBinary()
 if (!existsSync(join(ROOT, 'node_modules')) || !electron) problem('Dependencies are not installed.', 'Run `npm ci`.')
@@ -31,7 +28,7 @@ else {
   const version = runInElectron('process.stdout.write(process.versions.electron)').stdout?.trim()
   ok(`Electron ${version || '(version unknown)'}`)
   const sqlite = sqliteLoadsInElectron()
-  if (sqlite) problem('The SQLite native module does not load in Electron.', sqlite, 'Run `npm run rebuild` (needs Xcode Command Line Tools or build-essential).')
+  if (sqlite) problem('The SQLite native module does not load in Electron.', sqlite, 'Run `npm run rebuild` (needs Xcode Command Line Tools, build-essential, or Visual Studio Build Tools on Windows).')
   else ok('SQLite native module loads in Electron')
   const ffmpeg = ffmpegBinary()
   if (!ffmpeg || spawnSync(ffmpeg, ['-version'], { timeout: 30_000 }).status !== 0) problem('The bundled FFmpeg binary is missing or does not run.', 'Run `npm ci` again; ffmpeg-static downloads it during install.')
