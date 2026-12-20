@@ -3,6 +3,7 @@
 // Helpers and hooks are in feedback.ts; styles in feedback.css.
 import { Component, useSyncExternalStore, type CSSProperties, type ErrorInfo, type ReactElement, type ReactNode } from "react";
 import { AlertTriangle, CheckCircle2, Info, RefreshCw, X } from "lucide-react";
+import { captureException } from "@sentry/electron/renderer";
 import { currentToasts, dismissToast, errorText, scheduleDismiss, subscribeToasts, toastTimers } from "./feedback";
 
 /* ---------- Skeletons ---------- */
@@ -155,6 +156,8 @@ export class ErrorBoundary extends Component<BoundaryProps, BoundaryState> {
   }
   componentDidCatch(error: Error, info: ErrorInfo): void {
     console.error(`${this.props.label} crashed`, error, info.componentStack);
+    // The boundary catches the error, so crash reports would never see it otherwise.
+    captureException(error, { contexts: { react: { componentStack: info.componentStack ?? "" } }, tags: { boundary: this.props.label } });
   }
   componentDidUpdate(previous: BoundaryProps): void {
     if (this.state.error && previous.resetKey !== this.props.resetKey) this.setState({ error: null });

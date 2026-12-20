@@ -1,5 +1,10 @@
 {
   "extends": "@electron-toolkit/tsconfig/tsconfig.node.json",
-  "compilerOptions": { "skipLibCheck": true, "resolveJsonModule": true },
+  "compilerOptions": {
+    "skipLibCheck": true,
+    "resolveJsonModule": true,
+    // @sentry/vite-plugin's types live behind a package "exports" path, which "node" resolution skips.
+    "paths": { "@sentry/bundler-plugins/vite": ["./node_modules/@sentry/bundler-plugins/build/types/vite/index.d.ts"] }
+  },
   "include": ["electron.vite.config.ts", "src/main/**/*", "src/preload/**/*", "src/shared/**/*", "server/src/**/*", "bench/**/*", "tests/**/*"]
 }

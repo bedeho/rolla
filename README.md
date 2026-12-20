@@ -58,6 +58,8 @@ Only when you ask a question, make a quiz or draw a diagram does Rolla send anyt
 
 **Feedback:** the Feedback button sends what you write, the email you give (if any), and the app's version and platform to the Rolla team. Nothing else is attached.
 
+**Crash reports:** when something in Rolla breaks, it sends a report to the Rolla team through [Sentry](https://sentry.io), so the bug can be found and fixed. A report holds the error, where in Rolla's code it happened, the last few things the app did before it, and your app version, macOS version and type of Mac. Before it leaves your Mac, Rolla removes your home folder, user name, drive names, email addresses and API keys from it. Reports never include your videos, questions, answers or transcripts, and no IP address is kept. To turn them off, open **Feedback** and untick **Send crash reports automatically**.
+
 ## Install
 
 ![Rolla's Get started page: add an instructional, let Rolla transcribe it, turn on AI answers](docs/get-started.png)

@@ -1,11 +1,19 @@
 import { defineConfig, externalizeDepsPlugin } from 'electron-vite'
 import react from '@vitejs/plugin-react'
 import { resolve } from 'node:path'
+import { readFileSync } from 'node:fs'
+import { sentryVitePlugin } from '@sentry/vite-plugin'
 
-export default defineConfig({
-  main: { plugins: [externalizeDepsPlugin()], build: { rollupOptions: { input: { index: resolve('src/main/index.ts'), 'processor-worker': resolve('src/main/processor-worker.ts'), 'folder-import-worker': resolve('src/main/folder-import-worker.ts') } } } },
+// With SENTRY_AUTH_TOKEN, SENTRY_ORG and SENTRY_PROJECT set, a build uploads its source maps to Sentry
+// and leaves them out of the app, so crash reports (src/main/crash-reports.ts) show the TypeScript
+// lines that failed. Without the token, and in `npm run dev`, builds are unchanged.
+const { version } = JSON.parse(readFileSync('package.json', 'utf8')) as { version: string }
+const sourceMaps = (mode: string) => (mode === 'production' && process.env.SENTRY_AUTH_TOKEN ? [sentryVitePlugin({ release: { name: `Rolla@${version}` }, sourcemaps: { delete: true }, telemetry: false })] : [])
+
+export default defineConfig(({ mode }) => ({
+  main: { plugins: [externalizeDepsPlugin(), ...sourceMaps(mode)], build: { rollupOptions: { input: { index: resolve('src/main/index.ts'), 'processor-worker': resolve('src/main/processor-worker.ts'), 'folder-import-worker': resolve('src/main/folder-import-worker.ts') } } } },
   preload: { plugins: [externalizeDepsPlugin()] },
   // Keep each renderer .tsx module exporting only components (and types), so
   // Fast Refresh can update it in place. Shared helpers belong in .ts files.
-  renderer: { plugins: [react()] }
-})
+  renderer: { plugins: [react(), ...sourceMaps(mode)] }
+}))

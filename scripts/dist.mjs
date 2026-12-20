@@ -82,6 +82,12 @@ const missingIcon = icons.find(icon => !existsSync(icon))
 if (missingIcon) die(`Rendering the icons did not produce ${missingIcon}.`)
 ok('App icons')
 
+// Crash reports: a build sends them only with a Sentry DSN built in (src/main/crash-reports.ts).
+const dotenv = existsSync(join(ROOT, '.env')) ? readFileSync(join(ROOT, '.env'), 'utf8') : ''
+if (!process.env.MAIN_VITE_SENTRY_DSN && !/^MAIN_VITE_SENTRY_DSN=\S/m.test(dotenv)) info('This build sends no crash reports. Set MAIN_VITE_SENTRY_DSN to turn them on (docs/DEVELOPMENT.md).')
+else if (!process.env.SENTRY_AUTH_TOKEN) info('Crash reports are on, but without SENTRY_AUTH_TOKEN their stack traces point into minified code (docs/DEVELOPMENT.md).')
+else ok('Crash reports are on, and the source maps go to Sentry')
+
 info('Building the app…')
 run('npm', ['run', 'build'])
 

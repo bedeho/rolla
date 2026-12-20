@@ -9,6 +9,10 @@ import type { ProcessingStage } from '../shared/types'
 import { selectWhisperPrompt, whisperPromptFingerprint } from '../shared/terminology'
 import { whisperMissing, whisperMissingMessage, whisperPaths } from './whisper'
 
+// When the main process sends crash reports, this worker's uncaught errors go to it as well. Loaded
+// only then, so the worker (and its tests) start as fast as before otherwise.
+if (process.env.ROLLA_CRASH_REPORTS === '1') void import('@sentry/electron/utility').then(sentry => sentry.init())
+
 type Command = { type: 'start'; jobId: string; videoId: string; sourcePath: string; assetsRoot: string; logPath: string; instructionalTitle: string; videoTitle: string; forceTranscription?: boolean } | { type: 'cancel'; jobId: string }
 type JobLog = Pick<ReturnType<typeof createWriteStream>, 'write'|'end'>
 let active: { jobId: string; child: ChildProcess | null; cancelled: boolean } | null = null

@@ -3,3 +3,9 @@
  * hidden while this is empty.
  */
 export const DISCORD_INVITE_URL = 'https://discord.gg/mEstyPm8h6'
+
+/**
+ * Given to the window when crash reports are on (src/main/crash-reports.ts), so the page sends its
+ * own errors only when the main process will pass them on.
+ */
+export const CRASH_REPORTS_ARG = '--rolla-crash-reports'
