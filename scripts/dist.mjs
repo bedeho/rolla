@@ -36,7 +36,7 @@ import yaml from 'js-yaml'
 import { buildFfmpeg } from './build-ffmpeg.mjs'
 import { mergeUpdateInfo } from './release-assets.mjs'
 import { TARGET, WHISPER_MODEL, WHISPER_STAMP, fail, formatBytes, hint, info, ok, pkg, platformSupport, sha256, whisperPaths, whisperRuns, ROOT } from './lib/common.mjs'
-import { debScripts } from './lib/installer.mjs'
+import { debScripts, INSTALLER_LICENSE, installerLicenseText } from './lib/installer.mjs'
 
 function die(message, ...hints) { fail(message); for (const line of hints) hint(line); process.exit(1) }
 function run(command, args, options = {}) {
@@ -119,6 +119,8 @@ if (MAC) {
 builderArgs.push(`-c.extraMetadata.rollaUpdates=${MAC && !signed ? 'notify' : 'install'}`)
 
 info('Packaging…')
+// The licence page of the macOS and Windows installers (electron-builder.yml, whisper-model.nsh).
+writeFileSync(INSTALLER_LICENSE, installerLicenseText())
 if (LINUX) {
   // Two runs, as only the AppImage carries the model. The .deb's install scripts are electron-builder's
   // own plus downloading the model (scripts/lib/installer.mjs). Each run writes latest-linux.yml, so

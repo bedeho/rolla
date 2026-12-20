@@ -1,10 +1,39 @@
 // Where Rolla's installers put the speech model, and the .deb's install scripts that download it.
 // The macOS .pkg and the Windows installer have theirs in resources/installer/; the .deb's are
-// electron-builder's own with the model step added, made here by scripts/dist.mjs.
+// electron-builder's own with the model step added, made here by scripts/dist.mjs. Also the
+// licence page the macOS and Windows installers show, made from DISCLAIMER.md and LICENSE.
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join, win32 } from 'node:path'
 import { ROOT } from './common.mjs'
+
+/** The licence page's text, which scripts/dist.mjs writes here before packaging (git-ignored). */
+export const INSTALLER_LICENSE = join(ROOT, 'resources', 'installer', 'license.txt')
+
+/**
+ * DISCLAIMER.md and LICENSE as plain text for the installers' licence page, which shows text as it
+ * is: no Markdown, and only ASCII, so the Windows installer reads it right without a byte-order mark.
+ */
+export function installerLicenseText() {
+  const plain = readFileSync(join(ROOT, 'DISCLAIMER.md'), 'utf8')
+    .replace(/^# (.*)$/m, (_, title) => title.toUpperCase())
+    .replace(/^## (.*)$/gm, (_, heading) => heading.toUpperCase())
+    .replace(/\*\*(.+?)\*\*/g, '$1')
+    .replace(/\[([^\]]+)\]\((https?:[^)]+)\)/g, '$1 ($2)')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/^- /gm, '  * ')
+    .trim()
+  const text = `Please read this before you install Rolla. By installing Rolla, you agree to the disclaimer and the MIT License below.
+
+${plain}
+
+
+${readFileSync(join(ROOT, 'LICENSE'), 'utf8').trim()}
+`
+  const unsupported = text.match(/[^\t\n\r -~]/)
+  if (unsupported) throw new Error(`The installer licence page can only hold ASCII; DISCLAIMER.md or LICENSE has "${unsupported[0]}".`)
+  return text
+}
 
 /** Mirrors installedModelDir() in src/main/whisper.ts (tests/installer.test.ts keeps them equal). */
 export function installedModelDir(platform = process.platform, env = process.env) {

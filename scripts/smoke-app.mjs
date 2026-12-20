@@ -27,6 +27,7 @@ import { existsSync } from 'node:fs'
 import { WHISPER_MODEL, fail, ok, info, whisperPaths } from './lib/common.mjs'
 import { installedModelDir } from './lib/installer.mjs'
 import { appExecutable, launchApp, readAsarFile } from './lib/app-driver.mjs'
+import disclaimer from './lib/disclaimer.cjs'
 
 const argv = process.argv.slice(2)
 const libraryIndex = argv.indexOf('--library')
@@ -75,6 +76,7 @@ const asar = app.endsWith('.app') ? join(app, 'Contents', 'Resources', 'app.asar
 if (!readAsarFile(asar, ['resources', 'icon.png'])) finish(1, 'The app is missing resources/icon.png, its window icon.')
 
 const env = { ...process.env, ROLLA_USER_DATA_DIR: join(work, 'data'), ROLLA_DISABLE_UPDATES: '1' }
+disclaimer.agreeToDisclaimer(join(work, 'data'))
 // The model the app will use: the one inside it (the AppImage), or the one its installer downloaded.
 const resourcesDir = app.endsWith('.app') ? join(app, 'Contents', 'Resources') : join(app, 'resources')
 const appModel = [join(resourcesDir, 'whisper', 'models', WHISPER_MODEL.file), join(installedModelDir(), WHISPER_MODEL.file)].find(path => existsSync(path))

@@ -5,6 +5,7 @@ import { CheckCircle2, MessageCircleHeart } from "lucide-react";
 import { DISCORD_INVITE_URL } from "../../shared/community";
 import type { CrashReportsStatus } from "../../shared/types";
 import { errorText, notifyError, usePresence, type PresenceState } from "./feedback";
+import { LegalLink } from "./legal";
 import "./community.css";
 
 /** Discord's mark, which lucide does not ship. */
@@ -91,6 +92,7 @@ function FeedbackDialog({ presence, onClose }: { presence: PresenceState; onClos
             )}
             {error && <p key={error} className="feedback-error" role="alert">{error}</p>}
             <div className="feedback-actions">
+              <LegalLink className="feedback-legal">Licence and disclaimer</LegalLink>
               <button type="button" className="key-test" onClick={onClose}>Cancel</button>
               <button type="button" className="new" disabled={!message.trim() || sending} onClick={() => void send()}>
                 {sending ? "Sending…" : "Send feedback"}

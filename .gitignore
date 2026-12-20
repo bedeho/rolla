@@ -8,6 +8,8 @@ resources/whisper/
 resources/catalog/
 resources/ffmpeg/
 resources/ffmpeg-sources/
+# The installers' licence page, written by `npm run dist` from DISCLAIMER.md and LICENSE
+resources/installer/license.txt
 artifacts/
 local-data/
 electron.vite.config.*.mjs

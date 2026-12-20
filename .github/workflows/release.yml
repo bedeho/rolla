@@ -26,6 +26,8 @@ on:
     paths:
       - .github/workflows/release.yml
       - electron-builder.yml
+      - DISCLAIMER.md
+      - LICENSE
       - scripts/dist.mjs
       - scripts/build-ffmpeg.mjs
       - scripts/brand.mjs
@@ -35,6 +37,7 @@ on:
       - scripts/update-test.mjs
       - scripts/lib/common.mjs
       - scripts/lib/installer.mjs
+      - scripts/lib/disclaimer.cjs
       - scripts/lib/app-driver.mjs
       - scripts/lib/update-feed.mjs
       - resources/installer/**

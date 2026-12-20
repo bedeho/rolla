@@ -27,7 +27,7 @@ export function windowButtonSide(platform: NodeJS.Platform): 'left' | 'right' | 
   return platform === 'darwin' ? 'left' : platform === 'win32' ? 'right' : null
 }
 
-export interface MenuActions { openReleaseNotes: () => void; showAbout: () => void }
+export interface MenuActions { openReleaseNotes: () => void; showAbout: () => void; showLegal: () => void }
 
 /**
  * The menu on Windows and Linux, in place of Electron's own, whose Help menu points at Electron's
@@ -43,7 +43,7 @@ export function appMenuTemplate(actions: MenuActions, fromSource: boolean): Menu
       ...(fromSource ? [{ role: 'reload' }, { role: 'toggleDevTools' }, { type: 'separator' }] as MenuItemConstructorOptions[] : []),
       { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { type: 'separator' }, { role: 'togglefullscreen' }
     ] },
-    { label: '&Help', submenu: [{ label: 'Release Notes', click: actions.openReleaseNotes }, { type: 'separator' }, { label: 'About Rolla', click: actions.showAbout }] }
+    { label: '&Help', submenu: [{ label: 'Release Notes', click: actions.openReleaseNotes }, { label: 'Licence and Disclaimer', click: actions.showLegal }, { type: 'separator' }, { label: 'About Rolla', click: actions.showAbout }] }
   ]
 }
 
