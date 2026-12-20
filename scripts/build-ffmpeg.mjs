@@ -11,6 +11,13 @@
 // the app). Takes about 5 minutes (15 on Windows); it is skipped when the pinned build is
 // already there.
 //
+// Hardware H.264 encoders, for phone viewing: VideoToolbox on macOS; NVIDIA's NVENC and AMD's AMF
+// on Windows and Linux, and Media Foundation on Windows. Each is built from headers alone and loads
+// its runtime (the GPU driver's library, or Windows' mfplat.dll) only when used, so ffmpeg runs on
+// any machine; Rolla tests each one before using it (src/main/playback-quality.ts). Not included:
+// Intel Quick Sync (needs the libvpl dispatcher, a C++ library) and VAAPI on Linux (links libva,
+// which not every Linux has); those machines use x264, or Media Foundation on Windows.
+//
 // Per platform:
 //   macOS    the system's zlib, bzip2 and iconv; checked with otool to link nothing else. Intel
 //            Macs need nasm for x264's assembly (`brew install nasm`).
@@ -19,12 +26,12 @@
 //   Windows  built in MSYS2's MINGW64 shell (set MSYS2_ROOT if it is not in C:\msys64; needs the
 //            mingw-w64-x86_64-gcc, make, nasm and diffutils packages), statically linked, with
 //            zlib built from pinned source, so ffmpeg.exe needs only Windows' own DLLs.
-import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { cpus, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { FFMPEG, FFMPEG_STAMP, MACOS_DEPLOYMENT_TARGET, TARGET, X264, ZLIB, commandWorks, download, fail, ffmpegBuildPaths, hint, info, nativeBuildEnv, ok } from './lib/common.mjs'
+import { AMF_HEADERS, FFMPEG, FFMPEG_GPU_HEADERS, FFMPEG_STAMP, MACOS_DEPLOYMENT_TARGET, NV_CODEC_HEADERS, TARGET, X264, ZLIB, commandWorks, download, fail, ffmpegBuildPaths, hint, info, nativeBuildEnv, ok } from './lib/common.mjs'
 
 const WINDOWS = process.platform === 'win32'
 const LINUX = process.platform === 'linux'
@@ -39,10 +46,15 @@ const CONFIGURE = [
   // has one. Rolla tests it before use (src/main/playback-quality.ts), so a Mac without one is fine.
   ...(MAC ? ['--enable-bzlib', '--enable-iconv', '--enable-videotoolbox'] : []),
   ...(LINUX ? ['--enable-iconv'] : []),
-  ...(WINDOWS ? ['--enable-w32threads'] : []),
+  // Media Foundation (Windows), NVENC and AMF: hardware encoders that load their runtime only when
+  // used, so these are safe on machines without them too (see the top of this file).
+  ...(WINDOWS ? ['--enable-w32threads', '--enable-mediafoundation'] : []),
+  ...(FFMPEG_GPU_HEADERS ? ['--enable-ffnvcodec', '--enable-nvenc', '--enable-amf'] : []),
   '--disable-doc', '--disable-ffplay', '--disable-ffprobe', '--disable-network', '--disable-debug',
   '--pkg-config-flags=--static'
 ]
+// The encoders the build must have: configure stops if an enabled one is missing, and this checks again.
+const ENCODERS = ['libx264', ...(MAC ? ['h264_videotoolbox'] : []), ...(FFMPEG_GPU_HEADERS ? ['h264_nvenc', 'h264_amf'] : []), ...(WINDOWS ? ['h264_mf'] : [])]
 const X264_CONFIGURE = ['--enable-static', '--disable-cli', '--disable-opencl', ...(WINDOWS ? [] : ['--enable-pic'])]
 
 function die(message, ...hints) { fail(message); for (const line of hints) hint(line); process.exit(1) }
@@ -97,6 +109,52 @@ function foreignLibraries(binary) {
   return sh(`objdump -p ${quote(posix(binary))}`, process.cwd(), { capture: true }).split('\n').map(line => /DLL Name: (\S+)/.exec(line)?.[1]).filter(dll => dll && /^(lib|zlib)/i.test(dll))
 }
 
+/** The licence notices at the top of the headers in a folder (and its subfolders), each once. */
+export function headerNotices(dir) {
+  const notices = new Set()
+  for (const entry of readdirSync(dir, { withFileTypes: true, recursive: true })) {
+    if (!entry.isFile() || !entry.name.endsWith('.h')) continue
+    const lines = readFileSync(join(entry.parentPath, entry.name), 'utf8').split(/\r?\n/)
+    const end = lines[0].startsWith('/*') ? lines.findIndex(line => line.includes('*/')) + 1 : lines.findIndex(line => !line.startsWith('//'))
+    if (end > 0) notices.add(lines.slice(0, end).map(line => line.trimEnd()).join('\n'))
+  }
+  return [...notices]
+}
+
+/**
+ * A stand-in for pkg-config that knows only the given packages. FFmpeg finds x264 and NVIDIA's headers
+ * only through pkg-config; rather than require it (and risk picking up Homebrew's libraries), this
+ * answers for ours alone. --exists checks version conditions such as `ffnvcodec >= 11.1.5.3`, since
+ * FFmpeg asks about each header branch it supports in turn.
+ */
+export function pkgConfigScript(packages) {
+  const lines = ['#!/bin/sh', 'for arg in "$@"; do case "$arg" in --version) echo 0.29.2; exit 0;; esac; done', 'case " $* " in']
+  for (const { name, version, cflags, libs } of packages) lines.push(`  *" ${name}"*) version=${quote(version)}; cflags=${quote(cflags)}; libs=${quote(libs)};;`)
+  lines.push(
+    '  *) exit 1;;',
+    'esac',
+    'for arg in "$@"; do case "$arg" in',
+    '  --cflags) echo "$cflags"; exit 0;;',
+    '  --libs) echo "$libs"; exit 0;;',
+    '  --modversion) echo "$version"; exit 0;;',
+    'esac; done',
+    // --exists (and anything else): every "<package> <operator> <version>" in the arguments must hold.
+    'echo "$*" | awk -v have="$version" \'',
+    'function cmp(a, b,   x, y, nx, ny, n, i) {',
+    '  nx = split(a, x, "."); ny = split(b, y, "."); n = nx > ny ? nx : ny',
+    '  for (i = 1; i <= n; i++) if (x[i] + 0 != y[i] + 0) return x[i] + 0 < y[i] + 0 ? -1 : 1',
+    '  return 0',
+    '}',
+    '{ for (i = 1; i < NF - 1; i++) if ($(i + 1) ~ /^(<|<=|=|>=|>|!=)$/) {',
+    '  c = cmp(have, $(i + 2)); op = $(i + 1)',
+    '  if (!((op == "<" && c < 0) || (op == "<=" && c <= 0) || (op == "=" && c == 0) || (op == ">=" && c >= 0) || (op == ">" && c > 0) || (op == "!=" && c != 0))) bad = 1',
+    '} }',
+    'END { exit bad }\'',
+    ''
+  )
+  return lines.join('\n')
+}
+
 export async function buildFfmpeg() {
   const paths = ffmpegBuildPaths()
   if (bundledFfmpegReady(paths)) { ok(`ffmpeg ${FFMPEG.version} for the app already built`); return paths }
@@ -135,6 +193,21 @@ export async function buildFfmpeg() {
       copyFileSync(join(zlib, 'LICENSE'), join(licenses, 'zlib-LICENSE'))
     }
 
+    if (FFMPEG_GPU_HEADERS) {
+      info('Adding the NVENC and AMF headers…')
+      const nvenc = join(sources, `nv-codec-headers-${NV_CODEC_HEADERS.version}.tar.gz`)
+      await download(NV_CODEC_HEADERS.tarballUrl, nvenc, { sha256: NV_CODEC_HEADERS.tarballSha256, label: `nv-codec-headers ${NV_CODEC_HEADERS.version}` })
+      const amf = join(sources, `AMF-headers-v${AMF_HEADERS.version}.tar.gz`)
+      await download(AMF_HEADERS.tarballUrl, amf, { sha256: AMF_HEADERS.tarballSha256, label: `AMF headers ${AMF_HEADERS.version}` })
+      const headers = join(work, 'headers')
+      mkdirSync(join(headers, 'nvenc'), { recursive: true })
+      mkdirSync(join(headers, 'amf'))
+      sh(`tar -xzf ${quote(posix(nvenc))} -C nvenc --strip-components=1 && tar -xzf ${quote(posix(amf))} -C amf --strip-components=1 && mkdir -p ${quote(posix(join(prefix, 'include')))} && cp -R nvenc/include/ffnvcodec amf/AMF ${quote(posix(join(prefix, 'include')))}`, headers)
+      // Neither archive has a licence file: each header carries its own notice (MIT).
+      writeFileSync(join(licenses, 'nv-codec-headers-LICENSE'), `${headerNotices(join(headers, 'nvenc', 'include')).join('\n\n')}\n`)
+      writeFileSync(join(licenses, 'AMF-LICENSE'), `${headerNotices(join(headers, 'amf', 'AMF')).join('\n\n')}\n`)
+    }
+
     const tarball = join(work, 'ffmpeg.tar.xz')
     await download(FFMPEG.tarballUrl, tarball, { sha256: FFMPEG.tarballSha256, label: `FFmpeg ${FFMPEG.version} source` })
     copyFileSync(tarball, join(sources, `ffmpeg-${FFMPEG.version}.tar.xz`))
@@ -143,22 +216,15 @@ export async function buildFfmpeg() {
     sh(`tar -xJf ${quote(posix(tarball))} -C ${quote(posix(source))} --strip-components=1`, work)
 
     info('Building ffmpeg (a few minutes)…')
-    // FFmpeg finds x264 only through pkg-config. Rather than require it (and risk picking up
-    // Homebrew's libraries), answer its questions about our x264 alone with a tiny stand-in.
     const pkgConfig = join(work, 'pkg-config')
-    const x264Libs = WINDOWS ? '-lx264' : '-lx264 -lpthread -lm'
-    writeFileSync(pkgConfig, [
-      '#!/bin/sh',
-      'for arg in "$@"; do case "$arg" in --version) echo 0.29.2; exit 0;; esac; done',
-      'case " $* " in *" x264"*) ;; *) exit 1;; esac',
-      'for arg in "$@"; do case "$arg" in',
-      `  --cflags) echo "-I${posix(join(prefix, 'include'))}"; exit 0;;`,
-      `  --libs) echo "-L${posix(join(prefix, 'lib'))} ${x264Libs}"; exit 0;;`,
-      `  --modversion) sed -n 's/^Version: //p' "${posix(join(prefix, 'lib', 'pkgconfig', 'x264.pc'))}"; exit 0;;`,
-      'esac; done',
-      'exit 0',
-      ''
-    ].join('\n'), { mode: 0o755 })
+    const include = `-I${posix(join(prefix, 'include'))}`
+    // x264.pc's version is like "0.165.3222 b35605a": the version, then the commit.
+    const x264Version = /^Version:\s*(.+)$/m.exec(readFileSync(join(prefix, 'lib', 'pkgconfig', 'x264.pc'), 'utf8'))?.[1].trim()
+    if (!x264Version) die('The built x264 has no version in x264.pc.')
+    writeFileSync(pkgConfig, pkgConfigScript([
+      { name: 'x264', version: x264Version.split(' ')[0], cflags: include, libs: `-L${posix(join(prefix, 'lib'))} ${WINDOWS ? '-lx264' : '-lx264 -lpthread -lm'}` },
+      ...(FFMPEG_GPU_HEADERS ? [{ name: 'ffnvcodec', version: NV_CODEC_HEADERS.version, cflags: include, libs: '' }] : [])
+    ]), { mode: 0o755 })
     const configure = [...CONFIGURE, `--pkg-config=${posix(pkgConfig)}`, `--prefix=${posix(prefix)}`, `--extra-cflags=-I${posix(join(prefix, 'include'))}`, `--extra-ldflags=-L${posix(join(prefix, 'lib'))}`]
     if (MAC) configure.push(`--extra-cflags=-mmacosx-version-min=${MACOS_DEPLOYMENT_TARGET}`, `--extra-ldflags=-mmacosx-version-min=${MACOS_DEPLOYMENT_TARGET}`, '--extra-libs=-liconv')
     if (WINDOWS) configure.push('--extra-ldflags=-static')
@@ -168,7 +234,9 @@ export async function buildFfmpeg() {
     const version = output(built, ['-hide_banner', '-version'])
     if (!version.startsWith('ffmpeg version')) die('The ffmpeg build finished but the binary does not run.')
     if (/nonfree|not legally redistributable/i.test(output(built, ['-hide_banner', '-L']))) die('The ffmpeg build contains nonfree parts.')
-    if (!output(built, ['-hide_banner', '-encoders']).includes('libx264')) die('The ffmpeg build is missing the libx264 encoder.')
+    const encoders = output(built, ['-hide_banner', '-encoders'])
+    const missing = ENCODERS.filter(name => !new RegExp(`^\\s*V\\S*\\s+${name}\\s`, 'm').test(encoders))
+    if (missing.length) die(`The ffmpeg build is missing the ${missing.join(', ')} encoder${missing.length > 1 ? 's' : ''}.`)
     const foreign = foreignLibraries(built)
     if (foreign.length) die(`ffmpeg links to libraries that are not part of the operating system: ${foreign.join(', ')}`)
 
@@ -189,6 +257,10 @@ export async function buildFfmpeg() {
       `    sha256 ${FFMPEG.tarballSha256}`,
       `  x264: ${X264.repository} at commit ${X264.commit}`,
       ...(WINDOWS ? [`  zlib ${ZLIB.version}: ${ZLIB.tarballUrl}`, `    sha256 ${ZLIB.tarballSha256} (see zlib-LICENSE)`] : []),
+      ...(FFMPEG_GPU_HEADERS ? [
+        `  nv-codec-headers ${NV_CODEC_HEADERS.version}: ${NV_CODEC_HEADERS.tarballUrl}`, `    sha256 ${NV_CODEC_HEADERS.tarballSha256} (see nv-codec-headers-LICENSE)`,
+        `  AMF headers ${AMF_HEADERS.version}: ${AMF_HEADERS.tarballUrl}`, `    sha256 ${AMF_HEADERS.tarballSha256} (see AMF-LICENSE)`
+      ] : []),
       '',
       `for ${TARGET}, with: ./configure ${CONFIGURE.join(' ')}`,
       `      (x264: ./configure ${X264_CONFIGURE.join(' ')})`,

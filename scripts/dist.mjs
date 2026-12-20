@@ -149,7 +149,7 @@ if (MAC) {
 }
 
 // Everything to upload: the installers, the auto-updater's files and, for the GPL, the exact
-// ffmpeg and x264 (and on Windows zlib) sources.
+// ffmpeg and x264 sources (and zlib's, and the NVENC and AMF headers, where the build uses them).
 const prefix = `Rolla-${version}-`
 const published = readdirSync(out).filter(name => (name.startsWith(prefix) && !name.endsWith('.yaml')) || /^latest.*\.yml$/.test(name))
 if (!published.some(name => /\.(pkg|exe|AppImage)$/.test(name))) die(`electron-builder finished, but no installer is in ${out}.`)

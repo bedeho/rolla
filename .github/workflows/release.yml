@@ -377,7 +377,7 @@ jobs:
       - name: List the release files
         run: |
           ls -l release
-          for archive in 'ffmpeg-*.tar.xz' 'x264-*.tar' 'zlib-*.tar.gz'; do
+          for archive in 'ffmpeg-*.tar.xz' 'x264-*.tar' 'zlib-*.tar.gz' 'nv-codec-headers-*.tar.gz' 'AMF-headers-*.tar.gz'; do
             compgen -G "release/$archive" > /dev/null || { echo "::error::The release has no $archive source archive"; exit 1; }
           done
 

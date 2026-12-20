@@ -1,7 +1,8 @@
 // Which picture qualities this machine can send a phone, and which H.264 encoder makes each.
 //
 // Machines differ, so nothing here is assumed. The ffmpeg Rolla runs may or may not include a
-// hardware encoder (the one Rolla ships has Apple's VideoToolbox on macOS and none elsewhere; a
+// hardware encoder (the one Rolla ships has Apple's VideoToolbox on macOS, and NVIDIA NVENC, AMD AMF
+// and on Windows Media Foundation elsewhere, each working only with the right GPU and driver; a
 // development copy may have others), one it includes may not work on this machine, and processors
 // differ in how fast x264 runs. So the first time a phone asks, Rolla encodes two seconds of a 1080p
 // test picture with the first hardware encoder its ffmpeg lists that works, and with x264, and offers
