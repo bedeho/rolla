@@ -1,5 +1,6 @@
-// Rolla website: feature tabs, scroll reveal, copy button, and download links that follow
-// the latest GitHub release. Everything here is progressive: the page works without it.
+// Rolla website: the playable flow chart, the question and quiz pickers, scroll reveal, copy
+// button, and download links that follow the latest GitHub release. Everything here is
+// progressive: the page works without it.
 (() => {
   const REPO = "bedeho/rolla";
   document.documentElement.classList.add("js");
@@ -10,27 +11,188 @@
   onScroll();
   window.addEventListener("scroll", onScroll, { passive: true });
 
-  // Feature showcase: one feature open at a time, chosen by click or keyboard. Nothing
-  // rotates by itself (brand rule: nothing loops except loading indicators).
-  const showcase = document.querySelector("[data-showcase]");
-  if (showcase) {
-    const features = [...showcase.querySelectorAll(".feature")];
-    const select = (index, focus) => {
-      features.forEach((feature, i) => {
-        const active = i === index;
-        feature.classList.toggle("is-active", active);
-        feature.querySelector(".feature-tab").setAttribute("aria-expanded", String(active));
-      });
-      if (focus) features[index].querySelector(".feature-tab").focus();
+  // Map a move: choosing a state lights it and plays its clip in the player. The clip's
+  // details are data attributes on the state's button, so the HTML is the only copy.
+  const map = document.querySelector("[data-map]");
+  if (map) {
+    const stage = map.querySelector(".map-stage");
+    const states = [...map.querySelectorAll(".state")];
+    const player = map.querySelector(".player");
+    const toggle = player.querySelector(".player-toggle");
+    const progress = player.querySelector(".player-progress");
+    const link = map.querySelector(".map-link");
+    const field = (name) => player.querySelector(`[data-clip="${name}"]`);
+    const sideBySide = window.matchMedia("(min-width: 901px)");
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let selected = states.find((state) => state.getAttribute("aria-pressed") === "true") || states[0];
+
+    // The clip's clock. A clip plays once from where the state's moment starts and stops
+    // at its end (brand rule: nothing loops except loading indicators).
+    const clock = { at: 0, length: 1, playing: false, last: 0, frame: 0 };
+    const stamp = (seconds) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
+    const paint = () => {
+      const time = `${stamp(clock.at)} / ${stamp(clock.length)}`;
+      if (field("time").textContent !== time) field("time").textContent = time;
+      // Reduced motion: the bar steps once a second with the time instead of gliding.
+      const shown = reducedMotion.matches ? Math.floor(clock.at) : clock.at;
+      progress.style.transform = `scaleX(${shown / clock.length})`;
     };
-    features.forEach((feature, i) => {
-      const tab = feature.querySelector(".feature-tab");
-      tab.addEventListener("click", () => select(i));
-      tab.addEventListener("keydown", (event) => {
-        const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[event.key];
-        if (!step) return;
-        event.preventDefault();
-        select((i + step + features.length) % features.length, true);
+    const tick = (now) => {
+      // A frame's time can be just before the click that started the clock, so a step is
+      // never negative; and it is capped, so a tab left in the background resumes where it
+      // was instead of jumping.
+      const step = Math.min(0.25, Math.max(0, (now - clock.last) / 1000));
+      clock.at = Math.min(clock.length, clock.at + step);
+      clock.last = now;
+      paint();
+      if (clock.at >= clock.length) setPlaying(false);
+      else clock.frame = requestAnimationFrame(tick);
+    };
+    const setPlaying = (playing) => {
+      cancelAnimationFrame(clock.frame);
+      clock.playing = playing;
+      player.classList.toggle("is-playing", playing);
+      toggle.setAttribute("aria-label", playing ? "Pause" : "Play");
+      if (!playing) return;
+      clock.last = performance.now();
+      clock.frame = requestAnimationFrame(tick);
+    };
+    toggle.addEventListener("click", () => {
+      if (!clock.playing && clock.at >= clock.length) clock.at = 0;
+      setPlaying(!clock.playing);
+    });
+
+    // On wide screens the player sits beside the chart, level with the chosen state, and a
+    // dashed line joins the two. A state with nothing to its right is joined straight from
+    // its right edge; any other leaves by its bottom edge and runs along the gap under its
+    // row, so the line never crosses another card.
+    const ABOVE = 20; // how far the player's top sits above the state's top
+    const LANE = 30; // how far under a state the line runs: half the gap between rows
+    let room = 0;
+    const place = () => {
+      const linked = sideBySide.matches;
+      stage.classList.toggle("is-linked", linked);
+      if (!linked) {
+        stage.style.minHeight = "";
+        return;
+      }
+      const box = stage.getBoundingClientRect();
+      const cards = states.map((state) => state.getBoundingClientRect());
+      const card = cards[states.indexOf(selected)];
+      // Only the player's left edge and height are read: its travel is vertical, so both
+      // hold while it is still moving.
+      const panel = player.getBoundingClientRect();
+      const top = card.top - box.top - ABOVE;
+      player.style.setProperty("--player-y", `${top}px`);
+
+      // Keep room for the player beside the lowest row. It only grows, so choosing a clip
+      // with a longer title never moves the page.
+      room = Math.max(room, Math.max(...cards.map((c) => c.top)) - box.top - ABOVE + panel.height);
+      stage.style.minHeight = `${Math.ceil(room)}px`;
+
+      const edge = panel.left - box.left;
+      const middle = card.top + card.height / 2;
+      const blocked = cards.some((c) => c.left >= card.right && c.top < middle && c.bottom > middle);
+      let x = card.right - box.left;
+      let y = middle - box.top;
+      let path = `M${x} ${y}H${edge}`;
+      if (blocked) {
+        x = card.left + card.width / 2 - box.left;
+        y = card.bottom - box.top;
+        path = `M${x} ${y}V${Math.min(y + LANE, top + panel.height - 16)}H${edge}`;
+      }
+      link.querySelector("path").setAttribute("d", path);
+      link.querySelector("circle").setAttribute("cx", x);
+      link.querySelector("circle").setAttribute("cy", y);
+    };
+
+    const show = (state) => {
+      selected = state;
+      for (const other of states) other.setAttribute("aria-pressed", String(other === state));
+      const clip = state.dataset;
+      field("title").textContent = clip.clipTitle;
+      field("src").textContent = clip.clipSrc;
+      field("range").textContent = clip.clipRange;
+      field("sub").textContent = clip.clipSub;
+      field("state").textContent = state.querySelector(".state-title").textContent;
+      const still = state.querySelector(".state-thumb img");
+      if (still) player.querySelector(".player-still")?.setAttribute("src", still.getAttribute("src"));
+      clock.at = Number(clip.clipAt);
+      clock.length = Number(clip.clipLen);
+      paint();
+      place();
+    };
+    states.forEach((state) => {
+      state.addEventListener("click", () => {
+        show(state);
+        // Reduced motion: picking a state doesn't start its clip; the play button still does.
+        setPlaying(!reducedMotion.matches);
+        if (!reducedMotion.matches) link.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: 320, easing: "ease-out" });
+      });
+    });
+
+    // Lay out now, again when the layout can have changed, and let the player glide only
+    // after the first placement.
+    let queued = 0;
+    const relayout = () => {
+      cancelAnimationFrame(queued);
+      queued = requestAnimationFrame(() => {
+        room = 0;
+        place();
+      });
+    };
+    show(selected);
+    requestAnimationFrame(() => stage.classList.add("is-ready"));
+    window.addEventListener("resize", relayout);
+    window.addEventListener("load", relayout);
+    document.fonts?.ready.then(relayout);
+
+    // Start the default clip the first time the player is on screen.
+    if ("IntersectionObserver" in window && !reducedMotion.matches) {
+      const onScreen = new IntersectionObserver(
+        (entries) => {
+          if (!entries.some((entry) => entry.isIntersecting)) return;
+          onScreen.disconnect();
+          if (!clock.playing && clock.at < clock.length) setPlaying(true);
+        },
+        { threshold: 0.4 },
+      );
+      onScreen.observe(player);
+    }
+  }
+
+  // Ask across instructionals: each question button shows its own answer. Both answers are
+  // in the HTML; this only swaps which one is hidden.
+  const questions = [...document.querySelectorAll(".ask-q")];
+  questions.forEach((question) => {
+    question.addEventListener("click", () => {
+      for (const other of questions) {
+        const chosen = other === question;
+        other.setAttribute("aria-pressed", String(chosen));
+        document.getElementById(other.getAttribute("aria-controls")).hidden = !chosen;
+      }
+    });
+  });
+
+  // Quiz: picking an option marks the right answer and, if it wasn't the one picked, the
+  // pick as well, and says which it was.
+  const quiz = document.querySelector("[data-quiz]");
+  if (quiz) {
+    const options = [...quiz.querySelectorAll(".quiz-option")];
+    const verdict = quiz.querySelector("[data-quiz-verdict]");
+    options.forEach((option) => {
+      option.addEventListener("click", () => {
+        for (const other of options) {
+          const right = "correct" in other.dataset;
+          const picked = other === option;
+          other.setAttribute("aria-pressed", String(picked));
+          other.classList.toggle("is-right", right);
+          other.classList.toggle("is-wrong", picked && !right);
+          other.querySelector(".quiz-mark").textContent = right ? "Right answer" : picked ? "Your answer" : "";
+        }
+        const correct = "correct" in option.dataset;
+        verdict.textContent = correct ? "Correct" : "Not quite";
+        verdict.classList.toggle("is-correct", correct);
       });
     });
   }
