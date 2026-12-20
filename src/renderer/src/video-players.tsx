@@ -12,7 +12,7 @@ import type { Citation, CitationCue } from "../../shared/types";
 import { stillAnnotationSvg } from "../../shared/still-annotations";
 import { time } from "./ui-helpers";
 import { useResource } from "./feedback";
-import { WatchOpenerContext } from "./watch-opener";
+import { ClipSourceContext, WatchOpenerContext } from "./watch-opener";
 import { ErrorNotice, LoadingRegion, Skeleton } from "./feedback-ui";
 // The loading and transition rules for clips live with the Watch page's.
 import "./watch-view.css";
@@ -25,8 +25,30 @@ export type FloatingPlayer = {
   width?: number;
   height?: number;
   maximized: boolean;
+  /** The diagram state the clip was opened from, named under the video. */
+  origin?: string;
+  /** That state's id in the drawing. Two states can teach from the same clip; only this one is lit. */
+  stateId?: string;
 };
-export type PlayerConnector = { id: string; path: string };
+/** The line from a player to the state it was opened from; `end` is where it meets the state. */
+export type PlayerConnector = { id: string; path: string; end: { x: number; y: number } };
+
+/** The part of the video a clip covers, as "5:40–6:05". */
+const clipRange = (citation: Citation) => `${time(citation.startMs)}–${time(citation.endMs)}`;
+
+/** A clip's title and, under it, where it is from: the instructional and the part of the video. */
+function ClipHeading({ citation, fallback }: { citation: Citation; fallback: string }): ReactElement {
+  const source = useContext(ClipSourceContext)(citation.videoId);
+  return (
+    <span className="clip-heading">
+      <strong>{citation.label ?? fallback}</strong>
+      <span title={source ? `${source.instructional} · ${source.video}` : undefined}>
+        {source ? `${source.instructional} · ` : ""}
+        {clipRange(citation)}
+      </span>
+    </span>
+  );
+}
 
 /** Where a clip's video is in the whole video: the clip starts a little before its citation. */
 const clipStartMs = (citation: Citation) => Math.max(0, citation.startMs - 3000);
@@ -57,8 +79,8 @@ function WatchFullButton({
       aria-label="Watch the full video from here"
       title="Watch the full video from here. The chat stays as it is."
     >
-      <MonitorPlay size={compact ? 14 : 15} />
-      {!compact && <span>Full video</span>}
+      <MonitorPlay size={14} />
+      <span>{compact ? "Full video" : "Watch the full video"}</span>
     </button>
   );
 }
@@ -322,12 +344,8 @@ function FloatingVideoPlayer({
         onPointerUp={stopDrag}
         onPointerCancel={stopDrag}
       >
-        <span>
-          <Play size={13} /> {item.citation.label ?? "Diagram clip"} ·{" "}
-          {time(item.citation.startMs)}
-        </span>
+        <ClipHeading citation={item.citation} fallback="Diagram clip" />
         <div>
-          <WatchFullButton citation={item.citation} player={player} compact={!item.maximized} />
           <button
             type="button"
             onPointerDown={(event) => event.stopPropagation()}
@@ -337,7 +355,7 @@ function FloatingVideoPlayer({
             }
             title={item.maximized ? "Restore" : "Maximize"}
           >
-            {item.maximized ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+            {item.maximized ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
           </button>
           <button
             type="button"
@@ -346,7 +364,7 @@ function FloatingVideoPlayer({
             aria-label="Close player"
             title="Close"
           >
-            <X size={17} />
+            <X size={16} />
           </button>
         </div>
       </header>
@@ -373,6 +391,16 @@ function FloatingVideoPlayer({
         )}
         {!clip.loading && !clip.error && !url && <p className="fade-in">That local video is no longer available.</p>}
       </div>
+      <footer>
+        {item.origin ? (
+          <span className="floating-video-origin">
+            <i aria-hidden="true" /> From the state <b>{item.origin}</b>
+          </span>
+        ) : (
+          <span />
+        )}
+        <WatchFullButton citation={item.citation} player={player} compact />
+      </footer>
       {!item.maximized &&
         (["nw", "ne", "sw", "se"] as const).map((corner) => (
           <div
@@ -415,7 +443,9 @@ export function CitationChip({
     };
   }, [citation]);
   const isStill = citation.kind === "visual";
+  const source = useContext(ClipSourceContext)(citation.videoId);
   const title = citation.label ?? (isStill ? "Still from the demonstration" : "Watch the clip");
+  const excerpt = citation.excerpt?.trim();
   const [frameSize, setFrameSize] = useState<{ width: number; height: number } | null>(null);
   // The marks use fractions of the frame, so they line up with this smaller
   // preview once its pixel size is known.
@@ -426,9 +456,10 @@ export function CitationChip({
         : "",
     [isStill, citation.annotations, frameSize],
   );
+  // Spans throughout: an answer puts the card inside a paragraph.
   return (
     <button
-      className="clip-preview"
+      className="clip-card"
       data-kind={citation.kind}
       aria-busy={frameUrl === undefined || undefined}
       type="button"
@@ -436,40 +467,50 @@ export function CitationChip({
       title={`${title} · ${time(citation.startMs)}`}
       aria-label={`Play clip: ${title}`}
     >
-      {frameUrl ? (
-        <span className={`clip-preview-frame${frameSize ? " loaded" : ""}`}>
-          {/* Gray until the frame has loaded, then the frame fades in over it. */}
-          {!frameSize && <Skeleton className="clip-preview-skeleton" width="100%" height="100%" radius={0} />}
-          <img
-            src={frameUrl}
-            alt={`Video frame: ${title}`}
-            onLoad={(event) =>
-              setFrameSize({
-                width: event.currentTarget.naturalWidth,
-                height: event.currentTarget.naturalHeight,
-              })
-            }
-            onError={() => setFrameUrl(null)}
-          />
-          {annotationSvg && (
-            <span
-              className="clip-preview-annotations"
-              dangerouslySetInnerHTML={{ __html: annotationSvg }}
+      <span className={`clip-card-frame${frameSize ? " loaded" : ""}`}>
+        {frameUrl ? (
+          <>
+            {/* Gray until the frame has loaded, then the frame fades in over it. */}
+            {!frameSize && <Skeleton className="clip-card-skeleton" width="100%" height="100%" radius={0} />}
+            <img
+              src={frameUrl}
+              alt={`Video frame: ${title}`}
+              onLoad={(event) =>
+                setFrameSize({
+                  width: event.currentTarget.naturalWidth,
+                  height: event.currentTarget.naturalHeight,
+                })
+              }
+              onError={() => setFrameUrl(null)}
             />
-          )}
+            {annotationSvg && (
+              <span
+                className="clip-card-annotations"
+                dangerouslySetInnerHTML={{ __html: annotationSvg }}
+              />
+            )}
+          </>
+        ) : frameUrl === undefined ? (
+          <>
+            <Skeleton className="clip-card-skeleton" width="100%" height="100%" radius={0} />
+            <span className="visually-hidden">Preparing video preview…</span>
+          </>
+        ) : (
+          <span className="clip-card-unavailable fade-in">No preview</span>
+        )}
+        <span className="clip-card-play" aria-hidden="true">
+          <Play size={isStill ? 13 : 12} />
         </span>
-      ) : frameUrl === undefined ? (
-        <span className="clip-preview-loading">
-          <Skeleton className="clip-preview-skeleton" width="100%" height="100%" radius={0} />
-          <span className="visually-hidden">Preparing video preview…</span>
+        {!isStill && <time>{time(citation.startMs)}</time>}
+      </span>
+      <span className="clip-card-text">
+        {source && <span className="clip-card-source">{source.instructional}</span>}
+        <span className="clip-card-title">{title}</span>
+        {!isStill && excerpt && <span className="clip-card-excerpt">“{excerpt}”</span>}
+        <span className="clip-card-meta">
+          {source ? `${source.video} · ` : ""}
+          {isStill ? `Still at ${time(citation.startMs)}` : clipRange(citation)}
         </span>
-      ) : (
-        <span className="clip-preview-loading fade-in">Video preview unavailable</span>
-      )}
-      <span className="clip-preview-caption">
-        <Play className="clip-preview-play" size={isStill ? 18 : 42} aria-hidden="true" />
-        <span className="clip-preview-title">{title}</span>
-        <time>{time(citation.startMs)}</time>
       </span>
     </button>
   );
@@ -564,10 +605,7 @@ export function VideoPlayerOverlay({
         onMouseDown={(event) => event.stopPropagation()}
       >
         <header>
-          <span>
-            <Play size={14} /> {visibleCitation.label ?? "Video clip"} ·{" "}
-            {time(visibleCitation.startMs)}
-          </span>
+          <ClipHeading citation={visibleCitation} fallback="Video clip" />
           <div className="player-overlay-actions">
             <WatchFullButton citation={visibleCitation} player={player} />
             <button type="button" aria-label="Close player" onClick={onClose}>

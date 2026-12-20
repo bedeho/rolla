@@ -10,7 +10,7 @@ import {
   type ReactElement,
   type ReactNode,
 } from "react";
-import { AlertTriangle, Copy, FileDown, GitBranch, Image as ImageIcon, ImageOff, LoaderCircle, Maximize2, X } from "lucide-react";
+import { AlertTriangle, Copy, FileDown, GitBranch, Image as ImageIcon, ImageOff, LoaderCircle, Maximize2, X, Play } from "lucide-react";
 import type { AnalysisModel, ChatSession, Citation, Instructional, ReasoningEffort } from "../../shared/types";
 import { diagramActorsInSource } from "../../shared/diagram-actors";
 import { DiagramSkeleton, DiagramWorkspace } from "./diagram-workspace";
@@ -88,8 +88,10 @@ function diagramTitle(source: string): string {
 
 // Stands in for each state's video frame while the frames load: a gray block that pulses like
 // the other placeholders. The frames replace it as they arrive.
+/** How wide a clip's player opens, in pixels. */
+const PLAYER_WIDTH = 420;
 const PREVIEW_PLACEHOLDER = `data:image/svg+xml,${encodeURIComponent(
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 9" preserveAspectRatio="none"><rect width="16" height="9" fill="#1f261f"><animate attributeName="fill" values="#1f261f;#2c362c;#1f261f" dur="1.5s" repeatCount="indefinite"/></rect></svg>',
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 9" preserveAspectRatio="none"><rect width="16" height="9" fill="#1a201b"><animate attributeName="fill" values="#1a201b;#263027;#1a201b" dur="1.5s" repeatCount="indefinite"/></rect></svg>',
 )}`;
 
 function MermaidDiagram({
@@ -175,7 +177,22 @@ function MermaidDiagram({
     updatePan({ x: 0, y: 0 });
   };
 
-  const openFloatingPlayer = (citation: Citation) => {
+  // A player opens beside the state it was started from, on the side with more room, so the
+  // line between them is short and the rest of the diagram stays in view. It stays inside the
+  // conversation (the whole window in the full-screen view), never over the list of analyses.
+  const openFloatingPlayer = (citation: Citation, node?: Element | null) => {
+    const card = node?.querySelector(":scope > rect")?.getBoundingClientRect();
+    const stateId = node?.id || undefined;
+    const origin =
+      node?.querySelector(".nodeLabel")?.textContent?.replace(/\s+/g, " ").trim() ||
+      stateReferences.find((reference) => reference.citation.id === citation.id)?.stateLabel;
+    const pane = viewing ? null : diagramElement.current?.closest(".chat")?.getBoundingClientRect();
+    const bounds = {
+      left: (pane?.left ?? 0) + 16,
+      right: (pane?.right ?? window.innerWidth) - 16,
+      top: (pane?.top ?? 64) + 8,
+      bottom: window.innerHeight - 18,
+    };
     setFloatingPlayers((current) => {
       const duplicate = current.find(
         (item) =>
@@ -183,21 +200,43 @@ function MermaidDiagram({
           item.citation.startMs === citation.startMs &&
           item.citation.endMs === citation.endMs,
       );
+      // The same clip from another state: the open player stays where it is and now belongs to
+      // the state just chosen.
       if (duplicate)
         return [
           ...current.filter((item) => item.id !== duplicate.id),
-          duplicate,
+          stateId ? { ...duplicate, citation, origin, stateId } : duplicate,
         ];
+      const width = Math.min(PLAYER_WIDTH, bounds.right - bounds.left);
+      // Roughly the player's height at that width: header, a 16:9 video and the footer.
+      const height = Math.round((width * 9) / 16) + 96;
       const offset = current.length * 30;
+      const within = (value: number, low: number, high: number) => Math.max(low, Math.min(value, Math.max(low, high)));
+      let x = within(bounds.left + 64 + offset, bounds.left, bounds.right - width);
+      let y = within(bounds.top + 20 + offset, bounds.top, bounds.bottom - height);
+      if (card) {
+        const gap = 56;
+        const right = card.right + gap;
+        const left = card.left - gap - width;
+        const fitsRight = right + width <= bounds.right;
+        const fitsLeft = left >= bounds.left;
+        if (fitsRight || fitsLeft) {
+          const roomRight = bounds.right - card.right;
+          const roomLeft = card.left - bounds.left;
+          x = fitsRight && (!fitsLeft || roomRight >= roomLeft) ? right : left;
+          y = within(card.top + card.height / 2 - height / 2, bounds.top, bounds.bottom - height);
+        } else {
+          // No room on either side: under the state, or over it when there is more room there.
+          const below = card.bottom + gap;
+          x = within(card.left + card.width / 2 - width / 2, bounds.left, bounds.right - width);
+          y = below + height <= bounds.bottom || card.top - bounds.top < bounds.bottom - card.bottom
+            ? within(below, bounds.top, bounds.bottom - height)
+            : within(card.top - gap - height, bounds.top, bounds.bottom - height);
+        }
+      }
       return [
         ...current,
-        {
-          id: crypto.randomUUID(),
-          citation,
-          x: Math.min(80 + offset, Math.max(18, window.innerWidth - 410)),
-          y: Math.min(92 + offset, Math.max(18, window.innerHeight - 290)),
-          maximized: false,
-        },
+        { id: crypto.randomUUID(), citation, x, y, width, maximized: false, origin, stateId },
       ];
     });
   };
@@ -217,10 +256,11 @@ function MermaidDiagram({
     const next = floatingPlayers.flatMap((item) => {
       const citationId = item.citation.id;
       if (!citationId) return [];
-      const marker = root.querySelector(
-        `[data-rolla-citation="${citationId}"], [data-rolla-frame="${citationId}"]`,
-      );
-      const state = marker?.closest("g.node");
+      const node =
+        (item.stateId ? root.querySelector(`g.node[id="${CSS.escape(item.stateId)}"]`) : null) ??
+        root.querySelector(`[data-rolla-citation="${citationId}"]`)?.closest("g.node");
+      // The card's outline, not the whole state: a hidden copy button hangs over its corner.
+      const state = node?.querySelector(":scope > rect") ?? node;
       const player = document.querySelector<HTMLElement>(
         `[data-floating-player-id="${item.id}"]`,
       );
@@ -235,6 +275,15 @@ function MermaidDiagram({
         x: playerBox.left + playerBox.width / 2,
         y: playerBox.top + playerBox.height / 2,
       };
+      // A player over or under its state is joined top to bottom; beside it, side to side.
+      if (playerBox.left < stateBox.right && playerBox.right > stateBox.left) {
+        const above = playerCenter.y < stateCenter.y;
+        const x = Math.max(playerBox.left + 24, Math.min(stateCenter.x, playerBox.right - 24));
+        const from = { x, y: above ? playerBox.bottom : playerBox.top };
+        const to = { x: Math.max(stateBox.left + 12, Math.min(x, stateBox.right - 12)), y: above ? stateBox.top : stateBox.bottom };
+        const bend = Math.max(18, Math.abs(to.y - from.y) * 0.45) * (to.y > from.y ? 1 : -1);
+        return [{ id: item.id, path: `M ${from.x} ${from.y} C ${from.x} ${from.y + bend}, ${to.x} ${to.y - bend}, ${to.x} ${to.y}`, end: to }];
+      }
       const from = {
         x: playerCenter.x < stateCenter.x ? playerBox.right : playerBox.left,
         y: Math.max(
@@ -249,11 +298,12 @@ function MermaidDiagram({
           Math.min(playerCenter.y, stateBox.bottom - 12),
         ),
       };
-      const bend = Math.max(70, Math.abs(to.x - from.x) * 0.45);
+      const bend = Math.max(36, Math.abs(to.x - from.x) * 0.45);
       return [
         {
           id: item.id,
           path: `M ${from.x} ${from.y} C ${from.x + (to.x > from.x ? bend : -bend)} ${from.y}, ${to.x + (to.x > from.x ? -bend : bend)} ${to.y}, ${to.x} ${to.y}`,
+          end: to,
         },
       ];
     });
@@ -283,6 +333,30 @@ function MermaidDiagram({
     // transformed. Recompute after every zoom/pan commit so the connector uses
     // the same screen coordinates as the rendered SVG.
   }, [floatingPlayers, svg, viewing, zoom, pan, refreshConnectors]);
+
+  // The same object for as long as the drawing is the same. React puts the drawing into the page
+  // again whenever it is handed a new object here, even one holding the same drawing, which would
+  // reload every frame and drop the marks below each time a player is moved.
+  const svgHtml = useMemo(() => ({ __html: svg }), [svg]);
+  // The states whose clips are open are outlined, and the rest of the diagram steps back.
+  // A player opened from a state lights that state alone; one opened any other way lights every
+  // state that teaches from its clip.
+  const playingIds = floatingPlayers
+    .map((item) => (item.stateId ? `#${item.stateId}` : item.citation.id ?? ""))
+    .filter(Boolean)
+    .join(" ");
+  useLayoutEffect(() => {
+    const playing = new Set(playingIds.split(" ").filter(Boolean));
+    for (const root of [diagramElement.current, canvas.current]) {
+      if (!root) continue;
+      root.toggleAttribute("data-playing", playing.size > 0);
+      for (const state of root.querySelectorAll("g.node[data-rolla-citation]"))
+        state.toggleAttribute(
+          "data-rolla-playing",
+          playing.has(`#${state.id}`) || playing.has(state.getAttribute("data-rolla-citation") ?? ""),
+        );
+    }
+  }, [playingIds, svg, viewing, fullScreen.mounted]);
 
   useEffect(() => {
     let cancelled = false;
@@ -531,7 +605,18 @@ function MermaidDiagram({
     if (!citation) return;
     event.preventDefault();
     event.stopPropagation();
-    openFloatingPlayer(citation);
+    openFloatingPlayer(citation, target?.closest("g.node"));
+  };
+  // Enter or Space on a focused state plays its clip, as a click does.
+  const openDiagramCitationWithKey = (event: React.KeyboardEvent<HTMLDivElement>): boolean => {
+    if (event.key !== "Enter" && event.key !== " ") return false;
+    const target = event.target instanceof Element ? event.target.closest("[data-rolla-citation]") : null;
+    const citation = target ? citationsById.get(target.getAttribute("data-rolla-citation") ?? "") : undefined;
+    if (!citation) return false;
+    event.preventDefault();
+    event.stopPropagation();
+    openFloatingPlayer(citation, target?.closest("g.node"));
+    return true;
   };
 
   const imagesButton = stateReferences.length > 0 && (
@@ -539,9 +624,9 @@ function MermaidDiagram({
       type="button"
       onClick={toggleImages}
       aria-pressed={showImages}
-      title={showImages ? "Hide the video frames inside the states" : "Show the video frames inside the states"}
+      title={showImages ? "Hide the clips inside the states" : "Show the clips inside the states"}
     >
-      {showImages ? <ImageOff /> : <ImageIcon />} {showImages ? "Hide images" : "Show images"}
+      {showImages ? <ImageOff /> : <ImageIcon />} {showImages ? "Hide clips" : "Show clips"}
     </button>
   );
   const exportButton = (
@@ -554,9 +639,10 @@ function MermaidDiagram({
       title="Save the diagram as a PDF that prints on A4"
     >
       {exporting ? <LoaderCircle className="spin" /> : <FileDown />}{" "}
-      {exporting ? "Exporting…" : framesLoading ? "Loading images…" : "Export PDF"}
+      {exporting ? "Exporting…" : framesLoading ? "Loading clips…" : "PDF"}
     </button>
   );
+  const hasClips = stateReferences.length > 0;
   const exportFeedback = (
     <>
       {exportStatus && (
@@ -631,11 +717,52 @@ function MermaidDiagram({
   return (
     <>
       <div className="diagram-shell">
+        <div className="diagram-bar">
+          <span className="diagram-hint">
+            {hasClips && showImages ? (
+              <>
+                <Play aria-hidden="true" /> Click a state to play its clip
+              </>
+            ) : (
+              diagramTitle(normalizedSource)
+            )}
+          </span>
+          <div className="diagram-actions">
+            {imagesButton}
+            <button
+              type="button"
+              onClick={() => onCompactify(normalizedSource)}
+              disabled={compactifyingDisabled}
+              aria-label="Compactify into a hierarchical diagram"
+              title="Redraw as a smaller, layered diagram"
+            >
+              <GitBranch /> Compactify
+            </button>
+            <button
+              type="button"
+              onClick={() => void copySource()}
+              aria-label="Copy Mermaid source"
+              title="Copy the diagram's source"
+            >
+              <Copy /> {copied ? "Copied" : "Copy"}
+            </button>
+            {exportButton}
+            <button
+              type="button"
+              onClick={() => setViewing(true)}
+              aria-label="View diagram full screen"
+              title="Full screen"
+              disabled={!svg}
+            >
+              <Maximize2 /> Expand
+            </button>
+          </div>
+        </div>
         <div
           key={drawing}
           className="diagram diagram-drawn"
           ref={diagramElement}
-          aria-label="Mermaid diagram. Click to view full screen."
+          aria-label="Diagram. Click it to view it full screen."
           role="button"
           tabIndex={svg ? 0 : -1}
           onClick={(event) => {
@@ -644,40 +771,14 @@ function MermaidDiagram({
             if (!event.defaultPrevented && svg) setViewing(true);
           }}
           onKeyDown={(event) => {
+            if (openDiagramCitationWithKey(event)) return;
             if (svg && (event.key === "Enter" || event.key === " ")) {
               event.preventDefault();
               setViewing(true);
             }
           }}
-          dangerouslySetInnerHTML={svg ? { __html: svg } : undefined}
+          dangerouslySetInnerHTML={svg ? svgHtml : undefined}
         />
-        <div className="diagram-actions">
-          <button
-            type="button"
-            onClick={() => void copySource()}
-            aria-label="Copy Mermaid source"
-          >
-            <Copy /> {copied ? "Copied" : "Copy"}
-          </button>
-          <button
-            type="button"
-            onClick={() => onCompactify(normalizedSource)}
-            disabled={compactifyingDisabled}
-            aria-label="Compactify into a hierarchical diagram"
-          >
-            <GitBranch /> Compactify
-          </button>
-          <button
-            type="button"
-            onClick={() => setViewing(true)}
-            aria-label="View diagram full screen"
-            disabled={!svg}
-          >
-            <Maximize2 /> View
-          </button>
-          {imagesButton}
-          {exportButton}
-        </div>
         {!viewing && exportFeedback}
       </div>
       {fullScreen.mounted && (
@@ -747,7 +848,7 @@ function MermaidDiagram({
                   if (copyDiagramNode(event)) return;
                   openDiagramCitation(event);
                 }}
-                dangerouslySetInnerHTML={{ __html: svg }}
+                dangerouslySetInnerHTML={svgHtml}
               />
             </div>
             <div className="diagram-modal-actions">
@@ -773,24 +874,11 @@ function MermaidDiagram({
       )}
       {connectors.length > 0 && (
         <svg className="video-player-connectors" aria-hidden="true">
-          <defs>
-            <marker
-              id="video-player-connector-arrow"
-              markerWidth="9"
-              markerHeight="9"
-              refX="7"
-              refY="4.5"
-              orient="auto"
-            >
-              <path d="M 0 0 L 8 4.5 L 0 9 z" />
-            </marker>
-          </defs>
           {connectors.map((connector) => (
-            <path
-              key={connector.id}
-              d={connector.path}
-              markerEnd="url(#video-player-connector-arrow)"
-            />
+            <g key={connector.id}>
+              <path d={connector.path} />
+              <circle cx={connector.end.x} cy={connector.end.y} r="4" />
+            </g>
           ))}
         </svg>
       )}

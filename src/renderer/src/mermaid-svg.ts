@@ -1,6 +1,7 @@
 import type { Citation } from "../../shared/types";
 import { diagramActorFromText, type DiagramActor } from "../../shared/diagram-actors";
 import { addFlowchartStartMarker, namespaceCollidingMermaidSubgraphs } from "../../shared/mermaid";
+import { time } from "./ui-helpers";
 
 /** "screen" for the app's dark canvas; "print" for black on white paper. */
 export type DiagramPalette = "screen" | "print";
@@ -21,19 +22,18 @@ const ACTOR_PALETTES: Record<DiagramPalette, Record<DiagramActor, string>> = {
   },
 };
 
-const LEGEND_COLORS: Record<DiagramPalette, { fill: string; stroke: string }> = {
-  screen: { fill: "#172017", stroke: "#475445" },
-  print: { fill: "#FFFFFF", stroke: "#9AA693" },
-};
+const LEGEND_TEXT: Record<DiagramPalette, string> = { screen: "#aeb7ad", print: "#3a4636" };
 
 const ACTOR_LEGEND: Record<DiagramActor, string> = {
-  you: "You initiate",
-  opponent: "Opponent initiates",
-  both: "Contested / simultaneous",
-  result: "Result / automatic consequence",
+  you: "You move",
+  opponent: "Opponent moves",
+  both: "Contested",
+  result: "Result",
 };
 
 const drawableEdgeSelector = "path, line, polyline";
+const SVG_NS = "http://www.w3.org/2000/svg";
+const XHTML_NS = "http://www.w3.org/1999/xhtml";
 
 type ParsedSvg = { document: Document; root: SVGSVGElement };
 
@@ -147,7 +147,7 @@ function decorateActorTransitions(svg: string, colors: Record<DiagramActor, stri
         colors[actor],
         "important",
       );
-      drawableEdge.style.setProperty("stroke-width", "2.7px", "important");
+      drawableEdge.style.setProperty("stroke-width", "2px", "important");
       if (actor === "result")
         drawableEdge.style.setProperty("stroke-dasharray", "7 4", "important");
       colorArrowMarker(svgDocument, drawableEdge, actor, colors);
@@ -156,6 +156,7 @@ function decorateActorTransitions(svg: string, colors: Record<DiagramActor, stri
   return decorated ? serializeDiagramSvg(parsed) : svg;
 }
 
+// The key to the arrow colours: one quiet row under the diagram, wrapped when the diagram is narrow.
 function embedActorLegend(svg: string, actors: DiagramActor[], palette: DiagramPalette): string {
   const colors = ACTOR_PALETTES[palette];
   if (!actors.length) return svg;
@@ -171,43 +172,47 @@ function embedActorLegend(svg: string, actors: DiagramActor[], palette: DiagramP
   if (viewBox.length !== 4 || viewBox.some((value) => !Number.isFinite(value)))
     return svg;
   const [x, y, width, height] = viewBox;
-  const rowHeight = 20;
-  const legendHeight = actors.length * rowHeight + 18;
+  const rowHeight = 22;
+  const inset = 14;
   const legend = svgDocument.createElementNS(namespace, "g");
   legend.setAttribute("class", "diagram-actor-legend-svg");
-  legend.setAttribute("aria-label", "Transition ownership legend");
-  legend.setAttribute("transform", `translate(${x + 14} ${y + height + 12})`);
-  const background = svgDocument.createElementNS(namespace, "rect");
-  background.setAttribute("x", "-8");
-  background.setAttribute("y", "-7");
-  background.setAttribute("width", String(Math.max(160, width - 12)));
-  background.setAttribute("height", String(legendHeight));
-  background.setAttribute("rx", "5");
-  background.setAttribute("fill", LEGEND_COLORS[palette].fill);
-  background.setAttribute("stroke", LEGEND_COLORS[palette].stroke);
-  legend.append(background);
-  for (const [index, actor] of actors.entries()) {
+  legend.setAttribute("aria-label", "What the arrow colours mean");
+  let column = 0;
+  let row = 0;
+  for (const actor of actors) {
+    // About 6.4 units a letter at this size; close enough to keep items apart.
+    const itemWidth = 26 + ACTOR_LEGEND[actor].length * 6.4 + 22;
+    if (column > 0 && column + itemWidth > width - inset * 2) {
+      column = 0;
+      row += 1;
+    }
     const item = svgDocument.createElementNS(namespace, "g");
-    item.setAttribute("transform", `translate(0 ${index * rowHeight + 7})`);
+    item.setAttribute("transform", `translate(${column} ${row * rowHeight})`);
     const line = svgDocument.createElementNS(namespace, "line");
     line.setAttribute("x1", "0");
     line.setAttribute("x2", "18");
     line.setAttribute("stroke", colors[actor]);
-    line.setAttribute("stroke-width", "3");
-    if (actor === "result") line.setAttribute("stroke-dasharray", "7 4");
+    line.setAttribute("stroke-width", "2.5");
+    line.setAttribute("stroke-linecap", "round");
+    if (actor === "result") line.setAttribute("stroke-dasharray", "5 4");
     const text = svgDocument.createElementNS(namespace, "text");
-    text.setAttribute("x", "25");
+    text.setAttribute("x", "26");
     text.setAttribute("y", "4");
-    text.setAttribute("fill", colors[actor]);
-    text.setAttribute("font-size", "13");
-    text.setAttribute("font-family", "system-ui, sans-serif");
+    text.setAttribute("fill", LEGEND_TEXT[palette]);
+    text.setAttribute("font-size", "12");
+    text.setAttribute("font-weight", "600");
+    text.setAttribute("font-family", "Manrope, system-ui, sans-serif");
     text.textContent = ACTOR_LEGEND[actor];
     item.append(line, text);
     legend.append(item);
+    column += itemWidth;
   }
+  const legendHeight = (row + 1) * rowHeight;
+  legend.setAttribute("transform", `translate(${x + inset} ${y + height + 14})`);
+  root.append(legend);
   root.setAttribute(
     "viewBox",
-    `${x} ${y} ${width} ${height + legendHeight + 8}`,
+    `${x} ${y} ${width} ${height + legendHeight + 12}`,
   );
   return serializeDiagramSvg(parsed);
 }
@@ -253,6 +258,16 @@ function decorateDiagramCitations(svg: string): string {
     element.setAttribute("role", "button");
     element.setAttribute("tabindex", "0");
     element.style.setProperty("cursor", "pointer");
+    // A state with a clip plays it from anywhere on its card, not only from its text.
+    const state = element.closest("g.node");
+    if (state && !state.hasAttribute("data-rolla-citation")) {
+      state.setAttribute("data-rolla-citation", id);
+      state.setAttribute("role", "button");
+      state.setAttribute("tabindex", "0");
+      state.classList.add("rolla-state-clip");
+      element.removeAttribute("role");
+      element.removeAttribute("tabindex");
+    }
     const textWalker = svgDocument.createTreeWalker(
       element,
       NodeFilter.SHOW_TEXT,
@@ -332,24 +347,121 @@ export function normalizeMermaidSource(source: string): string {
   );
 }
 
-// Mermaid calculates node positions before we embed the media previews. Reserve
-// a deliberately invisible label area first, then replace that area with the
-// preview once the SVG exists. This keeps adjacent nodes, decision diamonds,
-// and connectors outside the preview's footprint.
+// Mermaid lays the diagram out before the clips are put in. Each state with a clip is first drawn
+// with invisible placeholder text above its name: seven words, each too long to share a line, so
+// they take seven lines and stretch the state to its full width. The clip's frame then goes where
+// that text was (measureStateMedia reads how tall it came out), which keeps neighbouring states,
+// decisions and arrows clear of it. The first of the words is the state's clip marker, moved up
+// from the end of its name so the name is laid out at its real length.
 const PREVIEW_SPACER = "ROLLA_PREVIEW_SPACE";
-const PREVIEW_SPACER_LINES = Array.from(
-  { length: 10 },
-  () => `<br/>${PREVIEW_SPACER}`,
-).join("");
+const PREVIEW_SPACER_BLOCK = Array.from({ length: 6 }, () => PREVIEW_SPACER).join(" ");
+/** Clear space between a state's clip and its name, in diagram units. */
+const MEDIA_GAP = 11;
+/** How far a card's name is moved left of where Mermaid put it, to sit 14 units from the edge. */
+const LABEL_SHIFT = 10;
+const CITATION_TOKEN = /CITATION_([A-Za-z0-9_-]+)/g;
 
 export function reserveMermaidPreviewSpace(source: string): string {
   return source.replace(
-    /(\b[A-Za-z][\w-]*\s*\[\s*"[^"\r\n]*CITATION_[A-Za-z0-9_-]+[^"\r\n]*)("\s*\])/g,
-    (declaration, label: string, closer: string) => {
+    /(\b[A-Za-z][\w-]*\s*\[\s*")([^"\r\n]*CITATION_[A-Za-z0-9_-]+[^"\r\n]*)("\s*\])/g,
+    (declaration, opener: string, label: string, closer: string) => {
       if (label.includes(PREVIEW_SPACER)) return declaration;
-      return `${label}${PREVIEW_SPACER_LINES}${closer}`;
+      const markers = label.match(CITATION_TOKEN) ?? [];
+      const name = label.replace(CITATION_TOKEN, "").replace(/\s+/g, " ").trim();
+      return `${opener}${markers.join(" ")} ${PREVIEW_SPACER_BLOCK}<br/>${name}${closer}`;
     },
   );
+}
+
+/**
+ * Lays a drawing out off screen at its natural size, one viewBox unit to a pixel, so its parts can
+ * be measured. `measure` gets the drawing and how many viewBox units a pixel is on each axis.
+ */
+export function withLaidOutSvg<T>(svg: string, fallback: T, measure: (root: SVGSVGElement, scaleX: number, scaleY: number) => T): T {
+  const host = document.createElement("div");
+  host.style.cssText = "position:fixed;left:-100000px;top:0;visibility:hidden;pointer-events:none";
+  host.innerHTML = svg;
+  document.body.append(host);
+  try {
+    const root = host.querySelector("svg");
+    const viewBox = root?.viewBox.baseVal;
+    if (!root || !viewBox || !viewBox.width || !viewBox.height) return fallback;
+    root.setAttribute("width", String(viewBox.width));
+    root.setAttribute("height", String(viewBox.height));
+    root.style.maxWidth = "none";
+    const frame = root.getBoundingClientRect();
+    if (!frame.width || !frame.height) return fallback;
+    return measure(root, viewBox.width / frame.width, viewBox.height / frame.height);
+  } finally {
+    host.remove();
+  }
+}
+
+/**
+ * Notes on each state how much room the placeholder text kept above its name (data-rolla-media,
+ * in diagram units from the top of the state), for the clip that goes there. Run on a fresh
+ * drawing, while the placeholder text is still in it.
+ */
+export function measureStateMedia(svg: string): string {
+  if (!svg.includes(PREVIEW_SPACER)) return svg;
+  // For each state: how far below its top edge the placeholder text ends, and how tall that text is.
+  type Room = { below: number; tall: number };
+  const rooms = withLaidOutSvg(svg, new Map<string, Room>(), (root, _scaleX, scaleY) => {
+    const found = new Map<string, Room>();
+    for (const node of root.querySelectorAll<SVGGElement>("g.node[id]")) {
+      const box = nodeContainerBox(node);
+      if (!box) continue;
+      const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+      for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+        if (!(text as Text).data.includes(PREVIEW_SPACER)) continue;
+        const range = document.createRange();
+        range.selectNodeContents(text);
+        const placeholder = range.getBoundingClientRect();
+        const below = (placeholder.bottom - box.getBoundingClientRect().top) * scaleY;
+        if (below > 24) found.set(node.id, { below: Math.round(below), tall: Math.round(placeholder.height * scaleY) });
+        break;
+      }
+    }
+    return found;
+  });
+  const parsed = parseDiagramSvg(svg);
+  if (!parsed) return svg;
+  for (const node of parsed.document.querySelectorAll("g.node[id]")) {
+    if (!node.textContent?.includes(PREVIEW_SPACER)) continue;
+    node.classList.add("rolla-has-clip");
+    const room = rooms.get(node.getAttribute("id") ?? "");
+    if (!room) continue;
+    node.setAttribute("data-rolla-media", String(room.below));
+    // Swap the placeholder text for an empty block of the same height. Taking the text away alone
+    // would let its lines collapse and the name slide up under the clip.
+    const walker = parsed.document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+    for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+      if (!(text as Text).data.includes(PREVIEW_SPACER)) continue;
+      const parent = text.parentNode;
+      if (!parent || (parent as Element).namespaceURI !== XHTML_NS) break;
+      const block = parsed.document.createElementNS(XHTML_NS, "span");
+      block.setAttribute("style", `display: block; height: ${room.tall}px;`);
+      // The clip marker goes with the placeholder text, so the state is told here which clip
+      // it plays. The whole card plays it.
+      const clip = (text as Text).data.match(/CITATION_([A-Za-z0-9_-]+)/)?.[1];
+      if (clip) {
+        node.setAttribute("data-rolla-citation", clip);
+        node.setAttribute("role", "button");
+        node.setAttribute("tabindex", "0");
+        node.classList.add("rolla-state-clip");
+      }
+      const lineBreak = text.nextSibling;
+      if (lineBreak && (lineBreak as Element).localName === "br") lineBreak.remove();
+      parent.replaceChild(block, text);
+      break;
+    }
+    // Mermaid pads a state twice as much at the sides as above and below. A card's name is set
+    // from the left, so move it out to the same inset as the clip's caption.
+    const label = node.querySelector(":scope > g.label");
+    const shift = label?.getAttribute("transform")?.match(/^translate\(\s*(-?[\d.]+)[\s,]+(-?[\d.]+)\s*\)$/);
+    if (label && shift) label.setAttribute("transform", `translate(${Number(shift[1]) - LABEL_SHIFT}, ${shift[2]})`);
+  }
+  return serializeDiagramSvg(parsed);
 }
 
 function removeMermaidPreviewSpacers(svg: string): string {
@@ -446,6 +558,11 @@ export function mermaidEvidenceReferences(
   return references;
 }
 
+/**
+ * Puts each state's clip in the top of its card: the frame edge to edge under the card's rounded
+ * corners, and over its foot what to watch and where in the video it is. The whole card plays the
+ * clip. A drawing made without room for clips is returned as it is.
+ */
 export function embedMermaidStateFrames(
   svg: string,
   references: MermaidEvidenceReference[],
@@ -455,105 +572,84 @@ export function embedMermaidStateFrames(
   const parsed = parseDiagramSvg(svg);
   if (!parsed) return svg;
   const svgDocument = parsed.document;
-  const namespace = "http://www.w3.org/2000/svg";
   const claimedNodes = new Set<Element>();
   for (const reference of references) {
     const citationId = reference.citation.id;
     const resources = citationId ? frameUrls.get(citationId) : undefined;
     if (!citationId || !resources) continue;
-    const marker = [
-      ...svgDocument.querySelectorAll<SVGElement>("[data-rolla-citation]"),
+    const node = [
+      ...svgDocument.querySelectorAll<SVGGElement>("g.node[data-rolla-citation]"),
     ].find(
-      (element) => element.getAttribute("data-rolla-citation") === citationId,
+      (element) => element.getAttribute("data-rolla-citation") === citationId && !claimedNodes.has(element),
     );
-    const node = marker?.closest("g.node");
     const box = node ? nodeContainerBox(node) : null;
-    if (
-      !marker ||
-      !node ||
-      !box ||
-      claimedNodes.has(node) ||
-      node.querySelector("[data-rolla-video-preview]")
-    )
-      continue;
+    if (!node || !box || node.querySelector("[data-rolla-video-preview]")) continue;
     const x = Number(box.getAttribute("x"));
     const y = Number(box.getAttribute("y"));
     const width = Number(box.getAttribute("width"));
     const height = Number(box.getAttribute("height"));
-    if (![x, y, width, height].every(Number.isFinite) || height < 28) continue;
-    const previewWidth = Math.max(30, width - 16);
-    const previewHeight = Math.max(
-      42,
-      Math.min(previewWidth * (9 / 16), height - 20),
+    if (![x, y, width, height].every(Number.isFinite) || height < 60) continue;
+    // The room measured for the clip; without a measurement, a 16:9 frame that leaves the name clear.
+    const reserved = Number(node.getAttribute("data-rolla-media"));
+    const mediaHeight = Math.max(
+      40,
+      Number.isFinite(reserved) && reserved > 0
+        ? reserved - MEDIA_GAP
+        : Math.min((width * 9) / 16, height - 56),
     );
-    // Linked citation controls are distinct SVG anchors and would otherwise
-    // duplicate the play affordance. Raw tokens were removed text-node by
-    // text-node above, so never hide their parent label.
-    if (!marker.hasAttribute("data-rolla-citation-token"))
-      marker.style.setProperty("opacity", "0");
-    const previewGroup = svgDocument.createElementNS(namespace, "g");
-    previewGroup.setAttribute("class", "rolla-state-preview");
-    const footer = svgDocument.createElementNS(namespace, "rect");
-    footer.setAttribute("class", "rolla-state-preview-footer");
-    const previewX = x + 8;
-    const previewY = y + height - previewHeight - 8;
-    footer.setAttribute("x", String(x + 7));
-    footer.setAttribute("y", String(previewY - 4));
-    footer.setAttribute("width", String(Math.max(0, width - 14)));
-    footer.setAttribute("height", String(previewHeight + 8));
-    footer.setAttribute("rx", "4");
-    const divider = svgDocument.createElementNS(namespace, "line");
-    divider.setAttribute("class", "rolla-state-preview-divider");
-    divider.setAttribute("x1", String(x + 8));
-    divider.setAttribute("x2", String(x + width - 8));
-    divider.setAttribute("y1", String(previewY - 5));
-    divider.setAttribute("y2", String(previewY - 5));
-    const previewBorder = svgDocument.createElementNS(namespace, "rect");
-    previewBorder.setAttribute("class", "rolla-state-preview-border");
-    previewBorder.setAttribute("x", String(previewX - 1));
-    previewBorder.setAttribute("y", String(previewY - 1));
-    previewBorder.setAttribute("width", String(previewWidth + 2));
-    previewBorder.setAttribute("height", String(previewHeight + 2));
-    previewBorder.setAttribute("rx", "3");
-    const image = svgDocument.createElementNS(namespace, "image");
-    image.setAttribute("x", String(previewX));
-    image.setAttribute("y", String(previewY));
-    image.setAttribute("width", String(previewWidth));
-    image.setAttribute("height", String(previewHeight));
-    image.setAttribute("preserveAspectRatio", "xMidYMid meet");
+    const title = reference.citation.label ?? reference.stateLabel;
+    node.setAttribute("aria-label", `Play clip: ${title}`);
+    const media = svgDocument.createElementNS(SVG_NS, "g");
+    media.setAttribute("class", "rolla-state-media");
+    // The card's outline is half a unit inside its edge; the frame stays inside that line.
+    const inset = 1;
+    const image = svgDocument.createElementNS(SVG_NS, "image");
+    image.setAttribute("x", String(x + inset));
+    image.setAttribute("y", String(y + inset));
+    image.setAttribute("width", String(width - inset * 2));
+    image.setAttribute("height", String(mediaHeight));
+    image.setAttribute("preserveAspectRatio", "xMidYMid slice");
     image.setAttribute("href", resources.frameUrl);
     image.setAttribute("data-rolla-video-preview", citationId);
-    image.setAttribute("data-rolla-citation", citationId);
-    image.setAttribute("role", "button");
-    image.setAttribute("tabindex", "0");
-    image.setAttribute(
-      "aria-label",
-      `Play clip: ${reference.citation.label ?? reference.stateLabel}`,
+    image.setAttribute("style", "clip-path: inset(0 round 13px 13px 0 0)");
+    // What to watch and when, over a shade at the foot of the frame. HTML, so a long title is cut
+    // with an ellipsis instead of running out of the card.
+    const captionHeight = 40;
+    const caption = svgDocument.createElementNS(SVG_NS, "foreignObject");
+    caption.setAttribute("class", "rolla-state-caption");
+    caption.setAttribute("x", String(x + inset));
+    caption.setAttribute("y", String(y + inset + mediaHeight - captionHeight));
+    caption.setAttribute("width", String(width - inset * 2));
+    caption.setAttribute("height", String(captionHeight));
+    caption.setAttribute("style", "pointer-events: none");
+    const strip = svgDocument.createElementNS(XHTML_NS, "div");
+    strip.setAttribute(
+      "style",
+      'box-sizing: border-box; height: 100%; padding: 0 12px 8px 14px; display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; background: linear-gradient(rgb(17 21 18 / 0%), rgb(17 21 18 / 88%)); font: 400 11px/14px "DM Mono", ui-monospace, monospace; color: #eff1ed;',
     );
-    image.style.setProperty("cursor", "pointer");
-    const play = svgDocument.createElementNS(namespace, "g");
-    play.setAttribute("class", "rolla-state-preview-play");
-    play.setAttribute("data-rolla-citation", citationId);
-    play.setAttribute("role", "button");
-    play.setAttribute("tabindex", "0");
-    play.setAttribute(
-      "aria-label",
-      `Play clip: ${reference.citation.label ?? reference.stateLabel}`,
-    );
-    play.setAttribute(
-      "transform",
-      `translate(${previewX + previewWidth / 2} ${previewY + previewHeight / 2})`,
-    );
-    play.style.setProperty("cursor", "pointer");
-    const title = svgDocument.createElementNS(namespace, "title");
-    title.textContent = "Play video clip";
-    const badge = svgDocument.createElementNS(namespace, "circle");
-    badge.setAttribute("r", String(Math.max(7, previewHeight * 0.09)));
-    const triangle = svgDocument.createElementNS(namespace, "path");
-    triangle.setAttribute("d", "M-3.5-5.5 L6 0 L-3.5 5.5 Z");
-    play.append(title, badge, triangle);
-    previewGroup.append(footer, divider, previewBorder, image, play);
-    node.append(previewGroup);
+    const watch = svgDocument.createElementNS(XHTML_NS, "span");
+    // The colour is set on each piece: the drawing's own rules colour every span in it.
+    watch.setAttribute("style", "min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #eff1ed;");
+    watch.textContent = title;
+    const at = svgDocument.createElementNS(XHTML_NS, "span");
+    at.setAttribute("style", "flex: none; color: #c8d3c6;");
+    at.textContent = time(reference.citation.startMs);
+    strip.append(watch, at);
+    caption.append(strip);
+    // A play mark that shows when the pointer is over the card (styled in styles.css).
+    const play = svgDocument.createElementNS(SVG_NS, "g");
+    play.setAttribute("class", "rolla-state-play");
+    play.setAttribute("opacity", "0");
+    play.setAttribute("transform", `translate(${x + width / 2} ${y + inset + mediaHeight / 2 - 4})`);
+    const badge = svgDocument.createElementNS(SVG_NS, "circle");
+    badge.setAttribute("r", "17");
+    const triangle = svgDocument.createElementNS(SVG_NS, "path");
+    triangle.setAttribute("d", "M-4.5-7 L7.5 0 L-4.5 7 Z");
+    play.append(badge, triangle);
+    media.append(image, caption, play);
+    // Under the copy button and after the card's outline, so the outline's corners stay on top
+    // of nothing and the button stays clickable.
+    box.after(media);
     claimedNodes.add(node);
   }
   return serializeDiagramSvg(parsed);

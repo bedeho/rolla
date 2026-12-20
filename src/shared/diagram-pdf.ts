@@ -180,10 +180,7 @@ function escapeHtml(value: string): string {
 // The app stylesheet styles some of the diagram's decorations; the PDF page has none of it, so the
 // rules that matter on paper are repeated here, in print colours, and on-screen controls are left out.
 const DIAGRAM_PRINT_CSS = `
-.diagram-node-copy,.rolla-state-preview-play{display:none}
-.rolla-state-preview-footer{fill:#fff}
-.rolla-state-preview-divider{stroke:#c4ccbf;stroke-width:1}
-.rolla-state-preview-border{fill:#fff;stroke:#8c9a85;stroke-width:1}
+.diagram-node-copy,.rolla-state-play{display:none}
 .edgeLabel[data-rolla-actor="you"] .label,.edgeLabel[data-rolla-actor="you"] .label *{color:#0b6bb0;fill:#0b6bb0}
 .edgeLabel[data-rolla-actor="opponent"] .label,.edgeLabel[data-rolla-actor="opponent"] .label *{color:#c2560a;fill:#c2560a}
 .edgeLabel[data-rolla-actor="both"] .label,.edgeLabel[data-rolla-actor="both"] .label *{color:#7340bd;fill:#7340bd}

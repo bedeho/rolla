@@ -20,7 +20,7 @@ import {
   MessageSquare,
   MonitorPlay,
   Plus,
-  RefreshCw,
+  Check,
   Send,
   Trash2,
 } from "lucide-react";
@@ -65,7 +65,7 @@ import { Message } from "./message";
 import { Videos } from "./videos";
 import { DiagramDrawer } from "./mermaid-diagram";
 import { VideoPlayerOverlay } from "./video-players";
-import { WatchOpenerContext, type WatchOpener } from "./watch-opener";
+import { ClipSourceContext, WatchOpenerContext, type ClipSource, type WatchOpener } from "./watch-opener";
 import { ErrorBoundary, ErrorNotice, LoadingRegion, Skeleton, SkeletonText, Toaster } from "./feedback-ui";
 import { notifyError, useDelayedFlag, usePresence, useUnhandledRejectionToasts } from "./feedback";
 
@@ -227,7 +227,14 @@ export function App(): ReactElement {
   const [removingSessionId, setRemovingSessionId] = useState<string | null>(null);
   const [startingAnalysis, setStartingAnalysis] = useState(false);
   const [enteringAnalysis, setEnteringAnalysis] = useState(false);
-  const [toolStatus, setToolStatus] = useState("");
+  // What the analyst has done so far on the question in hand, newest last. Each step it reports
+  // is kept, so the wait shows a trail of the research rather than one changing line.
+  const [toolTrail, setToolTrail] = useState<string[]>([]);
+  const setToolStatus = useCallback(
+    (text: string) =>
+      setToolTrail((current) => (!text ? [] : current[current.length - 1] === text ? current : [...current, text])),
+    [],
+  );
   const [draft, setDraft] = useState("");
   const [pendingUserScroll, setPendingUserScroll] = useState(false);
   const [startError, setStartError] = useState("");
@@ -521,6 +528,15 @@ export function App(): ReactElement {
       videos: videosByInstructional.get(instructional.id) ?? [],
     }));
   }, [instructionals, videos]);
+  const clipSource = useMemo(() => {
+    const titles = new Map(instructionals.map((item) => [item.id, item.title]));
+    const sources = new Map<string, ClipSource>();
+    for (const video of videos) {
+      const instructional = titles.get(video.instructionalId);
+      if (instructional) sources.set(video.id, { instructional, video: video.title });
+    }
+    return (videoId: string) => sources.get(videoId) ?? null;
+  }, [videos, instructionals]);
   const watchOpener = useMemo((): WatchOpener => {
     const instructionalOf = (videoId: string) => {
       const id = videos.find((video) => video.id === videoId)?.instructionalId;
@@ -862,6 +878,7 @@ export function App(): ReactElement {
   const pageKey = setupOpen ? "setup" : view;
   return (
     <WatchOpenerContext.Provider value={watchOpener}>
+    <ClipSourceContext.Provider value={clipSource}>
     <main
       className={`shell${resizingSessionList ? " resizing-session-list" : ""}`}
       style={
@@ -1163,12 +1180,19 @@ export function App(): ReactElement {
                   />
                 )}{" "}
                 {busy && (
-                  <div className="tool-status fade-in" role="status">
-                    <RefreshCw className="spin" />{" "}
-                    {toolStatus ||
-                      (active
-                        ? "Researching your instructional library…"
-                        : "Creating your analysis…")}
+                  <div className="research-trail fade-in" role="status">
+                    {toolTrail.slice(-5, -1).map((step, index) => (
+                      <span key={`${index}:${step}`} className="research-step done">
+                        <Check size={12} /> {step.replace(/…$/, "")}
+                      </span>
+                    ))}
+                    <span className="research-step current">
+                      <LoaderCircle className="spin" size={12} />{" "}
+                      {toolTrail[toolTrail.length - 1] ||
+                        (active
+                          ? "Researching your instructional library…"
+                          : "Creating your analysis…")}
+                    </span>
                   </div>
                 )}
               </div>
@@ -1409,6 +1433,7 @@ export function App(): ReactElement {
       />
       <Toaster />
     </main>
+    </ClipSourceContext.Provider>
     </WatchOpenerContext.Provider>
   );
 }

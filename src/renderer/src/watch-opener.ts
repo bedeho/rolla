@@ -9,3 +9,8 @@ export type WatchOpener = {
   open: (videoId: string, positionMs: number) => void;
 };
 export const WatchOpenerContext = createContext<WatchOpener | null>(null);
+
+/** Where a clip comes from, for the line under its title: the instructional, and the video in it. */
+export type ClipSource = { instructional: string; video: string };
+/** Looks up a clip's source by its video. Null for a video the library no longer has. */
+export const ClipSourceContext = createContext<(videoId: string) => ClipSource | null>(() => null);
