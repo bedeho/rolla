@@ -25,6 +25,7 @@ import {
   RefreshCw,
   Search,
   ShoppingBag,
+  Star,
   Tag,
   Tags,
   Trash2,
@@ -57,7 +58,7 @@ import {
 import { FanaticsPanel } from "./fanatics-panel";
 import { reuseShallowEqualArray } from "./ui-helpers";
 import { SampleButton } from "./setup-checklist";
-import { clearWatched, useWatched } from "./watch-progress";
+import { clearWatched, setInstructionalFavourite, useFavouriteInstructionals, useWatched } from "./watch-progress";
 import { watchedPercent } from "../../shared/watch-ranges";
 import { notifyError, useDelayedFlag, useLastDefined, usePresence } from "./feedback";
 import { ErrorNotice, LoadingRegion, Skeleton } from "./feedback-ui";
@@ -279,6 +280,8 @@ export function Videos({
       phases.set(item.id, instructionalPhase(item.videos));
     return phases;
   }, [grouped]);
+  const favourites = useFavouriteInstructionals();
+  const favouriteCount = useMemo(() => grouped.filter((item) => favourites.has(item.id)).length, [grouped, favourites]);
   const statusCounts = useMemo(() => {
     const counts = { processing: 0, ready: 0, attention: 0, empty: 0 };
     for (const itemPhase of phaseByInstructional.values())
@@ -307,7 +310,7 @@ export function Videos({
     const term = query.trim().toLocaleLowerCase();
     return grouped.filter(
       (item) =>
-        (view === "all" || view === "recent" || phaseByInstructional.get(item.id) === view) &&
+        (view === "all" || view === "recent" || (view === "favourites" ? favourites.has(item.id) : phaseByInstructional.get(item.id) === view)) &&
         (!term ||
           item.title.toLocaleLowerCase().includes(term) ||
           item.videos.some((video) =>
@@ -319,7 +322,7 @@ export function Videos({
             labels.byId.get(assignment.labelId)?.name.toLocaleLowerCase().includes(term),
           )),
     );
-  }, [grouped, view, phaseByInstructional, query, labels.applied, labels.byId]);
+  }, [grouped, view, favourites, phaseByInstructional, query, labels.applied, labels.byId]);
   const passesLabels = useLabelFilter(labels, labelFilter);
   const filteredGrouped = useMemo(
     () =>
@@ -569,6 +572,7 @@ export function Videos({
           labels={labels}
           scope={searchedIds}
           total={grouped.length}
+          favouriteCount={favouriteCount}
           statusCounts={statusCounts}
           view={view}
           onView={(next) => { setView(next); setTab("library"); }}
@@ -748,13 +752,19 @@ export function Videos({
           )}
         </div>
       )}
-      {grouped.length > 0 && !filteredGrouped.length && (
+      {grouped.length > 0 && !filteredGrouped.length && (view === "favourites" && !favouriteCount ? (
+        <div className="drop-empty search-empty fade-in">
+          <Star size={42} />
+          <h2>No favourites yet</h2>
+          <p>Star an instructional to keep it here.</p>
+        </div>
+      ) : (
         <div className="drop-empty search-empty fade-in">
           <Search size={42} />
           <h2>No matching instructionals</h2>
           <p>Try another search, or fewer filters.</p>
         </div>
-      )}
+      ))}
       {(() => {
         const card = (id: string, subline: "instructor" | "techniques") => {
           const item = itemById.get(id);
@@ -1211,6 +1221,7 @@ function InstructionalCard({
   );
   // How much of it has been watched in the player, over the length of all its videos.
   const watched = watchedPercent(item.videos, useWatched());
+  const favourite = useFavouriteInstructionals().has(item.id);
   const progress = count
     ? item.videos.reduce(
         (total, video) =>
@@ -1345,6 +1356,15 @@ function InstructionalCard({
           </button>
         </div>
       )}
+      <button
+        className={`instructional-favourite${favourite ? " on" : ""}`}
+        aria-pressed={favourite}
+        aria-label={`Favourite: ${item.title}`}
+        title={favourite ? "Remove from favourites" : "Add to favourites"}
+        onClick={() => setInstructionalFavourite(item.id, !favourite)}
+      >
+        <Star size={16} fill={favourite ? "currentColor" : "none"} />
+      </button>
       <div className="instructional-menu" ref={menuRef}>
         <button
           className="instructional-menu-button"

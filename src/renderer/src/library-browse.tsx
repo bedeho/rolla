@@ -11,10 +11,10 @@ import type { LabelState } from "./label-state";
 import { Skeleton } from "./feedback-ui";
 import "./library-browse.css";
 
-/** What the page lists: everything, the newest first, or one processing state. */
-export type LibraryView = "all" | "recent" | "processing" | "attention" | "empty";
+/** What the page lists: everything, the newest first, the favourites, or one processing state. */
+export type LibraryView = "all" | "recent" | "favourites" | "processing" | "attention" | "empty";
 
-const STATUS_VIEWS: Array<{ id: Exclude<LibraryView, "all" | "recent">; name: string }> = [
+const STATUS_VIEWS: Array<{ id: Exclude<LibraryView, "all" | "recent" | "favourites">; name: string }> = [
   { id: "processing", name: "Processing" },
   { id: "attention", name: "Needs attention" },
   { id: "empty", name: "Empty" },
@@ -101,11 +101,12 @@ function LabelRows({ list, labels, pinned, counts, selected, onToggle, limit, ne
   );
 }
 
-export function LibraryRail({ labels, scope, total, statusCounts, view, onView, selected, onToggleLabel, area, onArea, onReset }: {
+export function LibraryRail({ labels, scope, total, favouriteCount, statusCounts, view, onView, selected, onToggleLabel, area, onArea, onReset }: {
   labels: LabelState;
   /** Instructionals the search and view leave, for the counts. */
   scope: string[];
   total: number;
+  favouriteCount: number;
   statusCounts: Record<"processing" | "attention" | "empty", number>;
   view: LibraryView;
   onView: (view: LibraryView) => void;
@@ -286,6 +287,7 @@ export function LibraryRail({ labels, scope, total, statusCounts, view, onView, 
       <h4>Library</h4>
       <Row name="All instructionals" count={total} selected={unfiltered} onClick={onReset} />
       <Row name="Recently added" selected={view === "recent"} onClick={() => onView(view === "recent" ? "all" : "recent")} />
+      <Row name="Favourites" count={favouriteCount} selected={view === "favourites"} title="The instructionals you starred" onClick={() => onView(view === "favourites" ? "all" : "favourites")} />
       {STATUS_VIEWS.filter((item) => statusCounts[item.id] || view === item.id).map((item) => (
         <Row key={item.id} name={item.name} count={statusCounts[item.id]} selected={view === item.id} onClick={() => onView(view === item.id ? "all" : item.id)} />
       ))}

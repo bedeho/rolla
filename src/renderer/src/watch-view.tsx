@@ -2,9 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, 
 import {
   AlertTriangle, ArrowLeft, Captions, CaptionsOff, ChevronRight, ChevronsDownUp, ChevronsUpDown, Cloud, CloudDownload, Film, Keyboard, ListVideo, LoaderCircle,
   Maximize, Minimize, MonitorPlay, PanelRightOpen, Pause, PictureInPicture2, Play, RectangleHorizontal, RotateCcw, RotateCw, Search, Settings, SkipBack, SkipForward,
-  SquarePlus, Volume1, Volume2, VolumeX, X,
+  SquarePlus, Star, Volume1, Volume2, VolumeX, X,
 } from "lucide-react";
-import type { Instructional, Video, VideoChapter, VideoFileState } from "../../shared/types";
+import type { ChapterMark, Instructional, Video, VideoChapter, VideoFileState } from "../../shared/types";
+import { chapterEnds, rangeCoverage, VIEWED_SHARE, type WatchRange } from "../../shared/watch-ranges";
 import { mediaUrl, playbackUrl } from "../../shared/media-url";
 import { cloudService, GENERIC_CLOUD } from "../../shared/cloud-storage";
 import { displayTitle } from "../../shared/instructional-title";
@@ -12,7 +13,7 @@ import { closeTab, openTab, type TabState } from "../../shared/watch-tabs";
 import { cueAt, PLAYBACK_RATES, PLAYER_SHORTCUTS, playerCommand, rateLabel, stepRate, type Cue } from "../../shared/player";
 import { filterTerms, highlightParts, matchesTerms } from "../../shared/chapter-filter";
 import { resumePlace } from "../../shared/watch-session";
-import { recordWatched } from "./watch-progress";
+import { markKey, recordWatched, setChapterMark, useChapterProgress } from "./watch-progress";
 import { notifyError, useDelayedFlag, useResource } from "./feedback";
 import { ErrorNotice, LoadingRegion, Skeleton } from "./feedback-ui";
 import { lastPlace, loadClips, saveClips } from "./watch-session";
@@ -155,7 +156,7 @@ export function InstructionalTabStrip({ items, active, onSelect, onClose, onBrow
 type PlayerControl = { play: (videoId: string, positionMs: number) => void };
 
 // The outline's width: dragged on the line between it and the player, and kept between sessions.
-const OUTLINE_WIDTH = 360;
+const OUTLINE_WIDTH = 440;
 const OUTLINE_MIN = 260;
 // The outline never takes more than this share of the page.
 const OUTLINE_MAX_SHARE = 0.6;
@@ -321,6 +322,7 @@ export function InstructionalWatch({ instructional, videos, active, request }: {
         </div>
         {!wide && <OutlineSplitter body={body} width={outlineWidth} onResize={setOutlineWidth} />}
         <WatchOutline
+          instructionalId={instructional.id}
           hidden={wide}
           active={active}
           videos={videos}
@@ -395,7 +397,8 @@ function OutlineSplitter({ body, width, onResize }: { body: MutableRefObject<HTM
  * the top narrows every list to the chapters whose titles hold the words typed. Clicking a
  * chapter plays it in the clip in front; its + button, or a ⌘-click, opens it in a new clip.
  */
-function WatchOutline({ hidden, active, videos, chapters, chaptersError, onRetryChapters, byVideo, place, fileStates, onPlay, onOpenPart }: {
+function WatchOutline({ instructionalId, hidden, active, videos, chapters, chaptersError, onRetryChapters, byVideo, place, fileStates, onPlay, onOpenPart }: {
+  instructionalId: string;
   hidden: boolean;
   active: boolean;
   videos: Video[];
@@ -413,13 +416,17 @@ function WatchOutline({ hidden, active, videos, chapters, chaptersError, onRetry
   // Volumes whose chapter lists are open. The playing one opens by itself.
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set(videoId ? [videoId] : []));
   const [query, setQuery] = useState("");
+  const [onlyFavourites, setOnlyFavourites] = useState(false);
+  const { ranges, marks } = useChapterProgress(instructionalId);
+  const tip = useOverflowTip();
   const box = useRef<HTMLElement | null>(null);
   const activeRow = useRef<HTMLElement | null>(null);
   const field = useRef<HTMLInputElement | null>(null);
   const videoChapters = (videoId && byVideo.get(videoId)) || [];
   const current = currentChapterIndex(videoChapters, place.positionMs);
   const terms = useMemo(() => filterTerms(query), [query]);
-  const filtering = terms.length > 0;
+  const filtering = terms.length > 0 || onlyFavourites;
+  const favourite = (id: string, startMs: number) => marks[markKey(id, startMs)]?.favourite ?? false;
   const chapterCount = chapters?.length ?? 0;
   const source = byVideo.values().next().value?.[0]?.sourceUrl ?? null;
   const volumeLabel = (item: Video, number: number) => byVideo.get(item.id)?.[0]?.volumeLabel ?? `Video ${number}`;
@@ -461,9 +468,11 @@ function WatchOutline({ hidden, active, videos, chapters, chaptersError, onRetry
   const shown = videos.map((item, i) => {
     const label = volumeLabel(item, i + 1);
     const list = byVideo.get(item.id) ?? [];
-    if (!filtering) return { item, label, list, visible: list, show: true };
-    const visible = list.filter((chapter) => matchesTerms(terms, chapter.title, label));
-    return { item, label, list, visible, show: visible.length > 0 || (!list.length && matchesTerms(terms, label, item.title)) };
+    const status = chapterStatus(item, list, ranges[item.id], marks);
+    if (!filtering) return { item, label, list, visible: list, show: true, status };
+    const visible = list.filter((chapter) => matchesTerms(terms, chapter.title, label) && (!onlyFavourites || favourite(item.id, chapter.startMs)));
+    const show = visible.length > 0 || (!list.length && matchesTerms(terms, label, item.title) && (!onlyFavourites || favourite(item.id, 0)));
+    return { item, label, list, visible, show, status };
   });
   const matchCount = shown.reduce((sum, entry) => sum + (entry.show ? Math.max(entry.visible.length, entry.list.length ? 0 : 1) : 0), 0);
   const firstMatch = shown.find((entry) => entry.show && entry.item.availability === "available");
@@ -508,12 +517,22 @@ function WatchOutline({ hidden, active, videos, chapters, chaptersError, onRetry
                 }
               }}
             />
-            {filtering ? (
+            {terms.length > 0 ? (
               <>
                 <small>{matchCount}</small>
                 <button type="button" onClick={() => { setQuery(""); field.current?.focus(); }} aria-label="Clear the filter" title="Clear (Esc)"><X size={13} /></button>
               </>
             ) : <kbd title="Press / to filter">/</kbd>}
+            <button
+              type="button"
+              className={`watch-filter-favourites${onlyFavourites ? " on" : ""}`}
+              aria-pressed={onlyFavourites}
+              aria-label="Favourites only"
+              title={onlyFavourites ? "Show every chapter" : "Show only your favourite chapters"}
+              onClick={(event) => { event.preventDefault(); setOnlyFavourites(!onlyFavourites); }}
+            >
+              <Star size={14} fill={onlyFavourites ? "currentColor" : "none"} />
+            </button>
           </label>
         )}
       </div>
@@ -523,9 +542,13 @@ function WatchOutline({ hidden, active, videos, chapters, chaptersError, onRetry
           <ErrorNotice compact className="watch-outline-error" title="Couldn’t load the chapters" error={chaptersError} onRetry={onRetryChapters} />
         )}
         {chapters !== null && !chapterCount && !chaptersError && <p className="watch-note">No chapter list for this instructional yet, so the outline shows its videos.</p>}
-        {filtering && !matchCount && <p className="watch-note">No chapters match “{query.trim()}”.</p>}
+        {filtering && !matchCount && (
+          <p className="watch-note">
+            {!terms.length ? "No favourite chapters yet. Star a chapter to find it here." : `No ${onlyFavourites ? "favourite " : ""}chapters match “${query.trim()}”.`}
+          </p>
+        )}
         {chapters !== null && <ol className="stagger-in">
-          {shown.map(({ item, label, list, visible, show }) => {
+          {shown.map(({ item, label, list, visible, show, status }) => {
             if (!show) return null;
             const playing = item.id === videoId;
             const unavailable = item.availability !== "available";
@@ -548,14 +571,20 @@ function WatchOutline({ hidden, active, videos, chapters, chaptersError, onRetry
                     {list.length ? <ChevronRight className="watch-volume-chevron" size={16} /> : <ListVideo size={15} />}
                     <span>
                       <strong>{mark(label)}</strong>
-                      <small>{nowPlaying ? <><Play size={10} fill="currentColor" /> {nowPlaying}</> : item.title}</small>
+                      <small {...tip.props(nowPlaying ?? item.title)}>{nowPlaying ? <><Play size={10} fill="currentColor" /> {nowPlaying}</> : item.title}</small>
                     </span>
                     <time>
                       {fileStates[item.id] === "cloud" && <Cloud size={12} aria-label={`In ${storedIn(item)}`} />}
-                      {list.length > 0 && <em>{filtering ? `${visible.length}/${list.length}` : list.length} ch</em>}
+                      {list.length > 0 && (
+                        <em title={`${status.viewedCount} of ${list.length} chapters viewed`}>
+                          <ViewedRing viewed={status.viewedCount === list.length} share={status.viewedCount / list.length} size={13} />
+                          {filtering ? `${visible.length}/${list.length}` : list.length} ch
+                        </em>
+                      )}
                       {item.durationMs ? clock(item.durationMs) : ""}
                     </time>
                   </button>
+                  {!list.length && <ChapterMarkButtons videoId={item.id} title={item.title} state={status.whole} />}
                   {list.length > 0 && !unavailable && (
                     <button
                       className="watch-volume-play"
@@ -573,8 +602,9 @@ function WatchOutline({ hidden, active, videos, chapters, chaptersError, onRetry
                     {visible.map((chapter) => {
                       const isActive = playing && chapter === videoChapters[current];
                       const openNew = () => onOpenPart({ videoId: item.id, positionMs: chapter.startMs });
+                      const state = status.chapters.get(chapter) ?? NO_PROGRESS;
                       return (
-                        <li key={chapter.id} className={`watch-chapter${isActive ? " active" : ""}`} ref={isActive ? (element) => { activeRow.current = element; } : undefined}>
+                        <li key={chapter.id} className={`watch-chapter${isActive ? " active" : ""}${state.viewed ? " viewed" : ""}`} ref={isActive ? (element) => { activeRow.current = element; } : undefined}>
                           {unavailable ? <span aria-hidden="true" /> : (
                             <button className="watch-chapter-new" aria-label={`Open ${chapter.title} in a new tab`} title="Open in a new tab" onClick={openNew}>
                               <SquarePlus size={15} />
@@ -588,8 +618,9 @@ function WatchOutline({ hidden, active, videos, chapters, chaptersError, onRetry
                             aria-current={isActive ? "true" : undefined}
                           >
                             <time>{clock(chapter.startMs)}</time>
-                            <span>{mark(chapter.title)}</span>
+                            <span {...tip.props(chapter.title)}>{mark(chapter.title)}</span>
                           </button>
+                          <ChapterMarkButtons videoId={item.id} startMs={chapter.startMs} title={chapter.title} state={state} />
                         </li>
                       );
                     })}
@@ -600,8 +631,130 @@ function WatchOutline({ hidden, active, videos, chapters, chaptersError, onRetry
           })}
         </ol>}
       </div>
+      {tip.node}
     </aside>
   );
+}
+
+/** Where a chapter stands: viewed or not, how much of it was watched, and whether it is a favourite. */
+type ChapterState = { viewed: boolean; share: number; manual: boolean; favourite: boolean };
+const NO_PROGRESS: ChapterState = { viewed: false, share: 0, manual: false, favourite: false };
+
+/**
+ * The state of each of a volume's chapters, and of the volume as a whole when it has no chapters.
+ * A chapter counts as viewed once most of it has played (VIEWED_SHARE), unless it was marked by hand.
+ */
+function chapterStatus(video: Video, list: VideoChapter[], watched: WatchRange[] | undefined, marks: Record<string, ChapterMark>): { chapters: Map<VideoChapter, ChapterState>; viewedCount: number; whole: ChapterState } {
+  const state = (startMs: number, endMs: number | null): ChapterState => {
+    const share = endMs === null ? 0 : rangeCoverage(watched ?? [], startMs, endMs);
+    const saved = marks[markKey(video.id, startMs)];
+    const manual = saved?.viewed !== undefined && saved.viewed !== null;
+    return { viewed: manual ? Boolean(saved.viewed) : share >= VIEWED_SHARE, share, manual, favourite: saved?.favourite ?? false };
+  };
+  const ends = chapterEnds(list.map((chapter) => chapter.startMs), video.durationMs);
+  const chapters = new Map(list.map((chapter, index) => [chapter, state(chapter.startMs, ends[index])]));
+  let viewedCount = 0;
+  for (const item of chapters.values()) if (item.viewed) viewedCount++;
+  return { chapters, viewedCount, whole: list.length ? NO_PROGRESS : state(0, video.durationMs ?? null) };
+}
+
+/** A ring that fills as a chapter is watched and shows a tick once it counts as viewed. */
+function ViewedRing({ viewed, share, size = 18 }: { viewed: boolean; share: number; size?: number }): ReactElement {
+  const length = 2 * Math.PI * 7;
+  return (
+    <svg className={`watch-ring${viewed ? " viewed" : ""}`} viewBox="0 0 18 18" width={size} height={size} aria-hidden="true">
+      {viewed ? (
+        <>
+          <circle cx="9" cy="9" r="8" className="watch-ring-fill" />
+          <path d="M5.4 9.3l2.4 2.4 4.8-5" className="watch-ring-check" />
+        </>
+      ) : (
+        <>
+          <circle cx="9" cy="9" r="7" className="watch-ring-track" />
+          {share > 0.01 && <circle cx="9" cy="9" r="7" className="watch-ring-arc" strokeDasharray={`${share * length} ${length}`} transform="rotate(-90 9 9)" />}
+        </>
+      )}
+    </svg>
+  );
+}
+
+/**
+ * A chapter's favourite star and viewed mark. Clicking the mark flips it by hand; flipping it back
+ * to what the watching says leaves it to the watching again.
+ */
+function ChapterMarkButtons({ videoId, startMs = 0, title, state }: { videoId: string; startMs?: number; title: string; state: ChapterState }): ReactElement {
+  const automatic = state.share >= VIEWED_SHARE;
+  const percent = Math.round(state.share * 100);
+  const viewedTitle = state.viewed
+    ? `Viewed${state.manual ? " (marked by hand)" : ""}. Click to mark it unviewed.`
+    : `${percent ? `${percent}% watched. ` : ""}${state.manual && automatic ? "Marked unviewed by hand. " : ""}Click to mark it viewed.`;
+  return (
+    <span className="watch-marks">
+      <button
+        className={`watch-mark-favourite${state.favourite ? " on" : ""}`}
+        aria-pressed={state.favourite}
+        aria-label={`Favourite: ${title}`}
+        title={state.favourite ? "Remove from favourites" : "Add to favourites"}
+        onClick={() => setChapterMark(videoId, startMs, { favourite: !state.favourite })}
+      >
+        <Star size={14} fill={state.favourite ? "currentColor" : "none"} />
+      </button>
+      <button
+        className="watch-mark-viewed"
+        aria-pressed={state.viewed}
+        aria-label={`Viewed: ${title}`}
+        title={viewedTitle}
+        onClick={() => {
+          const next = !state.viewed;
+          // Back to what the watching says: no need to remember it by hand.
+          setChapterMark(videoId, startMs, { viewed: next === automatic ? null : next });
+        }}
+      >
+        <ViewedRing viewed={state.viewed} share={state.share} />
+      </button>
+    </span>
+  );
+}
+
+// A label cut short shows its whole text this soon after the pointer rests on it.
+const TIP_DELAY_MS = 350;
+
+/**
+ * The whole text of a label cut short with an ellipsis, shown just below it while the pointer
+ * rests on it. Labels that fit show nothing. Spread props(text) on the label and render node.
+ */
+function useOverflowTip(): { props: (text: string) => { onMouseEnter: (event: ReactMouseEvent<HTMLElement>) => void; onMouseLeave: () => void }; node: ReactElement | null } {
+  const [tip, setTip] = useState<{ text: string; left: number; top?: number; bottom?: number; width: number } | null>(null);
+  const timer = useRef<number | undefined>(undefined);
+  const hide = useCallback(() => { window.clearTimeout(timer.current); setTip(null); }, []);
+  useEffect(() => {
+    // Scrolling moves the label away from its tip.
+    window.addEventListener("scroll", hide, true);
+    window.addEventListener("blur", hide);
+    return () => { window.removeEventListener("scroll", hide, true); window.removeEventListener("blur", hide); window.clearTimeout(timer.current); };
+  }, [hide]);
+  const props = (text: string) => ({
+    onMouseEnter: (event: ReactMouseEvent<HTMLElement>) => {
+      const element = event.currentTarget;
+      window.clearTimeout(timer.current);
+      if (element.scrollWidth <= element.clientWidth + 1) return;
+      timer.current = window.setTimeout(() => {
+        if (!element.isConnected) return;
+        const rect = element.getBoundingClientRect();
+        const left = Math.max(8, Math.min(rect.left - 8, window.innerWidth - 328));
+        const width = Math.min(Math.max(rect.width + 16, 280), window.innerWidth - left - 8);
+        const below = rect.bottom + 90 < window.innerHeight;
+        setTip({ text, left, width, ...(below ? { top: rect.bottom + 6 } : { bottom: window.innerHeight - rect.top + 6 }) });
+      }, TIP_DELAY_MS);
+    },
+    onMouseLeave: hide,
+  });
+  const node = tip && (
+    <div className="watch-tip" role="tooltip" style={{ left: tip.left, top: tip.top, bottom: tip.bottom, maxWidth: tip.width }}>
+      {tip.text}
+    </div>
+  );
+  return { props, node };
 }
 
 /** The outline while its chapters load: a few volume rows, the first one open on its chapters. */

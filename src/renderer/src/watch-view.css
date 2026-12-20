@@ -37,7 +37,7 @@
    line between them that can be dragged. Both sit on the colour of the instructional's tab. */
 .watch-view { flex: 1; min-height: 0; display: flex; flex-direction: column; background: #0d110e; color: #eff1ed; }
 .watch-view[hidden] { display: none; }
-.watch-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 1px clamp(260px, var(--outline-width, 360px), 60%); }
+.watch-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 1px clamp(260px, var(--outline-width, 440px), 60%); }
 .watch-body.wide { grid-template-columns: minmax(0, 1fr); }
 .watch-body.resizing { cursor: col-resize; user-select: none; }
 .watch-body.resizing .player { pointer-events: none; }
@@ -220,16 +220,43 @@
 
 /* A chapter: the button that opens it in a new tab first, shown on hover, then its time and title. */
 .watch-chapters { margin: 0 0 8px 6px !important; padding-bottom: 4px !important; }
-.watch-chapter { display: grid; grid-template-columns: 30px minmax(0, 1fr); align-items: start; border-radius: 8px; }
+.watch-chapter { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; align-items: center; border-radius: 8px; }
 .watch-chapter:hover { background: #222a22; }
 .watch-chapter.active { background: #2a3429; }
-.watch-chapters .watch-chapter-new { display: grid; place-items: center; width: 26px; height: 26px; margin: 5px 0 0 4px; padding: 0; border-radius: 6px; color: #9eaa9a; opacity: 0; }
+.watch-chapters .watch-chapter-new { display: grid; place-items: center; width: 26px; height: 26px; margin: 0 0 0 4px; padding: 0; border-radius: 6px; color: #9eaa9a; opacity: 0; }
 .watch-chapter:hover .watch-chapter-new, .watch-chapters .watch-chapter-new:focus-visible { opacity: 1; }
 .watch-chapters .watch-chapter-new:hover { background: #33402f; color: #fff; }
-.watch-chapters .watch-chapter-play { display: grid; grid-template-columns: 62px minmax(0, 1fr); gap: 8px; padding: 8px 10px 8px 2px; border-radius: 8px; color: #c8d3c6; font-size: 14px; line-height: 1.4; }
-.watch-chapter-play time { padding-top: 2px; color: #8e9b8c; font: 500 12px "DM Mono", monospace; }
+.watch-chapters .watch-chapter-play { display: grid; grid-template-columns: 62px minmax(0, 1fr); align-items: baseline; gap: 8px; padding: 8px 4px 8px 2px; border-radius: 8px; color: #c8d3c6; font-size: 14px; line-height: 1.4; }
+.watch-chapter-play time { color: #8e9b8c; font: 500 12px "DM Mono", monospace; }
+/* One line per chapter: a long title ends in an ellipsis and shows whole in a tip on hover. */
+.watch-chapter-play span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.watch-chapter.viewed .watch-chapter-play { color: #8e9b8c; }
+.watch-chapter.viewed .watch-chapter-play time { color: #667263; }
 .watch-chapter:hover .watch-chapter-play, .watch-chapter.active .watch-chapter-play { color: #fff; }
 .watch-chapter.active .watch-chapter-play time { color: #e6ede1; }
+
+/* Each chapter's favourite star, shown on hover or once set, and its viewed mark. */
+.watch-marks { display: flex; align-items: center; gap: 1px; padding-right: 4px; }
+.watch-volume-head > .watch-marks { padding-right: 0; }
+.watch-volume .watch-marks button { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border-radius: 6px; color: #7f8b7c; }
+.watch-volume .watch-marks button:hover { background: #33402f; color: #fff; }
+.watch-volume .watch-mark-favourite { opacity: 0; }
+.watch-chapter:hover .watch-mark-favourite, .watch-volume-head:hover .watch-mark-favourite, .watch-volume .watch-mark-favourite:focus-visible, .watch-volume .watch-mark-favourite.on { opacity: 1; }
+.watch-volume .watch-mark-favourite.on, .watch-volume .watch-mark-favourite.on:hover { color: #e8b84a; }
+.watch-marks button:focus-visible { outline: 2px solid rgba(255, 255, 255, .6); outline-offset: -2px; }
+.watch-ring { flex: none; overflow: visible; }
+.watch-ring-track { fill: none; stroke: #4a5748; stroke-width: 1.6; }
+.watch-ring-arc { fill: none; stroke: #c8d3c6; stroke-width: 2; stroke-linecap: round; transition: stroke-dasharray var(--motion-slow, .3s) ease; }
+.watch-ring-fill { fill: #b9c8b4; }
+.watch-ring-check { fill: none; stroke: #131913; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.watch-marks button:hover .watch-ring-track { stroke: #8e9b8c; }
+.watch-volume-title time em { display: inline-flex; align-items: center; gap: 5px; }
+
+/* The whole title of a chapter cut short, while the pointer rests on it. */
+.watch-tip { position: fixed; z-index: 60; padding: 7px 10px; border: 1px solid #3b4a39; border-radius: 8px; background: #0f140f; box-shadow: 0 8px 24px rgba(0, 0, 0, .45); color: #f3f6f0; font-size: 13.5px; line-height: 1.4; pointer-events: none; animation: ui-fade-in 120ms ease-out; }
+
+.watch-filter .watch-filter-favourites { color: #7f8b7c; }
+.watch-filter .watch-filter-favourites.on { background: #2a3429; color: #e8b84a; }
 @media (max-width: 900px) {
   .watch-body:not(.wide) { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(260px, 1fr) minmax(200px, 40%); }
   .watch-splitter { display: none; }

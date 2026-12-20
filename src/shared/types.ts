@@ -24,6 +24,8 @@ export interface Video {
 /** Whether a video's file is on this Mac, only in cloud storage such as iCloud Drive or Dropbox (not downloaded yet), or gone. */
 export type VideoFileState = 'local' | 'cloud' | 'missing'
 /** A chapter of a video: where a section starts, from the publisher's course outline. */
+/** A chapter's marks, by its video and start: a favourite, and viewed set by hand (null when left to how much was watched). */
+export interface ChapterMark { videoId: string; startMs: number; favourite: boolean; viewed: boolean | null }
 export interface VideoChapter { id: string; videoId: string; ordinal: number; title: string; startMs: number; source: string; sourceUrl: string | null; volumeLabel: string | null }
 export interface VideoInspection {
   videoId: string; sourceSizeBytes: number; sourceModifiedAt: string; transcriptLanguage: string | null
@@ -121,5 +123,14 @@ export interface RollaApi {
   catalog: { products(keys: string[]): Promise<StoreProductView[]>; open(key: string): Promise<void>; status(): Promise<StoreCatalogStatus> }
   media: { fileStates(videoIds: string[], download?: string[]): Promise<Record<string, VideoFileState>>; sourceUrl(videoId: string): Promise<string | null>; reveal(videoId: string): Promise<void>; play(videoId: string): Promise<void>; snippet(videoId: string, startMs: number, endMs: number): Promise<string | null>; statePreview(videoId: string, startMs: number, endMs: number): Promise<string | null>; frame(videoId: string, timestampMs: number): Promise<string | null>; citationCues(videoId: string, startMs: number, endMs: number): Promise<CitationCue[]>; subtitles(videoId: string): Promise<CitationCue[]> }
   /** What has been watched of each video in the player, in milliseconds. */
-  watch: { record(videoId: string, startMs: number, endMs: number): Promise<number>; watched(): Promise<Record<string, number>>; clear(instructionalId: string): Promise<void> }
+  watch: {
+    record(videoId: string, startMs: number, endMs: number): Promise<{ total: number; ranges: Array<[number, number]> }>
+    watched(): Promise<Record<string, number>>
+    clear(instructionalId: string): Promise<void>
+    ranges(instructionalId: string): Promise<Record<string, Array<[number, number]>>>
+    marks(instructionalId: string): Promise<ChapterMark[]>
+    setMark(videoId: string, startMs: number, patch: { favourite?: boolean; viewed?: boolean | null }): Promise<ChapterMark>
+    favourites(): Promise<string[]>
+    setFavourite(instructionalId: string, favourite: boolean): Promise<void>
+  }
 }
