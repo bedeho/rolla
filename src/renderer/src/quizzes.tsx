@@ -6,12 +6,14 @@ import { CitationChip } from "./video-players";
 import { useResource } from "./feedback";
 import { ErrorNotice, LoadingRegion, Skeleton, SkeletonText } from "./feedback-ui";
 
-export type ChatBlocker = { message: string; action: string; onAction: () => void };
+/** Why a feature is locked. `quiet` locks it without a bar, when the top bar already asks for the fix. */
+export type ChatBlocker = { message: string; action: string; onAction: () => void; quiet?: boolean };
 type QuizPage = "library" | "create" | "detail" | "take" | "review";
 /** A step that failed on the page it was started from, with a way to try it again. */
 type StepError = { title: string; error: unknown; retry: () => void };
 
-function QuizBlocker({ blocker }: { blocker: ChatBlocker }): ReactElement {
+function QuizBlocker({ blocker }: { blocker: ChatBlocker }): ReactElement | null {
+  if (blocker.quiet) return null;
   return (
     <div className="composer-blocker quiz-blocker" role="status">
       <span>{blocker.message}</span>
@@ -291,7 +293,7 @@ export function Quizzes({
             ) : (
               <>
                 {generateError !== null && <ErrorNotice className="quiz-generate-error" title="The quiz wasn’t created" error={generateError} />}
-                <div className="quiz-actions"><button className="quiz-secondary" type="button" onClick={() => setWizardStep(1)}>Edit</button><button className="new" type="button" disabled={Boolean(blocker)} onClick={() => void generate()}>{generateError !== null ? "Try again" : "Create quiz"}</button></div>
+                <div className="quiz-actions"><button className="quiz-secondary" type="button" onClick={() => setWizardStep(1)}>Edit</button><button className="new" type="button" disabled={Boolean(blocker)} title={blocker?.message} onClick={() => void generate()}>{generateError !== null ? "Try again" : "Create quiz"}</button></div>
               </>
             )}
           </div>
@@ -386,7 +388,7 @@ export function Quizzes({
 
   return (
     <section key="library" className="quiz-workspace view-enter">
-      <header className="quiz-header"><div><p className="eyebrow">QUIZZES</p><h1>Practice what your instructionals teach</h1><p>Create focused, evidence-backed quizzes and track each attempt.</p></div><button className="new" type="button" disabled={Boolean(blocker)} onClick={() => { setTopic(""); setLearningGoal(""); setQuestionCount(10); setError(""); setGenerateError(null); setSuggestions([]); setWizardStep(1); setPage("create"); }}><Plus /> Create quiz</button></header>
+      <header className="quiz-header"><div><p className="eyebrow">QUIZZES</p><h1>Practice what your instructionals teach</h1><p>Create focused, evidence-backed quizzes and track each attempt.</p></div><button className="new" type="button" disabled={Boolean(blocker)} title={blocker?.message} onClick={() => { setTopic(""); setLearningGoal(""); setQuestionCount(10); setError(""); setGenerateError(null); setSuggestions([]); setWizardStep(1); setPage("create"); }}><Plus /> Create quiz</button></header>
       {blocker && <QuizBlocker blocker={blocker} />}
       {quizList.error && quizList.data ? (
         <div className="quiz-library-error"><ErrorNotice compact title="Your quizzes didn’t refresh" error={quizList.error} onRetry={refreshList} retrying={quizList.loading} /></div>

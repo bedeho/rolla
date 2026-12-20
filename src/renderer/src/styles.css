@@ -172,6 +172,21 @@ body,
 .key-button {
   margin-left: auto;
 }
+/* AI access not set up yet: the one place that asks for it, so it is filled and glows softly. */
+.key-button.needs-setup,
+.key-button.needs-setup:hover {
+  background: #d6ff62;
+  color: #141a10;
+  box-shadow: 0 0 0 1px #e4ff91, 0 0 18px rgba(214, 255, 98, 0.28);
+  animation: key-setup-glow 2.4s ease-in-out infinite;
+}
+.key-button.needs-setup:hover { background: #e4ff91; }
+@keyframes key-setup-glow {
+  50% { box-shadow: 0 0 0 1px #e4ff91, 0 0 26px rgba(214, 255, 98, 0.5); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .key-button.needs-setup { animation: none; }
+}
 /* How many items each page holds (open instructionals for Watch). */
 .nav-count {
   min-width: 20px;

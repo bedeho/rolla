@@ -631,6 +631,9 @@ export function App(): ReactElement {
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
   }, [keyFix]);
+  // AI access was never set up (not a key that stopped working). The top bar's button asks for
+  // it, so the pages lock their controls without each adding a bar that says the same.
+  const needsAiSetup = setup.known && !setup.hasKey && setup.keyProblem === null;
   // Why the chat can't be used yet, in the order a new user meets the steps.
   // Null while the library and key status are still loading, so nothing flashes.
   const chatBlocker: ChatBlocker | null = !setup.known
@@ -647,6 +650,7 @@ export function App(): ReactElement {
               setup.keyProblem ?? "Set up AI access to ask questions.",
             action: keyAction.label,
             onAction: keyAction.onAction,
+            quiet: needsAiSetup,
           }
         : !setup.ready
           ? setup.processing
@@ -677,6 +681,7 @@ export function App(): ReactElement {
             setup.keyProblem ?? "Set up AI access to make quizzes.",
           action: keyAction.label,
           onAction: keyAction.onAction,
+          quiet: needsAiSetup,
         }
       : null;
   const setupStepsDone = [setup.total > 0, setup.ready > 0, setup.hasKey].filter(
@@ -920,7 +925,7 @@ export function App(): ReactElement {
           </button>
         )}
         <button
-          className="nav key-button"
+          className={`nav key-button${needsAiSetup && !hasApiKey ? " needs-setup" : ""}`}
           onClick={openKeyDialog}
           title="AI access"
         >
@@ -1178,7 +1183,7 @@ export function App(): ReactElement {
                   <span>Preparing your chat and instructional context.</span>
                 </div>
               )}
-              {active && chatBlocker && (
+              {active && chatBlocker && !chatBlocker.quiet && (
                 <div className="composer-blocker rise-in" role="status">
                   <span>{chatBlocker.message}</span>
                   <button type="button" onClick={chatBlocker.onAction}>
