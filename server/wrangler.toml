@@ -64,8 +64,8 @@ ANTHROPIC_BASE_URL = "https://api.anthropic.com"
 [[d1_databases]]
 binding = "DB"
 database_name = "rolla-credits"
-# Replace with the id printed by `npx wrangler d1 create rolla-credits`.
-database_id = "00000000-0000-0000-0000-000000000000"
+# The id `npx wrangler d1 create rolla-credits` printed for the live database.
+database_id = "c5e47bd5-7b83-4995-8959-dda0ae1bfd41"
 migrations_dir = "migrations"
 
 # The store catalogue the app downloads between releases (GET /catalog/v1). Create the bucket with
