@@ -113,11 +113,18 @@ Every number is an environment variable in `[vars]` in `wrangler.toml`, with a c
 it. There are no defaults in code: the server refuses requests and logs which variable is wrong if
 one is missing or malformed. To change one, edit `wrangler.toml` and run `npx wrangler deploy`.
 
-`MODEL_PRICES_USD_PER_MTOK` lists the models free credit pays for. It ships with the cheapest model
-of each provider, Luna and Claude Haiku, so the credit covers the most questions; the app also
-offers only those two on free credit. Its prices are the providers' as published in December 2026.
-**Check them against OpenAI's and Anthropic's pricing pages before going live**, and update them
-whenever a provider changes a price. Any model not listed there is refused.
+`CREDIT_MODELS` sets the model and effort every credit request runs with, one pair for each
+provider. The server writes them into each request over whatever the app sent (OpenAI's `model`
+and `reasoning.effort`, Anthropic's `model` and `output_config.effort`), so they are not part of
+the API: a modified app cannot choose a dearer model or more thinking, and the app shows no model
+or effort choice while credit pays. The address decides the provider: `/v1/responses` runs on the
+OpenAI model, `/v1/messages` on the Claude one. It ships with the cheapest model of each provider,
+Luna and Claude Haiku, at medium effort, so the credit covers the most questions.
+
+`MODEL_PRICES_USD_PER_MTOK` holds what those models cost; every model in `CREDIT_MODELS` needs a
+price there. Its prices are the providers' as published in December 2026. **Check them against
+OpenAI's and Anthropic's pricing pages before going live**, and update them whenever a provider
+changes a price.
 
 ## Set up
 
@@ -199,5 +206,5 @@ npm test -- tests/server
   tokens alone. Rolla uses only function tools.
 - **Anthropic's own tools, betas, fast mode, priority tier, regional inference and server-side
   fallbacks are refused** for the same reason. Fallbacks could answer with a model priced
-  differently; the app sends none for Haiku, the only Claude model on credit.
+  differently; the app sends none for Haiku, the Claude model on credit.
 - **Nothing checks what people ask the models.**

@@ -18,6 +18,7 @@ describe('settings', () => {
       // Without a cacheWrite price, writing the cache costs what input does.
       { model: 'gpt-5.6-luna', input_micros_per_mtok: 200_000, cached_input_micros_per_mtok: 20_000, cache_write_micros_per_mtok: 200_000, output_micros_per_mtok: 1_200_000 }
     ])
+    expect(config.creditModels).toEqual({ openai: { model: 'gpt-5.6-luna', effort: 'medium' }, anthropic: { model: 'claude-haiku-5-5', effort: 'medium' } })
   })
 
   it('refuses to start with a setting missing or malformed, naming each one', () => {
@@ -28,6 +29,19 @@ describe('settings', () => {
     expect(() => loadConfig({ ...shippedEnv(), MODEL_PRICES_USD_PER_MTOK: '{"gpt-x": {"input": 1}}' })).toThrow(/gpt-x.cachedInput/)
     expect(() => loadConfig({ ...shippedEnv(), MODEL_PRICES_USD_PER_MTOK: 'not json' })).toThrow(/not valid JSON/)
     expect(() => loadConfig({ ...shippedEnv(), MODEL_PRICES_USD_PER_MTOK: '{"claude-x": {"input": 1, "cachedInput": 0.1, "output": 5, "longPrompt": {"input": 2, "cachedInput": 0.2, "output": 10}}}' })).toThrow(/claude-x.longPrompt.aboveTokens/)
+  })
+
+  it('refuses credit models that are unpriced, from the wrong provider, or with an effort the provider does not take', () => {
+    const credit = (table: unknown) => ({ ...shippedEnv(), CREDIT_MODELS: JSON.stringify(table) })
+    const haiku = { model: 'claude-haiku-5-5', effort: 'medium' }
+    expect(() => loadConfig(credit({ openai: { model: 'gpt-5.6-terra', effort: 'low' }, anthropic: haiku }))).toThrow(/openai.model gpt-5.6-terra has no price/)
+    expect(() => loadConfig(credit({ openai: { model: 'claude-haiku-5-5', effort: 'low' }, anthropic: haiku }))).toThrow(/openai.model claude-haiku-5-5 is not a openai model/)
+    expect(() => loadConfig(credit({ openai: { model: 'gpt-5.6-luna', effort: 'max' }, anthropic: haiku }))).toThrow(/openai.effort must be one of/)
+    expect(() => loadConfig(credit({ openai: { model: 'gpt-5.6-luna', effort: 'low' } }))).toThrow(/anthropic.model is missing/)
+    expect(() => loadConfig(credit({ openai: { model: 'gpt-5.6-luna', effort: 'low' }, anthropic: haiku, gemini: haiku }))).toThrow(/gemini is not a provider/)
+    const rest = { ...shippedEnv() }
+    delete rest.CREDIT_MODELS
+    expect(() => loadConfig(rest)).toThrow(/CREDIT_MODELS is missing/)
   })
 })
 

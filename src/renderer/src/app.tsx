@@ -27,6 +27,8 @@ import {
 import {
   ANALYSIS_MODELS,
   CLAUDE_ANALYSIS_MODELS,
+  CLAUDE_CREDIT_MODEL,
+  CREDIT_MODEL,
   DEFAULT_ANALYSIS_MODEL,
   DEFAULT_REASONING_EFFORT,
   isAnalysisModel,
@@ -184,6 +186,14 @@ export function App(): ReactElement {
     : availability
       ? usableModel(DEFAULT_ANALYSIS_MODEL, availability)
       : DEFAULT_ANALYSIS_MODEL;
+  // Free Rolla credit runs on the model and effort the Rolla server sets, whatever the app sends, so
+  // the composer offers a choice only where the user's own key pays.
+  const openaiOnCredit = availability?.source === "credit";
+  const claudeOnCredit = claude?.source === "credit";
+  const modelPickable = availability?.source === "own-key" || claude?.source === "own-key";
+  const effortPickable = isClaudeAnalysisModel(model)
+    ? claude?.source === "own-key"
+    : availability?.source === "own-key";
   // Offer only models the account can use: move off one it cannot, to the other provider if need be.
   useEffect(() => {
     if (!availability || !claude) return;
@@ -1260,77 +1270,97 @@ export function App(): ReactElement {
                   className="composer-settings"
                   aria-label="Analysis settings"
                 >
-                  <label className="composer-setting">
-                    <span>Model</span>
-                    <select
-                      value={model}
-                      onChange={(event) =>
-                        setModel(event.target.value as PickableModel)
-                      }
-                      disabled={busy}
-                    >
-                      {ANALYSIS_MODELS.map((option) => {
-                        const unavailable = availability?.usable
-                          ? !availability.models.includes(option.id)
-                          : claude?.usable === true;
-                        return (
-                          <option
-                            key={option.id}
-                            value={option.id}
-                            disabled={unavailable}
-                          >
-                            {option.label}
-                            {unavailable
-                              ? !availability?.usable
-                                ? " (needs an OpenAI key)"
-                                : availability.source === "credit"
-                                  ? " (needs your own API key)"
-                                  : " (not on your account)"
-                              : ""}
+                  {modelPickable ? (
+                    <label className="composer-setting">
+                      <span>Model</span>
+                      <select
+                        value={model}
+                        onChange={(event) =>
+                          setModel(event.target.value as PickableModel)
+                        }
+                        disabled={busy}
+                      >
+                        {openaiOnCredit ? (
+                          <option value={CREDIT_MODEL} disabled={!availability?.usable}>
+                            Rolla credit (OpenAI){availability?.usable ? "" : " (unavailable)"}
                           </option>
-                        );
-                      })}
-                      <optgroup label="Claude">
-                        {CLAUDE_ANALYSIS_MODELS.map((option) => {
-                          const unavailable = !claude?.usable || !claude.models.includes(option.id);
-                          return (
-                            <option
-                              key={option.id}
-                              value={option.id}
-                              disabled={unavailable}
-                            >
-                              {option.label}
-                              {unavailable
-                                ? claude?.usable
-                                  ? claude.source === "credit"
-                                    ? " (needs your own API key)"
+                        ) : (
+                          ANALYSIS_MODELS.map((option) => {
+                            const unavailable = availability?.usable
+                              ? !availability.models.includes(option.id)
+                              : claude?.usable === true;
+                            return (
+                              <option
+                                key={option.id}
+                                value={option.id}
+                                disabled={unavailable}
+                              >
+                                {option.label}
+                                {unavailable
+                                  ? !availability?.usable
+                                    ? " (needs an OpenAI key)"
                                     : " (not on your account)"
-                                  : claude?.source === "own-key"
-                                    ? " (Anthropic key not working)"
-                                    : " (needs an Anthropic key)"
-                                : ""}
+                                  : ""}
+                              </option>
+                            );
+                          })
+                        )}
+                        <optgroup label="Claude">
+                          {claudeOnCredit ? (
+                            <option value={CLAUDE_CREDIT_MODEL} disabled={!claude?.usable}>
+                              Rolla credit{claude?.usable ? "" : " (unavailable)"}
                             </option>
-                          );
-                        })}
-                      </optgroup>
-                    </select>
-                  </label>
-                  <label className="composer-setting">
-                    <span>Effort</span>
-                    <select
-                      value={effort}
-                      onChange={(event) =>
-                        setEffort(event.target.value as ReasoningEffort)
-                      }
-                      disabled={busy}
+                          ) : (
+                            CLAUDE_ANALYSIS_MODELS.map((option) => {
+                              const unavailable = !claude?.usable || !claude.models.includes(option.id);
+                              return (
+                                <option
+                                  key={option.id}
+                                  value={option.id}
+                                  disabled={unavailable}
+                                >
+                                  {option.label}
+                                  {unavailable
+                                    ? claude?.usable
+                                      ? " (not on your account)"
+                                      : claude?.source === "own-key"
+                                        ? " (Anthropic key not working)"
+                                        : " (needs an Anthropic key)"
+                                    : ""}
+                                </option>
+                              );
+                            })
+                          )}
+                        </optgroup>
+                      </select>
+                    </label>
+                  ) : (
+                    <div
+                      className="composer-setting composer-setting-fixed"
+                      title="Free Rolla credit runs on the model and effort Rolla chooses. Add your own API key to choose them yourself."
                     >
-                      <option value="low">Low</option>
-                      <option value="medium">Medium</option>
-                      <option value="high">High</option>
-                      <option value="xhigh">Extra high</option>
-                      <option value="max">Max</option>
-                    </select>
-                  </label>
+                      <span>Model</span>
+                      <strong>Set by Rolla</strong>
+                    </div>
+                  )}
+                  {effortPickable && (
+                    <label className="composer-setting">
+                      <span>Effort</span>
+                      <select
+                        value={effort}
+                        onChange={(event) =>
+                          setEffort(event.target.value as ReasoningEffort)
+                        }
+                        disabled={busy}
+                      >
+                        <option value="low">Low</option>
+                        <option value="medium">Medium</option>
+                        <option value="high">High</option>
+                        <option value="xhigh">Extra high</option>
+                        <option value="max">Max</option>
+                      </select>
+                    </label>
+                  )}
                 </div>
                 <button
                   type="submit"

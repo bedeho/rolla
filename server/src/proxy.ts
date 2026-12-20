@@ -2,15 +2,11 @@
 // provider says it used. OpenAI's Responses API comes in at /v1/responses and Anthropic's Messages
 // API at /v1/messages; each keeps its own request, reply and error format, so the app's SDKs talk
 // to this server as if it were the provider. The reply is passed on as it arrives, so streaming
-// works unchanged.
-import type { Config } from './config'
+// works unchanged. The model and effort are the server's choice, not the app's: see CREDIT_MODELS.
+import type { Config, CreditModel, Provider } from './config'
 import { HttpError, type Account, type Database } from './db'
 import { admit, charge, release } from './ledger'
 import { chargedMicros, costMicros, usageFromMessage, usageFromResponse, type ModelPrice, type TokenUsage } from './money'
-
-export type Provider = 'openai' | 'anthropic'
-/** Which provider serves a model. Claude models are Anthropic's; every other model is OpenAI's. */
-export const providerOf = (model: string): Provider => model.startsWith('claude-') ? 'anthropic' : 'openai'
 
 export interface ProxyDeps {
   db: Database
@@ -99,6 +95,8 @@ interface Route {
   headers: (deps: ProxyDeps, request: Request) => Record<string, string>
   /** Throws for anything that could not be charged, and caps the output a request may ask for. */
   check: (body: Record<string, unknown>, config: Config) => void
+  /** Puts the server's model and effort in the request, over whatever the app sent. */
+  apply: (body: Record<string, unknown>, choice: CreditModel) => void
   error: (status: number, code: string, message: string, headers?: Record<string, string>) => Response
   /** Whether a refusal is about our own key or account, which the user cannot fix. */
   ours: (status: number, detail: string) => boolean
@@ -118,6 +116,7 @@ export const anthropicError = (status: number, code: string, message: string, he
 
 const cap = (asked: unknown, max: number) => { const value = Number(asked); return Number.isFinite(value) && value > 0 ? Math.min(value, max) : max }
 const string = (value: unknown) => typeof value === 'string' ? value : null
+const object = (value: unknown): Record<string, unknown> => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
 
 const OPENAI: Route = {
   provider: 'openai',
@@ -131,6 +130,8 @@ const OPENAI: Route = {
     if (Array.isArray(body.tools) && body.tools.some(tool => (tool as { type?: unknown } | null)?.type !== 'function')) throw new HttpError(400, 'invalid_request_error', 'Only function tools are available on the Rolla plan.')
     body.max_output_tokens = cap(body.max_output_tokens, config.maxOutputTokens)
   },
+  // Other reasoning fields, such as asking for a summary, are kept.
+  apply(body, { model, effort }) { body.model = model; body.reasoning = { ...object(body.reasoning), effort } },
   error: openaiError,
   ours: (status, detail) => status === 401 || status === 403 || (status === 429 && /insufficient_quota|billing/.test(detail)),
   meter: () => new StreamMeter(),
@@ -155,6 +156,8 @@ const ANTHROPIC: Route = {
     if (Array.isArray(body.tools) && body.tools.some(tool => { const type = (tool as { type?: unknown } | null)?.type; return type !== undefined && type !== 'custom' })) throw new HttpError(400, 'invalid_request_error', 'Only the app\'s own tools are available with Rolla credit.')
     body.max_tokens = cap(body.max_tokens, config.maxOutputTokens)
   },
+  // Effort sets how hard Claude thinks; thinking tokens are output and count towards max_tokens, capped above.
+  apply(body, { model, effort }) { body.model = model; body.output_config = { ...object(body.output_config), effort } },
   error: anthropicError,
   // Anthropic answers an account without credit with a 400 that says so.
   ours: (status, detail) => status === 401 || status === 403 || (status === 400 && /credit balance is too low/.test(detail)),
@@ -162,9 +165,12 @@ const ANTHROPIC: Route = {
   reply: parsed => ({ usage: usageFromMessage(parsed?.usage), id: string(parsed?.id) })
 }
 
-/** The models Rolla credit may use: every priced one whose provider the server has a key for. */
-export function pricedModels(deps: Pick<ProxyDeps, 'config' | 'anthropicKey'>): ModelPrice[] {
-  return deps.config.prices.filter(price => providerOf(price.model) === 'openai' || deps.anthropicKey)
+/** The model and effort Rolla credit uses with a provider, and its price; null while the server has no key for it. */
+export function creditModel(deps: Pick<ProxyDeps, 'config' | 'anthropicKey'>, provider: Provider): (CreditModel & { price: ModelPrice }) | null {
+  if (provider === 'anthropic' && !deps.anthropicKey) return null
+  const choice = deps.config.creditModels[provider]
+  // loadConfig checked that every credit model has a price.
+  return { ...choice, price: deps.config.prices.find(price => price.model === choice.model)! }
 }
 
 /** POST /v1/responses for a signed-in account. */
@@ -186,11 +192,13 @@ async function forward(route: Route, request: Request, account: Account, deps: P
     body = parsed as Record<string, unknown>
   } catch { throw new HttpError(400, 'invalid_request_error', 'The request body must be a JSON object.') }
 
-  // A model is served only by its own provider's route.
-  const price = pricedModels(deps).find(item => item.model === body.model && providerOf(item.model) === route.provider)
-  // OpenAI's code and Anthropic's type for an unknown model, so the app shows its usual "model not available" message.
-  if (!price) throw new HttpError(404, route.provider === 'openai' ? 'model_not_found' : 'not_found_error', `The model ${JSON.stringify(body.model)} is not available with Rolla credit.`)
+  // The route says which provider; the server says which model and effort, whatever the app asked for.
+  const choice = creditModel(deps, route.provider)
+  // OpenAI's code and Anthropic's type for a model that is not there, so the app shows its usual "model not available" message.
+  if (!choice) throw new HttpError(404, route.provider === 'openai' ? 'model_not_found' : 'not_found_error', `${route.name} models are not available with Rolla credit.`)
+  const { price } = choice
   route.check(body, config)
+  route.apply(body, choice)
 
   const admission = await admit(db, account.id, { minBalanceMicros: config.minBalanceMicros, maxConcurrent: config.maxConcurrentRequests, holdMs: config.requestHoldMs }, deps.now())
   if (!admission.admitted) {
@@ -264,8 +272,11 @@ async function forward(route: Route, request: Request, account: Account, deps: P
   return new Response(stream, { status: upstream.status, headers: { 'Content-Type': contentType, 'Cache-Control': 'no-cache' } })
 }
 
-/** GET /v1/models: the models Rolla credit may use, in OpenAI's list format, so the app's own check works. */
+/** GET /v1/models: the models Rolla credit uses, one per provider, in OpenAI's list format. */
 export function listModels(deps: Pick<ProxyDeps, 'config' | 'anthropicKey'>): Response {
-  const data = pricedModels(deps).map(price => ({ id: price.model, object: 'model', owned_by: providerOf(price.model) }))
+  const data = (['openai', 'anthropic'] as const).flatMap(provider => {
+    const choice = creditModel(deps, provider)
+    return choice ? [{ id: choice.model, object: 'model', owned_by: provider }] : []
+  })
   return jsonResponse({ object: 'list', data }, 200)
 }

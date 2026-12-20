@@ -94,12 +94,18 @@ describe('Rolla credit for every provider', () => {
     expect(fromApp.at(-1)!.headers.get('x-api-key')).toBe('sk-ant-own')
   })
 
-  it('refuses a Claude model credit does not pay for, saying so in the server\'s words', async () => {
-    const { server } = network()
+  it('runs credit requests on the model and effort the server sets, whatever the app asks for', async () => {
+    const { server, fromApp } = network()
     const token = await server.startDevice('ada')
     const access = new OpenAIAccess(() => null, undefined, creditOf(() => token), () => null)
-    const error = await ask(access, 'claude-opus-5-5').catch(caught => caught)
-    expect(access.failed(error, 'claude-opus-5-5')).toBe('The model "claude-opus-5-5" is not available with Rolla credit.')
+    const send = (model: 'claude-opus-5-5' | 'gpt-5.6-terra', providerOptions: Parameters<typeof generateText>[0]['providerOptions']) =>
+      access.runWith(model, async languageModel => (await generateText({ model: languageModel, prompt: 'How do I finish the kimura?', maxRetries: 0, providerOptions })).response.id)
+    expect(await send('claude-opus-5-5', { anthropic: { thinking: { type: 'adaptive' }, effort: 'max' } })).toBe('msg_1')
+    // The app asked for Opus at max effort; Anthropic got the server's Haiku at medium.
+    expect(fromApp.at(-1)!.body).toMatchObject({ model: 'claude-opus-5-5', output_config: { effort: 'max' } })
+    expect(JSON.parse(String(server.sent.at(-1)!.init.body))).toMatchObject({ model: CLAUDE_CREDIT_MODEL, output_config: { effort: 'medium' } })
+    expect(await send('gpt-5.6-terra', { openai: { reasoningEffort: 'xhigh' } })).toBe('resp_1')
+    expect(JSON.parse(String(server.sent.at(-1)!.init.body))).toMatchObject({ model: CREDIT_MODEL, reasoning: { effort: 'medium' } })
   })
 
   it('reports used-up credit for Claude the same way as for OpenAI', async () => {

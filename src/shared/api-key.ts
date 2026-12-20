@@ -73,7 +73,7 @@ export function apiAvailability(status: ApiKeyStatus, credit: CreditStatus = { s
 function creditFor<Model>(credit: CreditStatus, model: Model, addKey: string): { source: 'credit' | null; usable: boolean; models: Model[]; message: string | null; fix: ApiKeyFix | null } {
   switch (credit.state) {
     case 'off': return { source: null, usable: false, models: [], message: addKey, fix: 'set-up-access' }
-    // Free credit pays for the cheapest model only; the others need the user's own key.
+    // Free credit runs on the one model the server sets; choosing another needs the user's own key.
     // Assume the credit is there while the server is first asked: a request sent meanwhile reports its own error.
     case 'starting': return { source: 'credit', usable: true, models: [model], message: null, fix: null }
     case 'unreachable': return { source: 'credit', usable: false, models: [], message: `${credit.message} Or use your own API key.`, fix: 'check-again' }
@@ -105,7 +105,7 @@ const ALL_CLAUDE_MODELS: ClaudeAnalysisModel[] = CLAUDE_ANALYSIS_MODELS.map(mode
 
 /**
  * What Claude models the app may offer. A saved Anthropic key pays for all of them; without one,
- * free Rolla credit pays for the cheapest, as it does for OpenAI.
+ * free Rolla credit pays for the one the server sets, as it does for OpenAI.
  */
 export function claudeAvailability(status: ApiKeyStatus, credit: CreditStatus = { state: 'off' }): ClaudeAvailability {
   if (status.state === 'missing') {

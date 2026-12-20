@@ -92,7 +92,7 @@ export function CreditPanel({ status }: { status: CreditStatus }): ReactElement 
               ? account.grantedMicros > 0
                 ? "Your free credit is used up. Choose one of the options below to keep asking questions."
                 : "Free credit is not available on this Mac right now. Choose one of the options below."
-              : `${creditPercent(account)}% left. Rolla gives you free credit to try it out, with Luna or Claude Haiku. When it runs out, choose one of the options below.`}
+              : `${creditPercent(account)}% left. Rolla gives you free credit to try it out, on a model Rolla chooses. When it runs out, choose one of the options below.`}
           </p>
         </>
       ) : status.state === "unreachable" || status.state === "sign-in-required" ? (

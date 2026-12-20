@@ -1097,6 +1097,19 @@ body,
   font: 700 12px Manrope, sans-serif;
   cursor: pointer;
 }
+.composer-setting-fixed {
+  cursor: default;
+}
+.composer-setting-fixed:hover {
+  border-color: transparent;
+  background: transparent;
+}
+.composer-setting-fixed strong {
+  display: block;
+  color: #eff1ed;
+  font: 700 12px Manrope, sans-serif;
+  white-space: nowrap;
+}
 .composer-settings select:disabled {
   cursor: not-allowed;
   opacity: 0.5;

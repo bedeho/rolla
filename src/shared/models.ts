@@ -11,7 +11,10 @@ export type AnalysisModel = (typeof ANALYSIS_MODELS)[number]['id']
 
 /** Used for chat, diagrams and quizzes unless the user picks another model. */
 export const DEFAULT_ANALYSIS_MODEL: AnalysisModel = 'gpt-5.6-terra'
-/** The only OpenAI model free Rolla credit pays for: the cheapest, so the credit covers the most questions. */
+/**
+ * The OpenAI model the app names in requests on free Rolla credit. The Rolla server runs them on the
+ * model and effort in its CREDIT_MODELS setting instead, whatever is named here; keep the two alike.
+ */
 export const CREDIT_MODEL: AnalysisModel = 'gpt-5.6-luna'
 /** Short session titles. Optional: if it fails, the session is named from the first question. */
 export const TITLE_MODEL: AnalysisModel = 'gpt-5.6-luna'
@@ -37,7 +40,7 @@ export const CLAUDE_ANALYSIS_MODELS = [
 export type ClaudeAnalysisModel = (typeof CLAUDE_ANALYSIS_MODELS)[number]['id']
 /** Short session titles when answers come from Claude. */
 export const CLAUDE_TITLE_MODEL = 'claude-haiku-5-5'
-/** The only Claude model free Rolla credit pays for: the cheapest, like CREDIT_MODEL for OpenAI. */
+/** The Claude model the app names on free Rolla credit; the server sets the real one, like CREDIT_MODEL for OpenAI. */
 export const CLAUDE_CREDIT_MODEL: ClaudeAnalysisModel = 'claude-haiku-5-5'
 
 export const isClaudeAnalysisModel = (value: unknown): value is ClaudeAnalysisModel => CLAUDE_ANALYSIS_MODELS.some(model => model.id === value)

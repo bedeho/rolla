@@ -126,12 +126,23 @@ describe('the OpenAI proxy', () => {
     expect((await server.call('POST', '/v1/responses', { token, body: ask })).status).toBe(200)
   })
 
-  it('refuses models and features it cannot charge for', async () => {
+  it('runs every request on the server\'s model and effort, whatever the app asked for', async () => {
+    const server = testServer({}, { CREDIT_MODELS: '{"openai": {"model": "gpt-5.6-luna", "effort": "low"}, "anthropic": {"model": "claude-haiku-5-5", "effort": "medium"}}' })
+    const token = await server.startDevice('ada')
+    server.respond(() => openaiReply(USAGE))
+    const response = await server.call('POST', '/v1/responses', { token, body: { ...ask, model: 'gpt-5.6-terra', reasoning: { effort: 'xhigh', summary: 'auto' } } })
+    expect(response.status).toBe(200)
+    expect(JSON.parse(String(server.sent.at(-1)!.init.body))).toMatchObject({ model: 'gpt-5.6-luna', reasoning: { effort: 'low', summary: 'auto' } })
+    // Charged at Luna's price, the model that ran.
+    expect(server.raw.prepare('SELECT model, cost_micros FROM usage').all()).toEqual([{ model: 'gpt-5.6-luna', cost_micros: COST }])
+    // A request with no model or effort at all gets them too.
+    await server.call('POST', '/v1/responses', { token, body: { input: 'hi' } })
+    expect(JSON.parse(String(server.sent.at(-1)!.init.body))).toMatchObject({ model: 'gpt-5.6-luna', reasoning: { effort: 'low' } })
+  })
+
+  it('refuses features it cannot charge for', async () => {
     const server = testServer()
     const token = await server.startDevice('ada')
-    const unknown = await server.call('POST', '/v1/responses', { token, body: { ...ask, model: 'gpt-expensive' } })
-    expect([unknown.status, await error(unknown)]).toEqual([404, 'model_not_found'])
-    expect((await server.call('POST', '/v1/responses', { token, body: { ...ask, model: 'gpt-5.6-terra' } })).status).toBe(404)
     expect((await server.call('POST', '/v1/responses', { token, body: { ...ask, tools: [{ type: 'web_search' }] } })).status).toBe(400)
     expect((await server.call('POST', '/v1/responses', { token, body: { ...ask, background: true } })).status).toBe(400)
     expect((await server.call('POST', '/v1/responses', { token, raw: 'not json' })).status).toBe(400)
@@ -187,7 +198,7 @@ describe('the OpenAI proxy', () => {
     const server = testServer()
     const token = await server.startDevice('ada')
     const list = await (await server.call('GET', '/v1/models', { token })).json() as { data: Array<{ id: string }> }
-    expect(list.data.map(model => model.id)).toEqual(['claude-haiku-5-5', 'gpt-5.6-luna'])
+    expect(list.data.map(model => model.id)).toEqual(['gpt-5.6-luna', 'claude-haiku-5-5'])
   })
 })
 
@@ -273,17 +284,17 @@ describe('the Anthropic proxy', () => {
     expect(server.raw.prepare('SELECT COUNT(*) AS count FROM holds').get()).toEqual({ count: 0 })
   })
 
-  it('serves each model only at its own provider\'s address', async () => {
-    const server = testServer()
+  it('runs every request on the server\'s Claude model and effort, whatever the app asked for', async () => {
+    const server = testServer({}, { CREDIT_MODELS: '{"openai": {"model": "gpt-5.6-luna", "effort": "medium"}, "anthropic": {"model": "claude-haiku-5-5", "effort": "low"}}' })
     const token = await server.startDevice('ada')
-    const onResponses = await server.call('POST', '/v1/responses', { token, body: { model: 'claude-haiku-5-5', input: 'hi' } })
-    expect([onResponses.status, await error(onResponses)]).toEqual([404, 'model_not_found'])
-    const onMessages = await server.call('POST', '/v1/messages', { token, body: { ...ask, model: 'gpt-5.6-luna' } })
-    // In Anthropic's error shape, which the app's Anthropic client reads.
-    expect([onMessages.status, await anthropicCode(onMessages)]).toEqual([404, 'not_found_error'])
-    const unpriced = await server.call('POST', '/v1/messages', { token, body: { ...ask, model: 'claude-opus-5-5' } })
-    expect(unpriced.status).toBe(404)
-    expect(server.sent).toHaveLength(0)
+    server.respond(() => anthropicReply({ input: 600, cacheRead: 200, cacheWrite: 200, output: 1000 }))
+    const body = { ...ask, model: 'claude-opus-5-5', thinking: { type: 'adaptive' }, output_config: { effort: 'max', format: { type: 'json_schema' } } }
+    expect((await server.call('POST', '/v1/messages', { token, body })).status).toBe(200)
+    expect(JSON.parse(String(server.sent.at(-1)!.init.body))).toMatchObject({ model: 'claude-haiku-5-5', thinking: { type: 'adaptive' }, output_config: { effort: 'low', format: { type: 'json_schema' } } })
+    expect(server.raw.prepare('SELECT model, cost_micros FROM usage').all()).toEqual([{ model: 'claude-haiku-5-5', cost_micros: COST }])
+    // The address picks the provider: a GPT model sent to /v1/messages still runs on Claude.
+    await server.call('POST', '/v1/messages', { token, body: { ...ask, model: 'gpt-5.6-luna' } })
+    expect(JSON.parse(String(server.sent.at(-1)!.init.body))).toMatchObject({ model: 'claude-haiku-5-5' })
   })
 
   it('offers no Claude model while the server has no Anthropic key', async () => {
@@ -291,7 +302,9 @@ describe('the Anthropic proxy', () => {
     const token = await server.startDevice('ada')
     const list = await (await server.call('GET', '/v1/models', { token })).json() as { data: Array<{ id: string }> }
     expect(list.data.map(model => model.id)).toEqual(['gpt-5.6-luna'])
-    expect((await server.call('POST', '/v1/messages', { token, body: ask })).status).toBe(404)
+    const refused = await server.call('POST', '/v1/messages', { token, body: ask })
+    // In Anthropic's error shape, which the app's Anthropic client reads.
+    expect([refused.status, await anthropicCode(refused)]).toEqual([404, 'not_found_error'])
     expect(server.sent).toHaveLength(0)
   })
 
