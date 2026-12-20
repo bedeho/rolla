@@ -13,6 +13,8 @@
 // Used by the Mac's hidden host page (phone-host.ts, beside this file) and the phone page
 // (phone/src/app.ts), both in browsers, so it uses Web Crypto only.
 
+import { isPlaybackQuality, type PlaybackOptions, type PlaybackQuality } from '../../shared/playback-quality'
+
 /** STUN servers: they only tell each side its public address, and carry no video. */
 export const PHONE_ICE_SERVERS: RTCIceServer[] = [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] }]
 /** How long to wait for network addresses before sending an offer or answer without the rest. */
@@ -160,25 +162,33 @@ export interface PhoneRpc {
   library: { params: Record<string, never>; result: { instructionals: PhoneInstructional[]; macName: string } }
   instructional: { params: { id: string }; result: PhoneInstructionalDetail }
   record: { params: { videoId: string; startMs: number; endMs: number }; result: { ok: true } }
+  /** The qualities the Mac can send of a video. */
+  playback: { params: { videoId: string }; result: PlaybackOptions }
 }
 export type PhoneRpcMethod = keyof PhoneRpc
 export type PhoneRpcRequest = { [M in PhoneRpcMethod]: { id: number; method: M; params: PhoneRpc[M]['params'] } }[PhoneRpcMethod]
 export type PhoneRpcReply = { id: number; result: unknown } | { id: number; error: string }
 
 /**
- * What a media channel carries, named in its label. The Mac sends the bytes as binary messages,
- * then a text message: "end" when everything was sent, or "error:<reason>". The phone grants the
+ * What a media channel carries, named in its label. For a video, the Mac first sends a text message
+ * "start:<json>" with where the stream really starts and at what quality ({ startMs, quality }): a
+ * copied original starts at a keyframe, and a quality this Mac can't make becomes the closest it can.
+ * The Mac sends the bytes as binary messages, then a text message: "end" when everything was sent, or "error:<reason>". The phone grants the
  * Mac bytes to send with text messages "credit:<bytes>", so a video can't run far ahead of what
  * the phone has played; closing the channel stops it.
  */
-export type MediaRequest = { kind: 'play'; videoId: string; startMs: number } | { kind: 'cover'; instructionalId: string }
+export type MediaRequest = { kind: 'play'; videoId: string; startMs: number; quality?: PlaybackQuality } | { kind: 'cover'; instructionalId: string }
+export interface StreamStart { startMs: number; quality: PlaybackQuality }
 export const MEDIA_LABEL_PREFIX = 'media:'
 export function mediaLabel(request: MediaRequest): string { return `${MEDIA_LABEL_PREFIX}${JSON.stringify(request)}` }
 export function parseMediaLabel(label: string): MediaRequest | null {
   if (!label.startsWith(MEDIA_LABEL_PREFIX)) return null
   try {
     const value = JSON.parse(label.slice(MEDIA_LABEL_PREFIX.length)) as Record<string, unknown>
-    if (value.kind === 'play' && typeof value.videoId === 'string' && Number.isSafeInteger(value.startMs) && (value.startMs as number) >= 0) return { kind: 'play', videoId: value.videoId, startMs: value.startMs as number }
+    if (value.kind === 'play' && typeof value.videoId === 'string' && Number.isSafeInteger(value.startMs) && (value.startMs as number) >= 0) {
+      if (value.quality !== undefined && !isPlaybackQuality(value.quality)) return null
+      return { kind: 'play', videoId: value.videoId, startMs: value.startMs as number, ...(value.quality ? { quality: value.quality } : {}) }
+    }
     if (value.kind === 'cover' && typeof value.instructionalId === 'string') return { kind: 'cover', instructionalId: value.instructionalId }
   } catch { /* not a media label */ }
   return null

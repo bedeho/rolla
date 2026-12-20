@@ -13,6 +13,7 @@ import { hostname } from 'node:os'
 import { join } from 'node:path'
 import type { AppDatabase } from './database'
 import type { PhoneHostConfig, PhoneHostReport, PhoneViewerStatus } from '../shared/types'
+import { isPlaybackQuality, type PlaybackOptions, type PlaybackQuality } from '../shared/playback-quality'
 
 /** What phone viewing keeps in Rolla's settings file. */
 interface PhoneSettings { enabled: boolean; keepAwake: boolean; secret: string | null }
@@ -21,8 +22,13 @@ export interface PhoneViewerOptions {
   db: AppDatabase
   /** The phone page and signaling server, such as https://rolla-phone.example.workers.dev. Null: the feature is off in this build. */
   phoneUrl: string | null
-  /** A video's playback stream from a position: the same one Rolla's own player gets. */
-  playback(videoId: string, startMs: number, signal: AbortSignal): Promise<Response>
+  /**
+   * A video's playback stream from a position, at a quality or the closest this Mac can make. Its
+   * X-Rolla-Start-Ms and X-Rolla-Quality headers say where it really starts and at what quality.
+   */
+  playback(videoId: string, startMs: number, signal: AbortSignal, quality: PlaybackQuality): Promise<Response>
+  /** The qualities this Mac can send of a video. */
+  playbackOptions(videoId: string): Promise<PlaybackOptions>
   /** A file's bytes, for covers. */
   file(path: string, signal: AbortSignal): Promise<Response>
   readSettings(): Record<string, unknown>
@@ -238,6 +244,11 @@ export class PhoneViewer {
         })
       return { id, title: instructional.title, videos }
     }
+    if (method === 'playback') {
+      const videoId = String(input.videoId ?? '')
+      if (!db.getVideo(videoId)) throw new Error('Not a video in the library.')
+      return this.options.playbackOptions(videoId)
+    }
     if (method === 'record') {
       const videoId = String(input.videoId ?? '')
       const startMs = Number(input.startMs)
@@ -251,12 +262,12 @@ export class PhoneViewer {
 
   // ---------- Bytes for the host page to send to a phone ----------
 
-  private async openStream(request: unknown): Promise<{ id: number } | { error: string; retryAfterMs?: number }> {
+  private async openStream(request: unknown): Promise<{ id: number; startMs?: number; quality?: PlaybackQuality } | { error: string; retryAfterMs?: number }> {
     const input = (request ?? {}) as Record<string, unknown>
     const abort = new AbortController()
     let response: Response
     if (input.kind === 'play' && typeof input.videoId === 'string' && Number.isSafeInteger(input.startMs)) {
-      response = await this.options.playback(input.videoId, input.startMs as number, abort.signal)
+      response = await this.options.playback(input.videoId, input.startMs as number, abort.signal, isPlaybackQuality(input.quality) ? input.quality : '720p')
     } else if (input.kind === 'cover' && typeof input.instructionalId === 'string') {
       const instructional = this.options.db.listInstructionals().find(item => item.id === input.instructionalId)
       const path = instructional?.coverThumbnailPath ?? instructional?.coverPath
@@ -271,7 +282,9 @@ export class PhoneViewer {
     }
     const id = this.nextStream++
     this.streams.set(id, { reader: response.body.getReader(), abort, pending: null })
-    return { id }
+    const startMs = Number(response.headers.get('X-Rolla-Start-Ms'))
+    const quality = response.headers.get('X-Rolla-Quality')
+    return { id, ...(Number.isSafeInteger(startMs) && isPlaybackQuality(quality) ? { startMs, quality } : {}) }
   }
 
   /** The next bytes of a stream, at most READ_BYTES of them, or null at its end. */

@@ -3,6 +3,7 @@ import type { StillAnnotation } from './still-annotations'
 import type { FanaticsApi } from './bjjfanatics'
 import type { StoreCatalogStatus, StoreProductView } from './store-catalog'
 import type { LabelDefinition, LabelInput, LabelLibrary } from './labels'
+import type { PlaybackQuality } from './playback-quality'
 export type { LabelAssignment, LabelDefinition, LabelInput, LabelKind, LabelLibrary, LabelStatus } from './labels'
 export type { StillAnnotation } from './still-annotations'
 export type { DiagramGraph, DiagramKind, DiagramNode, DiagramTransition } from './diagram'
@@ -180,7 +181,8 @@ export interface PhoneHostApi {
   config(): Promise<PhoneHostConfig | null>
   report(report: PhoneHostReport): Promise<void>
   rpc(method: string, params: unknown): Promise<unknown>
-  open(request: { kind: 'play'; videoId: string; startMs: number } | { kind: 'cover'; instructionalId: string }): Promise<{ id: number } | { error: string; retryAfterMs?: number }>
+  /** Opens a video or cover. A video says where it really starts and at what quality, which may differ from what was asked. */
+  open(request: { kind: 'play'; videoId: string; startMs: number; quality?: PlaybackQuality } | { kind: 'cover'; instructionalId: string }): Promise<{ id: number; startMs?: number; quality?: PlaybackQuality } | { error: string; retryAfterMs?: number }>
   read(id: number): Promise<Uint8Array | null>
   close(id: number): Promise<void>
 }

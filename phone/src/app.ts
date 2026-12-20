@@ -4,8 +4,12 @@
 import {
   connectionRoute, iceGatheringDone, isPairingSecret, mediaLabel, PHONE_ICE_SERVERS, PLAYBACK_MIME, roomForSecret, RPC_CHANNEL,
   signalUrl, signDescription, verifyDescription,
-  type MediaRequest, type PhoneInstructional, type PhoneInstructionalDetail, type PhoneRoute, type PhoneRpc, type PhoneRpcMethod, type PhoneRpcReply, type PhoneVideo, type SignalMessage,
+  type MediaRequest, type PhoneInstructional, type PhoneInstructionalDetail, type PhoneRoute, type PhoneRpc, type PhoneRpcMethod, type PhoneRpcReply, type PhoneVideo, type SignalMessage, type StreamStart,
 } from '../../src/renderer/src/phone-link'
+import {
+  AUDIO_KBPS, closestQuality, CONVERTED_QUALITIES, isPlaybackQuality, QUALITY_SIZES,
+  type ConvertedQuality, type PlaybackOptions, type PlaybackQuality,
+} from '../../src/shared/playback-quality'
 
 // ---------- Small DOM helpers ----------
 
@@ -155,7 +159,7 @@ function rpc<M extends PhoneRpcMethod>(method: M, params: PhoneRpc[M]['params'])
 }
 
 /** Opens a media channel. The Mac sends only as many bytes as it is granted. */
-function openMedia(request: MediaRequest, handlers: { onBytes: (bytes: ArrayBuffer) => void; onEnd: () => void; onError: (message: string) => void; onStatus?: (status: string) => void; initialCredit: number }): { grant(bytes: number): void; close(): void; received(): number } {
+function openMedia(request: MediaRequest, handlers: { onBytes: (bytes: ArrayBuffer) => void; onEnd: () => void; onError: (message: string) => void; onStatus?: (status: string) => void; onStart?: (start: StreamStart) => void; initialCredit: number }): { grant(bytes: number): void; close(): void; received(): number } {
   if (!connection || connection.connectionState === 'closed') { handlers.onError('Not connected to your Mac.'); return { grant() {}, close() {}, received: () => 0 } }
   const channel = connection.createDataChannel(mediaLabel(request))
   channel.binaryType = 'arraybuffer'
@@ -167,6 +171,7 @@ function openMedia(request: MediaRequest, handlers: { onBytes: (bytes: ArrayBuff
     if (event.data === 'end') { finished = true; channel.close(); handlers.onEnd() }
     else if (event.data.startsWith('error:')) { finished = true; channel.close(); handlers.onError(event.data.slice(6)) }
     else if (event.data.startsWith('status:')) handlers.onStatus?.(event.data.slice(7))
+    else if (event.data.startsWith('start:')) { try { handlers.onStart?.(JSON.parse(event.data.slice(6)) as StreamStart) } catch { /* ignore a malformed start */ } }
   }
   channel.onclose = () => { if (!finished) { finished = true; handlers.onError('The stream stopped.') } }
   return {
@@ -366,6 +371,26 @@ function saveResume(videoId: string, ms: number): void {
   localStorage.setItem(RESUME_KEY, JSON.stringify(all))
 }
 
+// ---------- Picture quality ----------
+
+/** "auto", or a quality the person picked. Remembered across videos. */
+type QualityChoice = PlaybackQuality | 'auto'
+const QUALITY_KEY = 'rolla-quality'
+/** The quality Auto last settled on, to start the next video at. */
+const AUTO_LEVEL_KEY = 'rolla-auto-quality'
+const USUAL_QUALITIES: ConvertedQuality[] = ['360p', '480p', '720p']
+function savedChoice(): QualityChoice {
+  const value = localStorage.getItem(QUALITY_KEY)
+  return value === 'auto' || isPlaybackQuality(value) ? value : 'auto'
+}
+function savedAutoLevel(): ConvertedQuality {
+  const value = localStorage.getItem(AUTO_LEVEL_KEY)
+  return (CONVERTED_QUALITIES as readonly unknown[]).includes(value) ? (value as ConvertedQuality) : '720p'
+}
+/** What a quality needs from the connection, in kbit/s. */
+const needKbps = (quality: ConvertedQuality) => QUALITY_SIZES[quality].videoKbps + AUDIO_KBPS
+const qualityLabel = (quality: QualityChoice) => (quality === 'original' ? 'Original' : quality === 'auto' ? 'Auto' : quality)
+
 // ---------- The player ----------
 
 type ManagedMediaSourceCtor = typeof MediaSource
@@ -376,8 +401,9 @@ const AHEAD_SECONDS = 90
 const CREDIT_STEP = 2 * 1024 * 1024
 
 /**
- * Plays one video from the Mac's 720p stream with Media Source Extensions (Managed Media Source on
- * iPhone). Seeking outside what has arrived asks the Mac for a new stream from that point.
+ * Plays one video from the Mac with Media Source Extensions (Managed Media Source on iPhone). The
+ * Mac converts it to the quality asked for as it sends it. Seeking outside what has arrived, or
+ * switching quality, asks the Mac for a new stream from that point.
  */
 class StreamPlayer {
   private source: MediaSource
@@ -390,17 +416,35 @@ class StreamPlayer {
   private stopped = false
   /** True while the buffer is being cleared for a new stream: nothing may be appended. */
   private resetting = false
-  private onStatus: (text: string) => void
+  /** Where the next piece appended goes on the timeline: set before a stream's first piece. */
+  private pendingOffset: number | null = null
   private bytesWindow: Array<[number, number]> = []
+  private streamOpenedAt = 0
+  // Throughput: bytes that arrived while the Mac was allowed to send, over the time it was allowed to.
+  private measureFrom = 0
+  private lastEventAt = 0
+  private busyMs = 0
+  private busyBytes = 0
+  /** Kbit/s the connection and the Mac manage when the phone isn't holding them back; null until measured. */
+  throughputKbps: number | null = null
+  /** The quality asked for, and the one the Mac says it is sending (the closest it can make). */
+  requested: PlaybackQuality
+  sending: PlaybackQuality | null = null
 
-  constructor(private video: HTMLVideoElement, private info: PhoneVideo, onStatus: (text: string) => void) {
-    this.onStatus = onStatus
+  constructor(
+    private video: HTMLVideoElement,
+    private info: PhoneVideo,
+    quality: PlaybackQuality,
+    private handlers: { onStatus(text: string): void; onQuality(sending: PlaybackQuality): void; onStall(): void },
+  ) {
+    this.requested = quality
     const Managed = window.ManagedMediaSource
     this.source = Managed ? new Managed() : new MediaSource()
     if (Managed) video.disableRemotePlayback = true
     video.src = URL.createObjectURL(this.source)
     video.addEventListener('seeking', this.onSeeking)
     video.addEventListener('timeupdate', this.topUp)
+    video.addEventListener('waiting', this.onWaiting)
   }
 
   async start(startMs: number): Promise<void> {
@@ -418,8 +462,23 @@ class StreamPlayer {
     this.stream?.close()
     this.video.removeEventListener('seeking', this.onSeeking)
     this.video.removeEventListener('timeupdate', this.topUp)
+    this.video.removeEventListener('waiting', this.onWaiting)
     this.video.removeAttribute('src')
     this.video.load()
+  }
+
+  /**
+   * Switches to another quality. "soon": a second or so ahead of the playhead, keeping what is
+   * buffered until then. "later": where the buffered video ends, so the switch is seamless (Auto
+   * going up). "now": from the playhead, dropping what is buffered (Auto after a stall).
+   */
+  switchTo(quality: PlaybackQuality, when: 'now' | 'soon' | 'later'): void {
+    this.requested = quality
+    const time = this.video.currentTime
+    const reach = this.streamReach()
+    if (when === 'later' && reach - 1 > time + 5) void this.streamFrom(Math.floor((reach - 1) * 1000), true)
+    else if (when !== 'now' && this.bufferedAhead() > 2) void this.streamFrom(Math.floor((time + 1.5) * 1000), true)
+    else void this.streamFrom(Math.floor(time * 1000))
   }
 
   /** Mbit/s over the last few seconds. */
@@ -429,6 +488,16 @@ class StreamPlayer {
     return (this.bytesWindow.reduce((sum, [, bytes]) => sum + bytes, 0) * 8) / 5 / 1e6
   }
 
+  /** Called once a second: folds the last second's throughput into throughputKbps. */
+  sample(): void {
+    if (this.busyMs > 250) {
+      const kbps = (this.busyBytes * 8) / this.busyMs
+      this.throughputKbps = this.throughputKbps === null ? kbps : this.throughputKbps * 0.7 + kbps * 0.3
+    }
+    this.busyMs = 0
+    this.busyBytes = 0
+  }
+
   bufferedAhead(): number {
     const time = this.video.currentTime
     const ranges = this.video.buffered
@@ -436,7 +505,7 @@ class StreamPlayer {
     return 0
   }
 
-  /** Everything buffered comes from the current stream, which runs on from streamStart. */
+  /** Everything buffered comes from the current stream (and, after a quality switch, the one before), running on from streamStart. */
   private streamStart = 0
   private streamReach(): number {
     const ranges = this.video.buffered
@@ -453,45 +522,76 @@ class StreamPlayer {
     void this.streamFrom(Math.floor(time * 1000))
   }
 
-  private async streamFrom(startMs: number): Promise<void> {
+  /** Playback ran out of video, not because of a seek or a stream just starting. */
+  private onWaiting = () => {
+    if (!this.stopped && !this.video.seeking && !this.resetting && performance.now() - this.streamOpenedAt > 4000) this.handlers.onStall()
+  }
+
+  /** Counts time and bytes toward throughput, but only while the Mac had credit to send. */
+  private account(bytes: number, outstandingBefore: number): void {
+    const now = performance.now()
+    if (now >= this.measureFrom && outstandingBefore > 64 * 1024) {
+      this.busyMs += now - this.lastEventAt
+      this.busyBytes += bytes
+    }
+    this.lastEventAt = now
+  }
+
+  /** Starts a stream at startMs. keepBefore: keep what is buffered before startMs (a quality switch), else start clean. */
+  private async streamFrom(startMs: number, keepBefore = false): Promise<void> {
     const generation = ++this.generation
-    this.streamStart = startMs / 1000
+    if (!keepBefore) this.streamStart = startMs / 1000
     this.stream?.close()
+    this.stream = null
     this.queue = []
     this.ended = false
     const buffer = this.buffer!
     this.resetting = true
     try {
-      // Start clean: stop any half-appended piece of the old stream (abort also resets the parser,
-      // which may be partway through a fragment) and drop what is buffered, so the new stream's
-      // pieces can't overlap old ones. abort() queues an updateend of its own, so wait until the
-      // buffer really is idle rather than for the next event.
+      // Stop any half-appended piece of the old stream (abort also resets the parser, which may be
+      // partway through a fragment) and drop what is buffered from where the new one starts, so
+      // their pieces can't mix. abort() queues an updateend of its own, so wait until the buffer
+      // really is idle rather than for the next event.
       const idle = async () => { while (buffer.updating) await new Promise(resolve => buffer.addEventListener('updateend', resolve, { once: true })) }
       if (this.source.readyState === 'open') buffer.abort()
       await idle()
-      if (buffer.buffered.length) { buffer.remove(0, this.source.duration || Infinity); await idle() }
+      const from = keepBefore ? startMs / 1000 : 0
+      const to = this.source.duration || Infinity
+      if (buffer.buffered.length && buffer.buffered.end(buffer.buffered.length - 1) > from && to > from) { buffer.remove(from, to); await idle() }
       if (generation !== this.generation || this.stopped) return
-      buffer.timestampOffset = startMs / 1000
     } catch (error) {
-      if (generation === this.generation) this.onStatus(`Couldn't jump there: ${(error as Error).message}`)
+      if (generation === this.generation) this.handlers.onStatus(`Couldn't jump there: ${(error as Error).message}`)
       return
     } finally {
       if (generation === this.generation) this.resetting = false
     }
+    // The Mac's stream starts at 0; put it at startMs, or where the Mac says it really starts.
+    this.pendingOffset = startMs / 1000
     this.granted = CREDIT_STEP * 2
-    this.onStatus('Loading…')
-    this.stream = openMedia({ kind: 'play', videoId: this.info.id, startMs }, {
+    this.streamOpenedAt = this.lastEventAt = performance.now()
+    // The first moments of a stream are the Mac starting ffmpeg, not the connection.
+    this.measureFrom = this.streamOpenedAt + 2000
+    if (!keepBefore) this.handlers.onStatus('Loading…')
+    const stream = openMedia({ kind: 'play', videoId: this.info.id, startMs, quality: this.requested }, {
       initialCredit: this.granted,
+      onStart: start => {
+        if (generation !== this.generation) return
+        this.pendingOffset = start.startMs / 1000
+        this.sending = start.quality
+        this.handlers.onQuality(start.quality)
+      },
       onBytes: bytes => {
         if (generation !== this.generation) return
+        this.account(bytes.byteLength, this.granted - (stream.received() - bytes.byteLength))
         this.bytesWindow.push([performance.now(), bytes.byteLength])
         this.queue.push(bytes)
         this.pump()
       },
       onEnd: () => { if (generation === this.generation) { this.ended = true; this.pump() } },
-      onError: message => { if (generation === this.generation && !this.stopped) this.onStatus(`Stopped: ${message}`) },
-      onStatus: status => { if (status === 'downloading') this.onStatus('Your Mac is downloading this video from the cloud…') },
+      onError: message => { if (generation === this.generation && !this.stopped) this.handlers.onStatus(`Stopped: ${message}`) },
+      onStatus: status => { if (status === 'downloading') this.handlers.onStatus('Your Mac is downloading this video from the cloud…') },
     })
+    this.stream = stream
   }
 
   /** Appends what has arrived, a few pieces at a time. */
@@ -509,8 +609,9 @@ class StreamPlayer {
     let offset = 0
     for (const piece of pieces) { joined.set(new Uint8Array(piece), offset); offset += piece.byteLength }
     try {
+      if (this.pendingOffset !== null) { buffer.timestampOffset = this.pendingOffset; this.pendingOffset = null }
       buffer.appendBuffer(joined)
-      this.onStatus('')
+      this.handlers.onStatus('')
     } catch (error) {
       if ((error as DOMException).name === 'QuotaExceededError') {
         // Full: forget what was watched more than half a minute ago, then try again.
@@ -518,7 +619,7 @@ class StreamPlayer {
         const before = this.video.currentTime - 30
         if (before > 1) buffer.remove(0, before)
         else setTimeout(() => this.pump(), 1000)
-      } else this.onStatus(`Playback failed: ${(error as Error).message}`)
+      } else this.handlers.onStatus(`Playback failed: ${(error as Error).message}`)
     }
     this.topUp()
   }
@@ -528,6 +629,7 @@ class StreamPlayer {
     if (!this.stream || this.ended) return
     const outstanding = this.granted - this.stream.received()
     if (outstanding < CREDIT_STEP && this.bufferedAhead() < AHEAD_SECONDS) {
+      this.account(0, outstanding)
       this.granted += CREDIT_STEP
       this.stream.grant(CREDIT_STEP)
     }
@@ -556,6 +658,47 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
   const speed = h('select', { class: 'speed', 'aria-label': 'Speed', onchange: () => { video.playbackRate = Number(speed.value) } }, ...speeds.map(value => h('option', { value: String(value), selected: value === 1 }, `${value}×`)))
   const nextButton = next ? h('button', { class: 'primary next', hidden: true, onclick: () => go({ name: 'player', instructionalId: detail!.id, videoId: next.id, startMs: 0 }, true) }, `Next: ${next.title}`) : null
 
+  // Quality: Auto, or one the person picks. Until the Mac says what it can make of this video, ask
+  // for the choice as it is: the Mac sends the closest it can.
+  let choice = savedChoice()
+  let autoLevel = savedAutoLevel()
+  let options: PlaybackOptions | null = null
+  const offered = (): ConvertedQuality[] => (options?.qualities.length ? options.qualities : USUAL_QUALITIES)
+  const wanted = (): PlaybackQuality => {
+    if (choice === 'auto') return options ? closestQuality(offered(), autoLevel) : autoLevel
+    if (!options || (choice === 'original' && options.original)) return choice
+    return closestQuality(offered(), choice === 'original' ? '1080p' : choice)
+  }
+  const quality = h('select', { class: 'speed quality', 'aria-label': 'Quality', onchange: () => {
+    choice = quality.value as QualityChoice
+    localStorage.setItem(QUALITY_KEY, choice)
+    lastSwitch = performance.now()
+    if (wanted() !== current.requested) current.switchTo(wanted(), 'soon')
+    fillQualities()
+  } })
+  const fillQualities = () => {
+    const sending = current.sending
+    const items: Array<[QualityChoice, string]> = [
+      ['auto', choice === 'auto' && sending ? `Auto (${qualityLabel(sending)})` : 'Auto'],
+      ...[...offered()].reverse().map((value): [QualityChoice, string] => [value, value]),
+      ...(options?.original ? [['original', 'Original'] as [QualityChoice, string]] : []),
+    ]
+    if (!items.some(([value]) => value === choice)) items.push([choice, qualityLabel(choice)])
+    quality.replaceChildren(...items.map(([value, label]) => h('option', { value, selected: value === choice }, label)))
+  }
+  let lastSwitch = performance.now()
+  /** Auto moves one step down, or up; the next video starts where it settled. */
+  const autoStep = (step: -1 | 1, when: 'now' | 'soon' | 'later') => {
+    const levels = offered()
+    const at = levels.indexOf(current.sending as ConvertedQuality)
+    const target = levels[(at < 0 ? levels.indexOf(closestQuality(levels, autoLevel)) : at) + step]
+    if (!target) return
+    autoLevel = target
+    localStorage.setItem(AUTO_LEVEL_KEY, target)
+    lastSwitch = performance.now()
+    current.switchTo(target, when)
+  }
+
   show(
     header(detail.title, () => history.back()),
     h('div', { class: 'player' }, video),
@@ -565,6 +708,7 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
         h('button', { onclick: () => { video.currentTime = Math.max(0, video.currentTime - 10) } }, '−10 s'),
         h('button', { onclick: () => { video.currentTime = video.currentTime + 10 } }, '+10 s'),
         speed,
+        quality,
       ),
       statusLine,
       nextButton,
@@ -573,8 +717,17 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
     ),
   )
 
-  const current = new StreamPlayer(video, info, text => { statusLine.textContent = text })
+  const current: StreamPlayer = new StreamPlayer(video, info, wanted(), {
+    onStatus: text => { statusLine.textContent = text },
+    onQuality: () => fillQualities(),
+    onStall: () => {
+      if (choice === 'auto') autoStep(-1, 'now')
+      else if (choice !== offered()[0]) statusLine.textContent = `The connection can't keep up with ${qualityLabel(choice)}. Try Auto or a lower quality.`
+    },
+  })
   player = current
+  fillQualities()
+  void rpc('playback', { videoId: info.id }).then(result => { options = result; fillQualities() }).catch(() => undefined)
   await current.start(startMs)
   void video.play().catch(() => undefined)
 
@@ -602,11 +755,27 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
   video.addEventListener('pause', flush)
   video.addEventListener('seeking', flush)
   video.addEventListener('ended', () => { flush(); saveResume(info.id, 0); if (nextButton) nextButton.hidden = false })
+  video.addEventListener('playing', () => { if (nextButton) nextButton.hidden = true })
   window.addEventListener('pagehide', flush, { once: true })
 
   const tick = setInterval(() => {
     if (player !== current) { clearInterval(tick); flush(); return }
-    stats.textContent = [routeLabel(), `${current.rate().toFixed(1)} Mbit/s`, `${Math.round(current.bufferedAhead())} s buffered`, route ? `${route.local ?? '?'}→${route.remote ?? '?'} ${route.protocol ?? ''}` : ''].filter(Boolean).join(' · ')
+    current.sample()
+    // Auto: step down before the video runs out if the connection is slower than this quality
+    // needs; step up, where the buffered video ends, once the buffer is full and the connection has
+    // plenty to spare. Never more often than every 10 s down or 30 s up.
+    const sending = current.sending
+    const throughput = current.throughputKbps
+    if (choice === 'auto' && sending && sending !== 'original' && !video.paused && throughput !== null) {
+      const levels = offered()
+      const at = levels.indexOf(sending)
+      const since = performance.now() - lastSwitch
+      const ahead = current.bufferedAhead()
+      if (at > 0 && since > 10_000 && ahead < 8 && throughput < needKbps(sending)) autoStep(-1, 'soon')
+      else if (at >= 0 && at < levels.length - 1 && since > 30_000 && ahead > 45 && throughput > 1.8 * needKbps(levels[at + 1])) autoStep(1, 'later')
+    }
+    const made = sending ? `${qualityLabel(sending)}${sending !== 'original' && options?.encoders[sending] ? ` by ${options.encoders[sending]}` : ''}` : ''
+    stats.textContent = [routeLabel(), made, `${current.rate().toFixed(1)} Mbit/s`, throughput !== null ? `can do ${(throughput / 1000).toFixed(1)}` : '', `${Math.round(current.bufferedAhead())} s buffered`, route ? `${route.local ?? '?'}→${route.remote ?? '?'} ${route.protocol ?? ''}` : ''].filter(Boolean).join(' · ')
   }, 1000)
 }
 

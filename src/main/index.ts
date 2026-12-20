@@ -5,6 +5,8 @@ import { AppDatabase } from './database'
 import { mediaResponse } from './media-response'
 import { PhoneViewer, phoneHostPage } from './phone-viewer'
 import { playbackStream, stopPlaybackStreams } from './playback-stream'
+import { PlaybackQualities, runFfmpeg } from './playback-quality'
+import type { PlaybackQuality } from '../shared/playback-quality'
 import { fileState, requestDownload } from './cloud-files'
 import { AnalysisService } from './analysis'
 import { renderAnnotatedFrame } from './annotation-render'
@@ -323,13 +325,28 @@ async function bootstrap(): Promise<void> {
   media = new MediaProcessor(db, join(dataRoot(), 'assets'), () => undefined); processor = new ProcessingJobManager(db, join(dataRoot(), 'assets'), join(dataRoot(), 'logs', 'jobs'), video => { log(`${video.title}: ${video.stage}${video.error ? ` — ${video.error}` : ''}`, video.id); sendToRenderer('library:progress', video); if (video.stage === 'ready' || video.stage === 'warning') labels.schedule() }, event => sendToRenderer('processing:event', event)); labels = new LabelService(db, () => sendToRenderer('labels:changed')); folderImporter = new FolderImportManager(db, job => { labels.schedule(); const instructional = db.listInstructionals().find(item => item.id === job.instructionalId); if (instructional) queueCoverThumbnail(instructional); sendToRenderer('library:import', job) }, videoId => processor.enqueue(videoId)); processor.recover(); folderImporter.recover(); keyMonitor = new ApiKeyMonitor(apiKey, status => sendToRenderer('settings:key-status', status)); void keyMonitor.refresh(); credit = new RollaCredit({ url: CREDITS_URL, device: () => deviceHash(installId), loadToken: loadCreditToken, saveToken: saveCreditToken, onChange: status => sendToRenderer('credit:status', status) }); // Credit pays for whichever provider has no key saved; with both keys saved, the server is not asked.
   if (!apiKey()) void credit.refresh(); openai = new OpenAIAccess(apiKey, error => { if (!apiKey()) credit.noteFailure(error); else keyMonitor.noteFailure(error) }, credit); analysis = new AnalysisService(db, openai, renderAnnotatedFrame, storeCatalog); diagrams = new DiagramService(db, openai); quizzes = new QuizGenerationService(db, openai)
   // A video converted for playback from a position, for Rolla's player and for phones.
-  const playbackResponse = async (videoId: string, start: number, signal: AbortSignal): Promise<Response> => {
+  // Phones pick a quality; Rolla's own player doesn't, and gets 720p.
+  const qualities = new PlaybackQualities(runFfmpeg(ffmpegPath))
+  const playbackResponse = async (videoId: string, start: number, signal: AbortSignal, quality?: PlaybackQuality): Promise<Response> => {
     const video = db.getVideo(videoId)
     if (!video || !existsSync(video.sourcePath)) return new Response('Video unavailable', { status: 404 })
     if (!Number.isSafeInteger(start) || start < 0 || (video.durationMs && start >= video.durationMs)) return new Response('Invalid playback position', { status: 416 })
     // ffmpeg would block on a file still in the cloud until all of it downloads; ask for it instead.
     if (await fileState(video.sourcePath) === 'cloud') { requestDownload(video.sourcePath); return new Response('Downloading from cloud storage', { status: 503, headers: { 'Retry-After': '5' } }) }
-    return playbackStream(video.sourcePath, start, signal)
+    if (!quality) return playbackStream(video.sourcePath, start, signal)
+    let plan = await qualities.video(video.sourcePath, quality)
+    let from = start
+    if (plan.kind === 'copy') {
+      // The file's own video can only start at a keyframe; if there's none to find, convert instead.
+      const keyframe = await qualities.keyframeAtOrBefore(video.sourcePath, start)
+      if (keyframe === null) plan = await qualities.video(video.sourcePath, '1080p')
+      else from = keyframe
+    }
+    if (signal.aborted) return new Response('Cancelled', { status: 499 })
+    const response = playbackStream(video.sourcePath, from, signal, plan)
+    response.headers.set('X-Rolla-Start-Ms', String(from))
+    response.headers.set('X-Rolla-Quality', plan.quality)
+    return response
   }
   protocol.handle('rolla-media', async request => {
     const url = new URL(request.url)
@@ -342,6 +359,11 @@ async function bootstrap(): Promise<void> {
     db,
     phoneUrl: PHONE_URL,
     playback: playbackResponse,
+    playbackOptions: async videoId => {
+      const video = db.getVideo(videoId)
+      const local = video && existsSync(video.sourcePath) && await fileState(video.sourcePath) !== 'cloud'
+      return qualities.options(local ? video.sourcePath : null)
+    },
     file: async path => (existsSync(path) ? mediaResponse(path, null) : new Response('Not found', { status: 404 })),
     readSettings,
     writeSettings: patch => writeFileSync(settingsPath(), JSON.stringify({ ...readSettings(), ...patch }), { mode: 0o600 }),
@@ -350,6 +372,8 @@ async function bootstrap(): Promise<void> {
     preloadPath: join(__dirname, '../preload/phone-host.js'),
   })
   phone = viewer
+  // Test this machine's encoders once phone viewing is on and Rolla has settled, not when a phone first plays.
+  if (viewer.status().enabled) setTimeout(() => void qualities.encoders(), 20_000)
   ipcMain.handle('phone:status', () => viewer.status())
   ipcMain.handle('phone:set-enabled', (_, enabled: unknown) => viewer.setEnabled(enabled === true))
   ipcMain.handle('phone:set-keep-awake', (_, keepAwake: unknown) => viewer.setKeepAwake(keepAwake === true))

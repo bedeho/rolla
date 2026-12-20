@@ -82,7 +82,7 @@ export const ZLIB = {
   tarballUrl: 'https://github.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.gz',
   tarballSha256: '9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23'
 }
-export const FFMPEG_STAMP = `ffmpeg ${FFMPEG.version} ${FFMPEG.tarballSha256} x264 ${X264.commit}${process.platform === 'win32' ? ` zlib ${ZLIB.version}` : ''}${TARGET === 'darwin-arm64' ? '' : ` ${TARGET}`}`
+export const FFMPEG_STAMP = `ffmpeg ${FFMPEG.version} ${FFMPEG.tarballSha256} x264 ${X264.commit}${process.platform === 'win32' ? ` zlib ${ZLIB.version}` : ''}${process.platform === 'darwin' ? ' videotoolbox' : ''}${TARGET === 'darwin-arm64' ? '' : ` ${TARGET}`}`
 export function ffmpegBuildPaths() {
   const root = join(ROOT, 'resources', 'ffmpeg')
   // `sources` holds the exact source archives; they are published next to the installers, not inside them.

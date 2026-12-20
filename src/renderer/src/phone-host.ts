@@ -6,7 +6,7 @@
 import type { PhoneConnection, PhoneHostApi, PhoneHostConfig, PhoneHostReport } from "../../shared/types";
 import {
   connectionRoute, iceGatheringDone, MEDIA_CHUNK_BYTES, parseMediaLabel, PHONE_ICE_SERVERS, roomForSecret, RPC_CHANNEL,
-  signalUrl, signDescription, verifyDescription, type MediaRequest, type PhoneRpcRequest, type SignalMessage,
+  signalUrl, signDescription, verifyDescription, type MediaRequest, type PhoneRpcRequest, type SignalMessage, type StreamStart,
 } from "./phone-link";
 
 declare global { interface Window { rollaHost: PhoneHostApi } }
@@ -147,7 +147,14 @@ async function serveMedia(channel: RTCDataChannel, request: MediaRequest): Promi
   try {
     for (let tries = 0; ; tries++) {
       const opened = await host.open(request);
-      if ("id" in opened) { stream = opened.id; break; }
+      if ("id" in opened) {
+        stream = opened.id;
+        if (opened.startMs !== undefined && opened.quality && channel.readyState === "open") {
+          const start: StreamStart = { startMs: opened.startMs, quality: opened.quality };
+          channel.send(`start:${JSON.stringify(start)}`);
+        }
+        break;
+      }
       // A file still in the cloud: Rolla asked for it, so wait a little and try again.
       if (opened.retryAfterMs && tries < 24 && !closed) {
         if (channel.readyState === "open") channel.send("status:downloading");

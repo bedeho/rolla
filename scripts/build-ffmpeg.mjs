@@ -35,7 +35,9 @@ const CONFIGURE = [
   // Only system libraries, so the binary runs on any machine. Autodetect would otherwise pick up
   // whatever Homebrew (or the distribution) has installed and link it dynamically.
   '--disable-autodetect', '--enable-zlib',
-  ...(MAC ? ['--enable-bzlib', '--enable-iconv'] : []),
+  // VideoToolbox is part of macOS: it gives phone viewing a hardware H.264 encoder where the Mac
+  // has one. Rolla tests it before use (src/main/playback-quality.ts), so a Mac without one is fine.
+  ...(MAC ? ['--enable-bzlib', '--enable-iconv', '--enable-videotoolbox'] : []),
   ...(LINUX ? ['--enable-iconv'] : []),
   ...(WINDOWS ? ['--enable-w32threads'] : []),
   '--disable-doc', '--disable-ffplay', '--disable-ffprobe', '--disable-network', '--disable-debug',

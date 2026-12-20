@@ -15,9 +15,15 @@ and nothing set up on the router. **Prototype.**
 4. The phone then talks to the Mac directly, over an encrypted WebRTC connection: on the same Wi-Fi
    it stays on the Wi-Fi, and away from home it crosses the internet when the two networks allow
    it. Library requests go over one data channel; each video and cover gets a channel of its own.
-5. Videos are Rolla's own 720p playback stream (`src/main/playback-stream.ts`), converted on the
-   Mac from any point, and played with Media Source Extensions (Managed Media Source on iPhone).
-   The phone grants the Mac bytes as it plays, so the Mac converts only about 90 seconds ahead.
+5. Videos are converted on the Mac from any point (`src/main/playback-stream.ts`) and played with
+   Media Source Extensions (Managed Media Source on iPhone). The phone grants the Mac bytes as it
+   plays, so the Mac converts only about 90 seconds ahead.
+6. The player's quality menu offers Auto, 360p to 1080p, and Original (the file's own video, sent
+   unconverted when it is H.264). Which of these a Mac offers depends on that Mac: the first time a
+   phone asks, Rolla tests the encoders its ffmpeg has, hardware ones included, and offers a quality
+   only if something there can make it in time (`src/main/playback-quality.ts`). Auto starts where
+   it last settled, steps down when the video is about to run out, and steps up, where the buffered
+   video ends, once the connection has plenty to spare.
 
 There is **no relay (TURN) yet**. When the two sides can't reach each other directly, the phone says
 so. The Mac's dialog and the phone's player both show how each phone is connected (same network,
