@@ -160,6 +160,12 @@ account to email sign-in codes and alerts. Run the commands in this folder.
    npx wrangler deploy
    ```
 
+   After this first time, GitHub deploys the server: a change under `server/` that reaches `main`
+   runs the server's tests, applies new migrations and deploys
+   ([.github/workflows/server.yml](../.github/workflows/server.yml)). That needs the repository
+   secrets `CLOUDFLARE_API_TOKEN` (a token that may edit Workers Scripts and D1) and
+   `CLOUDFLARE_ACCOUNT_ID`. Secrets set with `wrangler secret put` are kept across deploys.
+
 6. Put the address it prints into the app (see "Rolla credit" in [docs/DEVELOPMENT.md](../docs/DEVELOPMENT.md#configuration)).
 
 ## Run it locally

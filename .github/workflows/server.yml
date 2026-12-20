@@ -1,0 +1,86 @@
+name: Server
+
+# Deploys the credits server (server/) to Cloudflare when a change to it reaches main: runs the
+# server's tests, applies any new database migrations, then deploys the Worker. Nothing else
+# deploys it; to deploy by hand, see server/README.md.
+#
+# It needs two repository secrets (Settings > Secrets and variables > Actions):
+#   CLOUDFLARE_API_TOKEN   a token that may edit Workers Scripts and D1 on the account
+#   CLOUDFLARE_ACCOUNT_ID  the account's id
+# The Worker's own secrets (OPENAI_API_KEY and the rest) stay in Cloudflare and are not needed here.
+#
+# The deploy job runs in the "server" environment. To approve each deploy by hand, add yourself
+# as a required reviewer of that environment (Settings > Environments > server).
+on:
+  push:
+    branches: [main]
+    paths:
+      - server/**
+      - tests/server/**
+      - .github/workflows/server.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One deploy at a time, in the order the changes arrived: a newer run waits for the one in progress.
+concurrency:
+  group: server-deploy
+  cancel-in-progress: false
+
+env:
+  # Pinned, so a new Wrangler release cannot change what a deploy does. Raise it on purpose.
+  WRANGLER: wrangler@4.176.0
+
+jobs:
+  test:
+    name: Server tests
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Server tests
+        run: npm test -- tests/server
+
+  deploy:
+    name: Deploy to Cloudflare
+    needs: test
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    environment: server
+    defaults:
+      run:
+        working-directory: server
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .nvmrc
+
+      - name: Check the Cloudflare secrets are set
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::error::Set the repository secrets CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID (see the top of .github/workflows/server.yml)."
+            exit 1
+          fi
+
+      # Before the code that needs them. A migration must leave the code now running able to work,
+      # because that code keeps serving until the deploy below finishes.
+      - name: Apply database migrations
+        run: npx --yes "$WRANGLER" d1 migrations apply rolla-credits --remote
+
+      - name: Deploy the Worker
+        run: npx --yes "$WRANGLER" deploy
