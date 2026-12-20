@@ -13,7 +13,9 @@ import { randomBytes } from 'node:crypto'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
 import type { AppDatabase } from './database'
-import type { PhoneHostConfig, PhoneHostReport, PhoneViewerStatus } from '../shared/types'
+import type { PhoneHostConfig, PhoneHostReport, PhoneViewerStatus, WatchChange } from '../shared/types'
+import { phoneRpc } from './phone-rpc'
+import type { WatchState } from './watch-state'
 import { isPlaybackQuality, type PlaybackOptions, type PlaybackQuality } from '../shared/playback-quality'
 import { FAILURE_CAUSES, hostPlatform, type FailureCause } from '../shared/phone-outcome'
 
@@ -22,6 +24,8 @@ interface PhoneSettings { enabled: boolean; keepAwake: boolean; secret: string |
 
 export interface PhoneViewerOptions {
   db: AppDatabase
+  /** The watch state shared with Rolla's window: phones change it through this, so the window hears of it. */
+  state: WatchState
   /** The phone page and signaling server, such as https://rolla-phone.example.workers.dev. Null: the feature is off in this build. */
   phoneUrl: string | null
   /**
@@ -201,65 +205,14 @@ export class PhoneViewer {
   // ---------- Requests from a phone ----------
 
   private rpc(method: string, params: unknown): unknown {
-    const { db } = this.options
-    const input = (params ?? {}) as Record<string, unknown>
-    if (method === 'library') {
-      const videos = db.listVideos()
-      const favourites = new Set(db.favouriteInstructionals())
-      const watched = db.watchedByVideo()
-      const byInstructional = new Map<string, { count: number; durationMs: number; watchedMs: number }>()
-      for (const video of videos) {
-        const entry = byInstructional.get(video.instructionalId) ?? { count: 0, durationMs: 0, watchedMs: 0 }
-        entry.count += 1
-        entry.durationMs += video.durationMs ?? 0
-        entry.watchedMs += watched[video.id] ?? 0
-        byInstructional.set(video.instructionalId, entry)
-      }
-      const instructionals = db.listInstructionals()
-        .filter(item => byInstructional.has(item.id))
-        .map(item => {
-          const entry = byInstructional.get(item.id)!
-          return { id: item.id, title: item.title, videoCount: entry.count, durationMs: entry.durationMs, hasCover: Boolean(item.coverThumbnailPath ?? item.coverPath), favourite: favourites.has(item.id), watchedMs: entry.watchedMs }
-        })
-        .sort((a, b) => Number(b.favourite) - Number(a.favourite) || a.title.localeCompare(b.title, undefined, { numeric: true, sensitivity: 'base' }))
-      return { instructionals, hostName: hostName(), platform: hostPlatform(process.platform) }
-    }
-    if (method === 'instructional') {
-      const id = String(input.id ?? '')
-      const instructional = db.listInstructionals().find(item => item.id === id)
-      if (!instructional) throw new Error('That instructional is no longer in the library.')
-      const ranges = db.watchRanges(id)
-      // A video can have chapters from more than one source; use the fullest list.
-      const chaptersBySource = new Map<string, Map<string, Array<{ title: string; startMs: number }>>>()
-      for (const chapter of db.instructionalChapters(id)) {
-        const sources = chaptersBySource.get(chapter.videoId) ?? new Map<string, Array<{ title: string; startMs: number }>>()
-        const list = sources.get(chapter.source) ?? []
-        list.push({ title: chapter.title, startMs: chapter.startMs })
-        sources.set(chapter.source, list)
-        chaptersBySource.set(chapter.videoId, sources)
-      }
-      const videos = db.listVideosInChapterOrder()
-        .filter(video => video.instructionalId === id)
-        .map(video => {
-          const lists = [...(chaptersBySource.get(video.id)?.values() ?? [])].sort((a, b) => b.length - a.length)
-          return { id: video.id, title: video.title, durationMs: video.durationMs, chapters: lists[0] ?? [], watched: ranges[video.id] ?? [] }
-        })
-      return { id, title: instructional.title, videos }
-    }
-    if (method === 'playback') {
-      const videoId = String(input.videoId ?? '')
-      if (!db.getVideo(videoId)) throw new Error('Not a video in the library.')
-      return this.options.playbackOptions(videoId)
-    }
-    if (method === 'record') {
-      const videoId = String(input.videoId ?? '')
-      const startMs = Number(input.startMs)
-      const endMs = Number(input.endMs)
-      if (!db.getVideo(videoId) || !Number.isFinite(startMs) || !Number.isFinite(endMs) || startMs < 0 || endMs <= startMs) throw new Error('Not a stretch of a video in the library.')
-      db.recordWatched(videoId, Math.round(startMs), Math.round(endMs))
-      return { ok: true }
-    }
-    throw new Error(`Unknown request: ${method}`)
+    const { db, state } = this.options
+    return phoneRpc({ db, state, playbackOptions: videoId => this.options.playbackOptions(videoId), hostName: hostName(), platform: hostPlatform(process.platform) }, method, params)
+  }
+
+  /** Tells every connected phone that the shared watch state changed (phone-host.ts passes it on). */
+  changed(change: WatchChange): void {
+    const host = this.host
+    if (host && !host.isDestroyed() && !host.webContents.isDestroyed()) host.webContents.send('phone-host:changed', change)
   }
 
   // ---------- Bytes for the host page to send to a phone ----------

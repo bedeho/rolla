@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cueAt, playerCommand, stepRate } from '../src/shared/player'
+import { cueAt, DEFAULT_PLAYER_PREFERENCES, patchPlayerPreferences, playerCommand, readPlayerPreferences, stepRate } from '../src/shared/player'
 
 const press = (key: string, modifiers: Partial<{ shiftKey: boolean; metaKey: boolean; ctrlKey: boolean; altKey: boolean }> = {}) =>
   playerCommand({ key, shiftKey: false, metaKey: false, ctrlKey: false, altKey: false, ...modifiers })
@@ -75,5 +75,30 @@ describe('subtitles', () => {
   it('keeps showing a long cue that overlaps the next one', () => {
     const overlapping = [{ startMs: 0, endMs: 10_000, text: 'Long' }, { startMs: 3000, endMs: 3500, text: 'Short' }]
     expect(cueAt(overlapping, 5000)?.text).toBe('Long')
+  })
+})
+
+describe('the player settings shared with phones', () => {
+  it('reads saved settings, putting back the default of anything missing or no longer valid', () => {
+    expect(readPlayerPreferences(undefined)).toEqual(DEFAULT_PLAYER_PREFERENCES)
+    expect(readPlayerPreferences({ rate: 1.5, subtitles: false, subtitleSize: 'large' })).toEqual({ rate: 1.5, subtitles: false, subtitleSize: 'large' })
+    expect(readPlayerPreferences({ rate: 1.1, subtitles: 'no', subtitleSize: 'huge' })).toEqual(DEFAULT_PLAYER_PREFERENCES)
+    expect(readPlayerPreferences('junk')).toEqual(DEFAULT_PLAYER_PREFERENCES)
+  })
+
+  it('changes only what a change names', () => {
+    expect(patchPlayerPreferences(DEFAULT_PLAYER_PREFERENCES, { rate: 2 })).toEqual({ ...DEFAULT_PLAYER_PREFERENCES, rate: 2 })
+    expect(patchPlayerPreferences(DEFAULT_PLAYER_PREFERENCES, { subtitles: false, subtitleSize: undefined })).toEqual({ ...DEFAULT_PLAYER_PREFERENCES, subtitles: false })
+    expect(patchPlayerPreferences(DEFAULT_PLAYER_PREFERENCES, {})).toEqual(DEFAULT_PLAYER_PREFERENCES)
+  })
+
+  it('refuses a change that isn’t valid, saying why', () => {
+    expect(() => patchPlayerPreferences(DEFAULT_PLAYER_PREFERENCES, { rate: 3 })).toThrow('speed must be one of 0.25, 0.5')
+    expect(() => patchPlayerPreferences(DEFAULT_PLAYER_PREFERENCES, { rate: '1' })).toThrow('speed')
+    expect(() => patchPlayerPreferences(DEFAULT_PLAYER_PREFERENCES, { subtitles: 1 })).toThrow('Subtitles')
+    expect(() => patchPlayerPreferences(DEFAULT_PLAYER_PREFERENCES, { subtitleSize: 'huge' })).toThrow('subtitle size')
+    expect(() => patchPlayerPreferences(DEFAULT_PLAYER_PREFERENCES, { volume: 0.5 })).toThrow('Unknown player setting: volume')
+    expect(() => patchPlayerPreferences(DEFAULT_PLAYER_PREFERENCES, null)).toThrow('must be an object')
+    expect(() => patchPlayerPreferences(DEFAULT_PLAYER_PREFERENCES, [1])).toThrow('must be an object')
   })
 })

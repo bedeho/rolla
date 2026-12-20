@@ -6,6 +6,10 @@ import type { TabState } from './watch-tabs'
 
 /** A clip: a video and a time in it. */
 export type SavedPlace = { videoId: string | null; positionMs: number }
+/** Where this window last left an instructional, and when (ms since 1970; missing in places saved before it was kept). */
+export type LocalPlace = SavedPlace & { savedAt?: number }
+/** Where an instructional was left off on any device, as the shared watch state holds it. */
+export type SharedPlace = { videoId: string; positionMs: number; updatedAt: number }
 export type SavedClips = { clips: SavedPlace[]; active: number }
 
 const parse = (text: string | null | undefined): unknown => {
@@ -34,9 +38,28 @@ export function parseClips(text: string | null | undefined): SavedClips | null {
 }
 
 /** A place saved earlier, or null. */
-export function parsePlace(text: string | null | undefined): SavedPlace | null {
+export function parsePlace(text: string | null | undefined): LocalPlace | null {
   const value = parse(text)
-  return isPlace(value) ? value : null
+  if (!isPlace(value)) return null
+  const savedAt = (value as LocalPlace).savedAt
+  return { videoId: value.videoId, positionMs: value.positionMs, ...(typeof savedAt === 'number' && Number.isFinite(savedAt) && savedAt > 0 ? { savedAt } : {}) }
+}
+
+// Places closer than this are the same place.
+const SAME_PLACE_MS = 1000
+
+/** Whether two places are the same video at nearly the same time. */
+export function samePlace(a: SavedPlace | null | undefined, b: SavedPlace | null | undefined): boolean {
+  return !!a && !!b && a.videoId === b.videoId && Math.abs(a.positionMs - b.positionMs) < SAME_PLACE_MS
+}
+
+/**
+ * The shared place, when it should replace where this window left off: it was saved after this
+ * window last saved its own (on a phone, say) and is somewhere else. Null keeps the local place.
+ */
+export function newerSharedPlace(local: LocalPlace | null, shared: SharedPlace | null | undefined): SavedPlace | null {
+  if (!shared || shared.updatedAt <= (local?.savedAt ?? 0) || samePlace(local, shared)) return null
+  return { videoId: shared.videoId, positionMs: shared.positionMs }
 }
 
 // Closer than this to the end of a video counts as having finished it.

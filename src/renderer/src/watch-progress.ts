@@ -5,7 +5,8 @@ import { notifyError } from "./feedback";
 
 /**
  * How much of each video has been watched, shared by the player that records it and the
- * Instructionals page that shows it. Loaded once, then kept up to date as the player reports.
+ * Instructionals page that shows it. Loaded once, then kept up to date as the player reports,
+ * and reloaded when a phone changes it (see listen below).
  */
 let watched: Record<string, number> = {};
 let loading: Promise<void> | null = null;
@@ -13,6 +14,7 @@ const listeners = new Set<() => void>();
 const emit = () => { for (const listener of listeners) listener(); };
 
 function load(): Promise<void> {
+  listen();
   loading ??= window.rolla.watch.watched()
     .then((rows) => { watched = { ...rows, ...watched }; emit(); })
     .catch((error: unknown) => {
@@ -75,6 +77,8 @@ let marks: Record<string, ChapterMark> = {};
 let favourites: ReadonlySet<string> = new Set();
 let favouritesLoading: Promise<void> | null = null;
 const loadedInstructionals = new Map<string, Promise<void>>();
+/** The videos of each instructional whose outline has opened, to tell which marks a reload replaces. */
+const instructionalVideos = new Map<string, readonly string[]>();
 
 /** The key of a chapter's marks: its video and where it starts. */
 export const markKey = (videoId: string, startMs: number) => `${videoId}:${Math.max(0, Math.round(startMs))}`;
@@ -82,6 +86,7 @@ export const markKey = (videoId: string, startMs: number) => `${videoId}:${Math.
 const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
 
 function loadInstructional(instructionalId: string): void {
+  listen();
   if (loadedInstructionals.has(instructionalId)) return;
   const loading = Promise.all([window.rolla.watch.ranges(instructionalId), window.rolla.watch.marks(instructionalId)])
     .then(([rows, list]) => {
@@ -99,7 +104,9 @@ function loadInstructional(instructionalId: string): void {
 }
 
 /** The watched stretches by video id and the chapter marks by markKey, for one instructional's outline. */
-export function useChapterProgress(instructionalId: string): { ranges: Record<string, WatchRange[]>; marks: Record<string, ChapterMark> } {
+export function useChapterProgress(instructionalId: string, videoIds: readonly string[]): { ranges: Record<string, WatchRange[]>; marks: Record<string, ChapterMark> } {
+  const videoKey = videoIds.join("\n");
+  useEffect(() => { instructionalVideos.set(instructionalId, videoKey ? videoKey.split("\n") : []); }, [instructionalId, videoKey]);
   useEffect(() => { loadInstructional(instructionalId); }, [instructionalId]);
   const currentRanges = useSyncExternalStore(subscribe, () => ranges);
   const currentMarks = useSyncExternalStore(subscribe, () => marks);
@@ -122,6 +129,7 @@ export function setChapterMark(videoId: string, startMs: number, patch: { favour
 }
 
 function loadFavourites(): void {
+  listen();
   favouritesLoading ??= window.rolla.watch.favourites()
     .then((ids) => { favourites = new Set([...ids, ...favourites]); emit(); })
     .catch((error: unknown) => {
@@ -149,4 +157,49 @@ export function setInstructionalFavourite(instructionalId: string, favourite: bo
     change(!favourite);
     notifyError("Couldn’t change the favourite", error);
   });
+}
+
+// ---------- Changes made on a phone ----------
+//
+// Rolla's main process says when a phone changed what was watched, a chapter's marks or the
+// favourites; what this window changes itself is already shown here, so it isn't sent back. Each
+// change reloads only what was loaded already, and reloads only read, so nothing goes round in a loop.
+
+let listening = false;
+function listen(): void {
+  if (listening) return;
+  listening = true;
+  window.rolla.watch.onChanged((change) => {
+    if (change.what === "watch" || change.what === "library") reloadWatched();
+    if (change.what === "watch" || change.what === "marks") reloadInstructionals(change.instructionalId);
+    if (change.what === "favourites" || change.what === "library") reloadFavourites();
+  });
+}
+
+const reloadFailed = (error: unknown) => console.warn("Reloading what you’ve watched failed", error);
+
+function reloadWatched(): void {
+  if (!loading) return;
+  window.rolla.watch.watched().then((rows) => { watched = rows; emit(); }, reloadFailed);
+}
+
+function reloadFavourites(): void {
+  if (!favouritesLoading) return;
+  window.rolla.watch.favourites().then((ids) => { favourites = new Set(ids); emit(); }, reloadFailed);
+}
+
+/** Reloads the stretches and marks of an instructional, or of every one loaded. Its videos' entries are replaced, so marks taken off on a phone go here too. */
+function reloadInstructionals(instructionalId: string | undefined): void {
+  const ids = instructionalId ? (loadedInstructionals.has(instructionalId) ? [instructionalId] : []) : [...loadedInstructionals.keys()];
+  for (const id of ids) {
+    Promise.all([window.rolla.watch.ranges(id), window.rolla.watch.marks(id)]).then(([rows, list]) => {
+      const videos = new Set([...(instructionalVideos.get(id) ?? []), ...Object.keys(rows), ...list.map((mark) => mark.videoId)]);
+      ranges = { ...Object.fromEntries(Object.entries(ranges).filter(([videoId]) => !videos.has(videoId))), ...rows };
+      marks = {
+        ...Object.fromEntries(Object.entries(marks).filter(([, mark]) => !videos.has(mark.videoId))),
+        ...Object.fromEntries(list.map((mark) => [markKey(mark.videoId, mark.startMs), mark])),
+      };
+      emit();
+    }, reloadFailed);
+  }
 }

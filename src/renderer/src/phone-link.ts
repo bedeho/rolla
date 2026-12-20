@@ -191,20 +191,53 @@ export function isPrivateAddress(address: string): boolean {
 }
 
 // ---------- The library as the phone sees it ----------
+//
+// The computer's database holds one shared state, which Rolla's own window and every phone read and
+// write: watched stretches, where each instructional was left off, favourites, chapter marks and
+// the player's settings. When it changes, the computer tells the phones ("changed" events below)
+// and Rolla's window, so each shows what the other did.
 
-export interface PhoneInstructional { id: string; title: string; videoCount: number; durationMs: number; hasCover: boolean; favourite: boolean; watchedMs: number }
+/** Where an instructional was left off, on any device. updatedAt: ms since 1970. */
+export interface PhonePlace { videoId: string; positionMs: number; updatedAt: number }
+export interface PhoneInstructional {
+  id: string; title: string; videoCount: number; durationMs: number; hasCover: boolean; favourite: boolean; watchedMs: number
+  /** Where it was left off, or null if never watched. */
+  place: PhonePlace | null
+}
 export interface PhoneChapter { title: string; startMs: number }
-export interface PhoneVideo { id: string; title: string; durationMs: number | null; chapters: PhoneChapter[]; watched: Array<[number, number]> }
-export interface PhoneInstructionalDetail { id: string; title: string; videos: PhoneVideo[] }
+/** volumeLabel: the volume's name from its chapters' source, or null ("Video N"). chapters: every one, sorted by start, as Rolla shows them. */
+export interface PhoneVideo { id: string; title: string; durationMs: number | null; volumeLabel: string | null; chapters: PhoneChapter[]; watched: Array<[number, number]> }
+/** A chapter's marks, keyed by video and start (0 for a video without chapters). viewed: null means "from what was watched". */
+export interface PhoneMark { videoId: string; startMs: number; favourite: boolean; viewed: boolean | null }
+export interface PhoneInstructionalDetail { id: string; title: string; favourite: boolean; videos: PhoneVideo[]; marks: PhoneMark[]; place: PhonePlace | null }
+export interface PhoneSubtitle { startMs: number; endMs: number; text: string }
+/** The player's settings, shared by Rolla's window and every phone. */
+export interface PlayerPreferences { rate: number; subtitles: boolean; subtitleSize: 'small' | 'medium' | 'large' }
 
 /** Requests on the rpc channel, and what each returns. */
 export interface PhoneRpc {
   library: { params: Record<string, never>; result: { instructionals: PhoneInstructional[]; hostName: string; platform: HostPlatform } }
   instructional: { params: { id: string }; result: PhoneInstructionalDetail }
+  /** A stretch that was watched. */
   record: { params: { videoId: string; startMs: number; endMs: number }; result: { ok: true } }
+  /** Where the person is now in an instructional: saved every few seconds while playing. */
+  place: { params: { instructionalId: string; videoId: string; positionMs: number }; result: { ok: true } }
+  setFavourite: { params: { instructionalId: string; favourite: boolean }; result: { ok: true } }
+  /** Sets a chapter's favourite or viewed mark; viewed null goes back to "from what was watched". */
+  setMark: { params: { videoId: string; startMs: number; favourite?: boolean; viewed?: boolean | null }; result: PhoneMark }
+  /** A video's transcript lines, for subtitles; empty when it has none. */
+  subtitles: { params: { videoId: string }; result: PhoneSubtitle[] }
+  preferences: { params: Record<string, never>; result: PlayerPreferences }
+  setPreferences: { params: Partial<PlayerPreferences>; result: PlayerPreferences }
   /** The qualities the host can send of a video. */
   playback: { params: { videoId: string }; result: PlaybackOptions }
 }
+/**
+ * Sent by the host on the rpc channel without a request, when the shared state changed (on any
+ * device, this phone included): { event: "changed", what, instructionalId? }. A phone reloads what
+ * it shows of that.
+ */
+export type PhoneEvent = { event: 'changed'; what: 'library' | 'watch' | 'favourites' | 'marks' | 'place' | 'preferences'; instructionalId?: string }
 export type PhoneRpcMethod = keyof PhoneRpc
 export type PhoneRpcRequest = { [M in PhoneRpcMethod]: { id: number; method: M; params: PhoneRpc[M]['params'] } }[PhoneRpcMethod]
 export type PhoneRpcReply = { id: number; result: unknown } | { id: number; error: string }

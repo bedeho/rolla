@@ -6,7 +6,7 @@
 import type { PhoneConnection, PhoneHostApi, PhoneHostConfig, PhoneHostReport } from "../../shared/types";
 import {
   connectionRoute, iceGatheringDone, MEDIA_CHUNK_BYTES, parseMediaLabel, PHONE_ICE_SERVERS, roomForSecret, RPC_CHANNEL,
-  signalUrl, signDescription, verifyDescription, type MediaRequest, type PhoneRpcRequest, type SignalMessage, type StreamStart,
+  signalUrl, signDescription, verifyDescription, type MediaRequest, type PhoneEvent, type PhoneRpcRequest, type SignalMessage, type StreamStart,
 } from "./phone-link";
 import { diagnoseFailure, sdpCandidates } from "../../shared/phone-outcome";
 
@@ -21,6 +21,8 @@ const FAILED_SHOWN_MS = 120_000;
 
 interface Phone { id: string; connection: RTCPeerConnection; info: PhoneConnection }
 const phones = new Map<string, Phone>();
+/** Every phone's open rpc channel, to tell them when the shared watch state changes. */
+const rpcChannels = new Set<RTCDataChannel>();
 let signaling: PhoneHostReport["signaling"] = "connecting";
 let lastError: string | null = null;
 
@@ -32,6 +34,12 @@ async function start(): Promise<void> {
   const config = await host.config();
   if (!config) return;
   const room = await roomForSecret(config.secret);
+  // The shared watch state changed, in Rolla's window or on a phone: every phone reloads what it shows of it.
+  host.onChanged((change) => {
+    const event: PhoneEvent = { event: "changed", what: change.what, ...(change.instructionalId ? { instructionalId: change.instructionalId } : {}) };
+    const message = JSON.stringify(event);
+    for (const channel of rpcChannels) if (channel.readyState === "open") channel.send(message);
+  });
   connectSignaling(config, room, 0);
   // Keep each phone's route and round-trip time current for Rolla's window.
   setInterval(() => {
@@ -117,6 +125,8 @@ async function answer(config: PhoneHostConfig, from: string, offer: Extract<Sign
 }
 
 function serveRpc(channel: RTCDataChannel): void {
+  rpcChannels.add(channel);
+  channel.addEventListener("close", () => rpcChannels.delete(channel));
   channel.onmessage = (event) => {
     let request: PhoneRpcRequest;
     try { request = JSON.parse(String(event.data)) as PhoneRpcRequest; } catch { return; }

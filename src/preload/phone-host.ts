@@ -9,5 +9,10 @@ const api: PhoneHostApi = {
   open: request => ipcRenderer.invoke('phone-host:open', request),
   read: id => ipcRenderer.invoke('phone-host:read', id),
   close: id => ipcRenderer.invoke('phone-host:close', id),
+  onChanged: listener => {
+    const handler = (_: Electron.IpcRendererEvent, change: Parameters<typeof listener>[0]) => listener(change)
+    ipcRenderer.on('phone-host:changed', handler)
+    return () => ipcRenderer.removeListener('phone-host:changed', handler)
+  },
 }
 contextBridge.exposeInMainWorld('rollaHost', api)

@@ -5,6 +5,7 @@ import type { StoreCatalogStatus, StoreProductView } from './store-catalog'
 import type { LabelDefinition, LabelInput, LabelLibrary } from './labels'
 import type { PlaybackQuality } from './playback-quality'
 import type { FailureCause, HostPlatform } from './phone-outcome'
+import type { PlayerPreferences } from './player'
 export type { LabelAssignment, LabelDefinition, LabelInput, LabelKind, LabelLibrary, LabelStatus } from './labels'
 export type { StillAnnotation } from './still-annotations'
 export type { DiagramGraph, DiagramKind, DiagramNode, DiagramTransition } from './diagram'
@@ -28,6 +29,14 @@ export type VideoFileState = 'local' | 'cloud' | 'missing'
 /** A chapter of a video: where a section starts, from the publisher's course outline. */
 /** A chapter's marks, by its video and start: a favourite, and viewed set by hand (null when left to how much was watched). */
 export interface ChapterMark { videoId: string; startMs: number; favourite: boolean; viewed: boolean | null }
+/** Where an instructional was left off, on Rolla's window or a phone. updatedAt: ms since 1970. */
+export interface WatchPlace { videoId: string; positionMs: number; updatedAt: number }
+/**
+ * Something in the shared watch state changed: what was watched, where an instructional was left
+ * off, favourites, chapter marks or the player's settings ("library": instructionals came or went).
+ * Rolla's window and the phones reload what they show of it.
+ */
+export interface WatchChange { what: 'library' | 'watch' | 'favourites' | 'marks' | 'place' | 'preferences'; instructionalId?: string }
 export interface VideoChapter { id: string; videoId: string; ordinal: number; title: string; startMs: number; source: string; sourceUrl: string | null; volumeLabel: string | null }
 export interface VideoInspection {
   videoId: string; sourceSizeBytes: number; sourceModifiedAt: string; transcriptLanguage: string | null
@@ -143,6 +152,18 @@ export interface RollaApi {
     setMark(videoId: string, startMs: number, patch: { favourite?: boolean; viewed?: boolean | null }): Promise<ChapterMark>
     favourites(): Promise<string[]>
     setFavourite(instructionalId: string, favourite: boolean): Promise<void>
+    /** Where an instructional was left off, on this computer or a phone. */
+    place(instructionalId: string): Promise<WatchPlace | null>
+    places(): Promise<Record<string, WatchPlace>>
+    setPlace(instructionalId: string, videoId: string, positionMs: number): Promise<WatchPlace>
+    /** Places this window kept before they were shared; each is saved only where none is yet. Returns how many were. */
+    importPlaces(places: Array<{ instructionalId: string; videoId: string; positionMs: number; savedAt?: number }>): Promise<number>
+    preferences(): Promise<PlayerPreferences>
+    setPreferences(patch: Partial<PlayerPreferences>): Promise<PlayerPreferences>
+    /** Settings this window kept before they were shared; saved only if none are yet. */
+    importPreferences(patch: Partial<PlayerPreferences>): Promise<PlayerPreferences>
+    /** A phone changed the shared watch state. */
+    onChanged(listener: (change: WatchChange) => void): () => void
   }
   /** Watching the library from a phone (src/main/phone-viewer.ts). */
   phone: {
@@ -187,4 +208,6 @@ export interface PhoneHostApi {
   open(request: { kind: 'play'; videoId: string; startMs: number; quality?: PlaybackQuality } | { kind: 'cover'; instructionalId: string }): Promise<{ id: number; startMs?: number; quality?: PlaybackQuality } | { error: string; retryAfterMs?: number }>
   read(id: number): Promise<Uint8Array | null>
   close(id: number): Promise<void>
+  /** The shared watch state changed, here or on a phone: tell every phone. */
+  onChanged(listener: (change: WatchChange) => void): () => void
 }

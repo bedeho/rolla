@@ -4,6 +4,7 @@ import { extname, isAbsolute, join, relative, resolve } from 'node:path'
 import { AppDatabase } from './database'
 import { mediaResponse } from './media-response'
 import { PhoneViewer, phoneHostPage } from './phone-viewer'
+import { WatchState } from './watch-state'
 import { playbackStream, stopPlaybackStreams } from './playback-stream'
 import { PlaybackQualities, runFfmpeg } from './playback-quality'
 import type { PlaybackQuality } from '../shared/playback-quality'
@@ -55,6 +56,7 @@ let keyMonitor: ApiKeyMonitor
 let openai: OpenAIAccess
 let credit: RollaCredit
 let phone: PhoneViewer | undefined
+let watchState: WatchState
 let db: AppDatabase; let processor: ProcessingJobManager; let folderImporter: FolderImportManager; let media: MediaProcessor; let analysis: AnalysisService; let diagrams: DiagramService; let quizzes: QuizGenerationService; let window: BrowserWindow | null = null
 const thumbnailJobs = new Set<string>()
 let sampleImport: Promise<FolderImportJob> | null = null
@@ -138,6 +140,8 @@ type KeyField = 'apiKey' | 'anthropicKey'
 const savedKeys: Record<KeyField, string | null> = { apiKey: null, anthropicKey: null }
 function apiKey(): string | null { return savedKeys.apiKey }
 function readSettings(): Record<string, unknown> { try { return JSON.parse(readFileSync(settingsPath(), 'utf8')) } catch { return {} } }
+// Keeps anything else the settings file holds.
+function writeSettings(patch: Record<string, unknown>): void { writeFileSync(settingsPath(), JSON.stringify({ ...readSettings(), ...patch }), { mode: 0o600 }) }
 async function loadKey(field: KeyField): Promise<void> {
   savedKeys[field] = null
   const encrypted = readSettings()[field]
@@ -320,9 +324,17 @@ async function bootstrap(): Promise<void> {
   await loadKey('apiKey')
   removeKey('anthropicKey')
   db = new AppDatabase(join(dataRoot(), 'library.sqlite'))
+  // Rolla's window and the phones share one watch state; a change on either side is told to the other.
+  watchState = new WatchState({
+    db,
+    readSettings,
+    writeSettings,
+    toWindow: change => sendToRenderer('watch:changed', change),
+    toPhones: change => phone?.changed(change),
+  })
   openStoreCatalog()
   const rebased = rebaseLegacyDataPaths(db, app.getPath('appData'), dataRoot()); if (rebased) console.info(`[library] Pointed ${rebased} stored paths at the moved data folder.`)
-  media = new MediaProcessor(db, join(dataRoot(), 'assets'), () => undefined); processor = new ProcessingJobManager(db, join(dataRoot(), 'assets'), join(dataRoot(), 'logs', 'jobs'), video => { log(`${video.title}: ${video.stage}${video.error ? ` — ${video.error}` : ''}`, video.id); sendToRenderer('library:progress', video); if (video.stage === 'ready' || video.stage === 'warning') labels.schedule() }, event => sendToRenderer('processing:event', event)); labels = new LabelService(db, () => sendToRenderer('labels:changed')); folderImporter = new FolderImportManager(db, job => { labels.schedule(); const instructional = db.listInstructionals().find(item => item.id === job.instructionalId); if (instructional) queueCoverThumbnail(instructional); sendToRenderer('library:import', job) }, videoId => processor.enqueue(videoId)); processor.recover(); folderImporter.recover(); keyMonitor = new ApiKeyMonitor(apiKey, status => sendToRenderer('settings:key-status', status)); void keyMonitor.refresh(); credit = new RollaCredit({ url: CREDITS_URL, device: () => deviceHash(installId), loadToken: loadCreditToken, saveToken: saveCreditToken, onChange: status => sendToRenderer('credit:status', status) }); // Credit pays for whichever provider has no key saved; with both keys saved, the server is not asked.
+  media = new MediaProcessor(db, join(dataRoot(), 'assets'), () => undefined); processor = new ProcessingJobManager(db, join(dataRoot(), 'assets'), join(dataRoot(), 'logs', 'jobs'), video => { log(`${video.title}: ${video.stage}${video.error ? ` — ${video.error}` : ''}`, video.id); sendToRenderer('library:progress', video); if (video.stage === 'ready' || video.stage === 'warning') { labels.schedule(); watchState.changed({ what: 'library' }, 'window') } }, event => sendToRenderer('processing:event', event)); labels = new LabelService(db, () => sendToRenderer('labels:changed')); folderImporter = new FolderImportManager(db, job => { labels.schedule(); const instructional = db.listInstructionals().find(item => item.id === job.instructionalId); if (instructional) queueCoverThumbnail(instructional); sendToRenderer('library:import', job) }, videoId => processor.enqueue(videoId)); processor.recover(); folderImporter.recover(); keyMonitor = new ApiKeyMonitor(apiKey, status => sendToRenderer('settings:key-status', status)); void keyMonitor.refresh(); credit = new RollaCredit({ url: CREDITS_URL, device: () => deviceHash(installId), loadToken: loadCreditToken, saveToken: saveCreditToken, onChange: status => sendToRenderer('credit:status', status) }); // Credit pays for whichever provider has no key saved; with both keys saved, the server is not asked.
   if (!apiKey()) void credit.refresh(); openai = new OpenAIAccess(apiKey, error => { if (!apiKey()) credit.noteFailure(error); else keyMonitor.noteFailure(error) }, credit); analysis = new AnalysisService(db, openai, renderAnnotatedFrame, storeCatalog); diagrams = new DiagramService(db, openai); quizzes = new QuizGenerationService(db, openai)
   // A video converted for playback from a position, for Rolla's player and for phones.
   // Phones pick a quality; Rolla's own player doesn't, and gets 720p.
@@ -357,6 +369,7 @@ async function bootstrap(): Promise<void> {
   })
   const viewer = new PhoneViewer({
     db,
+    state: watchState,
     phoneUrl: PHONE_URL,
     playback: playbackResponse,
     playbackOptions: async videoId => {
@@ -366,7 +379,7 @@ async function bootstrap(): Promise<void> {
     },
     file: async path => (existsSync(path) ? mediaResponse(path, null) : new Response('Not found', { status: 404 })),
     readSettings,
-    writeSettings: patch => writeFileSync(settingsPath(), JSON.stringify({ ...readSettings(), ...patch }), { mode: 0o600 }),
+    writeSettings,
     onStatus: status => sendToRenderer('phone:status', status),
     hostPage: phoneHostPage(process.env.ELECTRON_RENDERER_URL, __dirname),
     preloadPath: join(__dirname, '../preload/phone-host.js'),
@@ -398,7 +411,7 @@ async function bootstrap(): Promise<void> {
   ipcMain.handle('library:list', () => ({ instructionals: db.listInstructionals(), videos: db.listVideosInChapterOrder() }))
   ipcMain.handle('library:inspections', (_, ids?: string[]) => db.listVideoInspections(ids))
   ipcMain.handle('library:create', (_, title: string, coverPath?: string | null) => { const instructional = db.createInstructional(title, coverPath && existsSync(coverPath) ? coverPath : null); queueCoverThumbnail(instructional); labels.schedule(); return instructional })
-  ipcMain.handle('library:delete', async (_, id: string) => { const instructional = db.listInstructionals().find(item => item.id === id); if (!instructional) return false; const result = await dialog.showMessageBox(window!, { type: 'warning', buttons: ['Cancel', 'Delete instructional'], defaultId: 0, cancelId: 0, message: `Delete “${instructional.title}”?`, detail: 'Generated transcripts and media assets will be removed. Your original video files will remain untouched.' }); if (result.response !== 1) return false; const videoIds = db.listVideos().filter(video => video.instructionalId === id).map(video => video.id); await folderImporter.removeInstructional(id); await processor.removeVideos(videoIds); for (const videoId of db.deleteInstructional(id)) rmSync(join(dataRoot(), 'assets', videoId), { recursive: true, force: true }); rmSync(join(dataRoot(), 'assets', 'covers', `${id}.jpg`), { force: true }); log(`Deleted instructional: ${instructional.title}`); return true })
+  ipcMain.handle('library:delete', async (_, id: string) => { const instructional = db.listInstructionals().find(item => item.id === id); if (!instructional) return false; const result = await dialog.showMessageBox(window!, { type: 'warning', buttons: ['Cancel', 'Delete instructional'], defaultId: 0, cancelId: 0, message: `Delete “${instructional.title}”?`, detail: 'Generated transcripts and media assets will be removed. Your original video files will remain untouched.' }); if (result.response !== 1) return false; const videoIds = db.listVideos().filter(video => video.instructionalId === id).map(video => video.id); await folderImporter.removeInstructional(id); await processor.removeVideos(videoIds); for (const videoId of db.deleteInstructional(id)) rmSync(join(dataRoot(), 'assets', videoId), { recursive: true, force: true }); rmSync(join(dataRoot(), 'assets', 'covers', `${id}.jpg`), { force: true }); log(`Deleted instructional: ${instructional.title}`); watchState.changed({ what: 'library' }, 'window'); return true })
   ipcMain.handle('library:add-videos', async (_, instructionalId: string) => { const result = await dialog.showOpenDialog({ properties: ['openFile','multiSelections'] }); return result.canceled ? [] : importPaths(instructionalId, result.filePaths) })
   ipcMain.handle('library:choose-import-items', async () => { const result = await dialog.showOpenDialog({ properties: ['openFile', 'openDirectory', 'multiSelections'] }); return result.canceled ? [] : result.filePaths })
   ipcMain.handle('library:import-files', (_, instructionalId: string, paths: string[]) => importPaths(instructionalId, paths))
@@ -545,22 +558,25 @@ async function bootstrap(): Promise<void> {
   // These are source subtitles, kept separate from the model's optional citation
   // label. The renderer uses their original timestamps to keep the cue in sync.
   ipcMain.handle('media:subtitles', (_, id: string) => db.subtitles(id))
-  // What has been watched of each video, for the share watched shown on the Instructionals page.
-  ipcMain.handle('watch:record', (_, id: string, startMs: number, endMs: number) => (Number.isFinite(startMs) && Number.isFinite(endMs) ? db.recordWatched(id, startMs, endMs) : { total: 0, ranges: [] }))
-  // Which chapters have been viewed and which are favourites, for the player's outline; favourite instructionals for the Instructionals page.
+  // The shared watch state (src/main/watch-state.ts): what has been watched of each video, for the share
+  // watched shown on the Instructionals page; which chapters have been viewed and which are favourites,
+  // for the player's outline; favourite instructionals; where each instructional was left off; and the
+  // player's settings. Changes made here are told to the phones.
+  ipcMain.handle('watch:record', (_, id: string, startMs: number, endMs: number) => (Number.isFinite(startMs) && Number.isFinite(endMs) && endMs > startMs && startMs >= 0 && db.getVideo(String(id)) ? watchState.record(String(id), startMs, endMs, 'window') : { total: 0, ranges: [] }))
   ipcMain.handle('watch:ranges', (_, instructionalId: string) => db.watchRanges(String(instructionalId)))
   ipcMain.handle('watch:marks', (_, instructionalId: string) => db.chapterMarks(String(instructionalId)))
-  ipcMain.handle('watch:set-mark', (_, videoId: string, startMs: number, patch: { favourite?: unknown; viewed?: unknown }) => {
-    if (!Number.isFinite(startMs)) throw new Error('A chapter mark needs the chapter start')
-    return db.setChapterMark(String(videoId), startMs, {
-      favourite: typeof patch?.favourite === 'boolean' ? patch.favourite : undefined,
-      viewed: patch?.viewed === null || typeof patch?.viewed === 'boolean' ? patch.viewed : undefined
-    })
-  })
+  ipcMain.handle('watch:set-mark', (_, videoId: string, startMs: number, patch: { favourite?: unknown; viewed?: unknown }) => watchState.setMark(videoId, startMs, patch, 'window'))
   ipcMain.handle('watch:favourites', () => db.favouriteInstructionals())
-  ipcMain.handle('watch:set-favourite', (_, instructionalId: string, favourite: boolean) => db.setInstructionalFavourite(String(instructionalId), favourite === true))
+  ipcMain.handle('watch:set-favourite', (_, instructionalId: string, favourite: boolean) => watchState.setFavourite(instructionalId, favourite === true, 'window'))
   ipcMain.handle('watch:watched', () => db.watchedByVideo())
-  ipcMain.handle('watch:clear', (_, instructionalId: string) => db.clearWatched(instructionalId))
+  ipcMain.handle('watch:clear', (_, instructionalId: string) => watchState.clearWatched(String(instructionalId), 'window'))
+  ipcMain.handle('watch:place', (_, instructionalId: string) => watchState.place(String(instructionalId)))
+  ipcMain.handle('watch:places', () => db.watchPlaces())
+  ipcMain.handle('watch:set-place', (_, instructionalId: string, videoId: string, positionMs: number) => watchState.setPlace(instructionalId, videoId, positionMs, 'window'))
+  ipcMain.handle('watch:import-places', (_, places: unknown) => watchState.importPlaces(places))
+  ipcMain.handle('watch:preferences', () => watchState.preferences())
+  ipcMain.handle('watch:set-preferences', (_, patch: unknown) => watchState.setPreferences(patch, 'window'))
+  ipcMain.handle('watch:import-preferences', (_, patch: unknown) => watchState.importPreferences(patch))
   ipcMain.handle('media:citation-cues', (_, id: string, start: number, end: number) => db.transcriptRange(id, start, end).map(segment => ({ startMs: segment.startMs, endMs: segment.endMs, text: segment.text })))
 }
 if (!isPrimaryInstance) app.quit()

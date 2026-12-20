@@ -4,8 +4,12 @@
 import {
   connectionRoute, iceGatheringDone, isPairingSecret, mediaLabel, PHONE_ICE_SERVERS, PLAYBACK_MIME, roomForSecret, RPC_CHANNEL,
   signalUrl, signDescription, verifyDescription,
-  type MediaRequest, type PhoneInstructional, type PhoneInstructionalDetail, type PhoneRoute, type PhoneRpc, type PhoneRpcMethod, type PhoneRpcReply, type PhoneVideo, type SignalMessage, type StreamStart,
+  type MediaRequest, type PhoneEvent, type PhoneInstructional, type PhoneInstructionalDetail, type PhoneMark, type PhoneRoute, type PhoneRpc, type PhoneRpcMethod, type PhoneRpcReply, type PhoneVideo,
+  type PlayerPreferences, type SignalMessage, type StreamStart,
 } from '../../src/renderer/src/phone-link'
+import { PLAYBACK_RATES, rateLabel } from '../../src/shared/player'
+import { chapterEnds, rangeCoverage, VIEWED_SHARE, watchedTotal } from '../../src/shared/watch-ranges'
+import { filterTerms, highlightParts, matchesTerms } from '../../src/shared/chapter-filter'
 import {
   AUDIO_KBPS, closestQuality, CONVERTED_QUALITIES, isPlaybackQuality, QUALITY_SIZES,
   type ConvertedQuality, type PlaybackOptions, type PlaybackQuality,
@@ -120,9 +124,12 @@ async function startPeer(): Promise<void> {
   connection = peer
   const channel = peer.createDataChannel(RPC_CHANNEL)
   rpcChannel = channel
-  channel.onopen = () => { if (connection === peer) { setStage('connected'); void refreshRoute() } }
+  channel.onopen = () => { if (connection === peer) { setStage('connected'); void refreshRoute(); void loadPreferences() } }
   channel.onmessage = event => {
-    const reply = JSON.parse(String(event.data)) as PhoneRpcReply
+    let message: PhoneRpcReply | PhoneEvent
+    try { message = JSON.parse(String(event.data)) as PhoneRpcReply | PhoneEvent } catch { return }
+    if ('event' in message) { changed(message); return }
+    const reply = message
     const waiting = pending.get(reply.id)
     if (!waiting) return
     pending.delete(reply.id)
@@ -260,12 +267,190 @@ const coverObserver = new IntersectionObserver(entries => {
   }
 }, { rootMargin: '400px' })
 
+// ---------- Shared state ----------
+//
+// The computer's database is the one state that Rolla's window and every phone share: what was
+// watched, where each instructional was left off, favourites, chapter marks and the player's
+// settings (phone-link.ts). The phone keeps copies of what it shows, changes them through the
+// computer, and reloads them when the computer says they changed, on any device.
+
+let preferences: PlayerPreferences = { rate: 1, subtitles: false, subtitleSize: 'medium' }
+const preferenceListeners = new Set<() => void>()
+/** What the screen on show wants to hear of changes; cleared with each new screen. */
+const changeListeners = new Set<(event: PhoneEvent) => void>()
+
+function changed(event: PhoneEvent): void {
+  if (event.what === 'preferences') { void loadPreferences(); return }
+  for (const listener of [...changeListeners]) listener(event)
+}
+
+async function loadPreferences(): Promise<void> {
+  try { preferences = await rpc('preferences', {}) } catch { return }
+  for (const listener of [...preferenceListeners]) listener()
+}
+
+/** Changes a setting here at once, and on the computer, which tells every other device. */
+function setPreference(patch: Partial<PlayerPreferences>): void {
+  preferences = { ...preferences, ...patch }
+  for (const listener of [...preferenceListeners]) listener()
+  void rpc('setPreferences', patch).then(saved => { preferences = saved }, () => undefined)
+}
+
+/**
+ * Runs the action soon after it is asked for, then at most once every `ms` however often it is asked:
+ * the computer sends a notice every few seconds while Rolla's window plays a video.
+ */
+function throttled(action: () => void, ms: number): () => void {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let last = -Infinity
+  return () => {
+    if (timer) return
+    timer = setTimeout(() => { timer = undefined; last = performance.now(); action() }, Math.max(300, last + ms - performance.now()))
+  }
+}
+
+const details = new Map<string, PhoneInstructionalDetail>()
+
+async function setFavourite(id: string, favourite: boolean): Promise<void> {
+  const item = library?.find(entry => entry.id === id)
+  const detail = details.get(id)
+  const set = (value: boolean) => { if (item) item.favourite = value; if (detail) detail.favourite = value }
+  set(favourite)
+  try { await rpc('setFavourite', { instructionalId: id, favourite }) } catch (error) { set(!favourite); throw error }
+}
+
+const markKey = (videoId: string, startMs: number) => `${videoId}:${Math.round(startMs)}`
+function markOf(detail: PhoneInstructionalDetail, videoId: string, startMs: number): PhoneMark | undefined {
+  const key = markKey(videoId, startMs)
+  return detail.marks.find(mark => markKey(mark.videoId, mark.startMs) === key)
+}
+
+/** Sets a chapter's star or viewed mark here at once, then on the computer; undone if that fails. */
+async function setMark(detail: PhoneInstructionalDetail, videoId: string, startMs: number, patch: { favourite?: boolean; viewed?: boolean | null }): Promise<void> {
+  const before = detail.marks
+  const old = markOf(detail, videoId, startMs) ?? { videoId, startMs, favourite: false, viewed: null }
+  const key = markKey(videoId, startMs)
+  detail.marks = [...before.filter(mark => markKey(mark.videoId, mark.startMs) !== key), { ...old, ...patch }]
+  try {
+    const saved = await rpc('setMark', { videoId, startMs, ...patch })
+    detail.marks = [...detail.marks.filter(mark => markKey(mark.videoId, mark.startMs) !== key), saved]
+  } catch (error) {
+    detail.marks = before
+    throw error
+  }
+}
+
+// ---------- The outline: volumes and their chapters ----------
+
+/** One row of the outline: a chapter, or a whole video that has no chapters. */
+interface Part { video: PhoneVideo; startMs: number; endMs: number | null; title: string; chapter: boolean }
+interface Section { video: PhoneVideo; index: number; label: string; parts: Part[] }
+
+/** The instructional's volumes in order, each with its chapters, as Rolla's own outline shows them. */
+function outline(detail: PhoneInstructionalDetail): Section[] {
+  return detail.videos.map((video, index) => {
+    const label = video.volumeLabel ?? (video.title || `Video ${index + 1}`)
+    const ends = chapterEnds(video.chapters.map(chapter => chapter.startMs), video.durationMs)
+    const parts: Part[] = video.chapters.length
+      ? video.chapters.map((chapter, at) => ({ video, startMs: chapter.startMs, endMs: ends[at], title: chapter.title, chapter: true }))
+      : [{ video, startMs: 0, endMs: video.durationMs, title: label, chapter: false }]
+    return { video, index, label, parts }
+  })
+}
+
+const coverage = (part: Part) => (part.endMs ? rangeCoverage(part.video.watched, part.startMs, part.endMs) : 0)
+/** Viewed: as marked by hand, or else 80% of it watched, as in Rolla's own outline. */
+function isViewed(detail: PhoneInstructionalDetail, part: Part): boolean {
+  return markOf(detail, part.video.id, part.startMs)?.viewed ?? coverage(part) >= VIEWED_SHARE
+}
+
+/** The star and the viewed ring of one row. */
+function markButtons(detail: PhoneInstructionalDetail, part: Part, redraw: () => void): HTMLElement[] {
+  const mark = markOf(detail, part.video.id, part.startMs)
+  const favourite = mark?.favourite === true
+  const share = coverage(part)
+  const viewed = isViewed(detail, part)
+  const act = (patch: { favourite?: boolean; viewed?: boolean | null }) => (event: Event) => {
+    event.stopPropagation()
+    const done = setMark(detail, part.video.id, part.startMs, patch)
+    redraw()
+    void done.catch(() => undefined).finally(redraw)
+  }
+  return [
+    h('button', { class: `star${favourite ? ' on' : ''}`, 'aria-label': favourite ? 'Remove from favourites' : 'Add to favourites', 'aria-pressed': String(favourite), onclick: act({ favourite: !favourite }) }, favourite ? '★' : '☆'),
+    // Setting it back to what the watching says clears the hand-set mark, as in Rolla's outline.
+    h('button', { class: `ring${viewed ? ' viewed' : ''}`, style: `--share:${Math.round(share * 100)}`, 'aria-label': viewed ? 'Viewed: mark as not viewed' : 'Mark as viewed', 'aria-pressed': String(viewed), onclick: act({ viewed: !viewed === share >= VIEWED_SHARE ? null : !viewed }) }, viewed ? '✓' : ''),
+  ]
+}
+
+/** Text with the words of a filter picked out. */
+function highlighted(text: string, terms: string[]): Node[] {
+  return highlightParts(text, terms).map(part => (part.match ? h('mark', {}, part.text) : document.createTextNode(part.text)))
+}
+
+/**
+ * The outline as a list: volumes with their chapters, each with a star and a viewed ring. Tapping
+ * a row plays from there. Used on the instructional's page and under the player.
+ */
+function outlineList(detail: PhoneInstructionalDetail, options: { terms?: string[]; favouritesOnly?: boolean; onPick(part: Part): void; current?: () => Part | null }): { element: HTMLElement; redraw(): void; markCurrent(): void } {
+  const element = h('div', { class: 'outline' })
+  const rows = new Map<Part, HTMLElement>()
+  const draw = () => {
+    rows.clear()
+    const terms = options.terms ?? []
+    const sections = outline(detail).map(section => {
+      const parts = section.parts.filter(part =>
+        (!terms.length || matchesTerms(terms, part.title, section.label))
+        && (!options.favouritesOnly || markOf(detail, part.video.id, part.startMs)?.favourite === true))
+      if (!parts.length) return null
+      const viewedCount = section.parts.filter(part => isViewed(detail, part)).length
+      const watched = watchedTotal(section.video.watched, section.video.durationMs)
+      const percent = section.video.durationMs ? Math.round(Math.min(1, watched / section.video.durationMs) * 100) : 0
+      const head = h('div', { class: 'volume-head' },
+        h('span', { class: 'volume-text' },
+          h('span', { class: 'title' }, ...highlighted(section.label, terms)),
+          h('span', { class: 'meta' }, [formatDuration(section.video.durationMs), section.parts.length > 1 || section.parts[0].chapter ? `viewed ${viewedCount}/${section.parts.length}` : '', percent > 0 ? `${percent}% watched` : ''].filter(Boolean).join(' · ')),
+        ),
+      )
+      const list = h('ol', { class: 'chapters' }, ...parts.map(part => {
+        const row = h('li', {},
+          h('button', { class: 'chapter', onclick: () => options.onPick(part) },
+            h('span', { class: 'time' }, clock(part.startMs / 1000)),
+            h('span', { class: 'chapter-title' }, ...highlighted(part.chapter ? part.title : 'Whole video', terms)),
+          ),
+          ...markButtons(detail, part, draw),
+        )
+        rows.set(part, row)
+        return row
+      }))
+      return h('section', { class: 'volume' }, head, list)
+    }).filter((section): section is HTMLElement => section !== null)
+    element.replaceChildren(...(sections.length ? sections : [h('p', { class: 'muted' }, options.favouritesOnly ? 'No favourite chapters yet: tap ☆ on one.' : 'No chapters match.')]))
+    markCurrent()
+  }
+  let shown: Part | null = null
+  const markCurrent = () => {
+    const now = options.current?.() ?? null
+    let row: HTMLElement | null = null
+    for (const [part, item] of rows) {
+      const active = now !== null && part.video.id === now.video.id && part.startMs === now.startMs
+      item.classList.toggle('active', active)
+      if (active) row = item
+    }
+    if (now && (shown?.video.id !== now.video.id || shown.startMs !== now.startMs)) row?.scrollIntoView({ block: 'nearest' })
+    shown = now
+  }
+  draw()
+  return { element, redraw: draw, markCurrent }
+}
+
 // ---------- Screens ----------
 
 type Screen = { name: 'library' } | { name: 'instructional'; id: string } | { name: 'player'; instructionalId: string; videoId: string; startMs: number | null }
 let screen: Screen = { name: 'library' }
 let library: PhoneInstructional[] | null = null
 let search = ''
+let favouritesOnly = false
 let player: StreamPlayer | null = null
 
 function go(next: Screen, replace = false): void {
@@ -274,6 +459,20 @@ function go(next: Screen, replace = false): void {
   render(next)
 }
 window.addEventListener('popstate', event => render((event.state as Screen | null) ?? { name: 'library' }))
+
+/** Where to carry on in an instructional: where it was left off, or the next video if that one was finished. */
+function resumeFrom(detail: PhoneInstructionalDetail): { videoId: string; startMs: number } | null {
+  const place = detail.place
+  if (!place) return null
+  const index = detail.videos.findIndex(video => video.id === place.videoId)
+  const video = detail.videos[index]
+  if (!video) return null
+  if (video.durationMs && place.positionMs >= video.durationMs - 15_000) {
+    const next = detail.videos[index + 1]
+    return next ? { videoId: next.id, startMs: 0 } : null
+  }
+  return { videoId: video.id, startMs: place.positionMs }
+}
 
 function routeLabel(): string {
   if (stage !== 'connected') return ''
@@ -348,6 +547,7 @@ function render(next: Screen): void {
   // The player fills the screen when the phone is turned sideways (app.css).
   document.body.dataset.screen = next.name
   stageListeners.clear()
+  changeListeners.clear()
   if (!secret) {
     show(h('div', { class: 'status' },
       h('img', { class: 'status-mark', src: 'icon.svg', alt: '' }),
@@ -369,80 +569,113 @@ function render(next: Screen): void {
   else void renderPlayer(next)
 }
 
+function libraryCard(item: PhoneInstructional, continuing: boolean, refill: () => void): HTMLElement {
+  const image = h('img', { class: 'cover', alt: '', 'data-id': item.id })
+  if (item.hasCover) coverObserver.observe(image)
+  const progress = item.durationMs ? Math.min(1, item.watchedMs / item.durationMs) : 0
+  // From "Continue watching", straight back into the video where it was left off.
+  const open = () => (continuing && item.place
+    ? go({ name: 'player', instructionalId: item.id, videoId: item.place.videoId, startMs: null })
+    : go({ name: 'instructional', id: item.id }))
+  const star = h('button', {
+    class: `card-star${item.favourite ? ' on' : ''}`, 'aria-label': item.favourite ? 'Remove from favourites' : 'Add to favourites', 'aria-pressed': String(item.favourite),
+    onclick: (event: Event) => { event.stopPropagation(); const done = setFavourite(item.id, !item.favourite); refill(); void done.catch(() => undefined).finally(refill) },
+  }, item.favourite ? '★' : '☆')
+  const meta = continuing && item.place
+    ? `Continue at ${clock(item.place.positionMs / 1000)}`
+    : `${item.videoCount} ${item.videoCount === 1 ? 'video' : 'videos'}${item.durationMs ? ` · ${formatDuration(item.durationMs)}` : ''}${progress >= 0.995 ? ' · Watched' : progress > 0 ? ` · ${Math.max(1, Math.round(progress * 100))}%` : ''}`
+  return h('div', { class: 'card', role: 'button', tabindex: '0', onclick: open, onkeydown: (event: KeyboardEvent) => { if (event.key === 'Enter') open() } },
+    h('div', { class: 'cover-box' }, image, progress > 0 && h('span', { class: 'progress', style: `width:${Math.round(progress * 100)}%` }), star),
+    h('span', { class: 'title' }, item.title),
+    h('span', { class: 'meta' }, meta),
+  )
+}
+
 function renderLibrary(): void {
+  const shelf = h('section', { class: 'shelf' })
   const list = h('div', { class: 'grid' })
   const fill = () => {
-    if (!library) { list.replaceChildren(h('p', { class: 'muted' }, 'Loading your library…')); return }
-    const words = search.toLowerCase().split(/\s+/).filter(Boolean)
-    const items = library.filter(item => words.every(word => item.title.toLowerCase().includes(word)))
-    if (!items.length) { list.replaceChildren(h('p', { class: 'muted' }, library.length ? 'Nothing matches.' : `No instructionals on ${computer()} yet.`)); return }
-    list.replaceChildren(...items.map(item => {
-      const image = h('img', { class: 'cover', alt: '', 'data-id': item.id })
-      if (item.hasCover) coverObserver.observe(image)
-      const progress = item.durationMs ? Math.min(1, item.watchedMs / item.durationMs) : 0
-      return h('button', { class: 'card', onclick: () => go({ name: 'instructional', id: item.id }) },
-        h('div', { class: 'cover-box' }, image, progress > 0 && h('span', { class: 'progress', style: `width:${Math.round(progress * 100)}%` })),
-        h('span', { class: 'title' }, item.favourite ? `★ ${item.title}` : item.title),
-        h('span', { class: 'meta' }, `${item.videoCount} ${item.videoCount === 1 ? 'video' : 'videos'}${item.durationMs ? ` · ${formatDuration(item.durationMs)}` : ''}`),
-      )
-    }))
+    if (!library) { shelf.hidden = true; list.replaceChildren(h('p', { class: 'muted' }, 'Loading your library…')); return }
+    // Continue watching: the instructionals left off most recently, on any device.
+    const recent = library.filter(item => item.place).sort((a, b) => b.place!.updatedAt - a.place!.updatedAt).slice(0, 12)
+    shelf.hidden = !recent.length || Boolean(search.trim()) || favouritesOnly
+    shelf.replaceChildren(h('h2', { class: 'shelf-title' }, 'Continue watching'), h('div', { class: 'shelf-row' }, ...recent.map(item => libraryCard(item, true, fill))))
+    const terms = filterTerms(search)
+    const items = library.filter(item => matchesTerms(terms, item.title) && (!favouritesOnly || item.favourite))
+    if (!items.length) {
+      list.replaceChildren(h('p', { class: 'muted' }, !library.length ? `No instructionals on ${computer()} yet.` : favouritesOnly && !terms.length ? 'No favourites yet: tap ☆ on an instructional.' : 'Nothing matches.'))
+      return
+    }
+    list.replaceChildren(...items.map(item => libraryCard(item, false, fill)))
   }
   const input = h('input', { class: 'search', type: 'search', placeholder: 'Search instructionals', value: search, oninput: (event: Event) => { search = (event.target as HTMLInputElement).value; fill() } })
-  show(header('Rolla'), h('main', { class: 'page' }, input, list))
+  const filters = h('div', { class: 'chips' })
+  const drawFilters = () => filters.replaceChildren(
+    h('button', { class: `chip${favouritesOnly ? '' : ' on'}`, onclick: () => { favouritesOnly = false; drawFilters(); fill() } }, 'All'),
+    h('button', { class: `chip${favouritesOnly ? ' on' : ''}`, onclick: () => { favouritesOnly = true; drawFilters(); fill() } }, '★ Favourites'),
+  )
+  drawFilters()
+  show(header('Rolla'), h('main', { class: 'page' }, input, filters, shelf, list))
   fill()
-  if (!library) {
-    rpc('library', {}).then(result => { library = result.instructionals; rememberHost(result.hostName, result.platform); if (screen.name === 'library') fill() }, (error: Error) => list.replaceChildren(h('p', { class: 'error' }, error.message)))
-  }
+  // Always ask again: favourites and progress may have changed on another device.
+  const load = () => rpc('library', {}).then(
+    result => { library = result.instructionals; rememberHost(result.hostName, result.platform); if (screen.name === 'library') fill() },
+    (error: Error) => { if (!library) list.replaceChildren(h('p', { class: 'error' }, error.message)) },
+  )
+  void load()
+  const reload = throttled(() => void load(), 5000)
+  changeListeners.add(event => { if (event.what !== 'marks') reload() })
 }
-
-const details = new Map<string, PhoneInstructionalDetail>()
 
 async function renderInstructional(id: string): Promise<void> {
-  const title = library?.find(item => item.id === id)?.title ?? ''
+  const title = library?.find(item => item.id === id)?.title ?? details.get(id)?.title ?? ''
   const body = h('main', { class: 'page' }, h('p', { class: 'muted' }, 'Loading…'))
   show(header(title, () => history.back()), body)
-  let detail: PhoneInstructionalDetail
-  try {
-    detail = await rpc('instructional', { id })
-    details.set(id, detail)
-  } catch (error) {
-    const cached = details.get(id)
-    if (!cached) { body.replaceChildren(h('p', { class: 'error' }, (error as Error).message)); return }
-    detail = cached
+  let detail = details.get(id)
+  const load = async (): Promise<boolean> => {
+    try {
+      detail = await rpc('instructional', { id })
+      details.set(id, detail)
+      return true
+    } catch (error) {
+      if (!detail) body.replaceChildren(h('p', { class: 'error' }, (error as Error).message))
+      return false
+    }
   }
+  if (!(await load()) && !detail) return
   if (screen.name !== 'instructional' || screen.id !== id) return
-  body.replaceChildren(...detail.videos.map((video, index) => {
-    const watched = video.watched.reduce((sum, [start, end]) => sum + end - start, 0)
-    const fraction = video.durationMs ? Math.min(1, watched / video.durationMs) : 0
-    const resume = resumePosition(video)
-    return h('section', { class: 'volume' },
-      h('button', { class: 'volume-head', onclick: () => go({ name: 'player', instructionalId: id, videoId: video.id, startMs: null }) },
-        h('span', { class: 'play' }, '▶'),
-        h('span', { class: 'volume-text' },
-          h('span', { class: 'title' }, video.title || `Volume ${index + 1}`),
-          h('span', { class: 'meta' }, [formatDuration(video.durationMs), fraction > 0.02 ? `${Math.round(fraction * 100)}% watched` : '', resume ? `resume at ${clock(resume / 1000)}` : ''].filter(Boolean).join(' · ')),
-        ),
-      ),
-      video.chapters.length > 0 && h('ol', { class: 'chapters' }, ...video.chapters.map(chapter =>
-        h('li', {}, h('button', { onclick: () => go({ name: 'player', instructionalId: id, videoId: video.id, startMs: chapter.startMs }) },
-          h('span', { class: 'time' }, clock(chapter.startMs / 1000)), h('span', {}, chapter.title))),
-      )),
+
+  let query = ''
+  let favouriteChapters = false
+  const holder = h('div')
+  const head = h('div', { class: 'inst-head' })
+  const draw = () => {
+    const current = detail!
+    const resume = resumeFrom(current)
+    const first = current.videos[0]
+    const resumeVideo = resume && current.videos.find(video => video.id === resume.videoId)
+    const section = resumeVideo && outline(current).find(item => item.video.id === resumeVideo.id)
+    head.replaceChildren(
+      first && h('button', { class: 'primary', onclick: () => go({ name: 'player', instructionalId: id, videoId: resume?.videoId ?? first.id, startMs: resume?.startMs ?? 0 }) },
+        resume && section ? `▶ Continue · ${section.label} · ${clock(resume.startMs / 1000)}` : '▶ Play from the start'),
+      h('button', {
+        class: `fav-button${current.favourite ? ' on' : ''}`, 'aria-pressed': String(current.favourite),
+        onclick: () => { const done = setFavourite(id, !current.favourite); draw(); void done.catch(() => undefined).finally(draw) },
+      }, current.favourite ? '★ Favourite' : '☆ Favourite'),
     )
-  }))
-}
-
-// ---------- Resume ----------
-
-const RESUME_KEY = 'rolla-resume'
-function resumes(): Record<string, number> { try { return JSON.parse(localStorage.getItem(RESUME_KEY) ?? '{}') as Record<string, number> } catch { return {} } }
-function resumePosition(video: PhoneVideo): number | null {
-  const at = resumes()[video.id]
-  return at && at > 15_000 && (!video.durationMs || at < video.durationMs - 30_000) ? at : null
-}
-function saveResume(videoId: string, ms: number): void {
-  const all = resumes()
-  all[videoId] = Math.round(ms)
-  localStorage.setItem(RESUME_KEY, JSON.stringify(all))
+    const list = outlineList(current, {
+      terms: filterTerms(query), favouritesOnly: favouriteChapters,
+      onPick: part => go({ name: 'player', instructionalId: id, videoId: part.video.id, startMs: part.startMs }),
+    })
+    holder.replaceChildren(list.element)
+  }
+  const filter = h('input', { class: 'search', type: 'search', placeholder: 'Filter chapters', oninput: (event: Event) => { query = (event.target as HTMLInputElement).value; draw() } })
+  const starFilter = h('button', { class: 'chip', 'aria-pressed': 'false', onclick: () => { favouriteChapters = !favouriteChapters; starFilter.classList.toggle('on', favouriteChapters); starFilter.setAttribute('aria-pressed', String(favouriteChapters)); draw() } }, '★ Favourite chapters')
+  body.replaceChildren(head, h('div', { class: 'filter-row' }, filter, starFilter), holder)
+  draw()
+  // Another device (or this one) changed this instructional: show it.
+  const reload = throttled(() => void load().then(ok => { if (ok && screen.name === 'instructional' && screen.id === id) draw() }), 5000)
+  changeListeners.add(event => { if (!event.instructionalId || event.instructionalId === id) reload() })
 }
 
 // ---------- Picture quality ----------
@@ -712,28 +945,190 @@ class StreamPlayer {
 
 async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promise<void> {
   let detail = details.get(target.instructionalId)
-  if (!detail) {
-    try { detail = await rpc('instructional', { id: target.instructionalId }); details.set(detail.id, detail) } catch (error) { show(header('Rolla', () => history.back()), h('p', { class: 'error' }, (error as Error).message)); return }
+  // Carrying on where it was left off needs the place as it is now: it may have moved on another device.
+  if (!detail || target.startMs === null) {
+    try { detail = await rpc('instructional', { id: target.instructionalId }); details.set(detail.id, detail) } catch (error) {
+      if (!detail) { show(header('Rolla', () => history.back()), h('p', { class: 'error' }, (error as Error).message)); return }
+    }
   }
-  const index = detail.videos.findIndex(video => video.id === target.videoId)
-  const info = detail.videos[index]
-  if (!info) { history.back(); return }
-  const next = detail.videos[index + 1]
-  const startMs = target.startMs ?? resumePosition(info) ?? 0
+  if (player || screen !== target) return
+  // Opened without a position (from "Continue watching", or after reconnecting): carry on where the
+  // instructional was left off, on any device, which may be the next video.
+  if (target.startMs === null) {
+    const resume = resumeFrom(detail)
+    if (resume && resume.videoId !== target.videoId && detail.place?.videoId === target.videoId) { go({ ...target, videoId: resume.videoId, startMs: resume.startMs }, true); return }
+    target = { ...target, startMs: resume?.videoId === target.videoId ? resume.startMs : 0 }
+  }
+  const sections = outline(detail)
+  const section = sections.find(item => item.video.id === target.videoId)
+  if (!section) { history.back(); return }
+  const info = section.video
+  const parts = sections.flatMap(item => item.parts)
+  const durationS = (info.durationMs ?? 0) / 1000
+  const startMs = target.startMs ?? 0
+  const playAt = (part: Part) => {
+    if (part.video.id === info.id) { video.currentTime = part.startMs / 1000; void video.play().catch(() => undefined) }
+    else go({ name: 'player', instructionalId: detail!.id, videoId: part.video.id, startMs: part.startMs }, true)
+  }
+  const currentPart = (): Part => {
+    const time = video.currentTime
+    let found = section.parts[0]
+    for (const part of section.parts) if (part.startMs / 1000 <= time + 0.5) found = part
+    return found
+  }
 
-  const video = h('video', { class: 'video', controls: true, playsInline: true, autoplay: true })
+  // ----- The video and the controls over it -----
+  const video = h('video', { class: 'video', playsInline: true, autoplay: true, preload: 'auto' })
   video.setAttribute('playsinline', '')
+  const track = video.addTextTrack('subtitles', 'Transcript', 'en')
+  // The page draws the subtitles itself, so they wrap and size as in Rolla's own player. The
+  // track shows them only where the page can't: the iPhone's own full-screen player, and picture in picture.
+  const subtitle = h('div', { class: `subtitle subs-${preferences.subtitleSize}`, 'aria-live': 'off' })
+  let nativeView = false
+  const drawSubtitle = () => {
+    const cue = (Array.from(track.activeCues ?? []) as VTTCue[]).reverse().find(item => item.text.trim())
+    const text = !nativeView && hasSubtitles && preferences.subtitles && cue ? cue.text : ''
+    if (subtitle.textContent !== text) subtitle.replaceChildren(...(text ? [h('span', {}, text)] : []))
+  }
+  track.addEventListener('cuechange', drawSubtitle)
+  const setNativeView = (on: boolean) => { nativeView = on; applySubtitles() }
+  video.addEventListener('webkitbeginfullscreen', () => setNativeView(true))
+  video.addEventListener('webkitendfullscreen', () => setNativeView(false))
+  video.addEventListener('enterpictureinpicture', () => setNativeView(true))
+  video.addEventListener('leavepictureinpicture', () => setNativeView(false))
+  const chapterTitle = h('div', { class: 'ov-chapter' })
+  const volumeTitle = h('div', { class: 'ov-volume' })
+  const flashText = h('div', { class: 'flash', hidden: true })
+  const playButton = h('button', { class: 'ov-play', 'aria-label': 'Play' }, '▶')
+  const seek = h('input', { class: 'seek', type: 'range', min: '0', max: String(durationS || 1), step: '0.1', value: String(startMs / 1000), 'aria-label': 'Position' })
+  const ticks = h('div', { class: 'ticks' }, ...(durationS ? section.parts.filter(part => part.chapter && part.startMs > 0).map(part => h('span', { style: `left:${(part.startMs / 1000 / durationS) * 100}%` })) : []))
+  const bufferedBar = h('div', { class: 'buffered' })
+  const timeText = h('span', { class: 'ov-time' })
+  const ccButton = h('button', { class: 'ov-button cc', 'aria-label': 'Subtitles', disabled: true, title: 'Loading subtitles…' }, 'CC')
+  const settingsButton = h('button', { class: 'ov-button', 'aria-label': 'Settings' }, '⚙')
+  const fullscreenButton = h('button', { class: 'ov-button', 'aria-label': 'Full screen' }, '⛶')
+  const sheet = h('div', { class: 'sheet', hidden: true })
+  const overlay = h('div', { class: 'overlay shown' },
+    h('div', { class: 'ov-top' }, chapterTitle, volumeTitle),
+    h('div', { class: 'ov-middle' },
+      h('button', { class: 'ov-skip', 'aria-label': 'Previous chapter', onclick: (event: Event) => { event.stopPropagation(); previousChapter() } }, '⏮'),
+      h('button', { class: 'ov-skip', 'aria-label': 'Back 10 seconds', onclick: (event: Event) => { event.stopPropagation(); skip(-10) } }, '−10'),
+      playButton,
+      h('button', { class: 'ov-skip', 'aria-label': 'Forward 10 seconds', onclick: (event: Event) => { event.stopPropagation(); skip(10) } }, '+10'),
+      h('button', { class: 'ov-skip', 'aria-label': 'Next chapter', onclick: (event: Event) => { event.stopPropagation(); nextChapter() } }, '⏭'),
+    ),
+    flashText,
+    h('div', { class: 'ov-bottom' },
+      h('div', { class: 'timeline' }, bufferedBar, ticks, seek),
+      h('div', { class: 'ov-row' }, timeText, h('span', { class: 'ov-spacer' }), ccButton, settingsButton, fullscreenButton),
+    ),
+    sheet,
+  )
+  const playerBox = h('div', { class: 'player' }, video, overlay, subtitle)
   const statusLine = h('p', { class: 'player-status' })
   const stats = h('p', { class: 'stats' })
-  const chapterList = h('ol', { class: 'chapters player-chapters' }, ...info.chapters.map(chapter =>
-    h('li', { 'data-start': String(chapter.startMs) }, h('button', { onclick: () => { video.currentTime = chapter.startMs / 1000; void video.play() } },
-      h('span', { class: 'time' }, clock(chapter.startMs / 1000)), h('span', {}, chapter.title)))))
-  const speeds = [0.75, 1, 1.25, 1.5, 1.75, 2]
-  const speed = h('select', { class: 'speed', 'aria-label': 'Speed', onchange: () => { video.playbackRate = Number(speed.value) } }, ...speeds.map(value => h('option', { value: String(value), selected: value === 1 }, `${value}×`)))
-  const nextButton = next ? h('button', { class: 'primary next', hidden: true, onclick: () => go({ name: 'player', instructionalId: detail!.id, videoId: next.id, startMs: 0 }, true) }, `Next: ${next.title}`) : null
+  const outlineView = outlineList(detail, { onPick: playAt, current: () => currentPart() })
 
-  // Quality: Auto, or one the person picks. Until the computer says what it can make of this video,
-  // ask for the choice as it is: the computer sends the closest it can.
+  // ----- Showing and hiding the controls -----
+  let hideTimer: ReturnType<typeof setTimeout> | undefined
+  const showControls = () => {
+    overlay.classList.add('shown')
+    clearTimeout(hideTimer)
+    hideTimer = setTimeout(() => { if (!video.paused && sheet.hidden && !dragging) overlay.classList.remove('shown') }, 3000)
+  }
+  let flashTimer: ReturnType<typeof setTimeout> | undefined
+  const flash = (text: string) => {
+    flashText.textContent = text
+    flashText.hidden = false
+    clearTimeout(flashTimer)
+    flashTimer = setTimeout(() => { flashText.hidden = true }, 750)
+  }
+  const skip = (seconds: number) => {
+    video.currentTime = Math.max(0, Math.min(durationS || Infinity, video.currentTime + seconds))
+    flash(`${seconds > 0 ? '+' : '−'}${Math.abs(seconds)} s`)
+    showControls()
+  }
+  const togglePlay = () => { if (video.paused) void video.play().catch(() => undefined); else video.pause(); showControls() }
+  // "Previous" goes to the start of this chapter if more than 3 s in, else the one before, crossing
+  // into the previous volume, as Rolla's own player does.
+  const previousChapter = () => {
+    const now = currentPart()
+    const at = parts.indexOf(now)
+    if (video.currentTime - now.startMs / 1000 > 3 || at <= 0) playAt(now)
+    else playAt(parts[at - 1])
+    flash(at > 0 ? '⏮' : '⏮ Start')
+  }
+  const nextChapter = () => {
+    const after = parts[parts.indexOf(currentPart()) + 1]
+    if (after) { playAt(after); flash('⏭') }
+  }
+  playButton.addEventListener('click', event => { event.stopPropagation(); togglePlay() })
+  // Tap: show or hide the controls. Double tap on either side: back or forward 10 s.
+  let lastTap = 0
+  overlay.addEventListener('click', event => {
+    if (event.target !== overlay && !(event.target as HTMLElement).classList.contains('ov-middle')) return
+    if (!sheet.hidden) { sheet.hidden = true; return }
+    const now = performance.now()
+    const side = event.clientX < overlay.clientWidth / 3 ? -1 : event.clientX > (overlay.clientWidth * 2) / 3 ? 1 : 0
+    if (now - lastTap < 300 && side !== 0) { skip(side * 10); lastTap = 0; return }
+    lastTap = now
+    if (overlay.classList.contains('shown') && !video.paused) { overlay.classList.remove('shown'); clearTimeout(hideTimer) } else showControls()
+  })
+
+  // ----- The timeline -----
+  let dragging = false
+  seek.addEventListener('input', () => { dragging = true; timeText.textContent = `${clock(Number(seek.value))} / ${clock(durationS)}`; showControls() })
+  seek.addEventListener('change', () => { dragging = false; video.currentTime = Number(seek.value); showControls() })
+  const drawTime = () => {
+    const time = video.currentTime
+    if (!dragging) { seek.value = String(time); timeText.textContent = `${clock(time)}${durationS ? ` / ${clock(durationS)}` : ''}` }
+    seek.style.setProperty('--played', durationS ? `${Math.min(100, ((dragging ? Number(seek.value) : time) / durationS) * 100)}%` : '0%')
+    let end = time
+    for (let i = 0; i < video.buffered.length; i++) if (video.buffered.start(i) <= time + 0.5) end = Math.max(end, video.buffered.end(i))
+    bufferedBar.style.width = durationS ? `${Math.min(100, (end / durationS) * 100)}%` : '0'
+    const part = currentPart()
+    chapterTitle.textContent = part.chapter ? part.title : info.title
+    volumeTitle.textContent = part.chapter ? [section.label, section.label === info.title ? '' : info.title].filter(Boolean).join(' · ') : (section.label === info.title ? '' : section.label)
+  }
+
+  // ----- Subtitles: a text track, so they also show in the phone's own full-screen player -----
+  let hasSubtitles = false
+  const applySubtitles = () => {
+    // Hidden still keeps track of which cue is on, for the page to draw.
+    track.mode = nativeView && hasSubtitles && preferences.subtitles ? 'showing' : 'hidden'
+    ccButton.classList.toggle('on', hasSubtitles && preferences.subtitles)
+    ccButton.setAttribute('aria-pressed', String(hasSubtitles && preferences.subtitles))
+    subtitle.className = `subtitle subs-${preferences.subtitleSize}`
+    drawSubtitle()
+  }
+  void rpc('subtitles', { videoId: info.id }).then(cues => {
+    for (const cue of cues) if (cue.text.trim() && cue.endMs > cue.startMs) track.addCue(new VTTCue(cue.startMs / 1000, cue.endMs / 1000, cue.text))
+    hasSubtitles = cues.length > 0
+    ccButton.disabled = !hasSubtitles
+    ccButton.title = hasSubtitles ? 'Subtitles' : 'This video has no transcript yet'
+    applySubtitles()
+  }, () => { ccButton.title = "Couldn't load the subtitles" })
+  ccButton.addEventListener('click', event => {
+    event.stopPropagation()
+    setPreference({ subtitles: !preferences.subtitles })
+    flash(preferences.subtitles ? 'Subtitles on' : 'Subtitles off')
+    showControls()
+  })
+
+  // ----- Full screen: the whole page on Android and computers, the phone's own player on iPhone -----
+  const fullscreenTarget = document.documentElement
+  const webkitVideo = video as HTMLVideoElement & { webkitEnterFullscreen?: () => void }
+  fullscreenButton.addEventListener('click', event => {
+    event.stopPropagation()
+    if (document.fullscreenElement) { void document.exitFullscreen().catch(() => undefined); return }
+    if (fullscreenTarget.requestFullscreen) {
+      // Turn the picture sideways where the browser allows it (Android does, in full screen).
+      void fullscreenTarget.requestFullscreen().then(() => (window.screen.orientation as unknown as { lock?: (kind: string) => Promise<void> }).lock?.('landscape')).catch(() => undefined)
+    } else webkitVideo.webkitEnterFullscreen?.()
+  })
+  fullscreenButton.hidden = !fullscreenTarget.requestFullscreen && !webkitVideo.webkitEnterFullscreen
+
+  // ----- Settings: speed, quality and subtitle size, in a sheet over the video -----
   let choice = savedChoice()
   let autoLevel = savedAutoLevel()
   let options: PlaybackOptions | null = null
@@ -743,97 +1138,130 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
     if (!options || (choice === 'original' && options.original)) return choice
     return closestQuality(offered(), choice === 'original' ? '1080p' : choice)
   }
-  const quality = h('select', { class: 'speed quality', 'aria-label': 'Quality', onchange: () => {
-    choice = quality.value as QualityChoice
-    localStorage.setItem(QUALITY_KEY, choice)
-    lastSwitch = performance.now()
-    if (wanted() !== current.requested) current.switchTo(wanted(), 'soon')
-    fillQualities()
-  } })
-  const fillQualities = () => {
+  const chips = <T,>(label: string, items: Array<[T, string]>, selected: T, pick: (value: T) => void) =>
+    h('div', { class: 'sheet-row' }, h('span', { class: 'sheet-label' }, label), h('div', { class: 'sheet-chips' },
+      ...items.map(([value, text]) => h('button', { class: `chip${value === selected ? ' on' : ''}`, onclick: (event: Event) => { event.stopPropagation(); pick(value); drawSheet() } }, text))))
+  const drawSheet = () => {
     const sending = current.sending
-    const items: Array<[QualityChoice, string]> = [
+    const qualities: Array<[QualityChoice, string]> = [
       ['auto', choice === 'auto' && sending ? `Auto (${qualityLabel(sending)})` : 'Auto'],
       ...[...offered()].reverse().map((value): [QualityChoice, string] => [value, value]),
       ...(options?.original ? [['original', 'Original'] as [QualityChoice, string]] : []),
     ]
-    if (!items.some(([value]) => value === choice)) items.push([choice, qualityLabel(choice)])
-    quality.replaceChildren(...items.map(([value, label]) => h('option', { value, selected: value === choice }, label)))
+    if (!qualities.some(([value]) => value === choice)) qualities.push([choice, qualityLabel(choice)])
+    sheet.replaceChildren(
+      h('div', { class: 'sheet-head' }, h('span', {}, 'Player settings'), h('button', { class: 'chip', onclick: (event: Event) => { event.stopPropagation(); sheet.hidden = true; showControls() } }, 'Done')),
+      chips('Speed', PLAYBACK_RATES.map((rate): [number, string] => [rate, rateLabel(rate)]), preferences.rate, rate => { setPreference({ rate }); flash(rateLabel(rate)) }),
+      chips('Quality', qualities, choice, value => {
+        choice = value
+        localStorage.setItem(QUALITY_KEY, choice)
+        lastSwitch = performance.now()
+        if (wanted() !== current.requested) current.switchTo(wanted(), 'soon')
+      }),
+      chips<PlayerPreferences['subtitleSize']>('Subtitles', [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']], preferences.subtitleSize, size => setPreference({ subtitleSize: size })),
+    )
   }
+  settingsButton.addEventListener('click', event => { event.stopPropagation(); sheet.hidden = !sheet.hidden; if (!sheet.hidden) drawSheet(); showControls() })
+  sheet.addEventListener('click', event => event.stopPropagation())
+
   let lastSwitch = performance.now()
   /** Auto moves one step down, or up; the next video starts where it settled. */
   const autoStep = (step: -1 | 1, when: 'now' | 'soon' | 'later') => {
     const levels = offered()
     const at = levels.indexOf(current.sending as ConvertedQuality)
-    const target = levels[(at < 0 ? levels.indexOf(closestQuality(levels, autoLevel)) : at) + step]
-    if (!target) return
-    autoLevel = target
-    localStorage.setItem(AUTO_LEVEL_KEY, target)
+    const goal = levels[(at < 0 ? levels.indexOf(closestQuality(levels, autoLevel)) : at) + step]
+    if (!goal) return
+    autoLevel = goal
+    localStorage.setItem(AUTO_LEVEL_KEY, goal)
     lastSwitch = performance.now()
-    current.switchTo(target, when)
+    current.switchTo(goal, when)
   }
 
   show(
     header(detail.title, () => history.back()),
-    h('div', { class: 'player' }, video),
+    playerBox,
     h('main', { class: 'page player-page' },
       h('h2', { class: 'video-title' }, info.title),
-      h('div', { class: 'controls' },
-        h('button', { onclick: () => { video.currentTime = Math.max(0, video.currentTime - 10) } }, '−10 s'),
-        h('button', { onclick: () => { video.currentTime = video.currentTime + 10 } }, '+10 s'),
-        speed,
-        quality,
-      ),
       statusLine,
-      nextButton,
-      info.chapters.length ? chapterList : null,
+      outlineView.element,
       stats,
     ),
   )
 
   const current: StreamPlayer = new StreamPlayer(video, info, wanted(), {
     onStatus: text => { statusLine.textContent = text },
-    onQuality: () => fillQualities(),
+    onQuality: () => { if (!sheet.hidden) drawSheet() },
     onStall: () => {
       if (choice === 'auto') autoStep(-1, 'now')
       else if (choice !== offered()[0]) statusLine.textContent = `The connection can't keep up with ${qualityLabel(choice)}. Try Auto or a lower quality.`
     },
   })
   player = current
-  fillQualities()
-  void rpc('playback', { videoId: info.id }).then(result => { options = result; fillQualities() }).catch(() => undefined)
+  const applyRate = () => { video.playbackRate = preferences.rate; video.defaultPlaybackRate = preferences.rate }
+  applyRate()
+  // Settings changed here or on another device.
+  const onPreferences = () => { applyRate(); applySubtitles(); if (!sheet.hidden) drawSheet() }
+  preferenceListeners.add(onPreferences)
+  void rpc('playback', { videoId: info.id }).then(result => { options = result; if (!sheet.hidden) drawSheet() }).catch(() => undefined)
+  video.addEventListener('play', () => { playButton.textContent = '❚❚'; playButton.setAttribute('aria-label', 'Pause'); showControls() })
+  video.addEventListener('pause', () => { playButton.textContent = '▶'; playButton.setAttribute('aria-label', 'Play'); overlay.classList.add('shown'); clearTimeout(hideTimer) })
+  // A new stream after a seek or a quality switch resets the speed in some browsers.
+  video.addEventListener('ratechange', () => { if (Math.abs(video.playbackRate - preferences.rate) > 0.001 && video.playbackRate === 1) applyRate() })
+  drawTime()
   await current.start(startMs)
+  applyRate()
   void video.play().catch(() => undefined)
 
-  // What was watched goes back to the computer, so Rolla there shows it too.
+
+  // ----- What was watched, and where: shared with Rolla on the computer -----
   let rangeStart: number | null = null
   let last = video.currentTime
   const flush = () => {
     if (rangeStart !== null && last - rangeStart > 1) void rpc('record', { videoId: info.id, startMs: Math.round(rangeStart * 1000), endMs: Math.round(last * 1000) }).catch(() => undefined)
     rangeStart = null
   }
-  let lastSaved = 0
+  let lastPlaceSaved = 0
+  const savePlace = (positionS = video.currentTime) => {
+    lastPlaceSaved = performance.now()
+    void rpc('place', { instructionalId: detail!.id, videoId: info.id, positionMs: Math.round(positionS * 1000) }).catch(() => undefined)
+  }
   video.addEventListener('timeupdate', () => {
     const time = video.currentTime
     if (!video.paused && !video.seeking) {
       if (rangeStart === null || Math.abs(time - last) > 2) { flush(); rangeStart = time }
       last = time
       if (time - rangeStart > 30) { flush(); rangeStart = time }
+      if (performance.now() - lastPlaceSaved > 5000) savePlace()
     }
-    if (Math.abs(time - lastSaved) > 5) { lastSaved = time; saveResume(info.id, time * 1000) }
-    // Highlight the chapter that is playing.
-    let active: Element | null = null
-    for (const item of chapterList.children) if (Number((item as HTMLElement).dataset.start) / 1000 <= time + 0.5) active = item
-    for (const item of chapterList.children) item.classList.toggle('active', item === active)
+    drawTime()
+    outlineView.markCurrent()
   })
-  video.addEventListener('pause', flush)
+  video.addEventListener('pause', () => { flush(); savePlace() })
   video.addEventListener('seeking', flush)
-  video.addEventListener('ended', () => { flush(); saveResume(info.id, 0); if (nextButton) nextButton.hidden = false })
-  video.addEventListener('playing', () => { if (nextButton) nextButton.hidden = true })
-  window.addEventListener('pagehide', flush, { once: true })
+  video.addEventListener('seeked', () => savePlace())
+  // At the end, the next volume starts by itself, as in Rolla's own player.
+  video.addEventListener('ended', () => {
+    flush()
+    savePlace(durationS || video.currentTime)
+    const after = sections[section.index + 1]
+    if (after && player === current) go({ name: 'player', instructionalId: detail!.id, videoId: after.video.id, startMs: 0 }, true)
+  })
+  window.addEventListener('pagehide', () => { flush(); savePlace() }, { once: true })
+
+  // Marks and stars changed on another device: show them under the player.
+  const reload = throttled(() => {
+    void rpc('instructional', { id: detail!.id }).then(fresh => {
+      details.set(fresh.id, fresh)
+      if (player !== current) return
+      detail!.marks = fresh.marks
+      detail!.favourite = fresh.favourite
+      outlineView.redraw()
+    }).catch(() => undefined)
+  }, 3000)
+  changeListeners.add(event => { if ((event.what === 'marks' || event.what === 'favourites') && (!event.instructionalId || event.instructionalId === detail!.id)) reload() })
 
   const tick = setInterval(() => {
-    if (player !== current) { clearInterval(tick); flush(); return }
+    if (player !== current) { clearInterval(tick); preferenceListeners.delete(onPreferences); flush(); return }
     current.sample()
     // Auto: step down before the video runs out if the connection is slower than this quality
     // needs; step up, where the buffered video ends, once the buffer is full and the connection has
@@ -851,11 +1279,16 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
     const made = sending ? `${qualityLabel(sending)}${sending !== 'original' && options?.encoders[sending] ? ` by ${options.encoders[sending]}` : ''}` : ''
     stats.textContent = [routeLabel(), made, `${current.rate().toFixed(1)} Mbit/s`, throughput !== null ? `can do ${(throughput / 1000).toFixed(1)}` : '', `${Math.round(current.bufferedAhead())} s buffered`, route ? `${route.local ?? '?'}→${route.remote ?? '?'} ${route.protocol ?? ''}` : ''].filter(Boolean).join(' · ')
   }, 1000)
+  showControls()
 }
 
 // ---------- Start ----------
 
 if ('serviceWorker' in navigator) void navigator.serviceWorker.getRegistrations().then(list => list.forEach(registration => void registration.unregister()))
+// After a reload (phones reload pages left in the background), the screen it was on, and the
+// player where the instructional was left off rather than where it was opened.
+const before = history.state as Screen | null
+if (before?.name === 'instructional' || before?.name === 'player') screen = before.name === 'player' ? { ...before, startMs: null } : before
 history.replaceState(screen, '')
 render(screen)
 if (secret) {

@@ -31,6 +31,16 @@ Android, at home or away, with nothing from an app store and nothing set up on t
    offers a quality only if something there can make it in time (`src/main/playback-quality.ts`).
    Auto starts where it last settled, steps down when the video is about to run out, and steps up,
    where the buffered video ends, once the connection has plenty to spare.
+7. The player has what Rolla's own player has, short of chat, quizzes and diagrams: chapters on the
+   timeline and in an outline across every volume, previous and next chapter, the chapter and volume
+   over the picture, subtitles from the transcript, speeds from 0.25× to 2×, the next volume playing
+   on its own, and a star and a viewed mark on each chapter. Turned sideways, or in full screen, it
+   is the whole screen.
+8. There is one watch state, kept on the computer, and Rolla's window and every phone share it:
+   what was watched, where each instructional was left off (so **Continue watching** carries on
+   from another device), favourite instructionals, chapter stars and viewed marks, and the player's
+   speed and subtitle settings (`src/main/watch-state.ts`). A change on any of them is sent to the
+   others as it happens: the computer sends `{"event":"changed"}` on each phone's rpc channel.
 
 | Part | Where |
 |---|---|
@@ -38,6 +48,8 @@ Android, at home or away, with nothing from an app store and nothing set up on t
 | The protocol both sides share | `src/renderer/src/phone-link.ts` |
 | Why a connection failed, and the outcome reports | `src/shared/phone-outcome.ts` |
 | The computer's side: settings, keep-awake, hidden host window, byte streams | `src/main/phone-viewer.ts` |
+| What a phone may ask, checked | `src/main/phone-rpc.ts` |
+| The shared watch state, and who is told of a change | `src/main/watch-state.ts` |
 | The hidden host page that does the WebRTC work on the computer | `src/renderer/phone-host.html`, `src/renderer/src/phone-host.ts` |
 | The dialog in Rolla | `src/renderer/src/phone-viewer.tsx` |
 

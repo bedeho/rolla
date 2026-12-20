@@ -4,19 +4,20 @@ import {
   Maximize, Minimize, MonitorPlay, PanelRightOpen, Pause, PictureInPicture2, Play, RectangleHorizontal, RotateCcw, RotateCw, Search, Settings, SkipBack, SkipForward,
   SquarePlus, Star, Volume1, Volume2, VolumeX, X,
 } from "lucide-react";
-import type { ChapterMark, Instructional, Video, VideoChapter, VideoFileState } from "../../shared/types";
+import type { ChapterMark, Instructional, Video, VideoChapter, VideoFileState, WatchPlace } from "../../shared/types";
 import { chapterEnds, rangeCoverage, VIEWED_SHARE, type WatchRange } from "../../shared/watch-ranges";
 import { mediaUrl, playbackUrl } from "../../shared/media-url";
 import { cloudService, GENERIC_CLOUD } from "../../shared/cloud-storage";
 import { displayTitle } from "../../shared/instructional-title";
 import { closeTab, openTab, type TabState } from "../../shared/watch-tabs";
-import { cueAt, PLAYBACK_RATES, PLAYER_SHORTCUTS, playerCommand, rateLabel, stepRate, type Cue } from "../../shared/player";
+import { cueAt, PLAYBACK_RATES, PLAYER_SHORTCUTS, playerCommand, rateLabel, stepRate, type Cue, type SubtitleSize } from "../../shared/player";
 import { filterTerms, highlightParts, matchesTerms } from "../../shared/chapter-filter";
-import { resumePlace } from "../../shared/watch-session";
+import { newerSharedPlace, resumePlace, samePlace } from "../../shared/watch-session";
 import { markKey, recordWatched, setChapterMark, useChapterProgress } from "./watch-progress";
 import { notifyError, useDelayedFlag, useResource } from "./feedback";
 import { ErrorNotice, LoadingRegion, Skeleton } from "./feedback-ui";
-import { lastPlace, loadClips, saveClips } from "./watch-session";
+import { adoptSharedPlace, lastPlace, loadClips, loadSharedPlaces, onSharedPlace, savePlace, saveClips, sharedPlace } from "./watch-session";
+import { usePlayerPreference } from "./player-preferences";
 import "./watch-view.css";
 
 const clock = (ms: number) => {
@@ -48,18 +49,34 @@ let partCount = 0;
 const newPart = (place: Place, restored = false): Part => ({ id: `part-${++partCount}`, ...place, restored });
 
 /**
- * The clips an instructional opens with: those open when the app last closed, or else one at
- * the place it was left, or else one at the start.
+ * Where a phone left the instructional, when that is newer than where this window did and still
+ * fits it (a finished volume goes on to the next), or null.
  */
-function startingParts(instructionalId: string, videos: Video[]): { parts: Part[]; active: number } {
+function phonePlace(instructionalId: string, videos: Video[]): { place: Place; shared: WatchPlace } | null {
+  const shared = sharedPlace(instructionalId);
+  const place = resumePlace(newerSharedPlace(lastPlace(instructionalId), shared), videos);
+  return place && shared ? { place, shared } : null;
+}
+
+/**
+ * The clips an instructional opens with: those open when the app last closed, or else one at
+ * the place it was left, or else one at the start. When it was watched on a phone since, the clip
+ * in front goes on from where the phone stopped.
+ */
+function startingParts(instructionalId: string, videos: Video[]): { parts: Part[]; active: number; fromPhone: { place: Place; shared: WatchPlace } | null } {
+  const fromPhone = phonePlace(instructionalId, videos);
   const saved = loadClips(instructionalId);
   if (saved) {
     const fits = saved.clips.map((clip) => (clip.videoId && videos.some((video) => video.id === clip.videoId) ? newPart(clip, true) : null));
     const parts = fits.filter((part): part is Part => part !== null);
-    if (parts.length) return { parts, active: Math.max(0, parts.indexOf(fits[saved.active] ?? parts[0])) };
+    if (parts.length) {
+      const active = Math.max(0, parts.indexOf(fits[saved.active] ?? parts[0]));
+      if (fromPhone) parts[active] = newPart(fromPhone.place, true);
+      return { parts, active, fromPhone };
+    }
   }
-  const place = resumePlace(lastPlace(instructionalId), videos) ?? { videoId: firstPlayable(videos), positionMs: 0 };
-  return { parts: [newPart(place)], active: 0 };
+  const place = fromPhone?.place ?? resumePlace(lastPlace(instructionalId), videos) ?? { videoId: firstPlayable(videos), positionMs: 0 };
+  return { parts: [newPart(place)], active: 0, fromPhone };
 }
 const firstPlayable = (videos: Video[]) => videos.find((video) => video.availability === "available")?.id ?? null;
 /** How long a closing tab takes to fold away before it is removed; matches watch-view.css. */
@@ -253,16 +270,49 @@ export function InstructionalWatch({ instructional, videos, active, request }: {
     } else openPart(place);
   });
 
-  // Keep the clips and where each one is, so they are all back the next time the app opens.
-  const latest = useRef({ parts, front: frontPart.id });
-  latest.current = { parts, front: frontPart.id };
+  // Keep the clips and where each one is, so they are all back the next time the app opens. The
+  // place of the clip in front is shared with phones, when it moves.
+  const latest = useRef({ parts, front: frontPart.id, videos });
+  latest.current = { parts, front: frontPart.id, videos };
+  const shared = useRef<Place>(start.parts[start.active]);
   const saveTimer = useRef<number | undefined>(undefined);
   const save = useCallback(() => {
     window.clearTimeout(saveTimer.current);
     saveTimer.current = undefined;
     const { parts: list, front: id } = latest.current;
-    saveClips(instructional.id, list.map((part) => { const place = places.current.get(part.id) ?? part; return { videoId: place.videoId, positionMs: Math.round(place.positionMs) }; }), Math.max(0, list.findIndex((part) => part.id === id)));
+    const clips = list.map((part) => { const place = places.current.get(part.id) ?? part; return { videoId: place.videoId, positionMs: Math.round(place.positionMs) }; });
+    const active = Math.max(0, list.findIndex((part) => part.id === id));
+    saveClips(instructional.id, clips, active);
+    const front = clips[active];
+    if (front?.videoId && !samePlace(front, shared.current)) {
+      shared.current = front;
+      savePlace(instructional.id, { videoId: front.videoId, positionMs: front.positionMs });
+    }
   }, [instructional.id]);
+  // Watched on a phone since this window last played the clip in front: move it to where the phone
+  // stopped, waiting to be played. Checked when the shared places first arrive and whenever a phone
+  // moves this instructional's place, but never once the clip has played here, so a phone can't
+  // pull the picture away from under someone watching (or paused) here.
+  useEffect(() => {
+    // Opened at the phone's place: it is this window's own place now too, so it isn't taken for a newer one again.
+    if (start.fromPhone) adoptSharedPlace(instructional.id, start.fromPhone.place, start.fromPhone.shared);
+    const follow = () => {
+      const { parts: list, front: id, videos: current } = latest.current;
+      const part = list.find((item) => item.id === id);
+      if (!part || started.current.has(id)) return;
+      const fromPhone = phonePlace(instructional.id, current);
+      if (!fromPhone) return;
+      const { place } = fromPhone;
+      adoptSharedPlace(instructional.id, place, fromPhone.shared);
+      const moved = newPart(place, part.restored);
+      shared.current = place;
+      places.current.delete(id);
+      setParts((now) => now.map((item) => (item.id === id ? moved : item)));
+      setTabs((now) => ({ tabs: now.tabs.map((tab) => (tab === id ? moved.id : tab)), active: moved.id }));
+    };
+    void loadSharedPlaces().then(follow);
+    return onSharedPlace((changed) => { if (changed === null || changed === instructional.id) follow(); });
+  }, [instructional.id, start.fromPhone]);
   useEffect(save, [parts, frontPart.id, save]);
   useEffect(() => {
     window.addEventListener("beforeunload", save);
@@ -417,7 +467,7 @@ function WatchOutline({ instructionalId, hidden, active, videos, chapters, chapt
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set(videoId ? [videoId] : []));
   const [query, setQuery] = useState("");
   const [onlyFavourites, setOnlyFavourites] = useState(false);
-  const { ranges, marks } = useChapterProgress(instructionalId);
+  const { ranges, marks } = useChapterProgress(instructionalId, videos.map((video) => video.id));
   const tip = useOverflowTip();
   const box = useRef<HTMLElement | null>(null);
   const activeRow = useRef<HTMLElement | null>(null);
@@ -810,7 +860,6 @@ function useSetting<T>(key: string, initial: T): [T, (value: T) => void] {
   return [value, save];
 }
 
-type SubtitleSize = "small" | "medium" | "large";
 const SUBTITLE_SIZES: Array<[SubtitleSize, string]> = [["small", "Small"], ["medium", "Medium"], ["large", "Large"]];
 const FRAME_MS = 1000 / 30;
 /** Fields where typing goes to the field, not the player. */
@@ -895,9 +944,10 @@ function WatchPlayer({ videos, byVideo, initial, fileStates, setFileStates, wide
   const [fileAttempt, setFileAttempt] = useState(0);
   const [volume, setVolume] = useSetting("volume", 1);
   const [muted, setMuted] = useSetting("muted", false);
-  const [rate, setRate] = useSetting("rate", 1);
-  const [subtitlesOn, setSubtitlesOn] = useSetting("subtitles", true);
-  const [subtitleSize, setSubtitleSize] = useSetting<SubtitleSize>("subtitleSize", "medium");
+  // Speed and subtitles are shared with phones; volume and the rest stay with this window.
+  const [rate, setRate] = usePlayerPreference("rate");
+  const [subtitlesOn, setSubtitlesOn] = usePlayerPreference("subtitles");
+  const [subtitleSize, setSubtitleSize] = usePlayerPreference("subtitleSize");
   const [remaining, setRemaining] = useSetting("remaining", false);
   const player = useRef<HTMLVideoElement | null>(null);
   const stage = useRef<HTMLDivElement | null>(null);

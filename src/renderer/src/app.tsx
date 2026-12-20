@@ -46,7 +46,7 @@ import {
   type ApiKeyStatus,
 } from "../../shared/api-key";
 import { InstructionalTabStrip, InstructionalWatch, type WatchRequest } from "./watch-view";
-import { forgetClips, loadWatchTabs, saveWatchTabs } from "./watch-session";
+import { forgetClips, loadSharedPlaces, loadWatchTabs, saveWatchTabs } from "./watch-session";
 import { closeTab, keepTabs, openTab, type TabState } from "../../shared/watch-tabs";
 import { useLabels } from "./label-state";
 import rollaMark from "../../../resources/brand/rolla-mark.svg";
@@ -103,6 +103,8 @@ export function App(): ReactElement {
   // The instructionals open on the Watch page, kept from one session to the next.
   const [watchTabs, setWatchTabs] = useState<TabState>(loadWatchTabs);
   useEffect(() => saveWatchTabs(watchTabs), [watchTabs]);
+  // Where each instructional was left off on a phone, so opening one here goes on from there.
+  useEffect(() => { void loadSharedPlaces(); }, []);
   const [watching, setWatching] = useState(false);
   // A clip's whole video, asked for from a clip player, and the page it was asked from: the
   // Watch page offers to go back there, and that page is kept as it was in the meantime.
