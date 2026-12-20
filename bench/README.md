@@ -4,6 +4,8 @@ Measures what a chat answer costs, how long it takes and whether it is right, on
 questions, so changes to models, prompts and tools are judged on numbers rather than guesses.
 `npm run bench` prints how to run it. A dry run is free; a live run (`--live`) spends real money
 and stops itself at `--budget` (default $2). Ask before each live run.
+Set `OPENAI_API_KEY` in the shell for a live run: without it the benchmark decrypts the key saved
+in Rolla, and macOS asks for your password each time.
 
 - `questions.json`: the questions and their answer keys (format in `score.ts`). Each key's
   `basis` says where in the library its answer comes from, so it can be checked.
