@@ -5,6 +5,7 @@ import { AppDatabase } from './database'
 import { mediaResponse } from './media-response'
 import { PhoneViewer, phoneHostPage } from './phone-viewer'
 import { WatchState } from './watch-state'
+import { servableMediaPath } from './media-access'
 import { playbackStream, stopPlaybackStreams } from './playback-stream'
 import { PlaybackQualities, runFfmpeg } from './playback-quality'
 import type { PlaybackQuality } from '../shared/playback-quality'
@@ -31,6 +32,7 @@ import { deviceHash, RollaCredit } from './rolla-credit'
 import { randomUUID } from 'node:crypto'
 import { OPENAI_BILLING_URL } from '../shared/openai-failure'
 import { CRASH_REPORTS_ARG, DISCORD_INVITE_URL } from '../shared/community'
+import { acceptsCurrentDisclaimer, DISCLAIMER_VERSION, type DisclaimerAcceptance } from '../shared/legal'
 import { checkApiKey, fallbackSessionTitle, formatProblem } from './openai-check'
 import { keyFor } from '../shared/api-key-format'
 import { ffmpegPath } from './ffmpeg'
@@ -40,8 +42,7 @@ import { appMenuTemplate, windowFrameOptions, windowShortcut } from './window-fr
 import { autoUpdater } from 'electron-updater'
 import { createSampleInstructional, SAMPLE_INSTRUCTIONAL_TITLE, sampleInstructionalFolder, sampleIsComplete } from './sample-library'
 import { FanaticsService } from './bjjfanatics'
-import { CATALOG_FORMAT, catalogPath, StoreCatalog, STORES } from './store-catalog'
-import { CatalogUpdater, newestCatalog, removeOtherDownloads } from './store-catalog-update'
+import { catalogPath, StoreCatalog, STORES } from './store-catalog'
 import { localInstructionals } from './fanatics-match'
 import { LabelService } from './labels'
 import { createMainWindow, reopenMainWindow } from './main-window'
@@ -50,7 +51,6 @@ import type { DownloadedVolume } from './fanatics-download'
 
 let fanatics: FanaticsService
 let storeCatalog: StoreCatalog
-let catalogUpdates: CatalogUpdater | null = null
 let labels: LabelService
 let keyMonitor: ApiKeyMonitor
 let openai: OpenAIAccess
@@ -188,13 +188,15 @@ function installId(): string {
 const CREDITS_URL = process.env.ROLLA_CREDITS_URL || import.meta.env.MAIN_VITE_ROLLA_CREDITS_URL || null
 // The phone viewer's page and signaling server (phone/): set at build time, or with ROLLA_PHONE_URL when running from source.
 const PHONE_URL = process.env.ROLLA_PHONE_URL || import.meta.env.MAIN_VITE_ROLLA_PHONE_URL || null
+// What the About box says under the version, on every platform.
+const ABOUT_LEGAL = 'Free and open source under the MIT License. Provided as is, without warranty: you use Rolla at your own risk.'
 // Outside macOS: Rolla's own menu, and on Windows, where the window has no menu bar, the View
 // menu's shortcuts (see window-frame.ts). The system's title bar on Linux, and the dialogs and
 // menus everywhere, are told that Rolla is dark (nativeTheme, set before the window opens).
 function setUpWindowFrame(target: BrowserWindow): void {
-  if (process.platform === 'darwin') return
-  const showAbout = () => void dialog.showMessageBox(target, { type: 'info', title: 'About Rolla', message: `Rolla ${app.getVersion()}`, detail: `Electron ${process.versions.electron} · ${process.platform} ${process.arch}` })
-  Menu.setApplicationMenu(Menu.buildFromTemplate(appMenuTemplate({ openReleaseNotes: () => void shell.openExternal(RELEASES_URL), showAbout }, !app.isPackaged)))
+  if (process.platform === 'darwin') return app.setAboutPanelOptions({ credits: ABOUT_LEGAL })
+  const showAbout = () => void dialog.showMessageBox(target, { type: 'info', title: 'About Rolla', message: `Rolla ${app.getVersion()}`, detail: `${ABOUT_LEGAL}\n\nElectron ${process.versions.electron} · ${process.platform} ${process.arch}` })
+  Menu.setApplicationMenu(Menu.buildFromTemplate(appMenuTemplate({ openReleaseNotes: () => void shell.openExternal(RELEASES_URL), showAbout, showLegal: () => sendToRenderer('legal:open') }, !app.isPackaged)))
   if (process.platform !== 'win32') return
   target.webContents.on('before-input-event', (event, input) => {
     const shortcut = windowShortcut(input)
@@ -225,6 +227,7 @@ function createWindow(): void {
     constructorOptions: { width: 1440, height: 900, minWidth: 1100, minHeight: 700, icon: appIconPath(), ...windowFrameOptions(process.platform), webPreferences: { preload: join(__dirname, '../preload/index.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, additionalArguments: crashReportsStatus(crashReportsOn).active ? [CRASH_REPORTS_ARG] : [] } },
     page: process.env.ELECTRON_RENDERER_URL ? { url: process.env.ELECTRON_RENDERER_URL } : { file: join(__dirname, '../renderer/index.html') },
     devTools: Boolean(process.env.ELECTRON_RENDERER_URL),
+    openExternal: url => void shell.openExternal(url),
     setUp: setUpWindowFrame,
     onFullScreen: fullScreen => sendToRenderer('window:full-screen', fullScreen),
     // Off macOS, closing the window quits Rolla, which the hidden phone window would otherwise prevent.
@@ -306,19 +309,9 @@ function importFanaticsDownload(input: { title: string; coverPath: string | null
   return instructional.id
 }
 async function importInstructionalRoot(root: string) { const results: Array<{ instructional: Instructional; videos: Video[]; ignored: string[] }> = []; for (const folder of instructionalFolders(root)) results.push(await importInstructionalFolder(folder)); return results }
-// The store catalogue: the one shipped in the app, or a newer one downloaded from the Rolla server.
-// ROLLA_STORE_CATALOG names a file to use as it is, with no downloads.
+// The store catalogue is the one shipped in the app. ROLLA_STORE_CATALOG names another file to use.
 function openStoreCatalog(): void {
-  const logCatalog = (message: string) => console.info(`[catalog] ${message}`)
-  const downloads = join(dataRoot(), 'catalog')
-  const pinned = Boolean(process.env.ROLLA_STORE_CATALOG)
-  const file = pinned ? catalogPath() : newestCatalog(catalogPath(), downloads, CATALOG_FORMAT)
-  storeCatalog = new StoreCatalog(file, logCatalog)
-  if (pinned) return
-  // Downloads older than the catalogue now in use, such as after an app update, are not needed.
-  removeOtherDownloads(downloads, file)
-  catalogUpdates = new CatalogUpdater({ url: CREDITS_URL, dir: downloads, format: CATALOG_FORMAT, current: () => storeCatalog.status().compiledAt, onUpdate: next => storeCatalog.reopen(next), log: logCatalog })
-  catalogUpdates.start()
+  storeCatalog = new StoreCatalog(catalogPath(), message => console.info(`[catalog] ${message}`))
 }
 async function bootstrap(): Promise<void> {
   await loadKey('apiKey')
@@ -363,7 +356,8 @@ async function bootstrap(): Promise<void> {
   protocol.handle('rolla-media', async request => {
     const url = new URL(request.url)
     if (url.host === 'playback') return playbackResponse(decodeURIComponent(url.pathname.slice(1)), Number(url.searchParams.get('start')), request.signal)
-    const path = mediaPathFromUrl(request.url)
+    // Only the library's own videos and covers, and what Rolla made from them: never any file on the disk.
+    const path = servableMediaPath(mediaPathFromUrl(request.url), dataRoot(), file => db.isLibraryFile(file))
     if (!path || !existsSync(path)) return new Response('Not found', { status: 404 })
     return mediaResponse(path, request.headers.get('range'))
   })
@@ -505,6 +499,17 @@ async function bootstrap(): Promise<void> {
     writeFileSync(settingsPath(), JSON.stringify({ ...readSettings(), crashReports: crashReportsOn }), { mode: 0o600 })
     return crashReportsStatus(crashReportsOn)
   })
+  // The disclaimer people agree to before first use (legal.tsx), and again when DISCLAIMER_VERSION is raised.
+  ipcMain.handle('legal:status', () => {
+    const saved = readSettings().disclaimer
+    return { accepted: acceptsCurrentDisclaimer(saved), acceptedAt: acceptsCurrentDisclaimer(saved) ? (saved as DisclaimerAcceptance).acceptedAt ?? null : null }
+  })
+  ipcMain.handle('legal:accept', () => {
+    const disclaimer: DisclaimerAcceptance = { version: DISCLAIMER_VERSION, acceptedAt: new Date().toISOString() }
+    writeFileSync(settingsPath(), JSON.stringify({ ...readSettings(), disclaimer }), { mode: 0o600 })
+  })
+  // "Quit Rolla" on the first-run notice, for someone who doesn't agree.
+  ipcMain.handle('legal:quit', () => app.quit())
   ipcMain.handle('community:open-discord', () => DISCORD_INVITE_URL ? shell.openExternal(DISCORD_INVITE_URL) : undefined)
   ipcMain.handle('credit:ask-plan', (_, email: unknown) => credit.askForPlan(typeof email === 'string' ? email : ''))
   // A key is checked before it is saved, and one OpenAI refuses is not saved, so a typo never replaces a working key.
@@ -594,7 +599,7 @@ app.on('before-quit', event => {
   event.preventDefault()
   stopPlaybackStreams()
   fanatics?.shutdown()
-  updater?.stop(); catalogUpdates?.stop()
+  updater?.stop()
   void Promise.all([processor.shutdown(), folderImporter.shutdown()])
     .catch(error => console.error('[shutdown] Failed to stop background work:', error instanceof Error ? error.message : error))
     // Quit again on a later task. After SIGTERM or SIGINT, Electron emits before-quit from native code and runs promise

@@ -14,6 +14,7 @@ import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fail, ok } from './lib/common.mjs'
+import disclaimer from './lib/disclaimer.cjs'
 
 const output = process.argv[2] && resolve(process.argv[2])
 if (!output) { fail('Pass the path of the PNG to write.'); process.exit(1) }
@@ -22,6 +23,7 @@ const waitMs = Number(process.env.SCREENSHOT_WAIT_MS || 15_000)
 const electron = createRequire(import.meta.url)('electron')
 const data = mkdtempSync(join(tmpdir(), 'rolla-screenshot-'))
 const env = { ...process.env, ROLLA_USER_DATA_DIR: data, ROLLA_DISABLE_UPDATES: '1' }
+disclaimer.agreeToDisclaimer(data)
 delete env.ELECTRON_RENDERER_URL
 const app = spawn(electron, ['.', ...(process.platform === 'linux' ? ['--no-sandbox'] : [])], { env, stdio: 'inherit' })
 let exited = false

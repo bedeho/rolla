@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { loadConfig } from '../../server/src/config'
+import { networkOf, type Database, type Statement } from '../../server/src/db'
 import { device, shippedEnv, testServer } from './harness'
 
 const error = async (response: Response) => (await response.json() as { error: { code: string } }).error.code
@@ -172,5 +173,110 @@ describe('asking for the paid plan', () => {
     server.raw.prepare('DELETE FROM plan_interest').run()
     await server.call('POST', '/plan/interest', { token, body: {} })
     expect(sent).toEqual(['Someone asked for the Rolla plan'])
+  })
+})
+
+// On Cloudflare every statement is a trip to the database, so requests that arrive together take
+// turns statement by statement. This makes the test database do the same.
+const takingTurns = (db: Database): Database => {
+  const turn = () => new Promise<void>(resolve => setTimeout(resolve, 0))
+  const wrap = (statement: Statement): Statement => ({
+    bind: (...values) => wrap(statement.bind(...values)),
+    first: async <T>() => { await turn(); return statement.first<T>() },
+    all: async <T>() => { await turn(); return statement.all<T>() },
+    run: async () => { await turn(); return statement.run() },
+    ...({ runSync: (statement as unknown as { runSync: () => unknown }).runSync } as object)
+  })
+  return { prepare: sql => wrap(db.prepare(sql)), batch: async statements => { await turn(); return db.batch(statements) } }
+}
+
+describe('limits under a burst', () => {
+  it('keeps to the day\'s free credit budget when many new devices start at once', async () => {
+    const server = testServer()
+    server.deps.db = takingTurns(server.deps.db)
+    const replies = await Promise.all(Array.from({ length: 60 }, (_, index) => startAs(server, `b${index.toString(16)}`, `198.51.100.${index}`)))
+    expect(replies.filter(reply => reply.freeCredit === 'granted')).toHaveLength(20)
+    expect(server.raw.prepare("SELECT SUM(delta_micros) AS total FROM ledger WHERE kind = 'signup_grant'").get()).toEqual({ total: 10_000_000 })
+    expect(server.raw.prepare('SELECT SUM(credit_micros) AS total FROM accounts').get()).toEqual({ total: 10_000_000 })
+  })
+
+  it('keeps to the free credit limit of one network address when its devices start at once', async () => {
+    const server = testServer()
+    server.deps.db = takingTurns(server.deps.db)
+    const replies = await Promise.all(Array.from({ length: 15 }, (_, index) => startAs(server, `c${index.toString(16)}`)))
+    expect(replies.filter(reply => reply.freeCredit === 'granted')).toHaveLength(3)
+    expect(replies.filter(reply => reply.freeCredit === 'unavailable')).toHaveLength(12)
+  })
+
+  it('keeps to the limit on sessions from one network address when they start at once', async () => {
+    const server = testServer({}, { STARTS_PER_IP_PER_HOUR: '4' })
+    server.deps.db = takingTurns(server.deps.db)
+    const replies = await Promise.all(Array.from({ length: 12 }, (_, index) => server.call('POST', '/start', { body: { device: device(`d${index.toString(16)}`) } })))
+    expect(replies.filter(reply => reply.status === 200)).toHaveLength(4)
+    expect(replies.filter(reply => reply.status === 429)).toHaveLength(8)
+    expect(server.raw.prepare('SELECT COUNT(*) AS count FROM sessions').get()).toEqual({ count: 4 })
+  })
+})
+
+describe('network addresses', () => {
+  it('counts every address of one IPv6 network as the same address', async () => {
+    expect(networkOf('203.0.113.7')).toBe('203.0.113.7')
+    expect(networkOf('2001:db8:12:3400:aaaa:bbbb:cccc:dddd')).toBe('2001:db8:12:3400::/64')
+    expect(networkOf('2001:0db8:0012:3400::1')).toBe('2001:db8:12:3400::/64')
+    expect(networkOf('2001:db8::1')).toBe('2001:db8:0:0::/64')
+    expect(networkOf('2001:db8:12:3401::1')).not.toBe(networkOf('2001:db8:12:3400::1'))
+    const server = testServer()
+    const replies: Started[] = []
+    for (let index = 0; index < 5; index++) replies.push(await startAs(server, `e${index}`, `2001:db8:12:3400::${index + 1}`))
+    expect(replies.map(reply => reply.freeCredit)).toEqual(['granted', 'granted', 'granted', 'unavailable', 'unavailable'])
+  })
+})
+
+describe('sessions and small requests', () => {
+  it('ends a session that has not been used for a long time', async () => {
+    const server = testServer()
+    const token = await server.startDevice('ada')
+    server.advance(89 * 86_400_000)
+    expect((await server.call('GET', '/account', { token })).status).toBe(200)
+    server.advance(91 * 86_400_000)
+    expect((await server.call('GET', '/account', { token })).status).toBe(401)
+    // The app starts a new one by itself.
+    const again = await server.startDevice('ada')
+    expect((await server.call('GET', '/account', { token: again })).status).toBe(200)
+  })
+
+  it('refuses a body larger than the small requests may send, whatever its declared length', async () => {
+    const server = testServer({}, { MAX_FORM_BYTES: '200' })
+    const large = JSON.stringify({ device: device('ada'), padding: 'x'.repeat(500) })
+    expect((await server.call('POST', '/start', { raw: large })).status).toBe(413)
+    expect((await server.call('POST', '/start', { raw: large, headers: { 'Content-Length': '10' } })).status).toBe(413)
+    expect((await server.call('POST', '/feedback', { raw: large })).status).toBe(413)
+    expect(server.raw.prepare('SELECT COUNT(*) AS count FROM accounts').get()).toEqual({ count: 0 })
+  })
+})
+
+describe('telling the owner about new accounts', () => {
+  it('emails the owner once when a new computer is given free credit', async () => {
+    const server = testServer()
+    await server.startDevice('ada')
+    await server.settle()
+    expect(server.newAccountAlerts).toHaveLength(1)
+    expect(server.newAccountAlerts[0].subject).toBe('Rolla: a new computer started on free credit')
+    expect(server.newAccountAlerts[0].text).toContain(`Account: ${server.account('ada').id}`)
+    expect(server.newAccountAlerts[0].text).toContain('Credit given: $0.50')
+    expect(server.newAccountAlerts[0].text).toContain('In the last 24 hours: 1 new, $0.50 of the $10.00 budget')
+    expect(server.newAccountAlerts[0].text).toContain('Computers given free credit so far: 1')
+    // Starting again, as after a reinstall, gives no new credit and sends nothing.
+    await server.startDevice('ada')
+    await server.settle()
+    expect(server.newAccountAlerts).toHaveLength(1)
+  })
+
+  it('sends nothing for a computer that got no free credit', async () => {
+    const server = testServer({}, { FREE_CREDIT_PER_IP_PER_DAY: '1' })
+    await server.startDevice('ada')
+    await server.startDevice('bob')
+    await server.settle()
+    expect(server.newAccountAlerts).toHaveLength(1)
   })
 })

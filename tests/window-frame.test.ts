@@ -10,15 +10,17 @@ describe('window frame', () => {
   })
 
   it("has Rolla's own menu, with the developer items only from source", () => {
-    const actions = { openReleaseNotes: vi.fn(), showAbout: vi.fn() }
+    const actions = { openReleaseNotes: vi.fn(), showAbout: vi.fn(), showLegal: vi.fn() }
     const roles = (fromSource: boolean) => appMenuTemplate(actions, fromSource).flatMap(menu => (menu.submenu as { role?: string }[]).map(item => item.role).filter(Boolean))
     expect(roles(false)).not.toContain('toggleDevTools')
     expect(roles(true)).toEqual(expect.arrayContaining(['reload', 'toggleDevTools']))
     const help = appMenuTemplate(actions, false).at(-1)!.submenu as { label?: string; click?: () => void }[]
     help.find(item => item.label === 'Release Notes')!.click!()
     help.find(item => item.label === 'About Rolla')!.click!()
+    help.find(item => item.label === 'Licence and Disclaimer')!.click!()
     expect(actions.openReleaseNotes).toHaveBeenCalledOnce()
     expect(actions.showAbout).toHaveBeenCalledOnce()
+    expect(actions.showLegal).toHaveBeenCalledOnce()
   })
 
   it("handles the View menu's shortcuts itself", () => {

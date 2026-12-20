@@ -2,10 +2,9 @@
 // network) comes in through Deps, so the same code runs on Cloudflare and in tests.
 import { authenticate, requestTokenHash, start } from './accounts'
 import { alertOnce, noteInterest, type SendAlert } from './alerts'
-import { catalogRoute, type CatalogDeps } from './catalog'
 import type { Config } from './config'
 import { noteFeedback } from './feedback'
-import { accountById, HttpError, sha256, type Account, type Database } from './db'
+import { accountById, HttpError, networkOf, readText, sha256, type Account, type Database } from './db'
 import { listModels, openaiError, proxyResponses, type ProxyDeps } from './proxy'
 import { sendCode, signOut, verifyCode, type SendEmail } from './sign-in'
 
@@ -21,8 +20,6 @@ export interface Deps {
   sendAlert: SendAlert
   /** Emails someone who uses Rolla: their sign-in code. */
   sendEmail: SendEmail
-  /** Where the store catalogue is kept. Without it, /catalog/ answers that there is none. */
-  catalog?: CatalogDeps
   fetch: (url: string, init: RequestInit) => Promise<Response>
   waitUntil: (work: Promise<unknown>) => void
   now: () => number
@@ -31,9 +28,10 @@ export interface Deps {
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 
 
-async function body(request: Request): Promise<Record<string, unknown>> {
+async function body(request: Request, maxBytes: number): Promise<Record<string, unknown>> {
+  const text = await readText(request, maxBytes)
   try {
-    const parsed: unknown = await request.json()
+    const parsed: unknown = JSON.parse(text)
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed as Record<string, unknown>
   } catch { /* Refused below. */ }
   throw new HttpError(400, 'invalid_request_error', 'The request body must be a JSON object.')
@@ -58,7 +56,23 @@ export function accountView(account: Account, config: Config) {
 
 async function ipHash(request: Request, secret: string): Promise<string | null> {
   const ip = request.headers.get('CF-Connecting-IP')
-  return ip ? sha256(`${secret}:${ip}`) : null
+  return ip ? sha256(`${secret}:${networkOf(ip.trim())}`) : null
+}
+
+/** Tells the owner that a new computer was given free credit, with how the day's budget stands. */
+async function newAccountAlert(deps: Deps, account: Account, now: number): Promise<void> {
+  const { db, config } = deps
+  const today = await db.prepare("SELECT COUNT(*) AS count, COALESCE(SUM(delta_micros), 0) AS total FROM ledger WHERE kind = 'signup_grant' AND created_at > ?").bind(now - 24 * 3_600_000).first<{ count: number; total: number }>()
+  const all = await db.prepare('SELECT COUNT(*) AS count FROM accounts WHERE granted_at IS NOT NULL').first<{ count: number }>()
+  const usd = (micros: number) => `$${(micros / 1_000_000).toFixed(2)}`
+  await alertOnce(db, `free-credit:${account.id}`, deps.sendAlert, 'Rolla: a new computer started on free credit', [
+    'A new computer was given free Rolla credit.',
+    '',
+    `Account: ${account.id}`,
+    `Credit given: ${usd(account.granted_micros)}`,
+    `In the last 24 hours: ${today?.count ?? 0} new, ${usd(today?.total ?? 0)} of the ${usd(config.freeCreditDailyBudgetMicros)} budget`,
+    `Computers given free credit so far: ${all?.count ?? 0}`
+  ].join('\n'), now)
 }
 
 /** Errors use OpenAI's shape, so the app reads ours and OpenAI's the same way. */
@@ -79,10 +93,9 @@ async function route(request: Request, deps: Deps): Promise<Response> {
   const now = deps.now()
 
   if (at === 'GET /health') return json({ ok: true })
-  if (path.startsWith('/catalog/')) return catalogRoute(request, deps.catalog)
 
   if (at === 'POST /start') {
-    const input = await body(request)
+    const input = await body(request, config.maxFormBytes)
     const result = await start(db, { device: input.device, ipHash: await ipHash(request, deps.ipHashSecret) }, config, now)
     if (result.freeCredit === 'budget-reached') {
       // Sent once a day, after the reply: the owner may want to raise the budget, or look for abuse.
@@ -90,11 +103,16 @@ async function route(request: Request, deps: Deps): Promise<Response> {
       deps.waitUntil(alertOnce(db, `free-credit-budget:${day}`, deps.sendAlert, 'Rolla: today\'s free credit is used up',
         `The free credit budget for a day (FREE_CREDIT_DAILY_BUDGET_USD) has been handed out. New devices get no free credit until older grants are more than 24 hours old.`, now))
     }
+    if (result.freeCredit === 'granted') {
+      // Sent after the reply, once per account. The day's budget bounds how many of these there can be.
+      deps.waitUntil(newAccountAlert(deps, result.account, now)
+        .catch(error => console.error('[alert] The new account email failed:', error instanceof Error ? error.message : error)))
+    }
     return json({ token: result.token, freeCredit: result.freeCredit, account: accountView(result.account, config) })
   }
 
   if (at === 'POST /feedback') {
-    const input = await body(request)
+    const input = await body(request, config.maxFormBytes)
     await noteFeedback(db, { message: input.message, email: input.email, appVersion: input.appVersion, platform: input.platform, ipHash: await ipHash(request, deps.ipHashSecret) }, config, deps.sendAlert, now)
     return json({ sent: true })
   }
@@ -102,11 +120,11 @@ async function route(request: Request, deps: Deps): Promise<Response> {
   // Signing in works with or without a session: a Mac whose own account is linked to an email gets
   // none from /start. Codes are limited per address and per network instead.
   if (at === 'POST /sign-in/code') {
-    const input = await body(request)
+    const input = await body(request, config.maxFormBytes)
     return json(await sendCode(db, { email: input.email, ipHash: await ipHash(request, deps.ipHashSecret) }, config, deps.sendEmail, now))
   }
   if (at === 'POST /sign-in/verify') {
-    const input = await body(request)
+    const input = await body(request, config.maxFormBytes)
     const tokenHash = await requestTokenHash(request)
     const current = tokenHash ? await authenticate(db, request, config, now).catch(() => null) : null
     const result = await verifyCode(db, current && tokenHash ? { account: current, tokenHash } : null, { email: input.email, code: input.code, ipHash: await ipHash(request, deps.ipHashSecret) }, config, now)
@@ -124,7 +142,7 @@ async function route(request: Request, deps: Deps): Promise<Response> {
     return json({ signedOut: true })
   }
   if (at === 'POST /plan/interest') {
-    const input = await body(request)
+    const input = await body(request, config.maxFormBytes)
     await noteInterest(db, account, { email: input.email, ipHash: await ipHash(request, deps.ipHashSecret) }, config, deps.sendAlert, now)
     return json({ noted: true })
   }

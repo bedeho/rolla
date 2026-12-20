@@ -1,0 +1,828 @@
+/* What an answer is made of: the conversation, the prose, diagrams, clip cards and the players
+   that open from them. One look throughout:
+   - surfaces step up from the ground (#111512) in small shades, held apart by 1px lines, never
+     by shadows; only things that float over the page (players, menus) cast one
+   - cards have a 14px radius, controls 8px
+   - Manrope for words, DM Mono for timestamps, sources and small labels
+   - lime marks the one live thing: the clip that is playing and the state it came from */
+
+/* ---------- The conversation ---------- */
+.message {
+  position: relative;
+  display: flex;
+  margin-bottom: 30px;
+}
+.message.user {
+  max-width: min(680px, 86%);
+  margin-left: auto;
+  justify-content: flex-end;
+}
+.bubble {
+  min-width: 0;
+  font-size: 15px;
+  line-height: 1.65;
+}
+.bubble p {
+  margin: 0;
+  white-space: pre-wrap;
+}
+/* Your question: the one bubble in the conversation. */
+.user .bubble {
+  padding: 11px 16px 12px;
+  border-radius: 14px 14px 4px 14px;
+  background: #263027;
+  color: #eff1ed;
+  font-weight: 600;
+  line-height: 1.5;
+}
+/* The answer is set straight on the page, like a document, with no bubble around it. */
+.assistant .bubble {
+  width: 100%;
+  color: #c8d3c6;
+}
+/* Something went wrong with the question: said plainly, in a quiet panel. */
+.system .bubble {
+  padding: 11px 16px;
+  border: 1px solid #4a3f2a;
+  border-radius: 14px;
+  background: #1d1a13;
+  color: #f1d9a8;
+  font-size: 14px;
+}
+.message-menu { position: absolute; top: -4px; right: 0; z-index: 3; }
+.message-menu-trigger { display: grid; place-items: center; width: 30px; height: 30px; border: 0; border-radius: 8px; background: transparent; color: #8e9b8c; cursor: pointer; opacity: 0; transition: opacity 140ms ease, background-color 140ms ease, color 140ms ease; }
+.message.assistant:hover .message-menu-trigger, .message-menu:focus-within .message-menu-trigger { opacity: 1; background: #1a201b; color: #eff1ed; }
+.message-menu-popover { position: absolute; right: 0; top: 34px; width: 205px; padding: 5px; border: 1px solid #303831; border-radius: 12px; background: #151a16; box-shadow: 0 12px 30px rgb(0 0 0 / 55%); }
+.message-menu-popover button { display: grid; gap: 3px; width: 100%; border: 0; border-radius: 8px; padding: 8px; background: transparent; color: #eff1ed; text-align: left; font: 600 12px Manrope, sans-serif; cursor: pointer; }
+.message-menu-popover button:hover { background: #263027; }
+.message-menu-popover .message-id code { overflow: hidden; color: #8e9b8c; font: 10px "DM Mono", monospace; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------- Prose ----------
+   Words keep to a readable measure; diagrams and tables may use the full column. */
+.markdown > :is(p, ul, ol, h1, h2, h3, h4, blockquote, hr) {
+  max-width: 720px;
+}
+.markdown > :first-child {
+  margin-top: 0;
+}
+.markdown > :last-child {
+  margin-bottom: 0;
+}
+.markdown p,
+.markdown ul,
+.markdown ol,
+.markdown blockquote,
+.markdown pre,
+.markdown table {
+  margin: 0 0 1em;
+}
+.markdown strong {
+  color: #eff1ed;
+  font-weight: 700;
+}
+.markdown ul,
+.markdown ol {
+  padding-left: 1.3em;
+}
+.markdown li {
+  padding-left: 0.2em;
+}
+.markdown li + li {
+  margin-top: 0.4em;
+}
+.markdown li::marker {
+  color: #71816d;
+  font-family: "DM Mono", monospace;
+  font-size: 0.86em;
+}
+.markdown li > p {
+  margin-bottom: 0.4em;
+}
+.markdown h1,
+.markdown h2,
+.markdown h3,
+.markdown h4 {
+  margin: 1.7em 0 0.55em;
+  color: #eff1ed;
+  line-height: 1.25;
+  letter-spacing: -0.015em;
+}
+.markdown h1 {
+  font-size: 23px;
+  font-weight: 800;
+}
+.markdown h2 {
+  font-size: 19px;
+  font-weight: 800;
+}
+.markdown h3 {
+  font-size: 16px;
+  font-weight: 700;
+}
+.markdown h4 {
+  font-size: 15px;
+  font-weight: 700;
+}
+.markdown a {
+  color: #d6ff62;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+.markdown hr {
+  height: 1px;
+  margin: 1.6em 0;
+  border: 0;
+  background: #293129;
+}
+.markdown code {
+  padding: 0.12em 0.4em;
+  border-radius: 6px;
+  background: #1a201b;
+  color: #eff1ed;
+  font-family: "DM Mono", monospace;
+  font-size: 0.86em;
+}
+.markdown pre {
+  overflow-x: auto;
+  padding: 14px 16px;
+  border: 1px solid #293129;
+  border-radius: 14px;
+  background: #151a16;
+  line-height: 1.55;
+}
+.markdown pre code {
+  padding: 0;
+  background: transparent;
+  color: #c8d3c6;
+}
+/* A table sits in a rounded frame with hairlines between its rows, and small mono headings. */
+.markdown table {
+  display: block;
+  width: max-content;
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid #293129;
+  border-radius: 14px;
+  border-collapse: separate;
+  border-spacing: 0;
+  background: #151a16;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.markdown th,
+.markdown td {
+  padding: 10px 16px;
+  text-align: left;
+  vertical-align: top;
+}
+.markdown th {
+  border-bottom: 1px solid #293129;
+  color: #8e9b8c;
+  font: 500 11px/1.4 "DM Mono", monospace;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.markdown tbody tr + tr td {
+  border-top: 1px solid #222a23;
+}
+.markdown td:first-child {
+  color: #eff1ed;
+  font-weight: 600;
+}
+/* A note set apart from the answer: a panel, not a bar down the side. */
+.markdown blockquote {
+  padding: 14px 18px;
+  border-radius: 14px;
+  background: #1a201b;
+  color: #c8d3c6;
+}
+.markdown blockquote > :last-child {
+  margin-bottom: 0;
+}
+
+/* ---------- The research trail ----------
+   While an answer is on its way: what has been looked at so far, and what is happening now. */
+.research-trail {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: 720px;
+  margin: 0 0 24px;
+}
+.research-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 5px 10px 5px 8px;
+  border: 1px solid #293129;
+  border-radius: 999px;
+  color: #8e9b8c;
+  font: 400 11.5px/1.4 "DM Mono", monospace;
+  animation: ui-rise-in var(--motion) var(--ease-out) both;
+}
+.research-step svg {
+  flex: none;
+  width: 12px;
+  height: 12px;
+}
+.research-step.done svg {
+  color: #71816d;
+}
+.research-step.current {
+  border-color: #303831;
+  background: #151a16;
+  color: #c8d3c6;
+}
+
+/* ---------- Clip cards ----------
+   A moment from a video, cited in an answer or a quiz: its frame, what to watch for, what was
+   said, and where it is from. The whole card plays the clip. */
+.clip-card {
+  display: flex;
+  align-items: stretch;
+  width: min(560px, 100%);
+  margin: 10px 0 6px;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid #293129;
+  border-radius: 14px;
+  background: #151a16;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  white-space: normal;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+.clip-card:hover,
+.clip-card:focus-visible {
+  border-color: #71816d;
+  background: #1a201b;
+  outline: none;
+}
+.clip-card-frame {
+  position: relative;
+  display: block;
+  flex: none;
+  width: 200px;
+  min-height: 112px;
+  overflow: hidden;
+  background: #101410;
+}
+.clip-card-frame img {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.clip-card-annotations { position: absolute; inset: 0; pointer-events: none; }
+.clip-card-annotations svg { display: block; width: 100%; height: 100%; }
+.clip-card-unavailable {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: #8e9b8c;
+  font: 400 11px "DM Mono", monospace;
+}
+.clip-card-play {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  border: 1px solid rgb(239 241 237 / 22%);
+  border-radius: 50%;
+  background: rgb(17 21 18 / 72%);
+  color: #d6ff62;
+  transform: translate(-50%, -50%);
+  transition: transform 140ms ease, background-color 140ms ease;
+}
+.clip-card-play svg {
+  margin-left: 2px;
+  fill: currentColor;
+}
+.clip-card:hover .clip-card-play {
+  background: rgb(17 21 18 / 88%);
+  transform: translate(-50%, -50%) scale(1.08);
+}
+.clip-card-frame time {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgb(17 21 18 / 82%);
+  color: #eff1ed;
+  font: 400 10.5px/1.4 "DM Mono", monospace;
+}
+.clip-card-text {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  padding: 12px 16px 13px;
+}
+.clip-card-source,
+.clip-card-meta {
+  overflow: hidden;
+  font: 400 10.5px/1.4 "DM Mono", monospace;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.clip-card-source {
+  color: #93a37f;
+}
+.clip-card-meta {
+  color: #8e9b8c;
+}
+.clip-card-title {
+  color: #eff1ed;
+  font-size: 14.5px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+.clip-card-excerpt {
+  display: -webkit-box;
+  overflow: hidden;
+  color: #aeb7ad;
+  font-size: 13px;
+  line-height: 1.45;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+/* A still is something to look at, so it is shown large, with its words underneath. */
+.clip-card[data-kind="visual"] {
+  flex-direction: column;
+  width: min(520px, 100%);
+}
+.clip-card[data-kind="visual"] .clip-card-frame {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+}
+.clip-card[data-kind="visual"] .clip-card-play {
+  top: auto;
+  right: 10px;
+  bottom: 10px;
+  left: auto;
+  width: 30px;
+  height: 30px;
+  transform: none;
+}
+.clip-card[data-kind="visual"]:hover .clip-card-play {
+  transform: scale(1.08);
+}
+.clip-card[data-kind="visual"] .clip-card-text {
+  padding: 11px 16px 12px;
+}
+
+/* ---------- Diagrams ----------
+   The drawing's own colours and shapes are set where it is drawn (mermaid-draw.ts); here is the
+   card it sits in, and what changes as you point at and play its states. */
+.diagram-shell {
+  margin: 18px 0 22px;
+  overflow: hidden;
+  border: 1px solid #293129;
+  border-radius: 14px;
+  background: #101410;
+}
+.diagram-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  padding: 6px 8px 6px 16px;
+  border-bottom: 1px solid #1f2620;
+}
+.diagram-hint {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  overflow: hidden;
+  color: #8e9b8c;
+  font: 400 11.5px/1.4 "DM Mono", monospace;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.diagram-hint svg {
+  flex: none;
+  width: 11px;
+  height: 11px;
+  color: #93a37f;
+  fill: currentColor;
+}
+.diagram-actions,
+.diagram-modal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+}
+.diagram-actions button,
+.diagram-modal-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 9px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #aeb7ad;
+  font: 600 12px Manrope, sans-serif;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+.diagram-actions button:hover,
+.diagram-modal-actions button:hover {
+  background: #1a201b;
+  color: #eff1ed;
+}
+.diagram-actions button:disabled,
+.diagram-modal-actions button:disabled {
+  background: transparent;
+  color: #aeb7ad;
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+.diagram-actions svg,
+.diagram-modal-actions svg {
+  width: 14px;
+  height: 14px;
+}
+.diagram-shell .diagram-export-status,
+.diagram-modal-content .diagram-export-status {
+  margin: 0;
+  padding: 8px 16px 10px;
+  color: #c8d3c6;
+  font-size: 12px;
+}
+.diagram-shell > .error-notice {
+  margin: 0 12px 12px;
+}
+.diagram {
+  overflow: hidden;
+  padding: 18px 16px 12px;
+  cursor: zoom-in;
+}
+.diagram,
+.diagram *,
+.diagram-modal-canvas,
+.diagram-modal-canvas * {
+  -webkit-user-select: none;
+  user-select: none;
+}
+.diagram svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+}
+
+/* A state with a clip is a card you can press. Mermaid's own rules are tied to the drawing's id,
+   so the few that are overridden here need !important. */
+:is(.diagram, .diagram-modal-svg) g.node.rolla-state-clip {
+  cursor: pointer;
+  outline: none;
+  transition: opacity 180ms ease;
+}
+:is(.diagram, .diagram-modal-svg) g.node.rolla-state-clip > rect {
+  transition: stroke 140ms ease;
+}
+:is(.diagram, .diagram-modal-svg) g.node.rolla-state-clip:hover > rect,
+:is(.diagram, .diagram-modal-svg) g.node.rolla-state-clip:focus-visible > rect {
+  stroke: #93a37f !important;
+}
+:is(.diagram, .diagram-modal-svg) .rolla-state-media image {
+  filter: brightness(0.9) saturate(0.92);
+  transition: filter 140ms ease;
+}
+:is(.diagram, .diagram-modal-svg) g.node:hover .rolla-state-media image,
+:is(.diagram, .diagram-modal-svg) g.node[data-rolla-playing] .rolla-state-media image {
+  filter: none;
+}
+:is(.diagram, .diagram-modal-svg) .rolla-state-play {
+  pointer-events: none;
+  transition: opacity 140ms ease;
+}
+:is(.diagram, .diagram-modal-svg) .rolla-state-play circle {
+  fill: rgb(17 21 18 / 76%);
+  stroke: rgb(239 241 237 / 24%);
+  stroke-width: 1;
+}
+:is(.diagram, .diagram-modal-svg) .rolla-state-play path {
+  fill: #d6ff62;
+}
+:is(.diagram, .diagram-modal-svg) g.node:hover .rolla-state-play,
+:is(.diagram, .diagram-modal-svg) g.node:focus-visible .rolla-state-play {
+  opacity: 1;
+}
+/* While a clip plays, its state is outlined in lime and everything else steps back. */
+:is(.diagram, .diagram-modal-canvas)[data-playing] g.node,
+:is(.diagram, .diagram-modal-canvas)[data-playing] .edgePaths,
+:is(.diagram, .diagram-modal-canvas)[data-playing] .edgeLabels,
+:is(.diagram, .diagram-modal-canvas)[data-playing] .cluster {
+  opacity: 0.46;
+  transition: opacity 180ms ease;
+}
+:is(.diagram, .diagram-modal-canvas)[data-playing] g.node:hover,
+:is(.diagram, .diagram-modal-canvas)[data-playing] g.node[data-rolla-playing] {
+  opacity: 1;
+}
+:is(.diagram, .diagram-modal-svg) g.node[data-rolla-playing] > rect {
+  stroke: #d6ff62 !important;
+  stroke-width: 1.5px !important;
+}
+
+/* The button that copies a state's words: shown while the pointer is on the state. */
+.diagram-node-copy {
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 140ms ease;
+}
+.node:hover .diagram-node-copy,
+.diagram-node-copy:focus,
+.diagram-node-copy[data-rolla-copied="true"] {
+  opacity: 1;
+}
+.diagram-node-copy circle {
+  fill: rgb(17 21 18 / 82%);
+  stroke: #303831;
+  stroke-width: 1;
+}
+.diagram-node-copy path {
+  fill: none;
+  stroke: #c8d3c6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.2;
+}
+.diagram-node-copy:hover circle,
+.diagram-node-copy:focus circle,
+.diagram-node-copy[data-rolla-copied="true"] circle {
+  fill: #263027;
+  stroke: #93a37f;
+}
+
+/* Who moves on each arrow. These four are data colours, the only ones outside the palette. */
+:is(.diagram, .diagram-modal-svg) svg .edgeLabel[data-rolla-actor="you"] .label,
+:is(.diagram, .diagram-modal-svg) svg .edgeLabel[data-rolla-actor="you"] .label * { color: #4db8ff; fill: #4db8ff; }
+:is(.diagram, .diagram-modal-svg) svg .edgeLabel[data-rolla-actor="opponent"] .label,
+:is(.diagram, .diagram-modal-svg) svg .edgeLabel[data-rolla-actor="opponent"] .label * { color: #ff9a4d; fill: #ff9a4d; }
+:is(.diagram, .diagram-modal-svg) svg .edgeLabel[data-rolla-actor="both"] .label,
+:is(.diagram, .diagram-modal-svg) svg .edgeLabel[data-rolla-actor="both"] .label * { color: #c69bff; fill: #c69bff; }
+:is(.diagram, .diagram-modal-svg) svg .edgeLabel[data-rolla-actor="result"] .label,
+:is(.diagram, .diagram-modal-svg) svg .edgeLabel[data-rolla-actor="result"] .label * { color: #b8c0cc; fill: #b8c0cc; }
+
+/* A diagram that could not be drawn. */
+.diagram-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  cursor: default;
+}
+.diagram-error > svg {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  margin-top: 2px;
+  color: #f1d9a8;
+}
+.diagram-error p {
+  margin: 0 0 0.2em;
+  color: #eff1ed;
+  font-size: 14px;
+  font-weight: 600;
+}
+.diagram-error small {
+  color: #aeb7ad;
+}
+
+/* The diagram on its own, full screen, to pan and zoom. */
+.diagram-modal {
+  position: fixed;
+  z-index: 1000;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgb(8 11 9 / 84%);
+}
+.diagram-modal-content {
+  display: flex;
+  flex-direction: column;
+  width: min(1400px, 100%);
+  height: 100%;
+  overflow: hidden;
+  border: 1px solid #303831;
+  border-radius: 14px;
+  background: #101410;
+  box-shadow: 0 20px 80px rgb(0 0 0 / 60%);
+}
+.diagram-modal-actions {
+  flex: none;
+  padding: 8px;
+  border-top: 1px solid #1f2620;
+}
+.diagram-modal-canvas {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  cursor: grab;
+  touch-action: none;
+}
+.diagram-modal-canvas:active {
+  cursor: grabbing;
+}
+/* The drawing opens at its own size, or as wide as the view when it is wider than that: this is
+   the view for reading it, so it is never shrunk to fit its whole height. A drawing taller than
+   the view starts at its top and is dragged down; a shorter one sits in the middle. */
+.diagram-modal-svg {
+  position: absolute;
+  inset: 16px;
+  display: grid;
+  justify-items: center;
+  align-items: safe center;
+  transform-origin: center;
+  pointer-events: auto;
+}
+.diagram-modal-svg.dragging {
+  transition: none;
+}
+.diagram-modal-svg svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.diagram-zoom-help {
+  margin-left: auto;
+  padding-right: 10px;
+  color: #8e9b8c;
+  font: 400 11px "DM Mono", monospace;
+}
+
+/* ---------- Players ----------
+   A clip opened from a diagram floats beside its state, tied to it by a dashed line. */
+.floating-player-layer { position: fixed; z-index: 1200; inset: 0; pointer-events: none; }
+.video-player-connectors { position: fixed; z-index: 1190; inset: 0; width: 100vw; height: 100vh; overflow: visible; pointer-events: none; }
+.video-player-connectors path { fill: none; stroke: #d6ff62; stroke-width: 2; stroke-linecap: round; stroke-dasharray: 5 6; }
+.video-player-connectors circle { fill: #d6ff62; stroke: #101410; stroke-width: 2; }
+.floating-video-player {
+  position: fixed;
+  display: flex;
+  flex-direction: column;
+  width: min(420px, calc(100vw - 32px));
+  min-width: 340px;
+  min-height: 250px;
+  max-width: calc(100vw - 18px);
+  max-height: calc(100vh - 18px);
+  overflow: hidden;
+  border: 1px solid #d6ff62;
+  border-radius: 14px;
+  background: #151a16;
+  box-shadow: 0 18px 50px rgb(0 0 0 / 58%);
+  pointer-events: auto;
+}
+.floating-video-player.maximized { inset: 18px; width: auto; height: auto; max-width: none; max-height: none; }
+.floating-video-player header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  /* Not a page header: the chat's own header rules give those a tall minimum. */
+  min-height: 0;
+  padding: 10px 8px 10px 16px;
+  cursor: grab;
+  user-select: none;
+}
+.floating-video-player header:active { cursor: grabbing; }
+.floating-video-player header > div { display: flex; flex: none; gap: 2px; }
+.clip-heading {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+.clip-heading strong {
+  overflow: hidden;
+  color: #eff1ed;
+  font: 700 13.5px/1.3 Manrope, sans-serif;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.clip-heading > span {
+  overflow: hidden;
+  color: #8e9b8c;
+  font: 400 10.5px/1.4 "DM Mono", monospace;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.floating-video-player header button,
+.player-overlay header button {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #aeb7ad;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+.floating-video-player header button:hover,
+.floating-video-player header button:focus-visible,
+.player-overlay header button:hover,
+.player-overlay header button:focus-visible {
+  background: #263027;
+  color: #eff1ed;
+  outline: none;
+}
+.floating-video-frame { display: grid; flex: 1; min-height: 0; aspect-ratio: 16 / 9; place-items: center; background: #080b09; }
+.floating-video-frame video { display: block; width: 100%; height: 100%; min-height: 0; object-fit: contain; }
+.floating-video-frame p, .player-frame p { color: #aeb7ad; font-size: 13px; }
+.floating-video-player footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 42px;
+  padding: 6px 8px 6px 16px;
+}
+.floating-video-origin {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 7px;
+  overflow: hidden;
+  color: #8e9b8c;
+  font: 400 10.5px/1.4 "DM Mono", monospace;
+  white-space: nowrap;
+}
+.floating-video-origin i { flex: none; width: 6px; height: 6px; border-radius: 50%; background: #d6ff62; }
+.floating-video-origin b { overflow: hidden; color: #c8d3c6; font-weight: 400; text-overflow: ellipsis; }
+/* Leaves the clip for the whole video on the Watch page. */
+.watch-full-video,
+.floating-video-player .watch-full-video,
+.player-overlay header .watch-full-video {
+  display: inline-flex;
+  width: auto;
+  height: 30px;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #c8d3c6;
+  font: 600 12px Manrope, sans-serif;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+.watch-full-video:hover,
+.watch-full-video:focus-visible {
+  background: #263027;
+  color: #eff1ed;
+  outline: none;
+}
+/* The corners resize the player. Their marks show only when the pointer is on them. */
+.floating-resize-handle { position: absolute; z-index: 4; width: 22px; height: 22px; touch-action: none; }
+.floating-resize-handle::after { position: absolute; width: 9px; height: 9px; content: ""; border-color: #eff1ed; border-style: solid; opacity: 0; transition: opacity 140ms ease; }
+.floating-resize-handle:hover::after, .floating-resize-handle:active::after { opacity: 0.7; }
+.floating-resize-handle.nw { top: 0; left: 0; cursor: nwse-resize; }
+.floating-resize-handle.nw::after { top: 5px; left: 5px; border-width: 2px 0 0 2px; border-top-left-radius: 5px; }
+.floating-resize-handle.ne { top: 0; right: 0; cursor: nesw-resize; }
+.floating-resize-handle.ne::after { top: 5px; right: 5px; border-width: 2px 2px 0 0; border-top-right-radius: 5px; }
+.floating-resize-handle.sw { bottom: 0; left: 0; cursor: nesw-resize; }
+.floating-resize-handle.sw::after { bottom: 5px; left: 5px; border-width: 0 0 2px 2px; border-bottom-left-radius: 5px; }
+.floating-resize-handle.se { right: 0; bottom: 0; cursor: nwse-resize; }
+.floating-resize-handle.se::after { right: 5px; bottom: 5px; border-width: 0 2px 2px 0; border-bottom-right-radius: 5px; }
+
+/* A clip opened from an answer or a quiz plays over the page, with what is being said under it. */
+.player-backdrop { position: fixed; z-index: 50; inset: 0; display: grid; place-items: center; padding: 28px; background: rgb(8 11 9 / 78%); backdrop-filter: blur(6px); animation: player-backdrop-in 180ms ease-out both; }
+.player-overlay { width: min(920px, 100%); overflow: hidden; border: 1px solid #303831; border-radius: 14px; background: #151a16; box-shadow: 0 24px 80px rgb(0 0 0 / 55%); animation: player-overlay-in 220ms cubic-bezier(.2,.8,.2,1) both; }
+.player-backdrop.closing { pointer-events: none; animation: player-backdrop-out 180ms ease-in both; }
+.player-backdrop.closing .player-overlay { animation: player-overlay-out 180ms ease-in both; }
+.player-overlay header { display: flex; min-height: 0; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 10px 12px 18px; }
+.player-overlay .clip-heading strong { font-size: 15px; }
+.player-overlay .clip-heading > span { font-size: 11px; }
+.player-overlay-actions { display: flex; flex: none; align-items: center; gap: 2px; }
+.player-frame { display: grid; min-height: min(53vw, 480px); place-items: center; background: #080b09; }
+.player-frame video { display: block; width: 100%; max-height: min(68vh, 600px); }
+.citation-cue { min-height: 76px; padding: 14px 18px 16px; border-top: 1px solid #293129; }
+.citation-cue span { display: block; margin-bottom: 6px; color: #93a37f; font: 500 10.5px "DM Mono", monospace; letter-spacing: 0.08em; text-transform: uppercase; }
+.citation-cue p { margin: 0; color: #eff1ed; font-size: 15px; line-height: 1.5; }
+@keyframes player-backdrop-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes player-overlay-in { from { opacity: 0; transform: translateY(10px) scale(.98); } to { opacity: 1; transform: translateY(0) scale(1); } }
+@keyframes player-backdrop-out { from { opacity: 1; } to { opacity: 0; } }
+@keyframes player-overlay-out { from { opacity: 1; transform: translateY(0) scale(1); } to { opacity: 0; transform: translateY(7px) scale(.985); } }

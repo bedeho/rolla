@@ -24,8 +24,15 @@ MAX_CONCURRENT_REQUESTS = "3"
 MAX_OUTPUT_TOKENS = "32000"
 # The largest request body accepted, in bytes.
 MAX_REQUEST_BYTES = "8000000"
-# How long a running request holds its place if it never finishes, in seconds.
+# The largest body of the small requests (starting, signing in, feedback), in bytes.
+MAX_FORM_BYTES = "65536"
+# How long a running request holds its place if it never finishes, in seconds. A request that has
+# not been charged by then is charged the most it could have cost.
 REQUEST_HOLD_SECONDS = "900"
+# How long the server keeps reading OpenAI's reply after the app hangs up, to charge what the
+# request really cost. A reply still running after that is stopped and charged the most it could
+# have cost. Cloudflare stops a server 30 seconds after its client has gone: stay below that.
+DISCONNECT_WAIT_SECONDS = "20"
 # Request bytes counted as one input token when the provider's own count never arrives.
 ESTIMATE_BYTES_PER_TOKEN = "4"
 # Times one network address may start a session, per hour.
@@ -34,6 +41,9 @@ STARTS_PER_IP_PER_HOUR = "20"
 PLAN_INTEREST_PER_IP_PER_DAY = "5"
 # Feedback one network address may send from the app, per day.
 FEEDBACK_PER_IP_PER_DAY = "20"
+# All the feedback accepted in a day, from everyone. Each one is an email to the owner, so this
+# caps how many emails a flood from many network addresses can send.
+FEEDBACK_PER_DAY = "30"
 # The longest feedback accepted, in characters.
 FEEDBACK_MAX_CHARS = "5000"
 # How long an emailed sign-in code works, in minutes.
@@ -44,6 +54,12 @@ EMAIL_CODE_ATTEMPTS = "5"
 EMAIL_CODES_PER_ADDRESS_PER_HOUR = "5"
 # Sign-in codes one network address may ask for, per hour.
 EMAIL_CODES_PER_IP_PER_HOUR = "10"
+# All the sign-in codes emailed in a day, to everyone. With FEEDBACK_PER_DAY, keep the total within
+# what the Resend plan sends in a day (100 on the free plan), so a flood cannot use up the month.
+EMAIL_CODES_PER_DAY = "60"
+# A session not used for this many days stops working. The app then starts a new one by itself, or
+# asks the person to sign in again if the account is linked to an email address.
+SESSION_IDLE_DAYS = "90"
 # A session's "last used" time is written at most this often, in seconds.
 SESSION_TOUCH_SECONDS = "3600"
 # What each model free credit may use costs, at OpenAI's standard prices in US dollars per million
@@ -68,13 +84,7 @@ database_name = "rolla-credits"
 database_id = "c5e47bd5-7b83-4995-8959-dda0ae1bfd41"
 migrations_dir = "migrations"
 
-# The store catalogue the app downloads between releases (GET /catalog/v1). Create the bucket with
-# `npx wrangler r2 bucket create rolla-catalog`. Without this binding, the server offers no catalogue.
-[[r2_buckets]]
-binding = "CATALOG"
-bucket_name = "rolla-catalog"
-
 # Secrets are not kept in this file. Set each with `npx wrangler secret put NAME`:
-#   OPENAI_API_KEY, IP_HASH_SECRET, RESEND_API_KEY, EMAIL_FROM, ALERT_EMAIL, CATALOG_PUBLISH_TOKEN
+#   OPENAI_API_KEY, IP_HASH_SECRET, RESEND_API_KEY, EMAIL_FROM, ALERT_EMAIL
 # RESEND_API_KEY and EMAIL_FROM also send sign-in codes. Without them, codes are only logged.
 # For local development, put them in server/.dev.vars (git-ignored).

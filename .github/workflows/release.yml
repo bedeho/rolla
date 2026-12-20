@@ -26,6 +26,8 @@ on:
     paths:
       - .github/workflows/release.yml
       - electron-builder.yml
+      - DISCLAIMER.md
+      - LICENSE
       - scripts/dist.mjs
       - scripts/build-ffmpeg.mjs
       - scripts/brand.mjs
@@ -35,6 +37,7 @@ on:
       - scripts/update-test.mjs
       - scripts/lib/common.mjs
       - scripts/lib/installer.mjs
+      - scripts/lib/disclaimer.cjs
       - scripts/lib/app-driver.mjs
       - scripts/lib/update-feed.mjs
       - resources/installer/**
@@ -65,59 +68,8 @@ env:
   DRY_RUN: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # The store catalogue the app ships, compiled once from BJJ Fanatics' public product list (about
-  # 13 spaced-out requests; see docs/DEVELOPMENT.md) and shared by every platform's build.
-  catalog:
-    name: Store catalogue
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          ref: ${{ env.DRY_RUN != 'true' && env.TAG || '' }}
-
-      - uses: actions/setup-node@v5
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-
-      # A dry run reuses the catalogue an earlier run compiled, so testing a pull request doesn't
-      # read BJJ Fanatics' product list again (it answers 429 to runs close together). A release
-      # always compiles a fresh one.
-      - name: Restore an earlier store catalogue
-        id: catalog-cache
-        if: env.DRY_RUN == 'true'
-        uses: actions/cache/restore@v4
-        with:
-          path: resources/catalog/store-catalog.sqlite
-          key: store-catalog-${{ github.run_id }}
-          restore-keys: store-catalog-
-
-      - name: Install dependencies
-        if: steps.catalog-cache.outputs.cache-matched-key == ''
-        run: npm ci
-
-      - name: Compile the store catalogue
-        if: steps.catalog-cache.outputs.cache-matched-key == ''
-        run: npm run catalog
-
-      - name: Keep the store catalogue for later dry runs
-        if: steps.catalog-cache.outputs.cache-matched-key == ''
-        uses: actions/cache/save@v4
-        with:
-          path: resources/catalog/store-catalog.sqlite
-          key: store-catalog-${{ github.run_id }}
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: store-catalog
-          retention-days: 3
-          if-no-files-found: error
-          path: resources/catalog/store-catalog.sqlite
-
   build:
     name: ${{ matrix.name }}
-    needs: catalog
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     strategy:
@@ -131,11 +83,11 @@ jobs:
           - { name: Linux (x64), os: ubuntu-22.04, target: linux-x64 }
           - { name: Windows (x64), os: windows-2025, target: win32-x64 }
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           ref: ${{ env.DRY_RUN != 'true' && env.TAG || '' }}
 
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -159,7 +111,7 @@ jobs:
       - name: Set up MSYS2
         if: runner.os == 'Windows'
         id: msys2
-        uses: msys2/setup-msys2@v2
+        uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2
         with:
           msystem: MINGW64
           update: false
@@ -168,13 +120,8 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - uses: actions/download-artifact@v4
-        with:
-          name: store-catalog
-          path: resources/catalog
-
       - name: Cache Whisper
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: resources/whisper
           key: whisper-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/lib/common.mjs', 'scripts/setup.mjs') }}
@@ -183,7 +130,7 @@ jobs:
       # later failure doesn't throw away a 20-minute build.
       - name: Restore ffmpeg
         id: ffmpeg-cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
             resources/ffmpeg
@@ -228,7 +175,7 @@ jobs:
 
       - name: Save ffmpeg
         if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
             resources/ffmpeg
@@ -335,7 +282,7 @@ jobs:
           Start-Process -FilePath "$app\Uninstall Rolla.exe" -ArgumentList '/S', "_?=$app" -Wait
           if (Test-Path "$env:LOCALAPPDATA\Rolla\whisper") { throw 'Uninstalling left the speech model behind' }
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ${{ matrix.target }}
           retention-days: 3
@@ -351,11 +298,11 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           ref: ${{ env.DRY_RUN != 'true' && env.TAG || '' }}
 
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -363,14 +310,12 @@ jobs:
       - name: Install dependencies
         run: npm ci --ignore-scripts
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           path: artifacts
 
       - name: Gather the release files
         run: |
-          # The store catalogue ships inside the app, not as a release file of its own.
-          rm -rf artifacts/store-catalog
           node scripts/release-assets.mjs artifacts release
 
       # The GPL needs the exact ffmpeg sources next to the downloads, so a missing one stops the release.

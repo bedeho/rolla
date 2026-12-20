@@ -4,6 +4,7 @@ import { useState, type ReactElement } from "react";
 import { Mail } from "lucide-react";
 import type { CreditStatus } from "../../shared/credit";
 import { errorText } from "./feedback";
+import { LegalLink } from "./legal";
 import "./rolla-account.css";
 
 export function RollaAccount({ status }: { status: CreditStatus }): ReactElement | null {
@@ -135,6 +136,11 @@ export function RollaAccount({ status }: { status: CreditStatus }): ReactElement
             </button>
           </span>
         </form>
+      )}
+      {(open || required) && (
+        <p className="legal-note">
+          By signing in, you agree to Rolla&apos;s <LegalLink>disclaimer</LegalLink>. Rolla is provided as is, and you use it at your own risk.
+        </p>
       )}
       {error && <p key={error} className="key-status error" role="alert">{error}</p>}
     </section>

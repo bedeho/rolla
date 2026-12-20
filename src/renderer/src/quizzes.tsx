@@ -6,12 +6,14 @@ import { CitationChip } from "./video-players";
 import { useResource } from "./feedback";
 import { ErrorNotice, LoadingRegion, Skeleton, SkeletonText } from "./feedback-ui";
 
-export type ChatBlocker = { message: string; action: string; onAction: () => void };
+/** Why a feature is locked. `quiet` locks it without a bar, when the top bar already asks for the fix. */
+export type ChatBlocker = { message: string; action: string; onAction: () => void; quiet?: boolean };
 type QuizPage = "library" | "create" | "detail" | "take" | "review";
 /** A step that failed on the page it was started from, with a way to try it again. */
 type StepError = { title: string; error: unknown; retry: () => void };
 
-function QuizBlocker({ blocker }: { blocker: ChatBlocker }): ReactElement {
+function QuizBlocker({ blocker }: { blocker: ChatBlocker }): ReactElement | null {
+  if (blocker.quiet) return null;
   return (
     <div className="composer-blocker quiz-blocker" role="status">
       <span>{blocker.message}</span>
@@ -291,7 +293,7 @@ export function Quizzes({
             ) : (
               <>
                 {generateError !== null && <ErrorNotice className="quiz-generate-error" title="The quiz wasn’t created" error={generateError} />}
-                <div className="quiz-actions"><button className="quiz-secondary" type="button" onClick={() => setWizardStep(1)}>Edit</button><button className="new" type="button" disabled={Boolean(blocker)} onClick={() => void generate()}>{generateError !== null ? "Try again" : "Create quiz"}</button></div>
+                <div className="quiz-actions"><button className="quiz-secondary" type="button" onClick={() => setWizardStep(1)}>Edit</button><button className="new" type="button" disabled={Boolean(blocker)} title={blocker?.message} onClick={() => void generate()}>{generateError !== null ? "Try again" : "Create quiz"}</button></div>
               </>
             )}
           </div>
@@ -303,9 +305,12 @@ export function Quizzes({
   if (page === "take" && detail && attempt && currentQuestion) {
     const ordinal = detail.questions.findIndex(question => question.id === currentQuestion.id);
     return <section key="take" className="quiz-workspace quiz-taking view-enter">
-      <header className="quiz-header"><div><p className="eyebrow">{detail.quiz.title}</p><h1>Question {ordinal + 1} of {detail.questions.length}</h1></div><button className="quiz-secondary" type="button" onClick={() => void openQuiz(detail.quiz.id)}>Save and leave</button></header>
-      <div className="quiz-progress"><span style={{ width: `${(answeredCount / detail.questions.length) * 100}%` }} /></div>
+      <header className="quiz-header quiz-taking-header"><div><p className="eyebrow">{detail.quiz.topic}</p><h1>{detail.quiz.title}</h1></div><button className="quiz-secondary" type="button" onClick={() => void openQuiz(detail.quiz.id)}>Save and leave</button></header>
       <article className="quiz-question-card">
+        <div className="quiz-question-top">
+          <span>Question {ordinal + 1} of {detail.questions.length}</span>
+          <div className="quiz-progress" role="progressbar" aria-label="Questions answered" aria-valuemin={0} aria-valuemax={detail.questions.length} aria-valuenow={answeredCount}><span style={{ width: `${(answeredCount / detail.questions.length) * 100}%` }} /></div>
+        </div>
         {/* Keyed by question, so each new question slides in rather than swapping in place. */}
         <div key={currentQuestion.id} className="quiz-question-body">
           <h2>{currentQuestion.prompt}</h2>
@@ -313,16 +318,24 @@ export function Quizzes({
             const isSelected = selectedOption === option.id;
             const isCorrect = feedback?.correctOptionId === option.id;
             const isWrong = Boolean(feedback && isSelected && !feedback.correct);
-            return <button type="button" key={option.id} disabled={Boolean(feedback) || submittingAnswer} className={`${isSelected ? "selected" : ""}${isCorrect ? " correct" : ""}${isWrong ? " wrong" : ""}`} onClick={() => void submit(option.id)}><span>{String.fromCharCode(65 + option.ordinal)}</span>{option.text}{isCorrect && <CircleCheck size={20} />}</button>;
+            return <button type="button" key={option.id} disabled={Boolean(feedback) || submittingAnswer} className={`${isSelected ? "selected" : ""}${isCorrect ? " correct" : ""}${isWrong ? " wrong" : ""}`} onClick={() => void submit(option.id)}>
+              <span>{String.fromCharCode(65 + option.ordinal)}</span>
+              {option.text}
+              {isCorrect ? <em><CircleCheck size={14} /> Right answer</em> : isWrong ? <em>Your answer</em> : null}
+            </button>;
           })}</div>
           {feedback ? (
             <div className={`quiz-feedback ${feedback.correct ? "correct" : "wrong"}`}>
-              <h3>{feedback.correct ? "Correct" : "Not quite"}</h3>
-              <p>{feedback.explanation}</p>
+              <div className="quiz-feedback-text">
+                <h3>{feedback.correct ? "Correct" : "Not quite"}</h3>
+                <p>{feedback.explanation}</p>
+              </div>
               <CitationChip citation={feedback.citation} onOpen={onOpenClip} />
-              <button className="new" type="button" disabled={advancing} onClick={() => void nextQuestion()}>
-                {advancing ? <><LoaderCircle className="spin" size={16} /> Loading…</> : attempt.status === "completed" ? "View results" : "Next question"}
-              </button>
+              <footer>
+                <button className="new" type="button" disabled={advancing} onClick={() => void nextQuestion()}>
+                  {advancing ? <><LoaderCircle className="spin" size={16} /> Loading…</> : attempt.status === "completed" ? "View results" : "Next question"}
+                </button>
+              </footer>
             </div>
           ) : submittingAnswer ? <p className="quiz-answering" role="status"><LoaderCircle className="spin" size={16} /> Checking your answer…</p> : null}
           {stepNotice}
@@ -334,15 +347,38 @@ export function Quizzes({
   if (page === "review" && detail && attempt) return (
     <section key="review" className="quiz-workspace view-enter">
       <header className="quiz-header"><div><p className="eyebrow">RESULTS</p><h1>{detail.quiz.title}</h1><p>{attempt.completedAt ? date(attempt.completedAt) : "In progress"}</p></div><button className="quiz-secondary" type="button" onClick={() => void openQuiz(detail.quiz.id)}>Back to quiz</button></header>
-      <div className="quiz-score"><strong>{attempt.score ?? attempt.answers.filter(answer => answer.correct).length}/{attempt.total}</strong><span>{Math.round(((attempt.score ?? 0) / attempt.total) * 100)}% correct</span></div>
+      {(() => {
+        const right = attempt.score ?? attempt.answers.filter(answer => answer.correct).length;
+        return (
+          <div className="quiz-score">
+            <strong>{right}<small>/{attempt.total}</small></strong>
+            <div>
+              <span>{Math.round((right / attempt.total) * 100)}% correct</span>
+              {/* One mark a question, in order: filled where the answer was right. */}
+              <div className="quiz-score-marks" aria-hidden="true">{detail.questions.map(question => {
+                const answer = attempt.answers.find(item => item.questionId === question.id);
+                return <i key={question.id} className={answer ? (answer.correct ? "right" : "missed") : ""} />;
+              })}</div>
+            </div>
+          </div>
+        );
+      })()}
       <div className="quiz-result-list stagger-in">{detail.questions.map((question, index) => {
         const answer = attempt.answers.find(item => item.questionId === question.id); if (!answer) return null;
         const selected = question.options.find(option => option.id === answer.selectedOptionId)?.text;
         const correct = question.options.find(option => option.id === answer.correctOptionId)?.text;
-        return <article key={question.id} className="quiz-result"><h3><span>{index + 1}</span>{question.prompt}</h3><p className={answer.correct ? "result-correct" : "result-wrong"}>{answer.correct ? "Correct" : `Your answer: ${selected}`}</p>{!answer.correct && <p><strong>Correct answer:</strong> {correct}</p>}<p>{answer.explanation}</p><CitationChip citation={answer.citation} onOpen={onOpenClip} /></article>;
+        return <article key={question.id} className={`quiz-result ${answer.correct ? "right" : "missed"}`}>
+          <h3><span>{index + 1}</span>{question.prompt}</h3>
+          <dl>
+            {!answer.correct && <div className="missed"><dt>Your answer</dt><dd>{selected}</dd></div>}
+            <div className="right"><dt>{answer.correct ? <><CircleCheck size={13} /> Your answer</> : "Right answer"}</dt><dd>{correct}</dd></div>
+          </dl>
+          <p>{answer.explanation}</p>
+          <CitationChip citation={answer.citation} onOpen={onOpenClip} />
+        </article>;
       })}</div>
       {stepNotice && <div className="quiz-review-error">{stepNotice}</div>}
-      {attempt.status === "completed" && <button className="new" type="button" disabled={starting} onClick={() => void begin()}>{starting ? "Starting…" : "Take again"}</button>}
+      {attempt.status === "completed" && <div className="quiz-review-actions"><button className="new" type="button" disabled={starting} onClick={() => void begin()}>{starting ? "Starting…" : "Take again"}</button></div>}
     </section>
   );
 
@@ -386,7 +422,7 @@ export function Quizzes({
 
   return (
     <section key="library" className="quiz-workspace view-enter">
-      <header className="quiz-header"><div><p className="eyebrow">QUIZZES</p><h1>Practice what your instructionals teach</h1><p>Create focused, evidence-backed quizzes and track each attempt.</p></div><button className="new" type="button" disabled={Boolean(blocker)} onClick={() => { setTopic(""); setLearningGoal(""); setQuestionCount(10); setError(""); setGenerateError(null); setSuggestions([]); setWizardStep(1); setPage("create"); }}><Plus /> Create quiz</button></header>
+      <header className="quiz-header"><div><p className="eyebrow">QUIZZES</p><h1>Practice what your instructionals teach</h1><p>Create focused, evidence-backed quizzes and track each attempt.</p></div><button className="new" type="button" disabled={Boolean(blocker)} title={blocker?.message} onClick={() => { setTopic(""); setLearningGoal(""); setQuestionCount(10); setError(""); setGenerateError(null); setSuggestions([]); setWizardStep(1); setPage("create"); }}><Plus /> Create quiz</button></header>
       {blocker && <QuizBlocker blocker={blocker} />}
       {quizList.error && quizList.data ? (
         <div className="quiz-library-error"><ErrorNotice compact title="Your quizzes didn’t refresh" error={quizList.error} onRetry={refreshList} retrying={quizList.loading} /></div>
@@ -395,7 +431,7 @@ export function Quizzes({
         quizList.error ? (
           <div className="quiz-library-error"><ErrorNotice title="Your quizzes didn’t load" error={quizList.error} onRetry={refreshList} retrying={quizList.loading} /></div>
         ) : <QuizLibrarySkeleton />
-      ) : quizzes.length ? <div className="quiz-library stagger-in">{quizzes.map(quiz => <button type="button" key={quiz.id} className="quiz-card" onClick={() => void openQuiz(quiz.id)}><div><p className="eyebrow">{quiz.topic}</p><h2>{quiz.title}</h2><p>{quiz.learningGoal}</p></div><footer><span>{quiz.questionCount} questions · {quiz.attemptCount ? `${quiz.attemptCount} ${quiz.attemptCount === 1 ? "attempt" : "attempts"} · Best ${quiz.bestScore}/${quiz.questionCount}` : "Not started"}</span>{quiz.inProgressAttemptId ? <strong>Resume</strong> : quiz.latestScore !== null ? <strong>Latest {quiz.latestScore}/{quiz.questionCount}</strong> : <strong>Start</strong>}</footer></button>)}</div> : <div className="quiz-empty fade-in"><CircleHelp size={44} /><h2>No quizzes yet</h2><p>Choose a narrow BJJ learning goal and the quiz agent will check it against your ready instructionals.</p></div>}
+      ) : quizzes.length ? <div className="quiz-library stagger-in">{quizzes.map(quiz => <button type="button" key={quiz.id} className="quiz-card" onClick={() => void openQuiz(quiz.id)}><div><p className="eyebrow">{quiz.topic}</p><h2>{quiz.title}</h2><p>{quiz.learningGoal}</p></div><footer><span>{quiz.questionCount} questions · {quiz.attemptCount ? `${quiz.attemptCount} ${quiz.attemptCount === 1 ? "attempt" : "attempts"} · Best ${quiz.bestScore}/${quiz.questionCount}` : quiz.inProgressAttemptId ? "In progress" : "Not started"}</span>{quiz.inProgressAttemptId ? <strong>Resume</strong> : quiz.latestScore !== null ? <strong>Latest {quiz.latestScore}/{quiz.questionCount}</strong> : <strong>Start</strong>}</footer></button>)}</div> : <div className="quiz-empty fade-in"><CircleHelp size={44} /><h2>No quizzes yet</h2><p>Choose a narrow BJJ learning goal and the quiz agent will check it against your ready instructionals.</p></div>}
     </section>
   );
 }

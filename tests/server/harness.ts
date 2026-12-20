@@ -45,6 +45,7 @@ export function testServer(overrides: Partial<Deps> = {}, env: ConfigEnv = {}) {
   for (const file of readdirSync(MIGRATIONS).sort()) raw.exec(readFileSync(join(MIGRATIONS, file), 'utf8'))
   let now = Date.parse('2026-12-18T12:00:00Z')
   const alerts: Array<{ subject: string; text: string; replyTo?: string }> = []
+  const newAccountAlerts: typeof alerts = []
   const background: Promise<unknown>[] = []
   /** Emails sent to people who use Rolla, such as sign-in codes. */
   const emails: Array<{ to: string; subject: string; text: string }> = []
@@ -57,7 +58,9 @@ export function testServer(overrides: Partial<Deps> = {}, env: ConfigEnv = {}) {
     openaiKey: 'sk-server-key',
     openaiBaseUrl: 'https://api.openai.com',
     ipHashSecret: 'pepper',
-    sendAlert: async (subject, text, options) => { alerts.push({ subject, text, ...options }) },
+    // Nearly every test starts a device, which emails the owner about the new account. Those are
+    // kept apart, so the other tests count only the alerts they are about.
+    sendAlert: async (subject, text, options) => { (subject === 'Rolla: a new computer started on free credit' ? newAccountAlerts : alerts).push({ subject, text, ...options }) },
     sendEmail: async (to, subject, text) => { emails.push({ to, subject, text }) },
     fetch: async (url, init) => { sent.push({ url, init }); return upstream(url, init) },
     waitUntil: work => { background.push(work) },
@@ -80,7 +83,7 @@ export function testServer(overrides: Partial<Deps> = {}, env: ConfigEnv = {}) {
     return (await response.json() as { token: string }).token
   }
   return {
-    deps, raw, alerts, emails, sent, call, startDevice,
+    deps, raw, alerts, newAccountAlerts, emails, sent, call, startDevice,
     /** The code in the latest email sent to an address. */
     codeFor: (to: string) => /\b(\d{6})\b/.exec(emails.filter(email => email.to === to).at(-1)?.subject ?? '')?.[1] ?? '',
     /** Sets what OpenAI and Stripe answer. */

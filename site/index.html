@@ -17,6 +17,9 @@
   <script src="main.js" defer></script>
 </head>
 <body>
+
+  <!-- Clip thumbnails: two figures drawn as pictograms (you in white), one per position.
+       No footage is shown on this page. -->
   <a class="skip" href="#main">Skip to content</a>
 
   <header class="nav" id="top">
@@ -24,12 +27,6 @@
       <a class="nav-logo" href="#top" aria-label="Rolla home">
         <img src="assets/brand/rolla-lockup-dark.svg" alt="Rolla" width="96" height="32">
       </a>
-      <nav class="nav-links" aria-label="Main">
-        <a href="#features">Features</a>
-        <a href="#privacy">Privacy</a>
-        <a href="#open-source">Open source</a>
-        <a href="#community">Community</a>
-      </nav>
       <div class="nav-actions">
         <a class="btn btn-ghost btn-sm" href="https://github.com/bedeho/rolla">
           <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
@@ -44,9 +41,6 @@
     <!-- Hero -->
     <section class="hero grain">
       <div class="wrap hero-copy">
-        <p class="kicker">
-          <span>Free</span><span class="dot" aria-hidden="true"></span><span>Open source</span><span class="dot" aria-hidden="true"></span><span>MIT licensed</span>
-        </p>
         <h1 class="reveal">The instructionals you own, as a training partner you can question.</h1>
         <p class="lede">Rolla watches your BJJ instructionals with you. Ask it anything and it answers from what your instructors actually teach, then takes you to the exact moment in the video.</p>
         <div class="cta-row">
@@ -65,7 +59,7 @@
       <div class="wrap-wide hero-shot">
         <div class="glow" aria-hidden="true"></div>
         <figure class="frame">
-          <img src="assets/shots/watch.webp" width="1440" height="900" alt="Rolla's Watch view: a sample lesson playing with subtitles, and the outline of its videos beside it" fetchpriority="high">
+          <img src="assets/shots/watch.webp" width="1440" height="900" alt="Rolla's Watch view: The Double Guard Pull System playing with subtitles, its chapters listed beside it, and four more instructionals open in tabs" fetchpriority="high">
         </figure>
       </div>
     </section>
@@ -96,7 +90,7 @@
       </div>
     </section>
 
-    <!-- Feature showcase -->
+    <!-- What it does: two bands that draw what Rolla makes, in HTML rather than screenshots -->
     <section class="section" id="features">
       <div class="wrap-wide">
         <header class="section-head reveal">
@@ -104,79 +98,447 @@
           <h2>Study your library like you'd study with a coach beside you.</h2>
         </header>
 
-        <div class="showcase" data-showcase>
-          <article class="feature is-active">
-            <button class="feature-tab" type="button" aria-expanded="true" aria-controls="shot-ask">
-              <span class="feature-num">01</span>
-              <span class="feature-title">Ask anything about your library</span>
-            </button>
-            <div class="feature-body"><div class="feature-body-inner">
-              <p>Ask about a technique, a position, a whole game plan or a mistake you keep making. Rolla searches the transcripts of every instructional you own and answers with clips you can play on the spot.</p>
-              <p class="example">"How do I finish the kimura if they straighten their arm?"</p>
-            </div></div>
-            <figure class="feature-shot frame" id="shot-ask">
-              <img src="assets/shots/clip-answer.webp" width="1440" height="900" loading="lazy" alt="A Rolla answer about finishing the kimura from closed guard, with a playable clip from the sample instructional">
-            </figure>
-          </article>
+        <!-- Band 1: a flow chart whose states each carry a clip -->
+        <div class="band map" data-map>
+          <div class="map-head">
+            <div class="band-copy reveal">
+              <p class="label">01 · Map a move</p>
+              <h3 class="band-title">Ask for a map. Get one you can play.</h3>
+              <p class="band-text">Ask Rolla to map a position and it draws the exchange as a flow chart from your instructionals. Every state carries the clip that teaches it, so you can play any step straight from the map.</p>
+            </div>
+            <div class="map-ask reveal">
+              <div class="prompt-card">
+                <p class="label label-sm">You asked</p>
+                <p class="prompt-text">Map The Double Guard Pull System: what I do once we have both sat down, and where each of their reactions leads. A clip for every position.</p>
+                <p class="prompt-stats"><span>Read 2 volumes</span><span>Looked at 31 chapters</span><span>7 states, 7 clips</span></p>
+              </div>
+              <p class="map-note">From The Double Guard Pull System by Tommi Pulkkanen. Perspective: you, in the gi. The exchange: control their bottom leg, then follow their reaction to the back, the top or the ankle.</p>
+            </div>
+          </div>
 
-          <article class="feature">
-            <button class="feature-tab" type="button" aria-expanded="false" aria-controls="shot-quiz">
-              <span class="feature-num">02</span>
-              <span class="feature-title">Quiz yourself on what you watched</span>
-            </button>
-            <div class="feature-body"><div class="feature-body-inner">
-              <p>Pick a topic and a learning goal and Rolla writes a quiz from your instructionals. Every answer comes with a short explanation and the clip where it's taught.</p>
-            </div></div>
-            <figure class="feature-shot frame" id="shot-quiz">
-              <img src="assets/shots/quiz.webp" width="1440" height="900" loading="lazy" alt="A Rolla quiz question about switching from the hip bump sweep to the kimura, answered correctly">
-            </figure>
-          </article>
+          <p class="map-hint"><span class="map-hint-dot" aria-hidden="true"></span>Click a state to play its clip</p>
 
-          <article class="feature">
-            <button class="feature-tab" type="button" aria-expanded="false" aria-controls="shot-library">
-              <span class="feature-num">03</span>
-              <span class="feature-title">Find anything in a big library</span>
-            </button>
-            <div class="feature-body"><div class="feature-body-inner">
-              <p>Point Rolla at a folder and it sorts every instructional by instructor, academy and technique. Browse by guard, pass or submission, or search across all of it.</p>
-            </div></div>
-            <figure class="feature-shot frame" id="shot-library">
-              <img src="assets/shots/library.webp" width="1440" height="900" loading="lazy" alt="Rolla's instructionals page with the sample instructional, and technique areas in the sidebar">
-            </figure>
-          </article>
+          <div class="map-stage reveal">
+            <div class="flow" role="group" aria-label="Flow chart of The Double Guard Pull System">
+              <div class="flow-root">
+                <button class="state" type="button" aria-pressed="false" data-state="s1" data-clip-title="Control the bottom leg" data-clip-src="The Double Guard Pull System · Vol 1" data-clip-range="04:36–05:02" data-clip-at="22" data-clip-len="26" data-clip-sub="Catch the pant grip or the ankle on their bottom leg, and put pressure on the hips.">
+                  <span class="thumb state-thumb"><img src="assets/map/s1.webp" alt="" width="800" height="450" loading="lazy" decoding="async"><span class="state-cap"><span>Control the bottom leg</span><span class="state-time">04:36</span></span></span>
+                  <span class="state-title">Both sit: the double guard</span>
+                </button>
+              </div>
+              <span class="flow-stem" aria-hidden="true"></span>
+              <p class="flow-decision"><span>Does your De La Riva hook go in?</span></p>
 
-          <article class="feature">
-            <button class="feature-tab" type="button" aria-expanded="false" aria-controls="shot-labels">
-              <span class="feature-num">04</span>
-              <span class="feature-title">Labels that already know the sport</span>
-            </button>
-            <div class="feature-body"><div class="feature-body-inner">
-              <p>Rolla knows about 150 instructors, 30 academies and platforms and 200 techniques, and labels your library with them. Add your own labels on top.</p>
-            </div></div>
-            <figure class="feature-shot frame" id="shot-labels">
-              <img src="assets/shots/labels.webp" width="1440" height="900" loading="lazy" alt="The Labels page: instructors with a short description each, and filters for academies and techniques">
-            </figure>
-          </article>
+              <div class="flow-branches">
+                <div class="flow-branch" role="group" aria-labelledby="when-a">
+                  <p class="flow-when" id="when-a">The hook goes in</p>
+                  <button class="state" type="button" aria-pressed="false" data-state="a1" data-clip-title="Go to the hook first" data-clip-src="The Double Guard Pull System · Vol 1" data-clip-range="12:04–12:39" data-clip-at="14" data-clip-len="35" data-clip-sub="Go to the De La Riva hook first. It controls their bottom leg and puts your leg under theirs.">
+                    <span class="thumb state-thumb"><img src="assets/map/a1.webp" alt="" width="800" height="450" loading="lazy" decoding="async"><span class="state-cap"><span>Go to the hook first</span><span class="state-time">12:04</span></span></span>
+                    <span class="state-title">De La Riva hook, twist their knee</span>
+                  </button>
+                  <span class="flow-stem" aria-hidden="true"></span>
+                  <button class="state" type="button" aria-pressed="true" data-state="a2" data-clip-title="Seatbelt, then both hooks" data-clip-src="The Double Guard Pull System · Vol 1" data-clip-range="25:02–25:34" data-clip-at="18" data-clip-len="32" data-clip-sub="Drop their hips close to yours, take the seatbelt first, then get both hooks in.">
+                    <span class="thumb state-thumb"><img src="assets/map/a2.webp" alt="" width="800" height="450" loading="lazy" decoding="async"><span class="state-cap"><span>Seatbelt, then both hooks</span><span class="state-time">25:02</span></span></span>
+                    <span class="state-title">Berimbolo to the back</span>
+                  </button>
+                </div>
+
+                <div class="flow-branch" role="group" aria-labelledby="when-b">
+                  <p class="flow-when" id="when-b">They turn away</p>
+                  <button class="state" type="button" aria-pressed="false" data-state="b1" data-clip-title="Come up on top first" data-clip-src="The Double Guard Pull System · Vol 1" data-clip-range="53:56–54:30" data-clip-at="30" data-clip-len="34" data-clip-sub="If they don't push back into you, sweep to the top and drive their knees to the far side.">
+                    <span class="thumb state-thumb"><img src="assets/map/b1.webp" alt="" width="800" height="450" loading="lazy" decoding="async"><span class="state-cap"><span>Come up on top first</span><span class="state-time">53:56</span></span></span>
+                    <span class="state-title">Crab ride to come up on top</span>
+                  </button>
+                  <span class="flow-stem" aria-hidden="true"></span>
+                  <button class="state" type="button" aria-pressed="false" data-state="b2" data-clip-title="Roll under as they push" data-clip-src="The Double Guard Pull System · Vol 1" data-clip-range="57:37–58:10" data-clip-at="21" data-clip-len="33" data-clip-sub="The harder they push into you, the easier it is to roll under and flip them over.">
+                    <span class="thumb state-thumb"><img src="assets/map/b2.webp" alt="" width="800" height="450" loading="lazy" decoding="async"><span class="state-cap"><span>Roll under as they push</span><span class="state-time">57:37</span></span></span>
+                    <span class="state-title">Roll under for the crab ride back take</span>
+                  </button>
+                </div>
+
+                <div class="flow-branch" role="group" aria-labelledby="when-c">
+                  <p class="flow-when" id="when-c">They block the hook</p>
+                  <button class="state" type="button" aria-pressed="false" data-state="c1" data-clip-title="Pull both pant grips" data-clip-src="The Double Guard Pull System · Vol 2" data-clip-range="01:04–01:43" data-clip-at="24" data-clip-len="39" data-clip-sub="No hook: put a foot on their hip, pull both pant grips and bring their leg across your body.">
+                    <span class="thumb state-thumb"><img src="assets/map/c1.webp" alt="" width="800" height="450" loading="lazy" decoding="async"><span class="state-cap"><span>Pull both pant grips</span><span class="state-time">01:04</span></span></span>
+                    <span class="state-title">Double pant grip</span>
+                  </button>
+                  <span class="flow-stem" aria-hidden="true"></span>
+                  <button class="state" type="button" aria-pressed="false" data-state="c2" data-clip-title="Attack the ankle" data-clip-src="The Double Guard Pull System · Vol 2" data-clip-range="44:22–45:01" data-clip-at="18" data-clip-len="39" data-clip-sub="When they turn their hips away and pin the knee to the mat, hug the leg and attack the ankle.">
+                    <span class="thumb state-thumb"><img src="assets/map/c2.webp" alt="" width="800" height="450" loading="lazy" decoding="async"><span class="state-cap"><span>Attack the ankle</span><span class="state-time">44:22</span></span></span>
+                    <span class="state-title">Cross side ankle lock</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- The dashed line from the chosen state to the player; main.js draws it on wide screens -->
+            <svg class="map-link" aria-hidden="true" focusable="false"><path d=""/><circle r="5"/></svg>
+
+            <div class="player" role="region" aria-label="Clip player">
+              <div class="player-head" aria-live="polite">
+                <p class="player-title" data-clip="title">Seatbelt, then both hooks</p>
+                <p class="player-src"><span data-clip="src">The Double Guard Pull System · Vol 1</span> · <span data-clip="range">25:02–25:34</span></p>
+              </div>
+              <div class="player-frame">
+                <img class="player-still" src="assets/map/a2.webp" alt="" width="800" height="450" decoding="async">
+                <span class="player-tag">clip from your library</span>
+                <p class="player-sub"><span data-clip="sub">Drop their hips close to yours, take the seatbelt first, then get both hooks in.</span></p>
+              </div>
+              <div class="player-track" aria-hidden="true"><div class="player-progress"></div></div>
+              <div class="player-controls">
+                <button class="player-toggle" type="button" aria-label="Play">
+                  <svg class="icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l12-7z"/></svg>
+                  <svg class="icon-pause" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>
+                </button>
+                <span class="player-time" data-clip="time">0:18 / 0:32</span>
+                <span class="player-open">Open in Watch</span>
+              </div>
+              <p class="player-from">From the state <b data-clip="state">Berimbolo to the back</b></p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Band 2: one question, answered from several instructionals side by side -->
+        <div class="band ask">
+          <div class="band-copy reveal">
+            <p class="label">02 · Ask across instructionals</p>
+            <h3 class="band-title">Ask the question no single instructional answers.</h3>
+            <p class="band-text">Rolla reads every instructional you own, not just one. Ask how to react to a defence and it lines up what each instructor teaches, where they agree and where they don't, with the clip for each.</p>
+            <ul class="checks">
+              <li>Looks at the video itself when words aren't enough</li>
+              <li>Follow-up questions keep the context</li>
+              <li>Every conversation is saved, so you can come back to it</li>
+            </ul>
+            <p class="label label-sm ask-try">Try a question</p>
+            <div class="ask-questions">
+              <button class="ask-q" type="button" aria-pressed="true" aria-controls="answer-berimbolo">They go for the berimbolo on me. How do my instructionals shut it down?</button>
+              <button class="ask-q" type="button" aria-pressed="false" aria-controls="answer-knee-cut">They are knee cutting through my guard. What do my instructionals do about it?</button>
+            </div>
+          </div>
+
+          <div class="ask-answers reveal">
+            <div class="answer" id="answer-berimbolo">
+              <p class="ask-bubble">They go for the berimbolo on me. How do my instructionals shut it down?</p>
+              <ul class="trail">
+                <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Searched 147 instructionals</li>
+                <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Read 11 passages</li>
+                <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Looked at 6 frames</li>
+              </ul>
+              <p class="ask-lead">Four of your instructionals cover it. Two stop the berimbolo from developing, two answer it once they are under you.</p>
+              <ul class="ask-rows">
+                <li class="ask-row">
+                  <span class="thumb ask-thumb" role="img" aria-label="Clip: Sit on your heel, hips off the mat, at 04:12"><img src="assets/ask/bolo-2.webp" alt="" width="320" height="180" loading="lazy" decoding="async"><span class="thumb-play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg></span><span class="thumb-time">04:12</span></span>
+                  <div class="ask-body">
+                    <p class="ask-src">Keenan Online · Mastering the Back</p>
+                    <p class="ask-text">Never let your hips be pulled to the mat: sit on your own heel and stay upright.</p>
+                  </div>
+                  <span class="tag">Prevent</span>
+                </li>
+                <li class="ask-row">
+                  <span class="thumb ask-thumb" role="img" aria-label="Clip: Roll with them, at 11:00"><img src="assets/ask/bolo-1.webp" alt="" width="320" height="180" loading="lazy" decoding="async"><span class="thumb-play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg></span><span class="thumb-time">11:00</span></span>
+                  <div class="ask-body">
+                    <p class="ask-src">Tommi Pulkkanen · The Double Guard Pull System · Vol 2</p>
+                    <p class="ask-text">Keep their hips in front of you with the double pant grip, and roll with them so they can't cut the angle.</p>
+                  </div>
+                  <span class="tag">Prevent</span>
+                </li>
+                <li class="ask-row">
+                  <span class="thumb ask-thumb" role="img" aria-label="Clip: Switch to come up on top, at 71:53"><img src="assets/ask/bolo-3.webp" alt="" width="320" height="180" loading="lazy" decoding="async"><span class="thumb-play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg></span><span class="thumb-time">71:53</span></span>
+                  <div class="ask-body">
+                    <p class="ask-src">Mikey Musumeci · The Berimbolo System Part 4 · Vol 8</p>
+                    <p class="ask-text">Once they have spun under, slide your arm under their body to the far leg like a wrestling switch and pull yourself up on top.</p>
+                  </div>
+                  <span class="tag is-same">Reverse</span>
+                </li>
+                <li class="ask-row">
+                  <span class="thumb ask-thumb" role="img" aria-label="Clip: Knee bar as they lift you, at 38:00"><img src="assets/ask/bolo-4.webp" alt="" width="320" height="180" loading="lazy" decoding="async"><span class="thumb-play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg></span><span class="thumb-time">38:00</span></span>
+                  <div class="ask-body">
+                    <p class="ask-src">Mikey Musumeci · The Berimbolo System Part 1 · Vol 3</p>
+                    <p class="ask-text">When they lift you, sit on their stomach, pull their knee inside and fall to the knee bar.</p>
+                  </div>
+                  <span class="tag is-same">Counter</span>
+                </li>
+              </ul>
+              <div class="ask-agree">
+                <p class="ask-agree-title">Where they agree</p>
+                <p>Keenan and Pulkkanen both want it stopped early, before their head is under your hips and they have cut the angle. The two from Mikey Musumeci are for when it is already too late for that.</p>
+              </div>
+              <p class="ask-follow"><span>Ask a follow-up, like which of these works from the double pull</span><span class="ask-send" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span></p>
+            </div>
+
+            <div class="answer" id="answer-knee-cut" hidden>
+              <p class="ask-bubble">They are knee cutting through my guard. What do my instructionals do about it?</p>
+              <ul class="trail">
+                <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Searched 147 instructionals</li>
+                <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Read 9 passages</li>
+                <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Looked at 5 frames</li>
+              </ul>
+              <p class="ask-lead">Four of your instructionals cover the knee cut from the bottom. Three deal with it as it starts, one is for when you are late.</p>
+              <ul class="ask-rows">
+                <li class="ask-row">
+                  <span class="thumb ask-thumb" role="img" aria-label="Clip: Lift their foot with a hook, at 00:49"><img src="assets/ask/knee-2.webp" alt="" width="320" height="180" loading="lazy" decoding="async"><span class="thumb-play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg></span><span class="thumb-time">00:49</span></span>
+                  <div class="ask-body">
+                    <p class="ask-src">Roger Gracie · Purple Belt Essentials</p>
+                    <p class="ask-text">Before the slice starts, hook under their foot and lift it. The knee on your stomach goes light and comes off.</p>
+                  </div>
+                  <span class="tag">Prevent</span>
+                </li>
+                <li class="ask-row">
+                  <span class="thumb ask-thumb" role="img" aria-label="Clip: Arm under your knee, at 00:47"><img src="assets/ask/knee-1.webp" alt="" width="320" height="180" loading="lazy" decoding="async"><span class="thumb-play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg></span><span class="thumb-time">00:47</span></span>
+                  <div class="ask-body">
+                    <p class="ask-src">Mikey Musumeci · Power Switch Guard Retention · Vol 1</p>
+                    <p class="ask-text">Hook in reverse De La Riva at once and put your arm under your own knee, so their knee can't reach the mat.</p>
+                  </div>
+                  <span class="tag">Block</span>
+                </li>
+                <li class="ask-row">
+                  <span class="thumb ask-thumb" role="img" aria-label="Clip: Frame both shoulders, at 50:35"><img src="assets/ask/knee-3.webp" alt="" width="320" height="180" loading="lazy" decoding="async"><span class="thumb-play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg></span><span class="thumb-time">50:35</span></span>
+                  <div class="ask-body">
+                    <p class="ask-src">Lachlan Giles and Ariel Tabak · Guard Retention Anthology · Vol 3</p>
+                    <p class="ask-text">Frame both shoulders as they cut, throw your outside foot back to their shoulder and push them away to recover your hook.</p>
+                  </div>
+                  <span class="tag">Recover</span>
+                </li>
+                <li class="ask-row">
+                  <span class="thumb ask-thumb" role="img" aria-label="Clip: Shin inside their hip, at 26:10"><img src="assets/ask/knee-4.webp" alt="" width="320" height="180" loading="lazy" decoding="async"><span class="thumb-play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg></span><span class="thumb-time">26:10</span></span>
+                  <div class="ask-body">
+                    <p class="ask-src">Paul Schreiner · Collar Sleeve and Reverse Collar Sleeve · Vol 3</p>
+                    <p class="ask-text">If their knee is already driving down, frame their shoulder line, slide your shin inside their hip and clamp it.</p>
+                  </div>
+                  <span class="tag is-same">Late</span>
+                </li>
+              </ul>
+              <div class="ask-agree">
+                <p class="ask-agree-title">Where they agree</p>
+                <p>Get something between you and them before their knee reaches the mat: a hook, your own arm, or a frame. Giles and Schreiner both start from frames on the shoulders.</p>
+              </div>
+              <p class="ask-follow"><span>Ask a follow-up, like what changes without the gi</span><span class="ask-send" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span></p>
+            </div>
+          </div>
         </div>
       </div>
     </section>
 
-    <!-- Long answer, full width -->
-    <section class="section section-split">
-      <div class="wrap split">
-        <div class="split-copy reveal">
-          <p class="label">Answers you can check</p>
-          <h2>Answers that point back to the tape.</h2>
-          <p>Rolla answers from your instructors' own words, says which instructional it's drawing on and links the moment so you can watch it straight away. Follow-up questions keep the context, and every conversation is saved.</p>
-          <ul class="checks">
-            <li>Answers from the transcripts of the videos you own</li>
-            <li>Looks at the video itself when words aren't enough</li>
-            <li>Opens the cited moment in the built-in player</li>
-          </ul>
+    <!-- Quizzes -->
+    <section class="section section-quiz" id="quizzes">
+      <div class="wrap-wide">
+        <header class="band-head reveal">
+          <div>
+            <p class="label">Quizzes</p>
+            <h2 class="band-title">Then find out what stuck.</h2>
+          </div>
+          <p class="band-text">Pick a topic and what you want to get better at. Rolla writes the questions from your own instructionals, and every answer comes with the clip where it's taught.</p>
+        </header>
+
+        <div class="quiz" data-quiz>
+          <div class="quiz-setup reveal">
+            <p class="quiz-setup-title">New quiz</p>
+            <div class="field">
+              <p class="field-name">Topic</p>
+              <p class="field-value">Double guard pull</p>
+            </div>
+            <div class="field">
+              <p class="field-name">I want to</p>
+              <ul class="chips">
+                <li class="chip is-on">Know the reactions</li>
+                <li class="chip">Remember the details</li>
+                <li class="chip">Put it in order</li>
+              </ul>
+            </div>
+            <div class="field">
+              <p class="field-name">Drawn from</p>
+              <ul class="quiz-sources">
+                <li>The Double Guard Pull System · Vol 1–2</li>
+              </ul>
+            </div>
+            <p class="quiz-count"><span>5 questions</span><span class="quiz-done">2 of 5 done</span></p>
+          </div>
+
+          <div class="quiz-card reveal">
+            <p class="quiz-step"><span>Question 3 of 5</span><span class="quiz-meter" aria-hidden="true"><span></span></span></p>
+            <p class="quiz-question" id="quiz-question">You have the De La Riva hook and they turn away to free their bottom leg. Where does The Double Guard Pull System go next?</p>
+            <div class="quiz-options" role="group" aria-labelledby="quiz-question">
+              <button class="quiz-option" type="button" aria-pressed="false"><span class="quiz-key">A</span><span class="quiz-option-text">Let go of the hook and stand up to pass</span><span class="quiz-mark"></span></button>
+              <button class="quiz-option is-right" type="button" aria-pressed="true" data-correct><span class="quiz-key">B</span><span class="quiz-option-text">Switch the hook behind their knee for the crab ride</span><span class="quiz-mark">Right answer</span></button>
+              <button class="quiz-option" type="button" aria-pressed="false"><span class="quiz-key">C</span><span class="quiz-option-text">Pull them back to face you with the collar grip</span><span class="quiz-mark"></span></button>
+              <button class="quiz-option" type="button" aria-pressed="false"><span class="quiz-key">D</span><span class="quiz-option-text">Give up the hook and take the double pant grip</span><span class="quiz-mark"></span></button>
+            </div>
+            <div class="quiz-result">
+              <div>
+                <p class="quiz-verdict is-correct" aria-live="polite" data-quiz-verdict>Correct</p>
+                <p class="quiz-explain">Turning away frees their bottom leg and opens the back. Pulkkanen switches to the crab ride: come up on top first, or roll under if they push back into you.</p>
+              </div>
+              <span class="thumb quiz-clip" role="img" aria-label="Clip: Switch to the crab ride, at 52:29"><img src="assets/map/quiz.webp" alt="" width="800" height="450" loading="lazy" decoding="async"><span class="thumb-play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg></span><span class="state-cap"><span>Switch to the crab ride</span><span class="state-time">52:29</span></span></span>
+            </div>
+          </div>
         </div>
-        <figure class="frame split-shot reveal">
-          <img src="assets/shots/answer.webp" width="1440" height="900" loading="lazy" alt="A Rolla answer explaining the kimura setup step by step, and what to do if they straighten their arm">
-        </figure>
+      </div>
+    </section>
+
+    <!-- Your library -->
+    <section class="section" id="library">
+      <div class="wrap-wide">
+        <header class="band-head reveal">
+          <div>
+            <p class="label">Your library</p>
+            <h2 class="band-title">Every instructional you own, in one place.</h2>
+          </div>
+          <p class="band-text">Point Rolla at a folder and it sorts your instructionals by instructor and technique. Search finds the moment something is taught, not just the title it's in.</p>
+        </header>
+
+        <div class="library reveal">
+          <div class="library-side">
+            <p class="label label-sm">Library</p>
+            <ul>
+              <li class="is-current"><span>All instructionals</span><span class="count">147</span></li>
+              <li>Recently added</li>
+              <li>Favourites</li>
+            </ul>
+            <p class="label label-sm">Technique areas</p>
+            <ul class="library-areas">
+              <li><span>Guards</span><span class="count">122</span></li>
+              <li><span>Chokes</span><span class="count">83</span></li>
+              <li><span>Arm &amp; shoulder locks</span><span class="count">71</span></li>
+              <li><span>Style &amp; concepts</span><span class="count">70</span></li>
+              <li><span>Takedowns &amp; standing</span><span class="count">68</span></li>
+              <li><span>Back</span><span class="count">63</span></li>
+              <li><span>Guard passing</span><span class="count">63</span></li>
+            </ul>
+          </div>
+
+          <div class="library-main">
+            <p class="library-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>double guard pull</p>
+
+            <div class="library-group">
+              <p class="library-group-head"><strong>Moments</strong><span>174 across 33 instructionals</span></p>
+              <ul class="moments">
+                <li class="moment">
+                  <span class="thumb" aria-hidden="true"><img src="assets/library/moment-1.webp" alt="" width="480" height="270" loading="lazy" decoding="async"><span class="thumb-time">00:35</span></span>
+                  <p class="moment-quote">The match starts and both sit down at the same time.</p>
+                  <p class="moment-src">The Double Guard Pull System · Vol 1</p>
+                </li>
+                <li class="moment">
+                  <span class="thumb" aria-hidden="true"><img src="assets/library/moment-2.webp" alt="" width="480" height="270" loading="lazy" decoding="async"><span class="thumb-time">16:27</span></span>
+                  <p class="moment-quote">Why the whole berimbolo system starts from the double pull.</p>
+                  <p class="moment-src">The Berimbolo System Part 1 · Vol 1</p>
+                </li>
+                <li class="moment">
+                  <span class="thumb" aria-hidden="true"><img src="assets/library/moment-3.webp" alt="" width="480" height="270" loading="lazy" decoding="async"><span class="thumb-time">20:02</span></span>
+                  <p class="moment-quote">The two worlds of the double pull, shown from standing.</p>
+                  <p class="moment-src">Leg Pummeling Mastery · Vol 1</p>
+                </li>
+                <li class="moment">
+                  <span class="thumb" aria-hidden="true"><img src="assets/library/moment-4.webp" alt="" width="480" height="270" loading="lazy" decoding="async"><span class="thumb-time">15:09</span></span>
+                  <p class="moment-quote">Retreating into a double pull on purpose while passing.</p>
+                  <p class="moment-src">Modern Lapel Passing · Vol 4</p>
+                </li>
+              </ul>
+            </div>
+
+            <div class="library-group">
+              <p class="library-group-head"><strong>Instructionals</strong><span>33</span></p>
+              <ul class="covers">
+                <li class="cover">
+                  <span class="cover-art" aria-hidden="true"><img src="assets/library/cover-1.webp" alt="" width="400" height="538" loading="lazy" decoding="async"></span>
+                  <p class="cover-title">The Double Guard Pull System</p>
+                  <p class="cover-meta">Tommi Pulkkanen</p>
+                  <p class="cover-meta">2 volumes · 2h 25m</p>
+                </li>
+                <li class="cover">
+                  <span class="cover-art" aria-hidden="true"><img src="assets/library/cover-4.webp" alt="" width="400" height="538" loading="lazy" decoding="async"></span>
+                  <p class="cover-title">The Berimbolo System Part 1</p>
+                  <p class="cover-meta">Mikey Musumeci</p>
+                  <p class="cover-meta">8 volumes · 6h 27m</p>
+                </li>
+                <li class="cover">
+                  <span class="cover-art" aria-hidden="true"><img src="assets/library/cover-5.webp" alt="" width="400" height="538" loading="lazy" decoding="async"></span>
+                  <p class="cover-title">Leg Pummeling Mastery</p>
+                  <p class="cover-meta">Mikey Musumeci</p>
+                  <p class="cover-meta">6 volumes · 4h 41m</p>
+                </li>
+                <li class="cover">
+                  <span class="cover-art" aria-hidden="true"><img src="assets/library/cover-2.webp" alt="" width="400" height="538" loading="lazy" decoding="async"></span>
+                  <p class="cover-title">The Berimbolo System Part 3</p>
+                  <p class="cover-meta">Mikey Musumeci</p>
+                  <p class="cover-meta">8 volumes · 6h 25m</p>
+                </li>
+                <li class="cover">
+                  <span class="cover-art" aria-hidden="true"><img src="assets/library/cover-3.webp" alt="" width="400" height="538" loading="lazy" decoding="async"></span>
+                  <p class="cover-title">Modern Lapel Passing</p>
+                  <p class="cover-meta">Nick Salles and Danny Maira</p>
+                  <p class="cover-meta">4 volumes · 3h 18m</p>
+                </li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- BJJ Fanatics: sign in and add the instructionals you bought there. The panel is drawn
+         in HTML after the app's own sync panel. -->
+    <section class="section section-sync" id="bjj-fanatics">
+      <div class="wrap-wide sync">
+        <div class="band-copy reveal">
+          <p class="label">BJJ Fanatics</p>
+          <h2 class="band-title">Bought it on BJJ Fanatics? Add it in one click.</h2>
+          <p class="band-text">Sign in to your BJJ Fanatics account from Rolla and it lists every instructional you bought. Pick one and Rolla downloads it and adds it to your library: one video per volume, every chapter in place, and the cover.</p>
+          <ul class="checks">
+            <li>Already have it on disk? Rolla notices and links it, so you don't download it twice</li>
+            <li>Bought something new? Refresh, or paste the product link</li>
+            <li>A download that stops picks up where it left off</li>
+          </ul>
+          <p class="sync-note">You sign in on BJJ Fanatics' own page, so your password goes only to them. Rolla isn't affiliated with BJJ Fanatics.</p>
+        </div>
+
+        <div class="sync-panel reveal" role="img" aria-label="Rolla's BJJ Fanatics panel: four instructionals bought on BJJ Fanatics, one already in the library, one downloading, one probably in the library under another name and one ready to add">
+          <div class="sync-head">
+            <p class="sync-title">Sync your BJJ Fanatics account</p>
+            <p class="sync-sub">Instructionals you bought on BJJ Fanatics, downloaded and added to your library with their chapters.</p>
+          </div>
+          <div class="sync-toolbar">
+            <p class="sync-link"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1"/></svg>Paste a BJJ Fanatics product link</p>
+            <span class="sync-button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.9-3M4 4v4h4M4 13a8 8 0 0 0 14.9 3M20 20v-4h-4"/></svg>Refresh</span>
+          </div>
+          <ul class="sync-list">
+            <li class="sync-row">
+              <span class="sync-cover"><img src="assets/library/cover-1.webp" alt="" width="400" height="538" loading="lazy" decoding="async"></span>
+              <div class="sync-main">
+                <p class="sync-name">The Double Guard Pull System</p>
+                <p class="sync-meta">Tommi Pulkkanen</p>
+                <p class="sync-state is-in"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg>In your library</p>
+              </div>
+            </li>
+            <li class="sync-row">
+              <span class="sync-cover"><img src="assets/library/cover-2.webp" alt="" width="400" height="538" loading="lazy" decoding="async"></span>
+              <div class="sync-main">
+                <p class="sync-name">The Berimbolo System Part 3</p>
+                <p class="sync-meta">Mikey Musumeci</p>
+                <div class="sync-progress"><span></span></div>
+                <p class="sync-step">Downloading volume 5 of 8 · 52%</p>
+              </div>
+              <span class="sync-button">Cancel</span>
+            </li>
+            <li class="sync-row">
+              <span class="sync-cover"><img src="assets/library/cover-3.webp" alt="" width="400" height="538" loading="lazy" decoding="async"></span>
+              <div class="sync-main">
+                <p class="sync-name">Modern Lapel Passing</p>
+                <p class="sync-meta">Nick Salles and Danny Maira</p>
+                <p class="sync-state is-maybe">Probably in your library as “Salles Maira Lapel Passing”</p>
+              </div>
+              <span class="sync-button is-add"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14"/></svg>Add</span>
+            </li>
+            <li class="sync-row">
+              <span class="sync-cover"><img src="assets/library/cover-5.webp" alt="" width="400" height="538" loading="lazy" decoding="async"></span>
+              <div class="sync-main">
+                <p class="sync-name">Leg Pummeling Mastery</p>
+                <p class="sync-meta">Mikey Musumeci</p>
+              </div>
+              <span class="sync-button is-add"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14"/></svg>Add</span>
+            </li>
+          </ul>
+          <p class="sync-foot"><span>4 instructionals · updated 09:41</span><span>Sign out of BJJ Fanatics</span></p>
+        </div>
       </div>
     </section>
 
@@ -241,7 +603,7 @@
               <svg viewBox="0 0 24 24"><path d="M6 3v12m0 0a3 3 0 100 6 3 3 0 000-6zm12-6a3 3 0 100-6 3 3 0 000 6zm0 0c0 5-6 4-12 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
             </span>
             <h3>Send a pull request</h3>
-            <p>The contributing guide covers setup, tests and the brand guide. Keep it focused, say how you tested it.</p>
+            <p>The contributing guide covers setup and tests. Keep it focused, say how you tested it.</p>
             <span class="card-link">Contributing guide <span aria-hidden="true">→</span></span>
           </a>
         </div>
@@ -288,32 +650,43 @@
           <p class="section-lede"><span data-version>Version 0.2.0</span>. Free, with no account needed. Rolla checks for updates by itself.</p>
         </header>
 
+        <svg class="os-sprite" aria-hidden="true" width="0" height="0">
+          <symbol id="os-mac" viewBox="0 0 24 24"><path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"/></symbol>
+          <symbol id="os-windows" viewBox="0 0 24 24"><path d="M1 1h10.4v10.4H1zM12.6 1H23v10.4H12.6zM1 12.6h10.4V23H1zM12.6 12.6H23V23H12.6z"/></symbol>
+          <symbol id="os-linux" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M12 1.2c-2.4 0-3.8 1.8-3.8 4.2V8c0 1.3-.7 2.3-1.6 3.6-1.2 1.8-2.1 3.7-2.1 5.7 0 1.1.3 2.1.9 2.9h13.2c.6-.8.9-1.8.9-2.9 0-2-.9-3.9-2.1-5.7-.9-1.3-1.6-2.3-1.6-3.6V5.4c0-2.4-1.4-4.2-3.8-4.2zM12 10.4c-1.5 0-3.6 3.2-3.6 6.1 0 1.9 1.3 2.9 3.6 2.9s3.6-1 3.6-2.9c0-2.9-2.1-6.1-3.6-6.1zM9.7 5.3a.85.85 0 1 0 1.7 0 .85.85 0 1 0-1.7 0zM12.6 5.3a.85.85 0 1 0 1.7 0 .85.85 0 1 0-1.7 0zM12 6.7l2.1 1.1L12 9.1 9.9 7.8z"/><path d="M3.3 20.9c0-1.1 1.3-1.8 3-1.5 1.7.3 3.3 1.2 3.3 2.2 0 .8-1 1.2-2.6 1.2H5c-1 0-1.7-.8-1.7-1.9zM20.7 20.9c0-1.1-1.3-1.8-3-1.5-1.7.3-3.3 1.2-3.3 2.2 0 .8 1 1.2 2.6 1.2H19c1 0 1.7-.8 1.7-1.9z"/></symbol>
+        </svg>
+
         <div class="platforms reveal" data-platforms>
           <a class="platform" data-asset="mac-arm64.pkg" href="https://github.com/bedeho/rolla/releases/download/v0.2.0/Rolla-0.2.0-mac-arm64.pkg">
+            <svg class="platform-icon" aria-hidden="true"><use href="#os-mac"/></svg>
             <span class="platform-os">macOS</span>
             <span class="platform-name">Apple Silicon</span>
             <span class="platform-req">M1 or later, macOS 12+</span>
             <span class="platform-file"><span data-size>185 MB</span> · .pkg</span>
           </a>
           <a class="platform" data-asset="mac-x64.pkg" href="https://github.com/bedeho/rolla/releases/download/v0.2.0/Rolla-0.2.0-mac-x64.pkg">
+            <svg class="platform-icon" aria-hidden="true"><use href="#os-mac"/></svg>
             <span class="platform-os">macOS</span>
             <span class="platform-name">Intel</span>
             <span class="platform-req">macOS 12+</span>
             <span class="platform-file"><span data-size>192 MB</span> · .pkg</span>
           </a>
           <a class="platform" data-asset="windows-x64-setup.exe" href="https://github.com/bedeho/rolla/releases/download/v0.2.0/Rolla-0.2.0-windows-x64-setup.exe">
+            <svg class="platform-icon" aria-hidden="true"><use href="#os-windows"/></svg>
             <span class="platform-os">Windows</span>
             <span class="platform-name">Windows 10 or 11</span>
             <span class="platform-req">x64, version 1803 or later</span>
             <span class="platform-file"><span data-size>170 MB</span> · .exe</span>
           </a>
           <a class="platform" data-asset="linux-amd64.deb" href="https://github.com/bedeho/rolla/releases/download/v0.2.0/Rolla-0.2.0-linux-amd64.deb">
+            <svg class="platform-icon" aria-hidden="true"><use href="#os-linux"/></svg>
             <span class="platform-os">Linux</span>
             <span class="platform-name">Debian or Ubuntu</span>
             <span class="platform-req">x64</span>
             <span class="platform-file"><span data-size>152 MB</span> · .deb</span>
           </a>
           <a class="platform" data-asset="linux-x86_64.AppImage" href="https://github.com/bedeho/rolla/releases/download/v0.2.0/Rolla-0.2.0-linux-x86_64.AppImage">
+            <svg class="platform-icon" aria-hidden="true"><use href="#os-linux"/></svg>
             <span class="platform-os">Linux</span>
             <span class="platform-name">Other distributions</span>
             <span class="platform-req">x64 AppImage, speech model inside</span>
@@ -347,13 +720,14 @@
           <span class="label">Project</span>
           <a href="https://github.com/bedeho/rolla">GitHub</a>
           <a href="https://github.com/bedeho/rolla/blob/main/CONTRIBUTING.md">Contributing</a>
-          <a href="https://github.com/bedeho/rolla/blob/main/docs/BRAND.md">Brand guide</a>
+          <a href="https://github.com/bedeho/rolla/blob/main/DISCLAIMER.md">Disclaimer</a>
           <a href="https://discord.gg/mEstyPm8h6">Discord</a>
         </div>
       </nav>
     </div>
     <div class="wrap footer-base">
-      <span>Rolla isn't affiliated with any instructor, academy or video platform. Screenshots show Rolla's sample library.</span>
+      <span>Rolla isn't affiliated with any instructor, academy or video platform. Instructional titles, covers and stills belong to their owners.</span>
+      <span>Rolla is provided as is, without warranty, and you use it at your own risk. We can't take responsibility for how it is used or for any loss from using it, including, but not limited to, loss from cyber security failures. <a href="https://github.com/bedeho/rolla/blob/main/DISCLAIMER.md">Read the full disclaimer</a>.</span>
     </div>
   </footer>
 </body>

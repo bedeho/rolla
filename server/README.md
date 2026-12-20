@@ -26,9 +26,6 @@ not packaged with it.
 | `POST /feedback` | Saves feedback written in the app and emails it to the owner, with replies going to the sender's email if they gave one. Needs no session; limited by `FEEDBACK_PER_IP_PER_DAY`. |
 | `POST /v1/responses` | OpenAI's Responses API, paid from the account's credit. Streaming works. |
 | `GET /v1/models` | The model Rolla credit uses, in OpenAI's format. |
-| `GET /catalog/v1` | When the latest store catalogue was compiled, its size and SHA-256. Needs no session. |
-| `GET /catalog/v1/store-catalog.sqlite` | That catalogue. Needs no session. |
-| `PUT /catalog/v1/store-catalog.sqlite` | Uploads a newer catalogue. Needs `CATALOG_PUBLISH_TOKEN`. |
 
 Feedback is kept in the `feedback` table even when the email cannot be sent.
 
@@ -63,23 +60,6 @@ npx wrangler d1 execute rolla-credits --remote --command "SELECT email, created_
 ```
 
 A plan request from a signed-in account uses its verified address when the person gives none.
-
-## Store catalogue
-
-The app ships a catalogue of the instructionals on sale in the stores, for the chat to suggest from.
-So that installed apps learn about new instructionals between releases, the server also offers the
-latest one. We compile it on our own machine and upload it with
-`npm run catalog -- --publish` (see [docs/DEVELOPMENT.md](../docs/DEVELOPMENT.md)). The server only
-stores and serves the file, in the R2 bucket `CATALOG`; neither it nor the app ever contacts a store.
-
-- **Each file format has its own address** (`/catalog/v1`, `/catalog/v2`, …), so an older app keeps
-  getting the last catalogue it can read.
-- **The app checks cheaply.** `GET /catalog/v1` is a small JSON answer with an `ETag`; the app sends it
-  back as `If-None-Match` and gets `304` until something changes. It downloads the file only when it
-  is newer than the copy it has, and checks its size and SHA-256 before using it.
-- **Uploads must be newer.** An upload compiled no later than the stored one is refused with `409`
-  (`not_newer`) unless it sends `X-Catalog-Replace: yes` (`--replace`).
-- **Without the bucket binding**, `/catalog/` answers `503` and the app keeps its shipped catalogue.
 
 ## How credit works
 
@@ -137,13 +117,7 @@ account to email sign-in codes and alerts. Run the commands in this folder.
    npx wrangler d1 migrations apply rolla-credits --remote
    ```
 
-3. Create the bucket for the store catalogue:
-
-   ```bash
-   npx wrangler r2 bucket create rolla-catalog
-   ```
-
-4. Set the secrets, one command each (`npx wrangler secret put NAME`):
+3. Set the secrets, one command each (`npx wrangler secret put NAME`):
 
    | Name | Value |
    |---|---|
@@ -152,15 +126,20 @@ account to email sign-in codes and alerts. Run the commands in this folder.
    | `ALERT_EMAIL` | Where alerts go: your own address. |
    | `EMAIL_FROM` | The sender of sign-in codes and alerts, such as `Rolla <hello@yourdomain.com>`, on a domain verified in Resend. |
    | `RESEND_API_KEY` | Resend's API key. Without it, sign-in codes and alerts are only written to the log. |
-   | `CATALOG_PUBLISH_TOKEN` | Any long random text. `npm run catalog -- --publish` sends it as `ROLLA_CATALOG_TOKEN`. |
 
-5. Deploy:
+4. Deploy:
 
    ```bash
    npx wrangler deploy
    ```
 
-6. Put the address it prints into the app (see "Rolla credit" in [docs/DEVELOPMENT.md](../docs/DEVELOPMENT.md#configuration)).
+   After this first time, GitHub deploys the server: a change under `server/` that reaches `main`
+   runs the server's tests, applies new migrations and deploys
+   ([.github/workflows/server.yml](../.github/workflows/server.yml)). That needs the repository
+   secrets `CLOUDFLARE_API_TOKEN` (a token that may edit Workers Scripts and D1) and
+   `CLOUDFLARE_ACCOUNT_ID`. Secrets set with `wrangler secret put` are kept across deploys.
+
+5. Put the address it prints into the app (see "Rolla credit" in [docs/DEVELOPMENT.md](../docs/DEVELOPMENT.md#configuration)).
 
 ## Run it locally
 
@@ -188,9 +167,17 @@ npm test -- tests/server
 
 ## Known limits
 
-- **Dropped connections are charged by estimate.** OpenAI reports token counts in the last event of
-  a stream. If the app disconnects before that, the request is charged from the request size and
-  the text sent so far, and marked `estimated` in `usage`. Hidden reasoning tokens are not in that estimate.
+- **A request the app hangs up on is still charged in full.** OpenAI reports token counts in the
+  last event of a stream. If the app disconnects before that, the server keeps reading the reply
+  for `DISCONNECT_WAIT_SECONDS` to get that count. A reply still running then is stopped and
+  charged the most it could have cost: the request's size as input and its whole output limit,
+  marked `estimated` in `usage`. A request that is never charged at all (the server was stopped)
+  is charged the same amount once its hold expires (`REQUEST_HOLD_SECONDS`), the next time the
+  account asks. So someone who presses Stop on a long answer can pay more than the answer cost.
+- **Replies are stored by OpenAI.** The app's SDK refers to the items of earlier steps of an answer
+  by id, which needs OpenAI's default of keeping replies (`store`). The server leaves that as it
+  is, and refuses `previous_response_id`, `conversation`, `prompt`, and files or images given by
+  id or address.
 - **No admin page.** Accounts and credit are changed with SQL (`npx wrangler d1 execute`).
 - **An account has one email address.** Verifying a new address on a signed-in Mac replaces it.
   There is no way to merge two linked accounts.

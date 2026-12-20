@@ -22,14 +22,24 @@ export interface Config {
   maxOutputTokens: number
   /** The largest request body accepted. */
   maxRequestBytes: number
+  /** The largest body accepted by the small requests: starting, signing in, feedback. */
+  maxFormBytes: number
   /** How long a running request holds its place if it never finishes. */
   requestHoldMs: number
+  /** How long the server keeps reading OpenAI's reply after the app hangs up, to learn what the request cost. */
+  disconnectWaitMs: number
   /** Request bytes counted as one input token when the provider's own count never arrives. */
   estimateBytesPerToken: number
   /** Times one network address may start a session, per hour. */
   startsPerIpPerHour: number
   /** Accounts from one network address that may ask for the paid plan, per day. */
   planInterestPerIpPerDay: number
+  /** All the feedback accepted in a day, from everyone. Each one is an email to the owner. */
+  feedbackPerDay: number
+  /** All the sign-in codes emailed in a day, to everyone. */
+  emailCodesPerDay: number
+  /** A session not used for this long stops working. */
+  sessionIdleMs: number
   /** Feedback one network address may send, per day. */
   feedbackPerIpPerDay: number
   /** The longest feedback accepted, in characters. */
@@ -62,9 +72,10 @@ export const EFFORTS: readonly string[] = ['none', 'minimal', 'low', 'medium', '
 /** The environment variables read by loadConfig. */
 export const CONFIG_VARIABLES = [
   'FREE_CREDIT_USD', 'FREE_CREDIT_PER_IP_PER_DAY', 'FREE_CREDIT_DAILY_BUDGET_USD', 'LOW_CREDIT_PERCENT', 'MARKUP_PERCENT',
-  'MIN_BALANCE_USD', 'MAX_CONCURRENT_REQUESTS', 'MAX_OUTPUT_TOKENS', 'MAX_REQUEST_BYTES', 'REQUEST_HOLD_SECONDS',
+  'MIN_BALANCE_USD', 'MAX_CONCURRENT_REQUESTS', 'MAX_OUTPUT_TOKENS', 'MAX_REQUEST_BYTES', 'REQUEST_HOLD_SECONDS', 'DISCONNECT_WAIT_SECONDS',
   'ESTIMATE_BYTES_PER_TOKEN', 'STARTS_PER_IP_PER_HOUR', 'PLAN_INTEREST_PER_IP_PER_DAY', 'FEEDBACK_PER_IP_PER_DAY', 'FEEDBACK_MAX_CHARS',
-  'EMAIL_CODE_MINUTES', 'EMAIL_CODE_ATTEMPTS', 'EMAIL_CODES_PER_ADDRESS_PER_HOUR', 'EMAIL_CODES_PER_IP_PER_HOUR', 'SESSION_TOUCH_SECONDS', 'MODEL_PRICES_USD_PER_MTOK',
+  'EMAIL_CODE_MINUTES', 'EMAIL_CODE_ATTEMPTS', 'EMAIL_CODES_PER_ADDRESS_PER_HOUR', 'EMAIL_CODES_PER_IP_PER_HOUR', 'SESSION_TOUCH_SECONDS',
+  'MAX_FORM_BYTES', 'FEEDBACK_PER_DAY', 'EMAIL_CODES_PER_DAY', 'SESSION_IDLE_DAYS', 'MODEL_PRICES_USD_PER_MTOK',
   'CREDIT_MODEL'
 ] as const
 
@@ -97,6 +108,7 @@ export function loadConfig(env: ConfigEnv): Config {
     maxOutputTokens: number('MAX_OUTPUT_TOKENS', { min: 16, whole: true }),
     maxRequestBytes: number('MAX_REQUEST_BYTES', { min: 1, whole: true }),
     requestHoldMs: number('REQUEST_HOLD_SECONDS', { min: 1 }) * 1000,
+    disconnectWaitMs: number('DISCONNECT_WAIT_SECONDS', { min: 0 }) * 1000,
     estimateBytesPerToken: number('ESTIMATE_BYTES_PER_TOKEN', { min: 1 }),
     startsPerIpPerHour: number('STARTS_PER_IP_PER_HOUR', { min: 1, whole: true }),
     planInterestPerIpPerDay: number('PLAN_INTEREST_PER_IP_PER_DAY', { min: 1, whole: true }),
@@ -106,6 +118,10 @@ export function loadConfig(env: ConfigEnv): Config {
     emailCodeAttempts: number('EMAIL_CODE_ATTEMPTS', { min: 1, whole: true }),
     emailCodesPerAddressPerHour: number('EMAIL_CODES_PER_ADDRESS_PER_HOUR', { min: 1, whole: true }),
     emailCodesPerIpPerHour: number('EMAIL_CODES_PER_IP_PER_HOUR', { min: 1, whole: true }),
+    maxFormBytes: number('MAX_FORM_BYTES', { min: 1, whole: true }),
+    feedbackPerDay: number('FEEDBACK_PER_DAY', { min: 1, whole: true }),
+    emailCodesPerDay: number('EMAIL_CODES_PER_DAY', { min: 1, whole: true }),
+    sessionIdleMs: number('SESSION_IDLE_DAYS', { min: 1 }) * 86_400_000,
     sessionTouchMs: number('SESSION_TOUCH_SECONDS', { min: 1 }) * 1000,
     prices: priced,
     creditModel: creditModel(env.CREDIT_MODEL, priced, problems)

@@ -11,7 +11,7 @@
 //                      one process so the keychain is asked for each saved key at most once.
 import { app, safeStorage } from 'electron'
 import Database from 'better-sqlite3'
-import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { AppDatabase } from '../src/main/database'
@@ -102,8 +102,16 @@ async function snapshot(): Promise<void> {
 
 // The decrypted key, kept for the next run of this process: each decryption can show a keychain prompt.
 let decrypted: string | null = null
+/**
+ * The OpenAI key for a live run: OPENAI_API_KEY when set, so no keychain prompt appears (macOS asks
+ * every time this development Electron reads an entry another build created). Otherwise the key
+ * saved in Rolla's settings.
+ */
 async function savedKey(): Promise<string> {
+  const fromEnv = process.env.OPENAI_API_KEY?.trim()
+  if (fromEnv) return fromEnv
   if (decrypted !== null) return decrypted
+  console.log('[bench] OPENAI_API_KEY is not set: decrypting the key saved in Rolla (macOS may ask for your password).')
   const settings = JSON.parse(readFileSync(join(ROLLA_DATA, 'settings.json'), 'utf8')) as Record<string, unknown>
   const encrypted = settings.apiKey
   if (typeof encrypted !== 'string' || !encrypted) throw new Error('Rolla has no saved OpenAI key.')
@@ -227,6 +235,12 @@ app.whenReady().then(async () => {
     app.exit(0)
   } catch (error) {
     console.error('[bench] Failed:', error instanceof Error ? error.message : error)
+    // A failed run leaves no copy of the library behind, and no folder if nothing else was written.
+    const runDir = process.env.BENCH_RUN_DIR
+    if (runDir && existsSync(runDir)) {
+      for (const suffix of ['', '-wal', '-shm']) rmSync(join(runDir, `library.sqlite${suffix}`), { force: true })
+      if (!readdirSync(runDir).length) rmSync(runDir, { recursive: true })
+    }
     app.exit(1)
   }
 })

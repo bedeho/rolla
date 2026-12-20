@@ -7,9 +7,6 @@
 // searchable from the first launch with nothing to download or import. A build without the
 // file has an empty catalogue, and the analyst is told the catalogue is missing.
 //
-// Between releases the app may download a newer catalogue from the Rolla server into the user data
-// folder (store-catalog-update.ts), and uses whichever copy was compiled last.
-//
 // Store text is the store's own: the app shows only the title, instructor, price, cover and
 // tags, and gives the description to the analyst for searching and summarising.
 import Database from 'better-sqlite3'

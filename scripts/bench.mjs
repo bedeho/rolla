@@ -22,6 +22,9 @@
 //   --keychain-name NAME   the app name whose keychain entry protects the saved key (default
 //                    Rolla); a key saved before the rename needs bjj-instructional-analyser
 //
+// The OpenAI key for a live run comes from OPENAI_API_KEY when it is set, with no keychain prompt.
+// Without it, the run decrypts the key saved in Rolla, which makes macOS ask for your password.
+//
 // A live run spends real money: get the user's OK in chat for each one, with the budget.
 // Results go to $ROLLA_BENCH_DIR (default ~/Work/Data/rolla/benchmarks), never into the repo:
 // runs/<time>-<model>-<effort>/ holds results.json (the standard results format, RESULTS_FORMAT
@@ -49,7 +52,15 @@ function usage(code = 0) {
 async function buildHarness() {
   const { build } = await import('esbuild')
   const outfile = join(ROOT, 'out', 'bench', 'harness.cjs')
-  await build({ entryPoints: [join(ROOT, 'bench', 'harness.ts')], outfile, bundle: true, platform: 'node', format: 'cjs', target: 'node22', packages: 'external', logLevel: 'warning' })
+  // Vite's `import text from './file?raw'`: the file's contents as a string, as the app's build does.
+  const raw = {
+    name: 'raw',
+    setup(builder) {
+      builder.onResolve({ filter: /\?raw$/ }, args => ({ path: resolve(args.resolveDir, args.path.slice(0, -'?raw'.length)), namespace: 'raw' }))
+      builder.onLoad({ filter: /.*/, namespace: 'raw' }, args => ({ contents: readFileSync(args.path, 'utf8'), loader: 'text' }))
+    },
+  }
+  await build({ entryPoints: [join(ROOT, 'bench', 'harness.ts')], outfile, bundle: true, platform: 'node', format: 'cjs', target: 'node22', packages: 'external', logLevel: 'warning', plugins: [raw] })
   return outfile
 }
 

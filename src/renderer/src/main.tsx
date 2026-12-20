@@ -10,6 +10,7 @@ import "./library-browse.css";
 import "./fanatics-panel.css";
 import "./entity-cards.css";
 import "./styles.css";
+import "./answers.css";
 import "./ai-access.css";
 import "./rolla-account.css";
 import "./community.css";
@@ -17,14 +18,19 @@ import "./quizzes.css";
 import "./app-shell.css";
 import { App } from "./app";
 import { ErrorBoundary } from "./feedback-ui";
+import { DisclaimerGate, LegalDialogHost } from "./legal";
 
 // Errors in the page go to the main process, which scrubs them and sends them on, when crash
 // reports are on (src/main/crash-reports.ts).
 if (window.rolla.community.crashReports.active) initCrashReports();
 
-// A crash anywhere in the UI shows what failed and a way back, not a blank window.
+// A crash anywhere in the UI shows what failed and a way back, not a blank window. The app opens only
+// once the disclaimer is agreed to (legal.tsx).
 createRoot(document.getElementById("root")!).render(
   <ErrorBoundary label="Rolla" fullScreen>
-    <App />
+    <DisclaimerGate>
+      <App />
+      <LegalDialogHost />
+    </DisclaimerGate>
   </ErrorBoundary>,
 );
