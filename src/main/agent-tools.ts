@@ -4,7 +4,7 @@ import type { z } from 'zod'
 
 // The research tools are written once, here, in a form no agent library owns, and handed to each
 // library through an adapter: forOpenAIAgents() for the OpenAI Agents SDK (quizzes and diagrams),
-// forAiSdk() for the AI SDK (analysis), which can talk to OpenAI and Anthropic alike.
+// forAiSdk() for the AI SDK (analysis).
 
 /** A JPEG the model should look at. `low` is a cheap thumbnail; OpenAI bills it at a flat rate. */
 export interface ToolImage { type: 'image'; jpeg: Buffer; detail: 'low' | 'high' }
@@ -53,7 +53,6 @@ export function toModelOutput(result: ToolResult) {
           type: 'file' as const,
           mediaType: 'image/jpeg',
           data: { type: 'data' as const, data: part.jpeg.toString('base64') },
-          // Anthropic has no detail setting: it bills by pixels, so thumbnails are cheap anyway.
           providerOptions: { openai: { imageDetail: part.detail } },
         }),
   }

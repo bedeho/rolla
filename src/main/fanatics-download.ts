@@ -54,7 +54,8 @@ function ffmpeg(binary: string, args: string[], signal: AbortSignal): Promise<st
     signal.addEventListener('abort', stop, { once: true })
     child.stderr.on('data', chunk => { output = `${output}${chunk}`.slice(-20_000) })
     child.once('error', error => { signal.removeEventListener('abort', stop); reject(error) })
-    child.once('exit', code => {
+    // 'close', not 'exit', so all of stderr has been read.
+    child.once('close', code => {
       signal.removeEventListener('abort', stop)
       if (code === 0) resolve(output)
       else reject(new Error(output.trim().split('\n').slice(-3).join(' ') || `ffmpeg exited with ${code}`))
@@ -74,7 +75,7 @@ function mediaDurationMs(binary: string, path: string): Promise<number | null> {
     let text = ''
     child.stderr.on('data', chunk => { text = `${text}${chunk}`.slice(-20_000) })
     child.once('error', () => resolve(null))
-    child.once('exit', () => resolve(durationFromFfmpeg(text)))
+    child.once('close', () => resolve(durationFromFfmpeg(text)))
   })
 }
 

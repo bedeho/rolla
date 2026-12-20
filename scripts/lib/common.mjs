@@ -12,27 +12,57 @@ export const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
 export const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'))
 const require = createRequire(join(ROOT, 'package.json'))
 
+/** Reads the speech model's definition: KEY=value lines (resources/installer/whisper-model.conf). */
+export function parseWhisperModel(text) {
+  const values = Object.fromEntries(text.split(/\r?\n/).map(line => line.trim()).filter(line => line && !line.startsWith('#')).map(line => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]))
+  return { file: values.WHISPER_MODEL_FILE, url: values.WHISPER_MODEL_URL, sha256: values.WHISPER_MODEL_SHA256, bytes: Number(values.WHISPER_MODEL_BYTES) }
+}
+// The speech model is defined once, in the file the installers read too.
+export const WHISPER_MODEL = parseWhisperModel(readFileSync(join(ROOT, 'resources', 'installer', 'whisper-model.conf'), 'utf8'))
+
 // Pinned so that every developer builds and downloads exactly the same bytes.
-// The tarball is GitHub's archive of the v1.5.5 tag; the model is the upstream
-// ggml "small" multilingual model (its SHA-1 matches the one whisper.cpp publishes).
+// The tarball is GitHub's archive of the v1.5.5 tag.
 export const WHISPER = {
   version: 'v1.5.5',
   commit: '7395c70a748753e3800b63e3422a2b558a097c80',
   tarballUrl: 'https://codeload.github.com/ggml-org/whisper.cpp/tar.gz/7395c70a748753e3800b63e3422a2b558a097c80',
   tarballSha256: 'a04395cb9772a77f7ad77e2248f950fc281f37be65cd3dc343952d27ad20ddc1',
-  modelUrl: 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin',
-  modelSha256: '1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b',
-  modelBytes: 487601967
+  modelUrl: WHISPER_MODEL.url,
+  modelSha256: WHISPER_MODEL.sha256,
+  modelBytes: WHISPER_MODEL.bytes
 }
 
-// On macOS the Metal shaders are compiled into the binary (WHISPER_METAL_EMBED_LIBRARY), so the
-// executable runs from any folder, including inside the packaged app. The stamp records the
-// commit and that flag, so an older build without it is rebuilt by `npm run setup`.
+// Supported targets. Each is built and tested on its own CI runner (see .github/workflows).
+export const TARGETS = {
+  'darwin-arm64': 'macOS on Apple Silicon',
+  'darwin-x64': 'macOS on Intel',
+  'linux-x64': 'Linux (x64)',
+  'win32-x64': 'Windows (x64)'
+}
+export const TARGET = `${process.platform}-${process.arch}`
+export const EXE = process.platform === 'win32' ? '.exe' : ''
+
+// How whisper.cpp is built here. On Apple Silicon, `make` with the Metal shaders compiled into
+// the binary (WHISPER_METAL_EMBED_LIBRARY), so the executable runs from any folder, including
+// inside the packaged app. Everywhere else, CMake: its x86 build enables a fixed instruction set
+// (AVX2, FMA, F16C; no AVX-512) rather than the build machine's own (the Makefile reads
+// /proc/cpuinfo), so the binary runs on any x64 CPU from about 2013 on, not just CI's. It is
+// linked statically (and on Windows with the static C runtime), so it needs no DLLs beside it.
+// Intel Macs use Accelerate rather than Metal, which their GPUs handle poorly in this release.
+// The stamp records all of this, so a build made another way is rebuilt by `npm run setup`.
 // Binaries target the oldest macOS that Electron supports, so the packaged app runs there too.
 export const MACOS_DEPLOYMENT_TARGET = '12.0'
 export const nativeBuildEnv = () => (process.platform === 'darwin' ? { ...process.env, MACOSX_DEPLOYMENT_TARGET: MACOS_DEPLOYMENT_TARGET } : process.env)
+export const WHISPER_BUILD = TARGET === 'darwin-arm64' ? 'make' : 'cmake'
 export const WHISPER_MAKE_FLAGS = process.platform === 'darwin' ? ['WHISPER_METAL_EMBED_LIBRARY=1'] : []
-export const WHISPER_STAMP = [WHISPER.commit, ...WHISPER_MAKE_FLAGS, ...(process.platform === 'darwin' ? [`macOS>=${MACOS_DEPLOYMENT_TARGET}`] : [])].join(' ')
+export const WHISPER_CMAKE_FLAGS = [
+  '-DCMAKE_BUILD_TYPE=Release', '-DBUILD_SHARED_LIBS=OFF', '-DWHISPER_BUILD_TESTS=OFF', '-DWHISPER_BUILD_EXAMPLES=ON',
+  ...(process.platform === 'darwin' ? ['-DWHISPER_METAL=OFF', `-DCMAKE_OSX_DEPLOYMENT_TARGET=${MACOS_DEPLOYMENT_TARGET}`] : []),
+  ...(process.platform === 'win32' ? ['-DCMAKE_POLICY_DEFAULT_CMP0091=NEW', '-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded'] : [])
+]
+export const WHISPER_STAMP = (WHISPER_BUILD === 'make'
+  ? [WHISPER.commit, ...WHISPER_MAKE_FLAGS, ...(process.platform === 'darwin' ? [`macOS>=${MACOS_DEPLOYMENT_TARGET}`] : [])]
+  : [WHISPER.commit, TARGET, 'cmake', ...WHISPER_CMAKE_FLAGS]).join(' ')
 
 // The ffmpeg shipped inside the packaged app (`npm run dist`), built from these exact sources:
 // FFmpeg's release tarball and x264's stable branch at a fixed commit. GPL build, no nonfree parts.
@@ -45,20 +75,29 @@ export const X264 = {
   repository: 'https://code.videolan.org/videolan/x264.git',
   commit: 'b35605ace3ddf7c1a5d67a2eb553f034aef41d55'
 }
-export const FFMPEG_STAMP = `ffmpeg ${FFMPEG.version} ${FFMPEG.tarballSha256} x264 ${X264.commit}`
+// Windows has no system zlib, so the Windows ffmpeg links this one, built from source.
+export const ZLIB = {
+  version: '1.3.1',
+  // zlib's GitHub release: zlib.net answered GitHub's Windows runners with something else.
+  tarballUrl: 'https://github.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.gz',
+  tarballSha256: '9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23'
+}
+export const FFMPEG_STAMP = `ffmpeg ${FFMPEG.version} ${FFMPEG.tarballSha256} x264 ${X264.commit}${process.platform === 'win32' ? ` zlib ${ZLIB.version}` : ''}${TARGET === 'darwin-arm64' ? '' : ` ${TARGET}`}`
 export function ffmpegBuildPaths() {
   const root = join(ROOT, 'resources', 'ffmpeg')
-  // `sources` holds the exact source archives; they are published next to the DMG, not inside it.
-  return { root, binary: join(root, 'ffmpeg'), stamp: join(root, '.rolla-ffmpeg-build'), licenses: join(root, 'licenses'), sources: join(ROOT, 'resources', 'ffmpeg-sources') }
+  // `sources` holds the exact source archives; they are published next to the installers, not inside them.
+  return { root, binary: join(root, `ffmpeg${EXE}`), stamp: join(root, '.rolla-ffmpeg-build'), licenses: join(root, 'licenses'), sources: join(ROOT, 'resources', 'ffmpeg-sources') }
 }
 
 /** Mirrors src/main/whisper.ts so the scripts and the app look in the same places. */
 export function whisperPaths(env = process.env) {
   const root = env.WHISPER_CPP_ROOT || join(ROOT, 'resources', 'whisper')
   const source = join(root, 'source')
-  const candidates = [join(source, 'main'), join(source, 'build', 'bin', 'whisper-cli'), join(source, 'build', 'bin', 'main')]
+  // `npm run setup` leaves the binary at source/main(.exe) on every platform; the others are where
+  // a whisper.cpp built by hand puts it.
+  const candidates = [join(source, `main${EXE}`), join(source, 'build', 'bin', `whisper-cli${EXE}`), join(source, 'build', 'bin', `main${EXE}`)]
   const binary = env.WHISPER_CPP_BIN || candidates.find(path => existsSync(path)) || candidates[0]
-  const model = env.WHISPER_CPP_MODEL || join(root, 'models', 'ggml-small.bin')
+  const model = env.WHISPER_CPP_MODEL || join(root, 'models', WHISPER_MODEL.file)
   return { root, source, binary, model, stamp: join(source, '.bjj-whisper-commit') }
 }
 
@@ -76,9 +115,8 @@ export function nodeVersionProblem() {
   return null
 }
 
-export function platformSupport() {
-  if (process.platform === 'darwin' && process.arch === 'arm64') return { supported: true, label: 'macOS on Apple Silicon' }
-  return { supported: false, label: `${process.platform}-${process.arch}` }
+export function platformSupport(target = TARGET) {
+  return TARGETS[target] ? { supported: true, label: TARGETS[target] } : { supported: false, label: target }
 }
 
 export function electronBinary() {

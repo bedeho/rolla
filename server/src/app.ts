@@ -6,7 +6,7 @@ import { catalogRoute, type CatalogDeps } from './catalog'
 import type { Config } from './config'
 import { noteFeedback } from './feedback'
 import { accountById, HttpError, sha256, type Account, type Database } from './db'
-import { anthropicError, listModels, openaiError, proxyMessages, proxyResponses, type ProxyDeps } from './proxy'
+import { listModels, openaiError, proxyResponses, type ProxyDeps } from './proxy'
 import { sendCode, signOut, verifyCode, type SendEmail } from './sign-in'
 
 export interface Deps {
@@ -15,9 +15,6 @@ export interface Deps {
   /** Our OpenAI key. It never leaves the server. */
   openaiKey: string
   openaiBaseUrl: string
-  /** Our Anthropic key, which never leaves the server either. Null when Claude is not offered with credit. */
-  anthropicKey: string | null
-  anthropicBaseUrl: string
   /** Mixed into network-address hashes, so the stored hashes cannot be turned back into addresses. */
   ipHashSecret: string
   /** Emails the person who runs the server. */
@@ -33,12 +30,6 @@ export interface Deps {
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 
-/**
- * Errors use OpenAI's shape, so the app reads ours and OpenAI's the same way; on /v1/messages they
- * use Anthropic's, which the app's Anthropic client reads there.
- */
-const errorResponse = (request: Request, status: number, code: string, message: string) =>
-  (new URL(request.url).pathname === '/v1/messages' ? anthropicError : openaiError)(status, code, message)
 
 async function body(request: Request): Promise<Record<string, unknown>> {
   try {
@@ -70,13 +61,14 @@ async function ipHash(request: Request, secret: string): Promise<string | null> 
   return ip ? sha256(`${secret}:${ip}`) : null
 }
 
+/** Errors use OpenAI's shape, so the app reads ours and OpenAI's the same way. */
 export async function handle(request: Request, deps: Deps): Promise<Response> {
   try {
     return await route(request, deps)
   } catch (error) {
-    if (error instanceof HttpError) return errorResponse(request, error.status, error.code, error.message)
+    if (error instanceof HttpError) return openaiError(error.status, error.code, error.message)
     console.error('[server] Unhandled error:', error instanceof Error ? error.stack ?? error.message : error)
-    return errorResponse(request, 500, 'server_error', 'Something went wrong on the Rolla server. Try again in a moment.')
+    return openaiError(500, 'server_error', 'Something went wrong on the Rolla server. Try again in a moment.')
   }
 }
 
@@ -122,7 +114,7 @@ async function route(request: Request, deps: Deps): Promise<Response> {
   }
 
   // Everything below needs a session.
-  const known = ['GET /account', 'POST /sign-out', 'POST /plan/interest', 'GET /v1/models', 'POST /v1/responses', 'POST /v1/messages']
+  const known = ['GET /account', 'POST /sign-out', 'POST /plan/interest', 'GET /v1/models', 'POST /v1/responses']
   if (!known.includes(at)) throw new HttpError(404, 'not_found', 'There is nothing at this address.')
   const account = await authenticate(db, request, config, now)
 
@@ -136,8 +128,7 @@ async function route(request: Request, deps: Deps): Promise<Response> {
     await noteInterest(db, account, { email: input.email, ipHash: await ipHash(request, deps.ipHashSecret) }, config, deps.sendAlert, now)
     return json({ noted: true })
   }
-  const proxy: ProxyDeps = { db, config, openaiKey: deps.openaiKey, openaiBaseUrl: deps.openaiBaseUrl, anthropicKey: deps.anthropicKey, anthropicBaseUrl: deps.anthropicBaseUrl, fetch: deps.fetch, waitUntil: deps.waitUntil, now: deps.now }
+  const proxy: ProxyDeps = { db, config, openaiKey: deps.openaiKey, openaiBaseUrl: deps.openaiBaseUrl, fetch: deps.fetch, waitUntil: deps.waitUntil, now: deps.now }
   if (at === 'GET /v1/models') return listModels(proxy)
-  if (at === 'POST /v1/messages') return proxyMessages(request, account, proxy)
   return proxyResponses(request, account, proxy)
 }

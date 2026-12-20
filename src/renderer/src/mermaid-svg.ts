@@ -2,11 +2,28 @@ import type { Citation } from "../../shared/types";
 import { diagramActorFromText, type DiagramActor } from "../../shared/diagram-actors";
 import { addFlowchartStartMarker, namespaceCollidingMermaidSubgraphs } from "../../shared/mermaid";
 
-const ACTOR_COLORS: Record<DiagramActor, string> = {
-  you: "#4DB8FF",
-  opponent: "#FF9A4D",
-  both: "#C69BFF",
-  result: "#B8C0CC",
+/** "screen" for the app's dark canvas; "print" for black on white paper. */
+export type DiagramPalette = "screen" | "print";
+
+const ACTOR_PALETTES: Record<DiagramPalette, Record<DiagramActor, string>> = {
+  screen: {
+    you: "#4DB8FF",
+    opponent: "#FF9A4D",
+    both: "#C69BFF",
+    result: "#B8C0CC",
+  },
+  // The same hues, dark enough to read on white and to stay apart when printed.
+  print: {
+    you: "#0B6BB0",
+    opponent: "#C2560A",
+    both: "#7340BD",
+    result: "#555E6B",
+  },
+};
+
+const LEGEND_COLORS: Record<DiagramPalette, { fill: string; stroke: string }> = {
+  screen: { fill: "#172017", stroke: "#475445" },
+  print: { fill: "#FFFFFF", stroke: "#9AA693" },
 };
 
 const ACTOR_LEGEND: Record<DiagramActor, string> = {
@@ -55,6 +72,7 @@ function colorArrowMarker(
   svgDocument: Document,
   edge: Element,
   actor: DiagramActor,
+  colors: Record<DiagramActor, string>,
 ): void {
   const markerEnd = edge.getAttribute("marker-end");
   const markerId = markerEnd?.match(/url\(#([^)]+)\)/)?.[1];
@@ -68,15 +86,15 @@ function colorArrowMarker(
     for (const shape of coloredMarker.querySelectorAll<SVGElement>(
       "path, polygon, polyline",
     )) {
-      shape.style.setProperty("fill", ACTOR_COLORS[actor], "important");
-      shape.style.setProperty("stroke", ACTOR_COLORS[actor], "important");
+      shape.style.setProperty("fill", colors[actor], "important");
+      shape.style.setProperty("stroke", colors[actor], "important");
     }
     marker.parentElement.append(coloredMarker);
   }
   edge.setAttribute("marker-end", `url(#${coloredMarkerId})`);
 }
 
-function decorateActorTransitions(svg: string): string {
+function decorateActorTransitions(svg: string, colors: Record<DiagramActor, string>): string {
   const parsed = parseDiagramSvg(svg);
   if (!parsed) return svg;
   const svgDocument = parsed.document;
@@ -99,8 +117,8 @@ function decorateActorTransitions(svg: string): string {
     for (const text of label.querySelectorAll<SVGElement>(
       "text, tspan, foreignObject, foreignObject *",
     )) {
-      text.style.setProperty("color", ACTOR_COLORS[actor], "important");
-      text.style.setProperty("fill", ACTOR_COLORS[actor], "important");
+      text.style.setProperty("color", colors[actor], "important");
+      text.style.setProperty("fill", colors[actor], "important");
     }
     // Mermaid stores the link identifier on the edge-label group itself. Older
     // versions put it on a descendant, so retain that fallback for saved SVGs.
@@ -126,19 +144,20 @@ function decorateActorTransitions(svg: string): string {
       drawableEdge.setAttribute("data-rolla-actor", actor);
       drawableEdge.style.setProperty(
         "stroke",
-        ACTOR_COLORS[actor],
+        colors[actor],
         "important",
       );
       drawableEdge.style.setProperty("stroke-width", "2.7px", "important");
       if (actor === "result")
         drawableEdge.style.setProperty("stroke-dasharray", "7 4", "important");
-      colorArrowMarker(svgDocument, drawableEdge, actor);
+      colorArrowMarker(svgDocument, drawableEdge, actor, colors);
     }
   }
   return decorated ? serializeDiagramSvg(parsed) : svg;
 }
 
-function embedActorLegend(svg: string, actors: DiagramActor[]): string {
+function embedActorLegend(svg: string, actors: DiagramActor[], palette: DiagramPalette): string {
+  const colors = ACTOR_PALETTES[palette];
   if (!actors.length) return svg;
   const parsed = parseDiagramSvg(svg);
   if (!parsed) return svg;
@@ -164,8 +183,8 @@ function embedActorLegend(svg: string, actors: DiagramActor[]): string {
   background.setAttribute("width", String(Math.max(160, width - 12)));
   background.setAttribute("height", String(legendHeight));
   background.setAttribute("rx", "5");
-  background.setAttribute("fill", "#172017");
-  background.setAttribute("stroke", "#475445");
+  background.setAttribute("fill", LEGEND_COLORS[palette].fill);
+  background.setAttribute("stroke", LEGEND_COLORS[palette].stroke);
   legend.append(background);
   for (const [index, actor] of actors.entries()) {
     const item = svgDocument.createElementNS(namespace, "g");
@@ -173,13 +192,13 @@ function embedActorLegend(svg: string, actors: DiagramActor[]): string {
     const line = svgDocument.createElementNS(namespace, "line");
     line.setAttribute("x1", "0");
     line.setAttribute("x2", "18");
-    line.setAttribute("stroke", ACTOR_COLORS[actor]);
+    line.setAttribute("stroke", colors[actor]);
     line.setAttribute("stroke-width", "3");
     if (actor === "result") line.setAttribute("stroke-dasharray", "7 4");
     const text = svgDocument.createElementNS(namespace, "text");
     text.setAttribute("x", "25");
     text.setAttribute("y", "4");
-    text.setAttribute("fill", ACTOR_COLORS[actor]);
+    text.setAttribute("fill", colors[actor]);
     text.setAttribute("font-size", "13");
     text.setAttribute("font-family", "system-ui, sans-serif");
     text.textContent = ACTOR_LEGEND[actor];
@@ -278,7 +297,9 @@ function decorateDiagramNodeCopyButtons(svg: string): string {
     const background = svgDocument.createElementNS(namespace, "circle");
     background.setAttribute("r", "8");
     const icon = svgDocument.createElementNS(namespace, "path");
-    icon.setAttribute("d", "M-3-4h6v7h-6z M-1-2h5v7h-6v-5");
+    // Two overlapping sheets: the front one whole, and only the top and left
+    // edges of the one behind it.
+    icon.setAttribute("d", "M-1.5-1.5h5.5v5.5h-5.5z M-1.5 1.5H-4V-4h5.5v2.5");
     button.append(title, background, icon);
     node.append(button);
   }
@@ -366,7 +387,11 @@ export function classicFlowchartSource(source: string): string | null {
   return classic === source ? null : classic;
 }
 
-export function decorateMermaidSvg(svg: string, actors: DiagramActor[]): string {
+export function decorateMermaidSvg(
+  svg: string,
+  actors: DiagramActor[],
+  palette: DiagramPalette = "screen",
+): string {
   // Decorations are conveniences, never a reason to hide a diagram that
   // Mermaid itself successfully rendered. Return the original SVG if an SVG
   // variation from Mermaid cannot be safely post-processed.
@@ -374,10 +399,14 @@ export function decorateMermaidSvg(svg: string, actors: DiagramActor[]): string 
     const decorated = embedActorLegend(
       decorateDiagramNodeCopyButtons(
         decorateDiagramCitations(
-          decorateActorTransitions(removeMermaidPreviewSpacers(svg)),
+          decorateActorTransitions(
+            removeMermaidPreviewSpacers(svg),
+            ACTOR_PALETTES[palette],
+          ),
         ),
       ),
       actors,
+      palette,
     );
     return hasWellFormedSvg(decorated) ? decorated : svg;
   } catch {

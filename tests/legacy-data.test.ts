@@ -4,9 +4,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { LEGACY_DATA_FOLDER, migrateLegacyDataFolder, rebaseLegacyDataPaths } from '../src/main/legacy-data'
 import { AppDatabase } from '../src/main/database'
+import { removeTemp } from './helpers/temp'
 
 const roots: string[] = []
-afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }) })
+afterEach(() => { for (const root of roots.splice(0)) removeTemp(root) })
 
 function setup(): { appData: string; legacy: string; current: string } {
   const appData = mkdtempSync(join(tmpdir(), 'rolla-legacy-')); roots.push(appData)

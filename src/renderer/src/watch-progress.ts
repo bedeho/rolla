@@ -1,4 +1,7 @@
 import { useEffect, useSyncExternalStore } from "react";
+import type { ChapterMark } from "../../shared/types";
+import type { WatchRange } from "../../shared/watch-ranges";
+import { notifyError } from "./feedback";
 
 /**
  * How much of each video has been watched, shared by the player that records it and the
@@ -12,26 +15,48 @@ const emit = () => { for (const listener of listeners) listener(); };
 function load(): Promise<void> {
   loading ??= window.rolla.watch.watched()
     .then((rows) => { watched = { ...rows, ...watched }; emit(); })
-    .catch(() => { loading = null; });
+    .catch((error: unknown) => {
+      // Try again the next time a page asks, and say once that the bars may read 0%.
+      loading = null;
+      notifyError("Couldn’t load what you’ve watched", error);
+    });
   return loading;
 }
+
+// Recording runs every few seconds while a video plays. When it fails, say so once and stay quiet
+// until a recording goes through again, instead of raising the same note all through the video.
+let recordFailing = false;
 
 /** Record that a stretch of a video played. */
 export function recordWatched(videoId: string, startMs: number, endMs: number): void {
   if (endMs - startMs < 500) return;
   void window.rolla.watch.record(videoId, startMs, endMs)
-    .then((total) => { watched = { ...watched, [videoId]: total }; emit(); })
-    .catch(() => undefined);
+    .then(({ total, ranges: next }) => {
+      recordFailing = false;
+      watched = { ...watched, [videoId]: total };
+      ranges = { ...ranges, [videoId]: next };
+      emit();
+    })
+    .catch((error: unknown) => {
+      if (recordFailing) return;
+      recordFailing = true;
+      notifyError("Couldn’t save how much you’ve watched", error);
+    });
 }
 
 /** Forget what has been watched of these videos. */
 export function clearWatched(instructionalId: string, videoIds: string[]): void {
   void window.rolla.watch.clear(instructionalId).then(() => {
     const next = { ...watched };
-    for (const id of videoIds) delete next[id];
+    const nextRanges = { ...ranges };
+    for (const id of videoIds) { delete next[id]; delete nextRanges[id]; }
     watched = next;
+    ranges = nextRanges;
+    // Chapters marked viewed by hand go back to unviewed too; favourites stay.
+    const videos = new Set(videoIds);
+    marks = Object.fromEntries(Object.entries(marks).map(([key, mark]) => [key, videos.has(mark.videoId) ? { ...mark, viewed: null } : mark]));
     emit();
-  }).catch(() => undefined);
+  }).catch((error: unknown) => notifyError("Couldn’t reset what you’ve watched", error));
 }
 
 /** Watched milliseconds by video id. */
@@ -41,4 +66,87 @@ export function useWatched(): Record<string, number> {
     (listener) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
     () => watched,
   );
+}
+
+// The watched stretches of each video and the marks on chapters, loaded an instructional at a time
+// when its outline opens, and favourite instructionals, loaded once.
+let ranges: Record<string, WatchRange[]> = {};
+let marks: Record<string, ChapterMark> = {};
+let favourites: ReadonlySet<string> = new Set();
+let favouritesLoading: Promise<void> | null = null;
+const loadedInstructionals = new Map<string, Promise<void>>();
+
+/** The key of a chapter's marks: its video and where it starts. */
+export const markKey = (videoId: string, startMs: number) => `${videoId}:${Math.max(0, Math.round(startMs))}`;
+
+const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
+
+function loadInstructional(instructionalId: string): void {
+  if (loadedInstructionals.has(instructionalId)) return;
+  const loading = Promise.all([window.rolla.watch.ranges(instructionalId), window.rolla.watch.marks(instructionalId)])
+    .then(([rows, list]) => {
+      // Stretches recorded while these were loading are newer, so they win.
+      ranges = { ...rows, ...ranges };
+      const loaded = Object.fromEntries(list.map((mark) => [markKey(mark.videoId, mark.startMs), mark]));
+      marks = { ...loaded, ...marks };
+      emit();
+    })
+    .catch((error: unknown) => {
+      loadedInstructionals.delete(instructionalId);
+      notifyError("Couldn’t load which chapters you’ve viewed", error);
+    });
+  loadedInstructionals.set(instructionalId, loading);
+}
+
+/** The watched stretches by video id and the chapter marks by markKey, for one instructional's outline. */
+export function useChapterProgress(instructionalId: string): { ranges: Record<string, WatchRange[]>; marks: Record<string, ChapterMark> } {
+  useEffect(() => { loadInstructional(instructionalId); }, [instructionalId]);
+  const currentRanges = useSyncExternalStore(subscribe, () => ranges);
+  const currentMarks = useSyncExternalStore(subscribe, () => marks);
+  return { ranges: currentRanges, marks: currentMarks };
+}
+
+/** Change a chapter's marks. The outline shows the change at once and puts it back if it can't be saved. */
+export function setChapterMark(videoId: string, startMs: number, patch: { favourite?: boolean; viewed?: boolean | null }): void {
+  const key = markKey(videoId, startMs);
+  const before = marks[key];
+  const next: ChapterMark = { videoId, startMs: Math.max(0, Math.round(startMs)), favourite: before?.favourite ?? false, viewed: before?.viewed ?? null, ...patch };
+  marks = { ...marks, [key]: next };
+  emit();
+  void window.rolla.watch.setMark(videoId, startMs, patch).catch((error: unknown) => {
+    marks = { ...marks };
+    if (before) marks[key] = before; else delete marks[key];
+    emit();
+    notifyError(patch.favourite === undefined ? "Couldn’t change whether the chapter is viewed" : "Couldn’t change the favourite", error);
+  });
+}
+
+function loadFavourites(): void {
+  favouritesLoading ??= window.rolla.watch.favourites()
+    .then((ids) => { favourites = new Set([...ids, ...favourites]); emit(); })
+    .catch((error: unknown) => {
+      favouritesLoading = null;
+      notifyError("Couldn’t load your favourite instructionals", error);
+    });
+}
+
+/** The ids of the favourite instructionals. */
+export function useFavouriteInstructionals(): ReadonlySet<string> {
+  useEffect(loadFavourites, []);
+  return useSyncExternalStore(subscribe, () => favourites);
+}
+
+/** Make an instructional a favourite, or stop it being one. */
+export function setInstructionalFavourite(instructionalId: string, favourite: boolean): void {
+  const change = (on: boolean) => {
+    const next = new Set(favourites);
+    if (on) next.add(instructionalId); else next.delete(instructionalId);
+    favourites = next;
+    emit();
+  };
+  change(favourite);
+  void window.rolla.watch.setFavourite(instructionalId, favourite).catch((error: unknown) => {
+    change(!favourite);
+    notifyError("Couldn’t change the favourite", error);
+  });
 }

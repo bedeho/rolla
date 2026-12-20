@@ -78,13 +78,16 @@ export async function copyVerified(source: string, destination: string, options:
   const partial = destination + PARTIAL_SUFFIX
   await mkdir(dirname(destination), { recursive: true })
   await rm(partial, { force: true })
+  // Windows can't delete a file that is still open, so a failed copy waits for this to close.
+  const output = createWriteStream(partial)
+  const closed = new Promise<void>((resolve) => output.once('close', () => resolve()))
   try {
     const hash = createHash('sha256')
     let bytes = 0
     await pipeline(
       createReadStream(source, { highWaterMark: 8 << 20 }),
       async function* (chunks) { for await (const chunk of chunks) { const buffer = chunk as Buffer; hash.update(buffer); bytes += buffer.length; options.onBytes?.(buffer.length); yield buffer } },
-      createWriteStream(partial),
+      output,
       { signal: options.signal }
     )
     if (bytes !== options.expectedSize) throw new Error(`Read ${bytes} bytes but the file is ${options.expectedSize} bytes; it may have changed while copying`)
@@ -97,6 +100,8 @@ export async function copyVerified(source: string, destination: string, options:
     await rename(partial, destination)
     return { sha256: digest }
   } catch (error) {
+    output.destroy()
+    await closed
     await rm(partial, { force: true })
     throw error
   }

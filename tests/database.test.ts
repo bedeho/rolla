@@ -1,14 +1,15 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import Database from 'better-sqlite3'
 import { AppDatabase } from '../src/main/database'
 import { transcriptTools } from '../src/main/transcript-tools'
 import { forOpenAIAgents } from '../src/main/agent-tools'
+import { removeTemp } from './helpers/temp'
 
 const roots: string[] = []
-afterEach(() => roots.splice(0).forEach(root => rmSync(root, { recursive: true, force: true })))
+afterEach(() => roots.splice(0).forEach(root => removeTemp(root)))
 describe('local transcript library', () => {
   it('displays numbered chapters and their folders in source order, including recovered lessons', () => {
     const root = mkdtempSync(join(tmpdir(), 'rolla-db-'))
@@ -36,6 +37,30 @@ describe('local transcript library', () => {
     const video = db.createVideo({ instructionalId: instructional.id, title: 'Part 1', sourcePath: '/tmp/part-1.mp4', sourceSize: 1, sourceMtimeMs: 1 })
     expect(db.listInstructionals()).toEqual([expect.objectContaining({ id: instructional.id, coverPath: '/tmp/cover.jpg' })])
     expect(db.getVideo(video.id)).not.toHaveProperty('posterPath')
+  })
+
+  it('keeps chapter marks and favourite instructionals, and resets hand-set viewed marks with the watching', () => {
+    const root = mkdtempSync(join(tmpdir(), 'rolla-db-')); roots.push(root); const db = new AppDatabase(join(root, 'library.sqlite'))
+    const course = db.createInstructional('Half guard')
+    const video = db.createVideo({ instructionalId: course.id, title: 'Part 1', sourcePath: '/tmp/half-1.mp4', sourceSize: 1, sourceMtimeMs: 1 })
+    expect(db.recordWatched(video.id, 0, 30_000).ranges).toEqual([[0, 30_000]])
+    expect(db.watchRanges(course.id)).toEqual({ [video.id]: [[0, 30_000]] })
+    db.setChapterMark(video.id, 60_000, { favourite: true })
+    expect(db.setChapterMark(video.id, 60_000, { viewed: true })).toEqual({ videoId: video.id, startMs: 60_000, favourite: true, viewed: true })
+    db.setChapterMark(video.id, 0, { viewed: false })
+    expect(db.chapterMarks(course.id)).toHaveLength(2)
+    // Back to automatic, nothing left to keep: the mark goes.
+    db.setChapterMark(video.id, 0, { viewed: null })
+    expect(db.chapterMarks(course.id)).toEqual([{ videoId: video.id, startMs: 60_000, favourite: true, viewed: true }])
+    db.clearWatched(course.id)
+    expect(db.watchRanges(course.id)).toEqual({})
+    expect(db.chapterMarks(course.id)).toEqual([{ videoId: video.id, startMs: 60_000, favourite: true, viewed: null }])
+    db.setInstructionalFavourite(course.id, true)
+    db.setInstructionalFavourite(course.id, true)
+    expect(db.favouriteInstructionals()).toEqual([course.id])
+    db.deleteInstructional(course.id)
+    expect(db.favouriteInstructionals()).toEqual([])
+    expect(db.chapterMarks(course.id)).toEqual([])
   })
 
   it('resolves a historic video ID without listing the lesson twice', () => {

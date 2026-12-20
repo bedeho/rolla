@@ -8,9 +8,10 @@ import { publishCatalog, publishTarget } from '../src/main/store-catalog-publish
 import { CatalogUpdater, downloadName, newestCatalog, readCatalogMeta, removeOtherDownloads } from '../src/main/store-catalog-update'
 import { testServer } from './server/harness'
 import { memoryBucket } from './server/memory-bucket'
+import { removeTemp } from './helpers/temp'
 
 const roots: string[] = []
-afterEach(() => { roots.splice(0).forEach(root => rmSync(root, { recursive: true, force: true })) })
+afterEach(() => { roots.splice(0).forEach(removeTemp) })
 const tempDir = () => { const root = mkdtempSync(join(tmpdir(), 'rolla-catalog-update-')); roots.push(root); return root }
 
 /** A catalogue file with the meta table the app reads, and a product so it is not empty. */

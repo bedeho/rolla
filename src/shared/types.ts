@@ -21,9 +21,11 @@ export interface Video {
   availability: SourceAvailability; stage: ProcessingStage; progress: number; error: string | null
   transcriptOrigin: TranscriptOrigin | null; createdAt: string
 }
-/** Whether a video's file is on this Mac, only in iCloud (not downloaded yet), or gone. */
+/** Whether a video's file is on this Mac, only in cloud storage such as iCloud Drive or Dropbox (not downloaded yet), or gone. */
 export type VideoFileState = 'local' | 'cloud' | 'missing'
 /** A chapter of a video: where a section starts, from the publisher's course outline. */
+/** A chapter's marks, by its video and start: a favourite, and viewed set by hand (null when left to how much was watched). */
+export interface ChapterMark { videoId: string; startMs: number; favourite: boolean; viewed: boolean | null }
 export interface VideoChapter { id: string; videoId: string; ordinal: number; title: string; startMs: number; source: string; sourceUrl: string | null; volumeLabel: string | null }
 export interface VideoInspection {
   videoId: string; sourceSizeBytes: number; sourceModifiedAt: string; transcriptLanguage: string | null
@@ -43,8 +45,8 @@ export interface CitationCue { startMs: number; endMs: number; text: string }
 export type DiagramStatus = 'ready' | 'generating' | 'failed'
 export interface Diagram { id: string; sessionId: string | null; title: string; kind: DiagramKind; instructionalIds: string[]; prompt: string; graph: DiagramGraph | null; status: DiagramStatus; error: string | null; createdAt: string; updatedAt: string }
 export interface DiagramAnnotation { id: string; diagramId: string; nodeId: string; text: string; pinned: boolean; label: string | null; parentId: string | null; needsReview: boolean; createdAt: string; updatedAt: string }
-import type { AnalysisModel, PickableModel, ReasoningEffort } from './models'
-export type { AnalysisModel, PickableModel, ReasoningEffort } from './models'
+import type { AnalysisModel, ReasoningEffort } from './models'
+export type { AnalysisModel, ReasoningEffort } from './models'
 import type { ApiKeyCheck, ApiKeyStatus } from './api-key'
 import type { CreditStatus } from './credit'
 export type { ApiKeyCheck, ApiKeyStatus } from './api-key'
@@ -97,14 +99,32 @@ export type QuizGenerationResult =
   | { feasible: true; quiz: QuizDetail }
 export interface QuizGenerationEvent { status: string }
 
+/**
+ * The auto-updater (src/main/updater.ts). `install` builds download updates and install them on
+ * restart; `notify` builds (unsigned Mac builds, which macOS will not let update themselves) only
+ * say that a new version is out and open its download page.
+ */
+export interface UpdateStatus { state: 'idle' | 'checking' | 'available' | 'downloading' | 'ready' | 'error'; mode: 'install' | 'notify'; version?: string; percent?: number; url?: string; error?: string }
+export interface AppStatus { update: UpdateStatus | null }
+
+/** Automatic crash reports (src/main/crash-reports.ts). */
+export type CrashReportsStatus = {
+  /** This build has somewhere to send reports. */
+  available: boolean
+  /** The person's choice; on unless they turned it off. */
+  enabled: boolean
+  /** Reports are being sent now. Turning them on takes effect the next time Rolla opens. */
+  active: boolean
+}
 export interface RollaApi {
+  app: { status(): Promise<AppStatus>; onStatus(listener: (status: AppStatus) => void): () => void; installUpdate(): Promise<void>; openUpdatePage(): Promise<void> }
   library: { list(): Promise<LibraryStatus>; inspections(videoIds?: string[]): Promise<VideoInspection[]>; createInstructional(title: string, coverPath?: string | null): Promise<Instructional>; deleteInstructional(id: string): Promise<boolean>; addVideos(instructionalId: string): Promise<Video[]>; chooseImportItems(): Promise<string[]>; importFiles(instructionalId: string, paths: string[]): Promise<Video[]>; inspectFiles(paths: string[]): Promise<MediaSelection>; previewFolders(paths: string[]): Promise<FolderImportPreview[]>; queueFolders(folders: Array<{ folder: string; title: string }>): Promise<FolderImportJob[]>; importSample(): Promise<FolderImportJob>; imports(): Promise<FolderImportJob[]>; queueHealth(): Promise<ImportQueueHealth>; resumeImports(): Promise<ImportQueueHealth>; retry(videoId: string): Promise<void>; cancel(videoId: string): Promise<void>; refreshTerminology(instructionalId?: string): Promise<number>; setCover(instructionalId: string): Promise<boolean>; jobs(videoId?: string): Promise<ProcessingJob[]>; jobEvents(jobId: string): Promise<ProcessingEvent[]>; logs(): Promise<ProcessingLogEntry[]>; logPath(): Promise<string>; terminologyReview(videoId: string): Promise<TerminologyReviewItem[]>; reviewTerminology(id: string, status: 'accepted'|'rejected', termId?: string): Promise<boolean>; onProgress(listener: (video: Video) => void): () => void; onJobEvent(listener: (event: ProcessingEvent) => void): () => void; onImport(listener: (job: FolderImportJob) => void): () => void }
   files: { path(file: File): string }
-  sessions: { list(): Promise<ChatSession[]>; create(title?: string): Promise<ChatSession>; start(firstPrompt: string, model?: PickableModel): Promise<ChatSession>; delete(id: string): Promise<boolean>; messages(sessionId: string): Promise<ChatMessage[]>; turns(sessionId: string): Promise<AnalysisTurn[]>; audit(turnId: string): Promise<AnalysisToolCall[]>; send(sessionId: string, text: string, model?: PickableModel, effort?: ReasoningEffort, retry?: boolean): Promise<void>; onEvent(listener: (event: AnalysisEvent) => void): () => void }
+  sessions: { list(): Promise<ChatSession[]>; create(title?: string): Promise<ChatSession>; start(firstPrompt: string): Promise<ChatSession>; delete(id: string): Promise<boolean>; messages(sessionId: string): Promise<ChatMessage[]>; turns(sessionId: string): Promise<AnalysisTurn[]>; audit(turnId: string): Promise<AnalysisToolCall[]>; send(sessionId: string, text: string, model?: AnalysisModel, effort?: ReasoningEffort, retry?: boolean): Promise<void>; onEvent(listener: (event: AnalysisEvent) => void): () => void }
   quizzes: { list(): Promise<QuizSummary[]>; get(id: string): Promise<QuizDetail | null>; generate(input: QuizGenerationInput): Promise<QuizGenerationResult>; startAttempt(quizId: string): Promise<QuizAttempt>; submitAnswer(attemptId: string, questionId: string, optionId: string): Promise<QuizAnswerFeedback>; attempts(quizId: string): Promise<QuizAttempt[]>; getAttempt(id: string): Promise<QuizAttempt | null>; onGenerationEvent(listener: (event: QuizGenerationEvent) => void): () => void }
-  diagrams: { list(sessionId?: string): Promise<Diagram[]>; get(id: string): Promise<{ diagram: Diagram; annotations: DiagramAnnotation[] } | null>; create(input: { sessionId: string; title: string; kind: DiagramKind; instructionalIds: string[]; prompt: string; model?: AnalysisModel; effort?: ReasoningEffort }): Promise<Diagram>; revise(id: string, prompt: string, model?: AnalysisModel, effort?: ReasoningEffort): Promise<Diagram>; delete(id: string): Promise<boolean>; saveAnnotation(input: Omit<DiagramAnnotation, 'id'|'createdAt'|'updatedAt'> & { id?: string }): Promise<DiagramAnnotation>; deleteAnnotation(id: string): Promise<boolean>; exportPdf(id: string): Promise<string | null> }
-  community: { sendFeedback(message: string, email: string): Promise<void>; openDiscord(): Promise<void> }
-  settings: { hasApiKey(): Promise<boolean>; keyStatus(): Promise<ApiKeyStatus>; refreshKey(): Promise<ApiKeyStatus>; openBilling(): Promise<void>; creditStatus(): Promise<CreditStatus>; refreshCredit(): Promise<CreditStatus>; askForPlan(email: string): Promise<void>; requestSignInCode(email: string): Promise<void>; signIn(email: string, code: string): Promise<CreditStatus>; signOut(): Promise<CreditStatus>; onCreditStatus(listener: (status: CreditStatus) => void): () => void; onKeyStatus(listener: (status: ApiKeyStatus) => void): () => void; saveApiKey(value: string): Promise<ApiKeyCheck>; removeApiKey(): Promise<ApiKeyStatus>; checkApiKey(value?: string): Promise<ApiKeyCheck>; anthropicStatus(): Promise<ApiKeyStatus>; refreshAnthropic(): Promise<ApiKeyStatus>; onAnthropicStatus(listener: (status: ApiKeyStatus) => void): () => void; saveAnthropicKey(value: string): Promise<ApiKeyCheck>; removeAnthropicKey(): Promise<ApiKeyStatus>; checkAnthropicKey(value?: string): Promise<ApiKeyCheck> }
+  diagrams: { list(sessionId?: string): Promise<Diagram[]>; get(id: string): Promise<{ diagram: Diagram; annotations: DiagramAnnotation[] } | null>; create(input: { sessionId: string; title: string; kind: DiagramKind; instructionalIds: string[]; prompt: string; model?: AnalysisModel; effort?: ReasoningEffort }): Promise<Diagram>; revise(id: string, prompt: string, model?: AnalysisModel, effort?: ReasoningEffort): Promise<Diagram>; delete(id: string): Promise<boolean>; saveAnnotation(input: Omit<DiagramAnnotation, 'id'|'createdAt'|'updatedAt'> & { id?: string }): Promise<DiagramAnnotation>; deleteAnnotation(id: string): Promise<boolean>; exportPdf(id: string): Promise<string | null>; exportMermaidPdf(title: string, svg: string, boxes: Array<{ x: number; y: number; width: number; height: number }>): Promise<string | null> }
+  community: { sendFeedback(message: string, email: string): Promise<void>; openDiscord(): Promise<void>; crashReports: { /** Reports were on when the window opened, so the page sends its errors too. */ active: boolean; status(): Promise<CrashReportsStatus>; setEnabled(enabled: boolean): Promise<CrashReportsStatus> } }
+  settings: { hasApiKey(): Promise<boolean>; keyStatus(): Promise<ApiKeyStatus>; refreshKey(): Promise<ApiKeyStatus>; openBilling(): Promise<void>; creditStatus(): Promise<CreditStatus>; refreshCredit(): Promise<CreditStatus>; askForPlan(email: string): Promise<void>; requestSignInCode(email: string): Promise<void>; signIn(email: string, code: string): Promise<CreditStatus>; signOut(): Promise<CreditStatus>; onCreditStatus(listener: (status: CreditStatus) => void): () => void; onKeyStatus(listener: (status: ApiKeyStatus) => void): () => void; saveApiKey(value: string): Promise<ApiKeyCheck>; removeApiKey(): Promise<ApiKeyStatus>; checkApiKey(value?: string): Promise<ApiKeyCheck> }
   chapters: { forInstructional(instructionalId: string): Promise<VideoChapter[]> }
   labels: { library(): Promise<LabelLibrary>; set(instructionalId: string, labelId: string, applied: boolean): Promise<LabelLibrary>; create(input: LabelInput): Promise<LabelDefinition>; update(id: string, patch: { name?: string; description?: string }): Promise<LabelDefinition>; delete(id: string): Promise<boolean>; relabel(): Promise<LabelLibrary>; onChanged(listener: () => void): () => void }
   fanatics: FanaticsApi
@@ -112,5 +132,14 @@ export interface RollaApi {
   catalog: { products(keys: string[]): Promise<StoreProductView[]>; open(key: string): Promise<void>; status(): Promise<StoreCatalogStatus> }
   media: { fileStates(videoIds: string[], download?: string[]): Promise<Record<string, VideoFileState>>; sourceUrl(videoId: string): Promise<string | null>; reveal(videoId: string): Promise<void>; play(videoId: string): Promise<void>; snippet(videoId: string, startMs: number, endMs: number): Promise<string | null>; statePreview(videoId: string, startMs: number, endMs: number): Promise<string | null>; frame(videoId: string, timestampMs: number): Promise<string | null>; citationCues(videoId: string, startMs: number, endMs: number): Promise<CitationCue[]>; subtitles(videoId: string): Promise<CitationCue[]> }
   /** What has been watched of each video in the player, in milliseconds. */
-  watch: { record(videoId: string, startMs: number, endMs: number): Promise<number>; watched(): Promise<Record<string, number>>; clear(instructionalId: string): Promise<void> }
+  watch: {
+    record(videoId: string, startMs: number, endMs: number): Promise<{ total: number; ranges: Array<[number, number]> }>
+    watched(): Promise<Record<string, number>>
+    clear(instructionalId: string): Promise<void>
+    ranges(instructionalId: string): Promise<Record<string, Array<[number, number]>>>
+    marks(instructionalId: string): Promise<ChapterMark[]>
+    setMark(videoId: string, startMs: number, patch: { favourite?: boolean; viewed?: boolean | null }): Promise<ChapterMark>
+    favourites(): Promise<string[]>
+    setFavourite(instructionalId: string, favourite: boolean): Promise<void>
+  }
 }

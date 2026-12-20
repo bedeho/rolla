@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addWatchRange, parseWatchRanges, watchedPercent, watchedTotal } from '../src/shared/watch-ranges'
+import { addWatchRange, chapterEnds, parseWatchRanges, rangeCoverage, VIEWED_SHARE, watchedPercent, watchedTotal } from '../src/shared/watch-ranges'
 
 describe('adding watched stretches', () => {
   it('merges overlapping and nearly touching stretches', () => {
@@ -61,5 +61,23 @@ describe('share of an instructional watched', () => {
 
   it('never counts more of a video than its length', () => {
     expect(watchedPercent(videos, { a: 600_000 })).toBe(60)
+  })
+})
+
+describe('chapters viewed', () => {
+  it('measures how much of a chapter the watched ranges cover', () => {
+    expect(rangeCoverage([[0, 5_000], [8_000, 20_000]], 0, 10_000)).toBe(0.7)
+    expect(rangeCoverage([[0, 60_000]], 10_000, 20_000)).toBe(1)
+    expect(rangeCoverage([], 0, 10_000)).toBe(0)
+    expect(rangeCoverage([[0, 10_000]], 10_000, 10_000)).toBe(0)
+    expect(rangeCoverage([[0, 8_000]], 0, 10_000)).toBeGreaterThanOrEqual(VIEWED_SHARE)
+  })
+
+  it('ends each chapter at the next one, and the last at the end of the video', () => {
+    expect(chapterEnds([0, 30_000, 90_000], 120_000)).toEqual([30_000, 90_000, 120_000])
+    expect(chapterEnds([0, 30_000], null)).toEqual([30_000, null])
+    expect(chapterEnds([], 120_000)).toEqual([])
+    // Two lists can start a chapter at the same time; each runs to the next later start.
+    expect(chapterEnds([0, 0, 30_000], 60_000)).toEqual([30_000, 30_000, 60_000])
   })
 })

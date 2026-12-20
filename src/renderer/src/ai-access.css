@@ -97,8 +97,8 @@
 .access-tag.soon { background: #2a3140; color: #b9cdf5; }
 .modal .access-option .plan-sent { color: #b8f07a; }
 .modal .access-privacy { font-size: 12px; color: #889285; }
-/* Which providers' keys work, the keys saved, and what the key being typed looks like. */
-.provider-list, .saved-keys {
+/* The saved key, and what the key being typed looks like. */
+.saved-keys {
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -109,7 +109,6 @@
   font-size: 12px;
   color: #889285;
 }
-.provider-list li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
 .saved-keys li {
   display: flex;
   flex-wrap: wrap;
@@ -125,13 +124,6 @@
 .saved-key-state.error { color: #ff9d8a; flex-basis: 100%; order: 3; }
 .saved-key-actions { display: flex; gap: 10px; margin-left: auto; }
 .saved-key-actions .key-remove { font-size: 12px; color: #adb7aa; }
-.provider-chip {
-  padding: 2px 8px;
-  border: 1px solid #4a5747;
-  border-radius: 999px;
-  color: #dfe7dc;
-  font-weight: 700;
-}
 .modal .access-option .key-format {
   display: flex;
   align-items: flex-start;
@@ -145,3 +137,36 @@
 .modal .key-format.unrecognized { color: #ffd79a; }
 .modal .key-format.invalid { color: #ff9d8a; }
 .provider-page { white-space: nowrap; color: #adb7aa; }
+
+/* ---------- Loading and motion ---------- */
+/* The large meter fills from empty when it first shows; later changes slide (see .credit-bar > span). */
+.credit-bar.large > span { animation: credit-fill var(--motion-slow) var(--ease-out) backwards; }
+@keyframes credit-fill {
+  from { width: 0; }
+}
+.credit-bar.low > span,
+.credit-bar.empty > span { transition: width .25s ease, background-color var(--motion) ease; }
+.credit-panel-skeleton { display: flex; flex-direction: column; gap: 12px; }
+
+/* The low-credit notice slides up into place, and away again on "Not now". */
+.composer-blocker.credit-low-notice { animation: ui-rise-in var(--motion) var(--ease-out) backwards; }
+.composer-blocker.credit-low-notice.leaving { animation: ui-sink-out 180ms var(--ease-in) forwards; pointer-events: none; }
+
+/* Saved keys: rows and their state fade in, the remove question opens downward. */
+.saved-keys li { animation: ui-rise-in var(--motion) var(--ease-out) backwards; }
+.saved-key-state { animation: ui-fade-in var(--motion) var(--ease-out) backwards; }
+.saved-keys .key-remove-confirm { animation: ui-expand-in var(--motion) var(--ease-out) backwards; }
+.key-remove-confirm-button:disabled { cursor: default; opacity: 0.7; }
+.saved-key-skeleton {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px;
+  border: 1px solid #3a4637;
+  border-radius: 8px;
+}
+.modal .access-option .key-format { animation: ui-fade-in var(--motion-fast) var(--ease-out) backwards; }
+/* A new save or test result rises in, so a repeat of the same check still reads as an answer. */
+.modal .access-option .key-status,
+.modal .rolla-account .key-status { animation: ui-rise-in var(--motion) var(--ease-out) backwards; }

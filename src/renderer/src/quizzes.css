@@ -1,0 +1,97 @@
+/* Quizzes: loading placeholders, failures, and motion between questions and results. The base
+   quiz styles are in styles.css; these load after it, so rules of equal weight win here. */
+
+/* ---------- Loading ---------- */
+.quiz-card.quiz-card-skeleton { cursor: default; }
+.quiz-card.quiz-card-skeleton:hover { border-color: #303a31; background: #1a201b; transform: none; }
+.quiz-card-skeleton footer { align-items: center; }
+.quiz-skeleton-heading { flex: 1; min-width: 0; }
+.quiz-attempt-skeleton {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 15px;
+  border: 1px solid #323d33;
+  border-radius: 9px;
+  background: #1a201b;
+}
+
+/* ---------- Failures ---------- */
+.quiz-library-error,
+.quiz-detail-error { max-width: 1120px; margin: 0 auto 18px; }
+.quiz-step-error { margin-top: 16px; }
+.quiz-overview .quiz-step-error { margin-top: 14px; }
+.quiz-review-error { max-width: 1120px; margin: 0 auto 14px; }
+.quiz-generate-error { margin-top: 24px; }
+.quiz-error { animation: ui-rise-in var(--motion) var(--ease-out) backwards; }
+.quiz-suggestions { animation: ui-rise-in var(--motion) var(--ease-out) 60ms backwards; }
+
+/* ---------- Cards and lists ----------
+   Cards lift on hover with a transform, so their arrival animation must not hold its last frame
+   (that would override the hover). `backwards` applies only the first frame, during the delay. */
+.quiz-library.stagger-in > * { animation-fill-mode: backwards; }
+.quiz-attempts button:disabled { cursor: default; opacity: 0.7; }
+.quiz-workspace .new:disabled { cursor: default; opacity: 0.6; }
+
+/* ---------- The wizard ---------- */
+.quiz-steps span { transition: border-color var(--motion) ease, color var(--motion) ease; }
+.quiz-wizard-step { animation: ui-rise-in var(--motion) var(--ease-out) backwards; }
+.quiz-generating { animation: ui-fade-in var(--motion) var(--ease-out) backwards; }
+.quiz-generating .spin { width: 24px; height: 24px; }
+/* Each new status from the quiz agent fades in, so progress reads as movement. */
+.quiz-generating-status { animation: ui-rise-in var(--motion) var(--ease-out) backwards; }
+.quiz-generating-bar {
+  position: relative;
+  display: block;
+  width: min(260px, 70%);
+  height: 3px;
+  margin-top: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #2b342c;
+}
+.quiz-generating-bar > span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 40%;
+  border-radius: inherit;
+  background: #d6ff62;
+  animation: quiz-indeterminate 1.6s var(--ease-out) infinite;
+}
+.quiz-generating .quiz-generating-elapsed { color: #6f7b6d; font: 500 11px "DM Mono", monospace; font-variant-numeric: tabular-nums; }
+@keyframes quiz-indeterminate {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(250%); }
+}
+
+/* ---------- Taking a quiz ---------- */
+.quiz-question-body { animation: quiz-question-in var(--motion-slow) var(--ease-out) backwards; }
+@keyframes quiz-question-in {
+  from { opacity: 0; transform: translateX(18px); }
+  to { opacity: 1; transform: none; }
+}
+.quiz-progress span { transition: width var(--motion-slow) var(--ease-out); }
+.quiz-options button:disabled { cursor: default; }
+.quiz-options button > svg { color: #aee887; animation: ui-pop-in var(--motion) var(--ease-out) backwards; }
+/* The answer reveal: the right option glows once, a wrong pick nudges. */
+.quiz-options button.correct { animation: quiz-correct var(--motion-slow) var(--ease-out); }
+.quiz-options button.wrong { animation: quiz-wrong 280ms var(--ease-out); }
+@keyframes quiz-correct {
+  0% { box-shadow: 0 0 0 0 #aee88700; }
+  40% { box-shadow: 0 0 0 4px #aee88733; }
+  100% { box-shadow: 0 0 0 0 #aee88700; }
+}
+@keyframes quiz-wrong {
+  0%, 100% { transform: none; }
+  25% { transform: translateX(-4px); }
+  60% { transform: translateX(3px); }
+}
+.quiz-feedback { animation: ui-rise-in var(--motion) var(--ease-out) backwards; }
+.quiz-feedback .new { margin-top: 4px; }
+.quiz-feedback .new .spin { width: 16px; }
+/* Shown only when checking takes a moment, so a quick answer doesn't flash it. */
+.quiz-answering { animation: ui-fade-in var(--motion) var(--ease-out) 150ms backwards; }
+
+/* ---------- Results ---------- */
+.quiz-score { animation: ui-pop-in var(--motion-slow) var(--ease-out) backwards; }
+.quiz-score strong { animation: ui-rise-in var(--motion-slow) var(--ease-out) 80ms backwards; }

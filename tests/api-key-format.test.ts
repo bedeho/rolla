@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { checkKeyFormat, keyFor, normalizeApiKey, SUPPORTED_PROVIDERS } from '../src/shared/api-key-format'
+import { checkKeyFormat, keyFor, normalizeApiKey } from '../src/shared/api-key-format'
 
 // Made-up keys, built so no scanner mistakes them for real ones.
 const body = (length: number) => 'Ab1_-'.repeat(Math.ceil(length / 5)).slice(0, length)
@@ -18,37 +18,24 @@ describe('normalizeApiKey', () => {
 })
 
 describe('checkKeyFormat', () => {
-  it('lists OpenAI and Anthropic as the supported providers', () => {
-    expect(SUPPORTED_PROVIDERS.map(provider => provider.name)).toEqual(['OpenAI', 'Anthropic'])
-  })
-
   it('accepts OpenAI project, service account and older keys, naming their last characters', () => {
-    expect(checkKeyFormat(projectKey)).toMatchObject({ state: 'valid', key: projectKey, provider: { id: 'openai' }, message: `OpenAI key ending in ${projectKey.slice(-4)}, for chat, quizzes and diagrams` })
+    expect(checkKeyFormat(projectKey)).toMatchObject({ state: 'valid', key: projectKey, message: `OpenAI key ending in ${projectKey.slice(-4)}, for chat, quizzes and diagrams` })
     expect(checkKeyFormat(`sk-svcacct-${body(150)}`)).toMatchObject({ state: 'valid' })
     expect(checkKeyFormat(legacyKey)).toMatchObject({ state: 'valid' })
     expect(checkKeyFormat(`OPENAI_API_KEY="${projectKey}"`)).toMatchObject({ state: 'valid', key: projectKey })
   })
 
-  it('tells an Anthropic key from an OpenAI one', () => {
-    expect(checkKeyFormat(anthropicKey)).toMatchObject({ state: 'valid', key: anthropicKey, provider: { id: 'anthropic' }, message: 'Anthropic (Claude) key ending in 4_AA, for chat with Claude'.replace('4_AA', anthropicKey.slice(-4)) })
-    expect(checkKeyFormat(`ANTHROPIC_API_KEY=${anthropicKey}`)).toMatchObject({ state: 'valid', key: anthropicKey })
+  it('says an Anthropic key is not one Rolla uses', () => {
+    expect(checkKeyFormat(anthropicKey)).toMatchObject({ state: 'invalid', message: 'This looks like an API key from Anthropic. Rolla works with OpenAI keys.' })
+    expect(checkKeyFormat(`ANTHROPIC_API_KEY=${anthropicKey}`)).toMatchObject({ state: 'invalid' })
   })
 
-  it('refuses Anthropic keys that cannot ask questions', () => {
-    expect(checkKeyFormat(`sk-ant-admin01-${body(90)}`)).toMatchObject({ state: 'invalid', message: expect.stringContaining('admin key') })
-    expect(checkKeyFormat(`sk-ant-oat01-${body(90)}`)).toMatchObject({ state: 'invalid', message: expect.stringContaining('Claude subscription') })
-    expect(checkKeyFormat('sk-ant-api03-short')).toMatchObject({ state: 'invalid', message: expect.stringContaining('cut short') })
-  })
-
-  it('gives the main process the key only for the provider it is for', () => {
-    expect(keyFor('openai', projectKey)).toEqual({ key: projectKey })
-    expect(keyFor('anthropic', anthropicKey)).toEqual({ key: anthropicKey })
-    expect(keyFor('openai', anthropicKey)).toEqual({ problem: expect.stringContaining('Anthropic key, not an OpenAI key') })
-    expect(keyFor('anthropic', projectKey)).toEqual({ problem: expect.stringContaining('OpenAI key, not an Anthropic key') })
-    expect(keyFor('openai', body(60))).toEqual({ key: body(60) })
-    expect(keyFor('anthropic', body(60))).toEqual({ problem: expect.stringContaining('sk-ant-') })
-    expect(keyFor('openai', 'sk-proj-...AbCd')).toEqual({ problem: expect.stringContaining('shortened key') })
-    expect(keyFor('openai', '  ')).toBeNull()
+  it('gives the main process a key it may send, or why not', () => {
+    expect(keyFor(projectKey)).toEqual({ key: projectKey })
+    expect(keyFor(anthropicKey)).toEqual({ problem: expect.stringContaining('from Anthropic') })
+    expect(keyFor(body(60))).toEqual({ key: body(60) })
+    expect(keyFor('sk-proj-...AbCd')).toEqual({ problem: expect.stringContaining('shortened key') })
+    expect(keyFor('  ')).toBeNull()
   })
 
   it('says nothing about an empty field', () => {

@@ -183,14 +183,16 @@ body,
   text-align: center;
 }
 .nav.selected .nav-count { background: #3d4a3c; }
-/* macOS, with the native title bar hidden (see the preload script): the top bar moves the window
-   and leaves room at its left for the window buttons, which macOS hides in full screen. */
+/* macOS and Windows, with the system's title bar hidden (see the preload script): the top bar moves
+   the window and leaves room for the window buttons, which the system hides in full screen. macOS
+   puts them at its left; Windows at its right, as wide as the env() variables say they are. */
 .inset-title-bar .topbar {
-  padding-left: 100px;
   -webkit-app-region: drag;
   user-select: none;
 }
-.inset-title-bar.full-screen .topbar { padding-left: 24px; }
+.window-buttons-left:not(.full-screen) .topbar { padding-left: 100px; }
+.window-buttons-right:not(.full-screen) .topbar,
+.window-buttons-right:not(.full-screen) .topbar[data-compact] { padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, calc(100vw - 138px)) + 16px); }
 .inset-title-bar .topbar :is(button, a, input, select, [role="tab"]) { -webkit-app-region: no-drag; }
 /* Dialogs and overlays drawn over the top bar must take clicks there, not move the window. */
 .inset-title-bar :is(.modal-backdrop, .diagram-modal, .player-backdrop, .diagram-frame-backdrop, .floating-video-player) { -webkit-app-region: no-drag; }
@@ -773,6 +775,16 @@ body,
   border-color: #93a37f;
   color: #fff;
 }
+.diagram-actions,
+.diagram-modal-actions {
+  flex-wrap: wrap;
+}
+.diagram-shell .diagram-export-status,
+.diagram-modal-content .diagram-export-status {
+  margin: 6px 0 0;
+  font-size: 12px;
+}
+.diagram-modal-actions button:disabled,
 .diagram-actions button:disabled {
   cursor: not-allowed;
   opacity: 0.55;
@@ -1085,6 +1097,19 @@ body,
   font: 700 12px Manrope, sans-serif;
   cursor: pointer;
 }
+.composer-setting-fixed {
+  cursor: default;
+}
+.composer-setting-fixed:hover {
+  border-color: transparent;
+  background: transparent;
+}
+.composer-setting-fixed strong {
+  display: block;
+  color: #eff1ed;
+  font: 700 12px Manrope, sans-serif;
+  white-space: nowrap;
+}
 .composer-settings select:disabled {
   cursor: not-allowed;
   opacity: 0.5;
@@ -1145,6 +1170,10 @@ body,
 .player-overlay header span { display: inline-flex; align-items: center; gap: 7px; }
 .player-overlay header button { display: grid; place-items: center; width: 29px; height: 29px; border: 0; border-radius: 7px; color: #c8d3c6; background: transparent; cursor: pointer; }
 .player-overlay header button:hover { background: #293129; color: white; }
+.player-overlay-actions { display: flex; align-items: center; gap: 4px; }
+/* Leaves the clip for the whole video on the Watch page. */
+.player-overlay header .watch-full-video { display: inline-flex; width: auto; gap: 6px; padding: 0 10px; color: #d6ff62; font: 600 11px "DM Mono", monospace; }
+.player-overlay header .watch-full-video:hover { background: #293129; color: #e8ff9e; }
 .player-frame { display: grid; min-height: min(53vw, 480px); place-items: center; background: #050705; }
 .player-frame video { display: block; width: 100%; max-height: min(68vh, 600px); }
 .player-loading, .player-frame p { color: #bcc8b7; font-size: 13px; }
@@ -1163,6 +1192,8 @@ body,
 .floating-video-player header div { display: flex; gap: 3px; }
 .floating-video-player header button { display: grid; width: 28px; height: 28px; place-items: center; border: 0; border-radius: 6px; color: #d2ddd0; background: transparent; cursor: pointer; }
 .floating-video-player header button:hover, .floating-video-player header button:focus-visible { color: #fff; background: #354335; outline: none; }
+.floating-video-player header .watch-full-video { display: inline-flex; width: auto; min-width: 28px; gap: 5px; padding: 0 7px; color: #d6ff62; font: 600 11px "DM Mono", monospace; }
+.floating-video-player header .watch-full-video span { overflow: visible; }
 .floating-video-frame { display: grid; flex: 1; min-height: 0; place-items: center; background: #050705; }
 .floating-video-frame video { display: block; width: 100%; height: 100%; min-height: 0; object-fit: contain; }
 .floating-video-frame p { color: #bcc8b7; font-size: 13px; }
@@ -2064,3 +2095,4 @@ body,
   text-overflow: ellipsis;
 }
 
+.setup-pill.selected { background: #2a3420; border-color: #6d8243; color: #e4ff91; }

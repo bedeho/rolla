@@ -1,4 +1,5 @@
-import { mkdtemp, open, rm } from 'node:fs/promises'
+import { execFileSync } from 'node:child_process'
+import { mkdtemp, open, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
@@ -9,7 +10,10 @@ it('streams a large original, supports seeking to its tail and rejects invalid r
   try {
     const path = join(dir, 'lesson.mp4')
     const size = 3 * 1024 ** 3
-    const file = await open(path, 'w')
+    // NTFS fills a file with zeros up to the first byte written, which for 3 GB takes longer than
+    // the test may, unless the file is marked sparse first.
+    if (process.platform === 'win32') { await writeFile(path, ''); try { execFileSync('fsutil', ['sparse', 'setflag', path]) } catch { /* the file is filled with zeros instead, slowly */ } }
+    const file = await open(path, process.platform === 'win32' ? 'r+' : 'w')
     try { await file.write(Buffer.from('tail'), 0, 4, size - 4) } finally { await file.close() }
 
     for (const range of [null, 'bytes=0-']) {
@@ -26,4 +30,4 @@ it('streams a large original, supports seeking to its tail and rejects invalid r
     expect(await tail.text()).toBe('tail')
     expect((await mediaResponse(path, `bytes=${size}-`)).status).toBe(416)
   } finally { await rm(dir, { recursive: true, force: true }) }
-})
+}, process.platform === 'win32' ? 120_000 : undefined)

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import ffmpegPath from 'ffmpeg-static'
 import { expect, it, vi } from 'vitest'
+import { removeTemp } from './helpers/temp'
 
 type Message = { type: string; stage?: string; message?: string; frames?: Array<{ timestampMs: number; width: number; height: number }> }
 
@@ -39,6 +40,8 @@ it('resumes a failed transcript refresh and indexes a video-only lesson without 
     for (const name of ['audio.wav', 'audio.part.wav']) expect(existsSync(join(videoDir, name))).toBe(false)
     return messages.map(message => message.stage ?? message.type)
   }
+  // Why a run failed, shown when a run expected to complete did not.
+  const why = () => messages.filter(message => message.type === 'failed').map(message => message.message).join('; ') || 'no failure reported'
 
   try {
     mkdirSync(videoDir, { recursive: true })
@@ -50,10 +53,10 @@ it('resumes a failed transcript refresh and indexes a video-only lesson without 
     await import('../src/main/processor-worker')
 
     const cached = await processVideo()
-    expect(cached).toContain('completed')
+    expect(cached, why()).toContain('completed')
     expect(cached).not.toContain('extracting_audio')
     writeFileSync(join(videoDir, 'storyboard-v1-0.jpg'), 'truncated frame')
-    expect(await processVideo()).toContain('completed')
+    expect(await processVideo(), why()).toContain('completed')
     expect(messages.find(message => message.type === 'visual_frames')?.frames?.[0]).toMatchObject({ width: 640, height: 640 })
 
     const failed = await processVideo(true)
@@ -62,20 +65,23 @@ it('resumes a failed transcript refresh and indexes a video-only lesson without 
     expect(readFileSync(transcript, 'utf8')).toBe(previous)
     expect(existsSync(pending)).toBe(true)
 
-    mkdirSync(join(runtime, 'models'), { recursive: true })
-    writeFileSync(join(runtime, 'models', 'ggml-small.bin'), '')
-    writeFileSync(binary, `#!/usr/bin/env node\nconst out=process.argv[process.argv.indexOf('-of')+1];require('node:fs').writeFileSync(out+'.srt',${JSON.stringify(replacement)});\n`, { mode: 0o755 })
-    const retried = await processVideo()
-    expect(retried).toContain('transcribing')
-    expect(retried).toContain('completed')
-    expect(readFileSync(transcript, 'utf8')).toBe(replacement)
-    expect(existsSync(pending)).toBe(false)
+    // The stand-in for whisper.cpp is a Node script, which Windows cannot run as a program.
+    if (process.platform !== 'win32') {
+      mkdirSync(join(runtime, 'models'), { recursive: true })
+      writeFileSync(join(runtime, 'models', 'ggml-small.bin'), '')
+      writeFileSync(binary, `#!/usr/bin/env node\nconst out=process.argv[process.argv.indexOf('-of')+1];require('node:fs').writeFileSync(out+'.srt',${JSON.stringify(replacement)});\n`, { mode: 0o755 })
+      const retried = await processVideo()
+      expect(retried).toContain('transcribing')
+      expect(retried, why()).toContain('completed')
+      expect(readFileSync(transcript, 'utf8')).toBe(replacement)
+      expect(existsSync(pending)).toBe(false)
+    }
 
     rmSync(videoDir, { recursive: true })
     execFileSync(ffmpegPath!, ['-nostdin', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=size=32x32',
       '-t', '3', '-c:v', 'libx264', source])
     const silent = await processVideo(true)
-    expect(silent).toContain('completed')
+    expect(silent, why()).toContain('completed')
     expect(silent).toContain('visual_frames')
     expect(messages.find(message => message.type === 'visual_frames')?.frames?.[0]).toMatchObject({ width: 640, height: 640 })
     expect(messages.find(message => message.type === 'visual_frames')?.frames?.map(frame => frame.timestampMs)).toEqual([0, 1_500])
@@ -87,6 +93,6 @@ it('resumes a failed transcript refresh and indexes a video-only lesson without 
     if (originalPort) Object.defineProperty(process, 'parentPort', originalPort)
     else Reflect.deleteProperty(process, 'parentPort')
     vi.unstubAllEnvs()
-    rmSync(dir, { recursive: true, force: true })
+    removeTemp(dir)
   }
 })

@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTracingDisabled } from '@openai/agents'
@@ -7,11 +7,12 @@ import { AnalysisService } from '../src/main/analysis'
 import { OpenAIAccess } from '../src/main/openai-access'
 import { AppDatabase } from '../src/main/database'
 import { responsesStream } from './fake-responses'
+import { removeTemp } from './helpers/temp'
 
 const roots: string[] = []
 afterEach(() => {
   vi.unstubAllGlobals()
-  roots.splice(0).forEach(root => rmSync(root, { recursive: true, force: true }))
+  roots.splice(0).forEach(root => removeTemp(root))
 })
 
 // Free credit is charged per token, so the counts stored for an answer must be the API's own,

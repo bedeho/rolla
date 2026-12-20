@@ -26,12 +26,9 @@ import {
 } from "lucide-react";
 import {
   ANALYSIS_MODELS,
-  CLAUDE_ANALYSIS_MODELS,
   DEFAULT_ANALYSIS_MODEL,
   DEFAULT_REASONING_EFFORT,
-  isAnalysisModel,
-  isClaudeAnalysisModel,
-  type PickableModel,
+  type AnalysisModel,
 } from "../../shared/models";
 import type {
   ChatMessage,
@@ -43,13 +40,12 @@ import type {
 } from "../../shared/types";
 import {
   apiAvailability,
-  claudeAvailability,
   usableModel,
   type ApiAvailability,
   type ApiKeyFix,
   type ApiKeyStatus,
 } from "../../shared/api-key";
-import { InstructionalTabStrip, InstructionalWatch } from "./watch-view";
+import { InstructionalTabStrip, InstructionalWatch, type WatchRequest } from "./watch-view";
 import { forgetClips, loadWatchTabs, saveWatchTabs } from "./watch-session";
 import { closeTab, keepTabs, openTab, type TabState } from "../../shared/watch-tabs";
 import { useLabels } from "./label-state";
@@ -59,6 +55,7 @@ import { OwnKeyCard } from "./own-key-card";
 import { CreditBadge, CreditPanel, LowCreditNotice, PlanCard } from "./ai-access";
 import { RollaAccount } from "./rolla-account";
 import { CommunityButtons } from "./community";
+import { AppStatusPill } from "./app-status";
 import { useFitTopbar } from "./topbar-fit";
 import type { CreditStatus } from "../../shared/credit";
 import { ipcErrorMessage, reuseShallowEqualArray } from "./ui-helpers";
@@ -68,10 +65,15 @@ import { Message } from "./message";
 import { Videos } from "./videos";
 import { DiagramDrawer } from "./mermaid-diagram";
 import { VideoPlayerOverlay } from "./video-players";
+import { WatchOpenerContext, type WatchOpener } from "./watch-opener";
+import { ErrorBoundary, ErrorNotice, LoadingRegion, Skeleton, SkeletonText, Toaster } from "./feedback-ui";
+import { notifyError, useDelayedFlag, usePresence, useUnhandledRejectionToasts } from "./feedback";
 
 const SESSION_LIST_MIN_WIDTH = 200;
 const SESSION_LIST_MAX_WIDTH = 480;
 const ANALYSIS_SPLASH_EXIT_MS = 300;
+// How long a deleted analysis takes to fold out of the list before it is removed.
+const SESSION_ROW_EXIT_MS = 180;
 
 const clampSessionListWidth = (width: number) =>
   Math.min(SESSION_LIST_MAX_WIDTH, Math.max(SESSION_LIST_MIN_WIDTH, width));
@@ -84,10 +86,12 @@ const KEY_FIX_LABELS: Record<ApiKeyFix, string> = {
 
 /** A page button's count, left out while there is nothing to count. */
 function NavCount({ count }: { count: number }): ReactElement | null {
-  return count > 0 ? <span className="nav-count">{count.toLocaleString()}</span> : null;
+  // Keyed by the number, so each change replays the small pop instead of swapping digits in place.
+  return count > 0 ? <span key={count} className="nav-count">{count.toLocaleString()}</span> : null;
 }
 
 export function App(): ReactElement {
+  useUnhandledRejectionToasts();
   const [view, setView] = useState<"analyses" | "quizzes" | "videos">("analyses");
   const labels = useLabels();
   // Labels the library is filtered by; the Labels tab sets it to show one label's instructionals.
@@ -100,18 +104,31 @@ export function App(): ReactElement {
   const [watchTabs, setWatchTabs] = useState<TabState>(loadWatchTabs);
   useEffect(() => saveWatchTabs(watchTabs), [watchTabs]);
   const [watching, setWatching] = useState(false);
+  // A clip's whole video, asked for from a clip player, and the page it was asked from: the
+  // Watch page offers to go back there, and that page is kept as it was in the meantime.
+  const [watchRequest, setWatchRequest] = useState<{ instructionalId: string; request: WatchRequest } | null>(null);
+  const [watchReturn, setWatchReturn] = useState<typeof view | null>(null);
   const leaveWatch = () => setWatching(false);
   const showWatch = () => { setSetupOpen(false); setWatching(true); };
   const openWatch = (id: string) => { setWatchTabs((current) => openTab(current, id)); showWatch(); };
-  const closeWatch = (id: string) => { forgetClips(id); setWatchTabs((current) => closeTab(current, id)); };
+  const closeWatch = (id: string) => {
+    forgetClips(id);
+    setWatchTabs((current) => closeTab(current, id));
+    // Reopened later, the tab starts afresh instead of going back to the clip it was opened for.
+    setWatchRequest((current) => (current?.instructionalId === id ? null : current));
+  };
   const showView = (next: typeof view) => {
     setSetupOpen(false);
     leaveWatch();
+    setWatchReturn(null);
     setView(next);
   };
   // How many quizzes there are, for the Quizzes button; the Quizzes page updates it as it loads them.
   const [quizCount, setQuizCount] = useState(0);
-  useEffect(() => { void window.rolla.quizzes.list().then((list) => setQuizCount(list.length)); }, []);
+  // Only a count: if the lookup fails the button shows none, and the Quizzes page reports why.
+  useEffect(() => {
+    window.rolla.quizzes.list().then((list) => setQuizCount(list.length), (error) => console.warn("Couldn’t count quizzes", error));
+  }, []);
   // How many labels the Labels tab lists at first: those in use, and every label of your own.
   const labelCount = useMemo(() => {
     const used = new Set([...labels.applied.values()].flat().map((item) => item.labelId));
@@ -123,7 +140,7 @@ export function App(): ReactElement {
   const [active, setActive] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [prompt, setPrompt] = useState("");
-  const [model, setModel] = useState<PickableModel>(DEFAULT_ANALYSIS_MODEL);
+  const [model, setModel] = useState<AnalysisModel>(DEFAULT_ANALYSIS_MODEL);
   const [effort, setEffort] = useState<ReasoningEffort>(
     DEFAULT_REASONING_EFFORT,
   );
@@ -142,45 +159,35 @@ export function App(): ReactElement {
   // The credit account while free credit pays for answers: for the meter and the low-credit notice.
   const creditAccount =
     availability?.source === "credit" && creditStatus?.state === "ready" ? creditStatus.account : null;
-  // What the main process knows about the saved Anthropic key, for Claude models; null until it has answered.
-  const [anthropicStatus, setAnthropicStatus] = useState<ApiKeyStatus | null>(null);
+  // Free Rolla credit runs on the model and effort the Rolla server sets, whatever the app sends, so
+  // the composer offers a choice only when the user's own key pays.
+  const settingsPickable = availability?.source === "own-key";
+  // Offer only models the account can use: move off one it cannot.
   useEffect(() => {
-    void window.rolla.settings.anthropicStatus().then(setAnthropicStatus);
-    return window.rolla.settings.onAnthropicStatus(setAnthropicStatus);
-  }, []);
-  const hasAnthropicKey = anthropicStatus ? anthropicStatus.state !== "missing" : null;
-  const claude = useMemo(
-    () => (anthropicStatus && creditStatus ? claudeAvailability(anthropicStatus, creditStatus) : null),
-    [anthropicStatus, creditStatus],
-  );
-  // Quizzes and diagrams use OpenAI models only: with Claude picked for chat, they use the OpenAI default.
-  const openaiModel = isAnalysisModel(model)
-    ? model
-    : availability
-      ? usableModel(DEFAULT_ANALYSIS_MODEL, availability)
-      : DEFAULT_ANALYSIS_MODEL;
-  // Offer only models the account can use: move off one it cannot, to the other provider if need be.
-  useEffect(() => {
-    if (!availability || !claude) return;
-    if (isClaudeAnalysisModel(model)) {
-      if (claude.usable && !claude.models.includes(model)) setModel(claude.models[0]);
-      else if (!claude.usable && availability.usable) setModel(usableModel(DEFAULT_ANALYSIS_MODEL, availability));
-    } else if (availability.usable) {
-      if (!availability.models.includes(model)) setModel(usableModel(model, availability));
-    } else if (claude.usable) setModel(claude.models[0]);
-  }, [availability, claude, model]);
+    if (availability?.usable && !availability.models.includes(model)) setModel(usableModel(model, availability));
+  }, [availability, model]);
   const [libraryLoaded, setLibraryLoaded] = useState(false);
   const [importRequested, setImportRequested] = useState(false);
   // The sample instructional: pending from the click until its first video shows up.
   const [sampleJobId, setSampleJobId] = useState<string | null>(null);
   const [samplePending, setSamplePending] = useState(false);
   const [sampleError, setSampleError] = useState("");
+  // Without these two answers the app can't tell whether AI features work, so a failure says so
+  // and offers another try instead of leaving the setup state unknown.
+  const loadKeyStatus = () =>
+    window.rolla.settings.keyStatus().then(setKeyStatus, (error) =>
+      notifyError("Couldn’t check your OpenAI key", error, { label: "Try again", onAction: () => void loadKeyStatus() }),
+    );
+  const loadCreditStatus = () =>
+    window.rolla.settings.creditStatus().then(setCreditStatus, (error) =>
+      notifyError("Couldn’t check your Rolla credit", error, { label: "Try again", onAction: () => void loadCreditStatus() }),
+    );
   useEffect(() => {
-    void window.rolla.settings.keyStatus().then(setKeyStatus);
+    void loadKeyStatus();
     return window.rolla.settings.onKeyStatus(setKeyStatus);
   }, []);
   useEffect(() => {
-    void window.rolla.settings.creditStatus().then(setCreditStatus);
+    void loadCreditStatus();
     return window.rolla.settings.onCreditStatus(setCreditStatus);
   }, []);
   const recheckKey = async () => {
@@ -188,20 +195,36 @@ export function App(): ReactElement {
     try {
       if (availability?.source === "credit") await window.rolla.settings.refreshCredit();
       else await window.rolla.settings.refreshKey();
+    } catch (error) {
+      notifyError("Couldn’t check AI access", error);
     } finally {
       setRecheckingKey(false);
     }
   };
   // A check that failed for lack of a connection may pass once the Mac is back online.
+  // Quiet on failure: the status events report the outcome, and the Mac may still be reconnecting.
   useEffect(() => {
     const onOnline = () => {
-      void window.rolla.settings.refreshKey();
-      void window.rolla.settings.refreshCredit();
+      window.rolla.settings.refreshKey().catch((error) => console.warn("Key check after reconnecting failed", error));
+      window.rolla.settings.refreshCredit().catch((error) => console.warn("Credit check after reconnecting failed", error));
     };
     window.addEventListener("online", onOnline);
     return () => window.removeEventListener("online", onOnline);
   }, []);
   const [busy, setBusy] = useState(false);
+  // The analysis list, and why it or the library could not be read; null while all is well.
+  const [sessionsLoaded, setSessionsLoaded] = useState(false);
+  const [libraryError, setLibraryError] = useState<unknown>(null);
+  const [retryingLibrary, setRetryingLibrary] = useState(false);
+  // The open analysis's messages: loading while they are read, or why they could not be.
+  const [messagesLoading, setMessagesLoading] = useState(false);
+  const [messagesError, setMessagesError] = useState<unknown>(null);
+  const [messagesAttempt, setMessagesAttempt] = useState(0);
+  // Messages that were already there when the analysis opened; newer ones animate in.
+  const historyIdsRef = useRef(new Set<string>());
+  // An analysis being deleted, and then folding out of the list once it is gone.
+  const [deletingSessionId, setDeletingSessionId] = useState<string | null>(null);
+  const [removingSessionId, setRemovingSessionId] = useState<string | null>(null);
   const [startingAnalysis, setStartingAnalysis] = useState(false);
   const [enteringAnalysis, setEnteringAnalysis] = useState(false);
   const [toolStatus, setToolStatus] = useState("");
@@ -227,33 +250,75 @@ export function App(): ReactElement {
   const pinnedToBottomRef = useRef(true);
   const messageScrollPositionsRef = useRef(new Map<string, number>());
   const restoreScrollForSessionRef = useRef<string | null>(null);
+  // Reads the library and the analysis list. Throws, so callers that add something can report
+  // the failure where it happened; the initial load and the retry button use loadOrReport.
   const load = async () => {
     const library = await window.rolla.library.list();
     setInstructionals(library.instructionals);
     setVideos(library.videos);
     setLibraryLoaded(true);
+    setLibraryError(null);
     const all = await window.rolla.sessions.list();
     setSessions(all);
+    setSessionsLoaded(true);
+    sessionsLoadedRef.current = true;
     if (!active && all[0]) setActive(all[0].id);
   };
+  const sessionsLoadedRef = useRef(false);
+  // One full read at a time: the poll may ask for one while a slow first read is still going.
+  const fullLoadRunningRef = useRef(false);
+  const loadOrReport = async () => {
+    if (fullLoadRunningRef.current) return;
+    fullLoadRunningRef.current = true;
+    try {
+      await load();
+    } catch (error) {
+      setLibraryError(error);
+    } finally {
+      fullLoadRunningRef.current = false;
+    }
+  };
+  const retryLibrary = async () => {
+    setRetryingLibrary(true);
+    await loadOrReport();
+    setRetryingLibrary(false);
+  };
+  // The library poll runs every 1.2 s: one failure in a row is worth reporting, the next
+  // hundred are not, and a later success clears the banner by itself.
+  const pollFailingRef = useRef(false);
+  // A slow read must not let the next ones pile up behind it, or answer after a newer one.
+  const pollRunningRef = useRef(false);
   useEffect(() => {
-    void load();
-    const timer = window.setInterval(
-      () =>
-        void window.rolla.library
-          .list()
-          .then((library) =>
-            {
-              setInstructionals((current) =>
-                reuseShallowEqualArray(current, library.instructionals),
-              );
-              setVideos((current) =>
-                reuseShallowEqualArray(current, library.videos),
-              );
-            },
-          ),
-      1200,
-    );
+    void loadOrReport();
+    const timer = window.setInterval(() => {
+      if (pollRunningRef.current) return;
+      pollRunningRef.current = true;
+      void window.rolla.library
+        .list()
+        .then(
+          (library) => {
+            // Back after a failure, or the analysis list never loaded: read everything again.
+            if (pollFailingRef.current || !sessionsLoadedRef.current) void loadOrReport();
+            pollFailingRef.current = false;
+            setLibraryError(null);
+            setLibraryLoaded(true);
+            setInstructionals((current) =>
+              reuseShallowEqualArray(current, library.instructionals),
+            );
+            setVideos((current) =>
+              reuseShallowEqualArray(current, library.videos),
+            );
+          },
+          (error) => {
+            if (pollFailingRef.current) return;
+            pollFailingRef.current = true;
+            setLibraryError(error);
+          },
+        )
+        .finally(() => {
+          pollRunningRef.current = false;
+        });
+    }, 1200);
     return () => clearInterval(timer);
   }, []);
   useEffect(() => {
@@ -263,15 +328,28 @@ export function App(): ReactElement {
     }
     let cancelled = false;
     setMessages([]);
-    void window.rolla.sessions.messages(active).then((loadedMessages) => {
-      if (cancelled) return;
-      restoreScrollForSessionRef.current = active;
-      setMessages(loadedMessages);
-    });
+    setMessagesError(null);
+    setMessagesLoading(true);
+    window.rolla.sessions.messages(active).then(
+      (loadedMessages) => {
+        if (cancelled) return;
+        historyIdsRef.current = new Set(loadedMessages.map((message) => message.id));
+        restoreScrollForSessionRef.current = active;
+        setMessages(loadedMessages);
+        setMessagesLoading(false);
+      },
+      (error) => {
+        if (cancelled) return;
+        setMessagesError(error);
+        setMessagesLoading(false);
+      },
+    );
     return () => {
       cancelled = true;
     };
-  }, [active]);
+  }, [active, messagesAttempt]);
+  // Placeholders only for a read that takes a moment, so switching between short chats stays calm.
+  const showMessagesSkeleton = useDelayedFlag(messagesLoading, 120);
   useEffect(() => {
     if (active || startingAnalysis) return;
     const frame = window.requestAnimationFrame(() =>
@@ -295,9 +373,14 @@ export function App(): ReactElement {
     setDiagramDrawerOpen(false);
     setDiagramCount(0);
     if (active)
-      void window.rolla.diagrams.list(active).then((items) => {
-        if (current) setDiagramCount(items.length);
-      });
+      window.rolla.diagrams.list(active).then(
+        (items) => {
+          if (current) setDiagramCount(items.length);
+        },
+        (error) => {
+          if (current) notifyError("Couldn’t load this analysis’s diagrams", error);
+        },
+      );
     return () => {
       current = false;
     };
@@ -319,7 +402,7 @@ export function App(): ReactElement {
           setDraft("");
           setBusy(false);
           setToolStatus("");
-          void load();
+          void loadOrReport();
         }
         if (event.type === "error") {
           setDraft("");
@@ -438,6 +521,28 @@ export function App(): ReactElement {
       videos: videosByInstructional.get(instructional.id) ?? [],
     }));
   }, [instructionals, videos]);
+  const watchOpener = useMemo((): WatchOpener => {
+    const instructionalOf = (videoId: string) => {
+      const id = videos.find((video) => video.id === videoId)?.instructionalId;
+      return id && instructionals.some((item) => item.id === id) ? id : null;
+    };
+    return {
+      canOpen: (videoId) => instructionalOf(videoId) !== null,
+      open: (videoId, positionMs) => {
+        const instructionalId = instructionalOf(videoId);
+        if (!instructionalId) return;
+        setPlayingCitation(null);
+        setWatchReturn(setupOpen ? null : view);
+        setWatchRequest((current) => ({ instructionalId, request: { key: (current?.request.key ?? 0) + 1, videoId, positionMs } }));
+        openWatch(instructionalId);
+      },
+    };
+  }, [videos, instructionals, setupOpen, view]);
+  // Clips left playing on a page behind the Watch page would play over it.
+  useEffect(() => {
+    if (!watching) return;
+    for (const video of document.querySelectorAll<HTMLVideoElement>(".workspace video, .diagram-drawer video")) video.pause();
+  }, [watching]);
   // Close the tab of an instructional that has been deleted.
   useEffect(() => {
     if (libraryLoaded) setWatchTabs((current) => keepTabs(current, (id) => grouped.some((item) => item.id === id)));
@@ -448,13 +553,12 @@ export function App(): ReactElement {
       ["warning", "failed", "cancelled"].includes(video.stage),
     ).length;
     return {
-      known: libraryLoaded && availability !== null && claude !== null,
+      known: libraryLoaded && availability !== null,
       total: videos.length,
       ready,
       attention,
       processing: videos.length - ready - attention,
-      // Chat works with either provider; quizzes check for OpenAI on their own.
-      hasKey: availability?.usable === true || claude?.usable === true,
+      hasKey: availability?.usable === true,
       usingCredit: availability?.source === "credit",
       keyProblem:
         availability && !availability.usable && (availability.fix !== "set-up-access" || availability.source === "credit")
@@ -475,7 +579,8 @@ export function App(): ReactElement {
     try {
       const job = await window.rolla.library.importSample();
       setSampleJobId(job.id);
-      await load();
+      // The sample is on its way even if this refresh fails; the next poll picks it up.
+      await load().catch((error) => console.warn("Library refresh after the sample failed", error));
     } catch (error) {
       setSamplePending(false);
       setSampleError(
@@ -510,14 +615,19 @@ export function App(): ReactElement {
       keyFix === "check-again"
         ? () => void recheckKey()
         : keyFix === "add-credit"
-          ? () => void window.rolla.settings.openBilling()
+          ? () =>
+              void window.rolla.settings
+                .openBilling()
+                .catch((error) => notifyError("Couldn’t open the OpenAI billing page", error))
           : openKeyDialog,
   };
   // Credit is added in the browser. Coming back to Rolla checks the account again, so the
   // features turn on without another click.
   useEffect(() => {
     if (keyFix !== "add-credit") return;
-    const onFocus = () => void window.rolla.settings.refreshKey();
+    // Quiet on failure: the status event reports the outcome, and focus can come back often.
+    const onFocus = () =>
+      void window.rolla.settings.refreshKey().catch((error) => console.warn("Key check on focus failed", error));
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
   }, [keyFix]);
@@ -564,10 +674,7 @@ export function App(): ReactElement {
     setup.known && !availability?.usable
       ? {
           message:
-            setup.keyProblem ??
-            (claude?.usable
-              ? "Quizzes use OpenAI models. Add an OpenAI key to make them."
-              : "Set up AI access to make quizzes."),
+            setup.keyProblem ?? "Set up AI access to make quizzes.",
           action: keyAction.label,
           onAction: keyAction.onAction,
         }
@@ -617,18 +724,24 @@ export function App(): ReactElement {
       )
     )
       return;
+    setDeletingSessionId(id);
     try {
       if (await window.rolla.sessions.delete(id)) {
-        const remaining = sessions.filter((item) => item.id !== id);
-        setSessions(remaining);
+        // Let the row fold away before the list closes the gap.
+        setRemovingSessionId(id);
+        await new Promise<void>((resolve) => window.setTimeout(resolve, SESSION_ROW_EXIT_MS));
+        setSessions((current) => current.filter((item) => item.id !== id));
         if (active === id) {
-          setActive(remaining[0]?.id ?? null);
+          setActive(sessions.find((item) => item.id !== id)?.id ?? null);
           setMessages([]);
           setDiagramDrawerOpen(false);
         }
-      }
+      } else notifyError(`Couldn’t delete “${session.title}”`, "It may already have been removed.");
     } catch (error) {
-      setStartError(error instanceof Error ? error.message : String(error));
+      notifyError(`Couldn’t delete “${session.title}”`, error);
+    } finally {
+      setDeletingSessionId(null);
+      setRemovingSessionId(null);
     }
   };
   const addInstructional = async (title: string) => {
@@ -655,7 +768,7 @@ export function App(): ReactElement {
       try {
         let sessionId = active;
         if (!sessionId) {
-          const session = await window.rolla.sessions.start(text, model);
+          const session = await window.rolla.sessions.start(text);
           sessionId = session.id;
           setSessions((current) => [session, ...current]);
           const remainingExitTime = Math.max(
@@ -727,10 +840,23 @@ export function App(): ReactElement {
       setCopiedSessionId(active);
       window.setTimeout(() => setCopiedSessionId(null), 1600);
     } catch (error) {
-      setStartError(error instanceof Error ? error.message : String(error));
+      notifyError("Couldn’t copy the session ID", error);
     }
   };
+  const accessModal = usePresence(keyOpen, 180);
+  // Escape closes the AI access dialog, like the close button.
+  useEffect(() => {
+    if (!keyOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setKeyOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [keyOpen]);
+  // Each page fades up as it opens; staying on a page never replays it.
+  const pageKey = setupOpen ? "setup" : view;
   return (
+    <WatchOpenerContext.Provider value={watchOpener}>
     <main
       className={`shell${resizingSessionList ? " resizing-session-list" : ""}`}
       style={
@@ -776,10 +902,14 @@ export function App(): ReactElement {
             <NavCount count={watchTabs.tabs.length} />
           </button>
         </div>
-        {chatLocked && !setupOpen && (
+        <AppStatusPill />
+        {/* Shown on the setup page too, as its selected tab: if it came and went with that page, the
+            top bar would refit and every tab would shift whenever you left or opened it. */}
+        {chatLocked && (
           <button
             type="button"
-            className="nav setup-pill"
+            className={setupOpen ? "nav setup-pill selected" : "nav setup-pill"}
+            aria-pressed={setupOpen}
             onClick={() => {
               setSetupOpen(true);
               leaveWatch();
@@ -815,7 +945,20 @@ export function App(): ReactElement {
         </button>
         <CommunityButtons />
       </nav>
-      <div className={`workspace${watching && !setupOpen ? " behind-watch" : ""}`}>
+      {libraryError !== null && (
+        <div className="shell-banner">
+          <ErrorNotice
+            compact
+            title="Couldn’t read your library"
+            error={libraryError}
+            onRetry={() => void retryLibrary()}
+            retrying={retryingLibrary}
+          />
+        </div>
+      )}
+      <div key={pageKey} className={`workspace view-enter${watching && !setupOpen ? " behind-watch" : ""}`}>
+        {/* A page that crashes shows the failure in its place; the top bar keeps working. */}
+        <ErrorBoundary label="This page" resetKey={pageKey}>
         {setupOpen ? (
           <div className="start-page">
             <SetupChecklist
@@ -840,12 +983,20 @@ export function App(): ReactElement {
                 <Plus /> New analysis
               </button>
               <p className="eyebrow">YOUR ANALYSES</p>
+              {!sessionsLoaded && libraryError === null && (
+                <LoadingRegion label="Loading your analyses…" className="session-skeletons">
+                  {[78, 64, 86, 58, 72].map((width, index) => (
+                    <div key={index} className="session-skeleton">
+                      <Skeleton width={`${width}%`} height={13} />
+                      <Skeleton width="38%" height={9} />
+                    </div>
+                  ))}
+                </LoadingRegion>
+              )}
               {sessions.map((s) => (
                 <div
                   key={s.id}
-                  className={
-                    s.id === active ? "session-row active" : "session-row"
-                  }
+                  className={`session-row${s.id === active ? " active" : ""}${s.id === removingSessionId ? " removing" : ""}`}
                 >
                   <button
                     onClick={() => {
@@ -861,6 +1012,7 @@ export function App(): ReactElement {
                     className="delete-session"
                     aria-label={`Delete ${s.title}`}
                     title="Delete analysis"
+                    disabled={deletingSessionId !== null}
                     onClick={() => void deleteSession(s.id)}
                   >
                     <Trash2 size={15} />
@@ -896,7 +1048,7 @@ export function App(): ReactElement {
               {active && diagramCount > 0 && (
                 <button
                   type="button"
-                  className="chat-diagram-toggle"
+                  className="chat-diagram-toggle fade-in"
                   onClick={() => setDiagramDrawerOpen((open) => !open)}
                   aria-expanded={diagramDrawerOpen}
                 >
@@ -918,7 +1070,9 @@ export function App(): ReactElement {
                     </button>
                   </div>
                 )}
-                {!active && !chatBlocker && (
+                {/* Until the library and AI access are known, neither welcome is shown: it would
+                    say "ready" and then switch to "almost ready". */}
+                {!active && !chatBlocker && setup.known && (
                   <div className="empty" aria-hidden={startingAnalysis}>
                     <Bot size={42} />
                     <h2>What would you like to analyze?</h2>
@@ -949,9 +1103,34 @@ export function App(): ReactElement {
                     )}
                   </div>
                 )}
+                {active && showMessagesSkeleton && (
+                  <LoadingRegion label="Loading this analysis…" className="message-skeletons" delay={0}>
+                    <div className="message-skeleton user">
+                      <Skeleton width="min(420px, 70%)" height={44} radius="14px 4px 14px 14px" />
+                    </div>
+                    <div className="message-skeleton assistant">
+                      <SkeletonText lines={4} lineHeight={12} gap={10} />
+                    </div>
+                    <div className="message-skeleton user">
+                      <Skeleton width="min(320px, 55%)" height={44} radius="14px 4px 14px 14px" />
+                    </div>
+                    <div className="message-skeleton assistant">
+                      <SkeletonText lines={3} lineHeight={12} gap={10} />
+                    </div>
+                  </LoadingRegion>
+                )}
+                {active && messagesError !== null && (
+                  <ErrorNotice
+                    className="messages-error"
+                    title="Couldn’t open this analysis"
+                    error={messagesError}
+                    onRetry={() => setMessagesAttempt((attempt) => attempt + 1)}
+                  />
+                )}
                 {messages.map((m) => (
                   <Message
                     key={m.id}
+                    entering={m.role !== "assistant" && !historyIdsRef.current.has(m.id)}
                     message={m}
                     onOpenEvidence={setPlayingCitation}
                     onCompactifyDiagram={compactifyDiagram}
@@ -979,7 +1158,7 @@ export function App(): ReactElement {
                   />
                 )}{" "}
                 {busy && (
-                  <div className="tool-status">
+                  <div className="tool-status fade-in" role="status">
                     <RefreshCw className="spin" />{" "}
                     {toolStatus ||
                       (active
@@ -1000,7 +1179,7 @@ export function App(): ReactElement {
                 </div>
               )}
               {active && chatBlocker && (
-                <div className="composer-blocker" role="status">
+                <div className="composer-blocker rise-in" role="status">
                   <span>{chatBlocker.message}</span>
                   <button type="button" onClick={chatBlocker.onAction}>
                     {chatBlocker.action}
@@ -1015,7 +1194,7 @@ export function App(): ReactElement {
                 />
               )}
               {active && !chatBlocker && unanswered && (
-                <div className="composer-blocker" role="status">
+                <div className="composer-blocker rise-in" role="status">
                   <span>Your last question was not answered.</span>
                   <button
                     type="button"
@@ -1049,39 +1228,18 @@ export function App(): ReactElement {
                   className="composer-settings"
                   aria-label="Analysis settings"
                 >
-                  <label className="composer-setting">
-                    <span>Model</span>
-                    <select
-                      value={model}
-                      onChange={(event) =>
-                        setModel(event.target.value as PickableModel)
-                      }
-                      disabled={busy}
-                    >
-                      {ANALYSIS_MODELS.map((option) => {
-                        const unavailable = availability?.usable
-                          ? !availability.models.includes(option.id)
-                          : claude?.usable === true;
-                        return (
-                          <option
-                            key={option.id}
-                            value={option.id}
-                            disabled={unavailable}
-                          >
-                            {option.label}
-                            {unavailable
-                              ? !availability?.usable
-                                ? " (needs an OpenAI key)"
-                                : availability.source === "credit"
-                                  ? " (needs your own API key)"
-                                  : " (not on your account)"
-                              : ""}
-                          </option>
-                        );
-                      })}
-                      <optgroup label="Claude">
-                        {CLAUDE_ANALYSIS_MODELS.map((option) => {
-                          const unavailable = !claude?.usable || !claude.models.includes(option.id);
+                  {settingsPickable ? (
+                    <label className="composer-setting">
+                      <span>Model</span>
+                      <select
+                        value={model}
+                        onChange={(event) =>
+                          setModel(event.target.value as AnalysisModel)
+                        }
+                        disabled={busy}
+                      >
+                        {ANALYSIS_MODELS.map((option) => {
+                          const unavailable = availability?.models.includes(option.id) !== true;
                           return (
                             <option
                               key={option.id}
@@ -1089,37 +1247,39 @@ export function App(): ReactElement {
                               disabled={unavailable}
                             >
                               {option.label}
-                              {unavailable
-                                ? claude?.usable
-                                  ? claude.source === "credit"
-                                    ? " (needs your own API key)"
-                                    : " (not on your account)"
-                                  : claude?.source === "own-key"
-                                    ? " (Anthropic key not working)"
-                                    : " (needs an Anthropic key)"
-                                : ""}
+                              {unavailable ? " (not on your account)" : ""}
                             </option>
                           );
                         })}
-                      </optgroup>
-                    </select>
-                  </label>
-                  <label className="composer-setting">
-                    <span>Effort</span>
-                    <select
-                      value={effort}
-                      onChange={(event) =>
-                        setEffort(event.target.value as ReasoningEffort)
-                      }
-                      disabled={busy}
+                      </select>
+                    </label>
+                  ) : (
+                    <div
+                      className="composer-setting composer-setting-fixed"
+                      title="Free Rolla credit runs on the model and effort Rolla chooses. Add your own API key to choose them yourself."
                     >
-                      <option value="low">Low</option>
-                      <option value="medium">Medium</option>
-                      <option value="high">High</option>
-                      <option value="xhigh">Extra high</option>
-                      <option value="max">Max</option>
-                    </select>
-                  </label>
+                      <span>Model</span>
+                      <strong>Set by Rolla</strong>
+                    </div>
+                  )}
+                  {settingsPickable && (
+                    <label className="composer-setting">
+                      <span>Effort</span>
+                      <select
+                        value={effort}
+                        onChange={(event) =>
+                          setEffort(event.target.value as ReasoningEffort)
+                        }
+                        disabled={busy}
+                      >
+                        <option value="low">Low</option>
+                        <option value="medium">Medium</option>
+                        <option value="high">High</option>
+                        <option value="xhigh">Extra high</option>
+                        <option value="max">Max</option>
+                      </select>
+                    </label>
+                  )}
                 </div>
                 <button
                   type="submit"
@@ -1149,6 +1309,7 @@ export function App(): ReactElement {
         ) : (
           <Videos
             grouped={grouped}
+            libraryLoaded={libraryLoaded}
             addInstructional={addInstructional}
             reload={load}
             importRequested={importRequested}
@@ -1163,6 +1324,7 @@ export function App(): ReactElement {
             labelCount={labelCount}
           />
         )}{" "}
+        </ErrorBoundary>
       </div>
       {/* Every open instructional stays mounted, so each keeps its parts while another is in front. */}
       <div className="watch-area" hidden={!watching || setupOpen}>
@@ -1172,26 +1334,44 @@ export function App(): ReactElement {
           onSelect={openWatch}
           onClose={closeWatch}
           onBrowse={() => showView("videos")}
+          back={watchReturn ? { label: watchReturn === "analyses" ? "Back to chat" : watchReturn === "quizzes" ? "Back to quiz" : "Back to Instructionals", onBack: () => showView(watchReturn) } : undefined}
         />
         {watchTabs.tabs.map((id) => {
           const item = grouped.find((entry) => entry.id === id);
-          return item ? <InstructionalWatch key={id} instructional={item} videos={item.videos} active={watching && !setupOpen && id === watchTabs.active} /> : null;
+          return item ? (
+            <ErrorBoundary key={id} label={`“${item.title}”`} hidden={!(watching && !setupOpen && id === watchTabs.active)}>
+              <InstructionalWatch
+                instructional={item}
+                videos={item.videos}
+                active={watching && !setupOpen && id === watchTabs.active}
+                request={watchRequest?.instructionalId === id ? watchRequest.request : null}
+              />
+            </ErrorBoundary>
+          ) : null;
         })}
       </div>
-      {active && !watching && diagramCount > 0 && (
+      {/* Kept while the Watch page is in front, so the diagrams are as they were on coming back. */}
+      {active && diagramCount > 0 && (
         <DiagramDrawer
+          hidden={watching}
           open={diagramDrawerOpen}
           session={sessions.find((session) => session.id === active) ?? null}
           instructionals={instructionals}
-          model={openaiModel}
+          model={model}
           effort={effort}
           onClose={() => setDiagramDrawerOpen(false)}
         />
       )}
-      {keyOpen && (
-        <div className="modal-backdrop">
-          <div className="modal access-modal" role="dialog" aria-labelledby="access-title">
-            <button className="close" onClick={() => setKeyOpen(false)}>
+      {accessModal.mounted && (
+        <div
+          className="modal-backdrop"
+          data-presence={accessModal.state}
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setKeyOpen(false);
+          }}
+        >
+          <div className="modal access-modal" role="dialog" aria-modal="true" aria-labelledby="access-title">
+            <button className="close" aria-label="Close" onClick={() => setKeyOpen(false)}>
               ×
             </button>
             <h2 id="access-title">AI access</h2>
@@ -1199,19 +1379,18 @@ export function App(): ReactElement {
               Questions, quizzes and diagrams use an AI model, and each answer
               costs a little. Choose how that is paid for.
             </p>
-            {!(hasApiKey && hasAnthropicKey) && creditStatus && <CreditPanel status={creditStatus} />}
+            {!hasApiKey && creditStatus && <CreditPanel status={creditStatus} />}
             {creditStatus && <RollaAccount status={creditStatus} />}
             <div className="access-options">
               <PlanCard />
               <OwnKeyCard
-                statuses={{ openai: keyStatus, anthropic: anthropicStatus }}
+                status={keyStatus}
                 onSaved={() => setKeyOpen(false)}
               />
             </div>
             <p className="access-privacy">
               Only transcript excerpts and the video stills Rolla asks for are
-              sent to the AI: OpenAI, or Anthropic when you pick a Claude model.
-              Your videos and audio never leave this computer. Keys you add are
+              sent to OpenAI. Your videos and audio never leave this computer. Keys you add are
               encrypted with your system&apos;s secure storage and stay on this
               device. With free credit, requests go through the Rolla server,
               which keeps only what each request cost.
@@ -1223,6 +1402,8 @@ export function App(): ReactElement {
         citation={playingCitation}
         onClose={() => setPlayingCitation(null)}
       />
+      <Toaster />
     </main>
+    </WatchOpenerContext.Provider>
   );
 }

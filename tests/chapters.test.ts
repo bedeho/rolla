@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { matchVolumes, parseCourseContent, productIdFromPage, resolveChapters, sameProduct, startTime, timeReadings, titleSimilarity, videoNumberings, volumeNumberFromLabel, type CourseSection } from '../src/main/chapters'
 import { AppDatabase } from '../src/main/database'
+import { removeTemp } from './helpers/temp'
 
 // The shape of a BJJ Fanatics product page: the stylesheet names the classes first,
 // then the desktop accordion, then a mobile copy of it.
@@ -168,7 +169,7 @@ describe('matching volumes to local files', () => {
 
 describe('stored chapters', () => {
   const roots: string[] = []
-  afterEach(() => roots.splice(0).forEach(root => rmSync(root, { recursive: true, force: true })))
+  afterEach(() => roots.splice(0).forEach(root => removeTemp(root)))
 
   it('lists an instructional\'s chapters in order and removes them with it', () => {
     const root = mkdtempSync(join(tmpdir(), 'rolla-chapters-')); roots.push(root)

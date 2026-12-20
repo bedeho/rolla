@@ -20,7 +20,18 @@
 }
 .feedback-modal textarea:focus,
 .feedback-modal input:focus { outline: none; border-color: #b6dd66; }
+/* The crash reports switch: a checkbox with its explanation beside it. */
+.feedback-crash-reports { display: flex; align-items: flex-start; gap: 9px; color: #dfe7da; font-size: 13px; cursor: pointer; }
+.feedback-modal .feedback-crash-reports input { width: auto; margin: 2px 0 0; padding: 0; accent-color: #b6dd66; flex: none; }
+.feedback-crash-reports small { display: block; margin-top: 2px; color: #9aa697; font-size: 12px; line-height: 1.4; }
 .feedback-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .feedback-actions button:disabled { opacity: 0.5; cursor: default; }
 .feedback-modal > .new { align-self: flex-end; }
 .modal .feedback-error { color: #e4867e; }
+
+/* Sent: the thanks replaces the form with a short rise, and a tick in the accent colour. */
+.feedback-sent { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; animation: ui-rise-in var(--motion) var(--ease-out) backwards; }
+.feedback-sent > .new { align-self: flex-end; }
+.feedback-sent-icon { width: 28px; height: 28px; color: #d6ff62; animation: ui-pop-in var(--motion-slow) var(--ease-out) 60ms backwards; }
+.modal .feedback-error { animation: ui-rise-in var(--motion) var(--ease-out) backwards; }
+.community-buttons .nav:disabled { cursor: progress; opacity: 0.7; }

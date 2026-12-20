@@ -6,6 +6,7 @@ const open: FakeWindow[] = []
 class FakeWindow extends EventEmitter {
   webContents = Object.assign(new EventEmitter(), { openDevTools: vi.fn() })
   loadURL = vi.fn(async () => undefined)
+  loadFile = vi.fn(async () => undefined)
   constructor(public options: unknown) { super(); open.push(this) }
   close() { open.splice(open.indexOf(this), 1); this.emit('closed') }
 }
@@ -20,14 +21,16 @@ describe('main window', () => {
   const create = () => {
     current = createMainWindow({
       constructorOptions: { width: 1440 },
-      url: 'file:///renderer/index.html',
+      page: { file: '/app/out/renderer/index.html' },
       devTools: false,
+      setUp,
       onFullScreen: fullScreen,
       onClosed: closed => { if (current === (closed as unknown)) current = null }
     }) as unknown as FakeWindow
   }
 
-  beforeEach(() => { open.length = 0; current = null; fullScreen.mockReset() })
+  const setUp = vi.fn()
+  beforeEach(() => { open.length = 0; current = null; fullScreen.mockReset(); setUp.mockReset() })
 
   it('opens a new, wired window from the Dock after the last one was closed', () => {
     create()
@@ -39,7 +42,9 @@ describe('main window', () => {
     expect(open).toHaveLength(1)
     expect(current).not.toBe(first)
     expect(current!.options).toEqual({ width: 1440 })
-    expect(current!.loadURL).toHaveBeenCalledWith('file:///renderer/index.html')
+    expect(current!.loadFile).toHaveBeenCalledWith('/app/out/renderer/index.html')
+    expect(current!.loadURL).not.toHaveBeenCalled()
+    expect(setUp.mock.calls.map(([window]) => window)).toEqual([first, current])
     current!.emit('enter-full-screen')
     current!.emit('leave-full-screen')
     expect(fullScreen.mock.calls).toEqual([[true], [false]])
@@ -54,8 +59,9 @@ describe('main window', () => {
   })
 
   it('opens dev tools only when asked', () => {
-    const window = createMainWindow({ constructorOptions: {}, url: 'http://localhost:5173', devTools: true, onFullScreen: vi.fn(), onClosed: vi.fn() }) as unknown as FakeWindow
+    const window = createMainWindow({ constructorOptions: {}, page: { url: 'http://localhost:5173' }, devTools: true, onFullScreen: vi.fn(), onClosed: vi.fn() }) as unknown as FakeWindow
     expect(window.webContents.openDevTools).toHaveBeenCalledWith({ mode: 'detach' })
+    expect(window.loadURL).toHaveBeenCalledWith('http://localhost:5173')
     create()
     expect(current!.webContents.openDevTools).not.toHaveBeenCalled()
   })

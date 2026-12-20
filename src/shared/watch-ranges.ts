@@ -61,3 +61,26 @@ export function watchedPercent(videos: Array<{ id: string; durationMs: number | 
   if (share >= 99.5) return 100
   return Math.min(99, Math.max(1, Math.round(share)))
 }
+
+/** The share of a chapter that has been watched to count it as viewed. */
+export const VIEWED_SHARE = 0.8
+
+/** How much of the stretch from start to end the ranges cover, from 0 to 1. */
+export function rangeCoverage(ranges: WatchRange[], startMs: number, endMs: number): number {
+  if (!(endMs > startMs)) return 0
+  let covered = 0
+  for (const [from, to] of ranges) covered += Math.max(0, Math.min(to, endMs) - Math.max(from, startMs))
+  return Math.min(1, covered / (endMs - startMs))
+}
+
+/**
+ * Where each chapter of a video ends: where a later chapter starts, and the last one at the end of
+ * the video. The starts are sorted. Null for the last one when the video's length is unknown.
+ */
+export function chapterEnds(starts: number[], durationMs: number | null | undefined): Array<number | null> {
+  return starts.map((start, index) => {
+    const next = starts.slice(index + 1).find((later) => later > start)
+    if (next !== undefined) return next
+    return durationMs && durationMs > start ? durationMs : null
+  })
+}

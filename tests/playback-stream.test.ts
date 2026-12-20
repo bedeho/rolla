@@ -1,10 +1,11 @@
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import { mkdtempSync, readdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import ffmpegPath from 'ffmpeg-static'
 import { expect, it } from 'vitest'
 import { playbackStream, stopPlaybackStreams } from '../src/main/playback-stream'
+import { removeTemp } from './helpers/temp'
 
 it('plays a legacy source from a requested offset without writing a playback copy', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'rolla-playback-'))
@@ -20,6 +21,6 @@ it('plays a legacy source from a requested offset without writing a playback cop
     expect(readdirSync(directory)).toEqual(['lesson.avi'])
   } finally {
     stopPlaybackStreams()
-    rmSync(directory, { recursive: true, force: true })
+    removeTemp(directory)
   }
 })

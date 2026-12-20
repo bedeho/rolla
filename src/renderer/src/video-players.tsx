@@ -1,4 +1,5 @@
 import {
+  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -6,10 +7,15 @@ import {
   type CSSProperties,
   type ReactElement,
 } from "react";
-import { LoaderCircle, Maximize2, Minimize2, Play, X } from "lucide-react";
+import { LoaderCircle, Maximize2, Minimize2, MonitorPlay, Play, X } from "lucide-react";
 import type { Citation, CitationCue } from "../../shared/types";
 import { stillAnnotationSvg } from "../../shared/still-annotations";
 import { time } from "./ui-helpers";
+import { useResource } from "./feedback";
+import { WatchOpenerContext } from "./watch-opener";
+import { ErrorNotice, LoadingRegion, Skeleton } from "./feedback-ui";
+// The loading and transition rules for clips live with the Watch page's.
+import "./watch-view.css";
 
 export type FloatingPlayer = {
   id: string;
@@ -22,9 +28,48 @@ export type FloatingPlayer = {
 };
 export type PlayerConnector = { id: string; path: string };
 
+/** Where a clip's video is in the whole video: the clip starts a little before its citation. */
+const clipStartMs = (citation: Citation) => Math.max(0, citation.startMs - 3000);
+
+/** The header button that leaves the clip for the whole video, carrying on from where the clip is. */
+function WatchFullButton({
+  citation,
+  player,
+  compact,
+}: {
+  citation: Citation;
+  player: React.RefObject<HTMLVideoElement | null>;
+  compact?: boolean;
+}): ReactElement | null {
+  const opener = useContext(WatchOpenerContext);
+  if (!opener?.canOpen(citation.videoId)) return null;
+  const open = () => {
+    const element = player.current;
+    element?.pause();
+    opener.open(citation.videoId, clipStartMs(citation) + (element?.currentTime ?? 0) * 1000);
+  };
+  return (
+    <button
+      type="button"
+      className="watch-full-video"
+      onPointerDown={(event) => event.stopPropagation()}
+      onClick={open}
+      aria-label="Watch the full video from here"
+      title="Watch the full video from here. The chat stays as it is."
+    >
+      <MonitorPlay size={compact ? 14 : 15} />
+      {!compact && <span>Full video</span>}
+    </button>
+  );
+}
+
 const snippetCache = new Map<string, Promise<string | null>>();
-const cachedSnippet = (citation: Citation) => {
-  const start = Math.max(0, citation.startMs - 3000);
+/**
+ * The clip around a citation, cut once and shared by every chip and player that shows it. Null
+ * when the source video is gone. A failed cut is forgotten, so trying again cuts it afresh.
+ */
+const cachedSnippet = (citation: Citation): Promise<string | null> => {
+  const start = clipStartMs(citation);
   const end = citation.endMs + 3000;
   const key = `${citation.videoId}:${start}:${end}`;
   if (!snippetCache.has(key)) {
@@ -38,14 +83,30 @@ const cachedSnippet = (citation: Citation) => {
           preload.load();
         }
         return url;
-      })
-      // A source can disappear after analysis. Keep callers out of a permanent
-      // loading state when the local conversion fails.
-      .catch(() => null);
+      });
+    request.catch(() => {
+      if (snippetCache.get(key) === request) snippetCache.delete(key);
+    });
     snippetCache.set(key, request);
   }
   return snippetCache.get(key)!;
 };
+/** Cut a clip ahead of time so it opens at once. A failure is shown when the clip is opened. */
+const prepareSnippet = (citation: Citation) => {
+  cachedSnippet(citation).catch(() => undefined);
+};
+
+/** Where a clip will play while it is cut: a placeholder of its shape, and what is happening. */
+function ClipLoading(): ReactElement {
+  return (
+    <LoadingRegion label="Preparing clip" className="clip-loading">
+      <Skeleton className="clip-loading-block" width="100%" height="100%" radius={0} />
+      <span className="clip-loading-text">
+        <LoaderCircle className="spin" /> Preparing clip…
+      </span>
+    </LoadingRegion>
+  );
+}
 
 export function FloatingVideoPlayers({
   players,
@@ -103,9 +164,25 @@ function FloatingVideoPlayer({
   ) => void;
   onFocus: (id: string) => void;
 }): ReactElement {
-  const [url, setUrl] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const clip = useResource(() => cachedSnippet(item.citation), [item.citation]);
+  const url = clip.data ?? null;
+  // The clip whose first frame is showing: the video fades in then, instead of popping in.
+  const [readyUrl, setReadyUrl] = useState<string | null>(null);
+  // A new player rises into place; a closing one shrinks away before it is removed.
+  const [entering, setEntering] = useState(true);
+  const [closing, setClosing] = useState(false);
   const player = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    // Only while new: players are moved in the page when brought to the front, and a lasting
+    // animation would replay on every move.
+    const timer = window.setTimeout(() => setEntering(false), 260);
+    return () => window.clearTimeout(timer);
+  }, []);
+  const close = () => {
+    if (closing) return;
+    setClosing(true);
+    window.setTimeout(() => onClose(item.id), 160);
+  };
   const drag = useRef<{
     x: number;
     y: number;
@@ -121,20 +198,6 @@ function FloatingVideoPlayer({
     right: number;
     bottom: number;
   } | null>(null);
-  useEffect(() => {
-    let current = true;
-    setLoading(true);
-    setUrl(null);
-    void cachedSnippet(item.citation).then((next) => {
-      if (current) {
-        setUrl(next);
-        setLoading(false);
-      }
-    });
-    return () => {
-      current = false;
-    };
-  }, [item.citation]);
   const startDrag = (event: React.PointerEvent<HTMLElement>) => {
     onFocus(item.id);
     if (item.maximized || event.button !== 0) return;
@@ -247,7 +310,7 @@ function FloatingVideoPlayer({
   return (
     <section
       data-floating-player-id={item.id}
-      className={`floating-video-player${item.maximized ? " maximized" : ""}`}
+      className={`floating-video-player${item.maximized ? " maximized" : ""}${entering ? " entering" : ""}${closing ? " closing" : ""}`}
       style={playerStyle}
       onPointerDown={() => onFocus(item.id)}
       role="dialog"
@@ -264,6 +327,7 @@ function FloatingVideoPlayer({
           {time(item.citation.startMs)}
         </span>
         <div>
+          <WatchFullButton citation={item.citation} player={player} compact={!item.maximized} />
           <button
             type="button"
             onPointerDown={(event) => event.stopPropagation()}
@@ -278,7 +342,7 @@ function FloatingVideoPlayer({
           <button
             type="button"
             onPointerDown={(event) => event.stopPropagation()}
-            onClick={() => onClose(item.id)}
+            onClick={close}
             aria-label="Close player"
             title="Close"
           >
@@ -287,26 +351,27 @@ function FloatingVideoPlayer({
         </div>
       </header>
       <div className="floating-video-frame">
-        {loading && (
-          <div className="player-loading">
-            <LoaderCircle className="spin" /> Preparing clip…
-          </div>
+        {clip.loading && <ClipLoading />}
+        {!clip.loading && Boolean(clip.error) && (
+          <ErrorNotice compact title="Couldn’t prepare this clip" error={clip.error} onRetry={() => void clip.reload()} />
         )}
         {url && (
           <video
             ref={player}
+            className={readyUrl === url ? "ready" : undefined}
             src={url}
             controls
             autoPlay
             preload="auto"
-            onCanPlay={() => void player.current?.play().catch(() => undefined)}
-            onError={() => {
-              setUrl(null);
-              setLoading(false);
+            onLoadedData={() => setReadyUrl(url)}
+            onCanPlay={() => {
+              setReadyUrl(url);
+              void player.current?.play().catch(() => undefined);
             }}
+            onError={() => clip.setData(null)}
           />
         )}
-        {!loading && !url && <p>That local video is no longer available.</p>}
+        {!clip.loading && !clip.error && !url && <p className="fade-in">That local video is no longer available.</p>}
       </div>
       {!item.maximized &&
         (["nw", "ne", "sw", "se"] as const).map((corner) => (
@@ -336,7 +401,7 @@ export function CitationChip({
   );
   useEffect(() => {
     let current = true;
-    void cachedSnippet(citation);
+    prepareSnippet(citation);
     void window.rolla.media
       .frame(citation.videoId, citation.startMs)
       .then((url) => {
@@ -365,13 +430,16 @@ export function CitationChip({
     <button
       className="clip-preview"
       data-kind={citation.kind}
+      aria-busy={frameUrl === undefined || undefined}
       type="button"
       onClick={() => onOpen(citation)}
       title={`${title} · ${time(citation.startMs)}`}
       aria-label={`Play clip: ${title}`}
     >
       {frameUrl ? (
-        <span className="clip-preview-frame">
+        <span className={`clip-preview-frame${frameSize ? " loaded" : ""}`}>
+          {/* Gray until the frame has loaded, then the frame fades in over it. */}
+          {!frameSize && <Skeleton className="clip-preview-skeleton" width="100%" height="100%" radius={0} />}
           <img
             src={frameUrl}
             alt={`Video frame: ${title}`}
@@ -390,12 +458,13 @@ export function CitationChip({
             />
           )}
         </span>
-      ) : (
+      ) : frameUrl === undefined ? (
         <span className="clip-preview-loading">
-          {frameUrl === undefined
-            ? "Preparing video preview…"
-            : "Video preview unavailable"}
+          <Skeleton className="clip-preview-skeleton" width="100%" height="100%" radius={0} />
+          <span className="visually-hidden">Preparing video preview…</span>
         </span>
+      ) : (
+        <span className="clip-preview-loading fade-in">Video preview unavailable</span>
       )}
       <span className="clip-preview-caption">
         <Play className="clip-preview-play" size={isStill ? 18 : 42} aria-hidden="true" />
@@ -417,8 +486,9 @@ export function VideoPlayerOverlay({
     citation,
   );
   const [closing, setClosing] = useState(false);
-  const [url, setUrl] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+  const clip = useResource(() => cachedSnippet(visibleCitation!), [visibleCitation], { enabled: visibleCitation !== null });
+  const url = clip.data ?? null;
+  const [readyUrl, setReadyUrl] = useState<string | null>(null);
   const [cues, setCues] = useState<CitationCue[]>([]);
   const [playbackMs, setPlaybackMs] = useState(0);
   const player = useRef<HTMLVideoElement>(null);
@@ -430,33 +500,23 @@ export function VideoPlayerOverlay({
     }
     if (!visibleCitation) return;
     setClosing(true);
-    const timer = window.setTimeout(() => {
-      setVisibleCitation(null);
-      setUrl(null);
-      setLoading(false);
-    }, 180);
+    const timer = window.setTimeout(() => setVisibleCitation(null), 180);
     return () => clearTimeout(timer);
   }, [citation, visibleCitation]);
   useEffect(() => {
     if (!visibleCitation) return;
     let current = true;
-    const clipStart = Math.max(0, visibleCitation.startMs - 3000);
+    const clipStart = clipStartMs(visibleCitation);
     const clipEnd = visibleCitation.endMs + 3000;
-    setLoading(true);
-    setUrl(null);
     setCues([]);
     setPlaybackMs(clipStart);
-    void cachedSnippet(visibleCitation).then((next) => {
-      if (current) {
-        setUrl(next);
-        setLoading(false);
-      }
-    });
-    void window.rolla.media
+    window.rolla.media
       .citationCues(visibleCitation.videoId, clipStart, clipEnd)
       .then((next) => {
         if (current) setCues(next);
-      });
+      })
+      // Without the transcript lines, the panel under the clip shows the cited excerpt instead.
+      .catch((error: unknown) => console.warn("Loading the clip’s transcript failed", error));
     return () => {
       current = false;
     };
@@ -470,7 +530,7 @@ export function VideoPlayerOverlay({
     return () => window.removeEventListener("keydown", closeOnEscape);
   }, [visibleCitation, onClose]);
   if (!visibleCitation) return null;
-  const clipStart = Math.max(0, visibleCitation.startMs - 3000);
+  const clipStart = clipStartMs(visibleCitation);
   const activeCue =
     cues.find((cue) => playbackMs >= cue.startMs && playbackMs <= cue.endMs) ??
     cues.reduce<CitationCue | undefined>(
@@ -508,30 +568,32 @@ export function VideoPlayerOverlay({
             <Play size={14} /> {visibleCitation.label ?? "Video clip"} ·{" "}
             {time(visibleCitation.startMs)}
           </span>
-          <button type="button" aria-label="Close player" onClick={onClose}>
-            <X size={18} />
-          </button>
+          <div className="player-overlay-actions">
+            <WatchFullButton citation={visibleCitation} player={player} />
+            <button type="button" aria-label="Close player" onClick={onClose}>
+              <X size={18} />
+            </button>
+          </div>
         </header>
         <div className="player-frame">
-          {loading && (
-            <div className="player-loading">
-              <LoaderCircle className="spin" /> Preparing clip…
-            </div>
+          {clip.loading && <ClipLoading />}
+          {!clip.loading && Boolean(clip.error) && (
+            <ErrorNotice compact title="Couldn’t prepare this clip" error={clip.error} onRetry={() => void clip.reload()} />
           )}
           {url && (
             <video
               ref={player}
+              className={readyUrl === url ? "ready" : undefined}
               src={url}
               controls
               autoPlay
               preload="auto"
-              onCanPlay={() =>
-                void player.current?.play().catch(() => undefined)
-              }
-              onError={() => {
-                setUrl(null);
-                setLoading(false);
+              onLoadedData={() => setReadyUrl(url)}
+              onCanPlay={() => {
+                setReadyUrl(url);
+                void player.current?.play().catch(() => undefined);
               }}
+              onError={() => clip.setData(null)}
               onTimeUpdate={(event) =>
                 setPlaybackMs(
                   clipStart + event.currentTarget.currentTime * 1000,
@@ -539,7 +601,9 @@ export function VideoPlayerOverlay({
               }
             />
           )}
-          {!loading && !url && <p>That local video is no longer available.</p>}
+          {!clip.loading && !clip.error && !url && (
+            <p className="fade-in">That local video is no longer available.</p>
+          )}
         </div>
         <div className="citation-cue" aria-live="polite">
           <span>{cueHeading}</span>

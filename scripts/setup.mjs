@@ -8,12 +8,14 @@
 //   npm run setup -- --skip-whisper  only the checks; the app still runs, but
 //                                  videos without embedded subtitles won't be transcribed
 import { cpus } from 'node:os'
-import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync, readFileSync, renameSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync, readFileSync, renameSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { dirname, join } from 'node:path'
-import { WHISPER, WHISPER_MAKE_FLAGS, WHISPER_STAMP, commandWorks, nativeBuildEnv, download, electronBinary, fail, formatBytes, hint, info, nodeVersionProblem, ok, platformSupport, sha256, sqliteLoadsInElectron, warn, whisperPaths, whisperRuns, ROOT } from './lib/common.mjs'
+import { EXE, WHISPER, WHISPER_BUILD, WHISPER_CMAKE_FLAGS, WHISPER_MAKE_FLAGS, WHISPER_STAMP, commandWorks, nativeBuildEnv, download, electronBinary, fail, formatBytes, hint, info, nodeVersionProblem, ok, platformSupport, sha256, sqliteLoadsInElectron, warn, whisperPaths, whisperRuns, ROOT } from './lib/common.mjs'
 
 const args = new Set(process.argv.slice(2))
+// On Windows, Windows' own tar: a GNU tar from Git Bash or MSYS2 earlier on PATH reads `D:\…` as a remote host.
+const TAR = process.platform === 'win32' ? join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe') : 'tar'
 const skipWhisper = args.has('--skip-whisper')
 
 function die(message, ...hints) {
@@ -36,7 +38,7 @@ ok(`Node ${process.versions.node}`)
 
 const platform = platformSupport()
 if (platform.supported) ok(platform.label)
-else warn(`${platform.label} is not officially supported yet (only macOS on Apple Silicon is tested). Continuing anyway.`)
+else warn(`${platform.label} is not supported (Rolla is built for macOS, Windows and Linux on x64, and Apple Silicon Macs). Continuing anyway.`)
 
 if (!existsSync(join(ROOT, 'node_modules')) || !electronBinary()) die('Dependencies are not installed.', 'Run `npm ci` first, then `npm run setup`.')
 ok('Dependencies installed')
@@ -46,7 +48,7 @@ if (sqliteProblem) {
   info('Rebuilding the SQLite native module for Electron…')
   run('npm', ['run', 'rebuild'], { cwd: ROOT, shell: process.platform === 'win32' })
   sqliteProblem = sqliteLoadsInElectron()
-  if (sqliteProblem) die('better-sqlite3 still does not load in Electron.', sqliteProblem, 'You need a C/C++ toolchain: `xcode-select --install` on macOS, `build-essential` and `python3` on Linux.')
+  if (sqliteProblem) die('better-sqlite3 still does not load in Electron.', sqliteProblem, 'You need a C/C++ toolchain: `xcode-select --install` on macOS, `build-essential` and `python3` on Linux, Visual Studio Build Tools ("Desktop development with C++") on Windows.')
 }
 ok('SQLite native module loads in Electron')
 
@@ -61,10 +63,12 @@ if (skipWhisper) {
   } else if (whisperRuns(paths.binary) && existsSync(paths.stamp) && readFileSync(paths.stamp, 'utf8').trim() === WHISPER_STAMP) {
     ok(`whisper.cpp ${WHISPER.version} already built`)
   } else {
-    if (!commandWorks('make')) die('`make` was not found; it is needed to build whisper.cpp.', 'macOS: run `xcode-select --install`.  Linux: install `build-essential`.', 'Or skip it with `npm run setup -- --skip-whisper`.')
-    if (!commandWorks('cc') && !commandWorks('clang') && !commandWorks('gcc')) die('No C compiler was found; it is needed to build whisper.cpp.', 'macOS: run `xcode-select --install`.  Linux: install `build-essential`.')
-    if (!commandWorks('tar')) die('`tar` was not found; it is needed to unpack whisper.cpp.')
-
+    if (WHISPER_BUILD === 'make') {
+      if (!commandWorks('make')) die('`make` was not found; it is needed to build whisper.cpp.', 'macOS: run `xcode-select --install`.', 'Or skip it with `npm run setup -- --skip-whisper`.')
+      if (!commandWorks('cc') && !commandWorks('clang')) die('No C compiler was found; it is needed to build whisper.cpp.', 'macOS: run `xcode-select --install`.')
+    } else {
+      if (!commandWorks('cmake')) die('`cmake` was not found; it is needed to build whisper.cpp.', 'macOS: `brew install cmake`.  Linux: install `cmake` and `build-essential`.  Windows: install Visual Studio Build Tools ("Desktop development with C++"), which include CMake.', 'Or skip it with `npm run setup -- --skip-whisper`.')
+    }
     info(`Downloading whisper.cpp ${WHISPER.version}…`)
     // Unpack next to the destination: a rename across disks (the system temp folder is often on
     // another volume than the checkout) fails with EXDEV.
@@ -75,7 +79,7 @@ if (skipWhisper) {
       await download(WHISPER.tarballUrl, tarball, { sha256: WHISPER.tarballSha256, label: `whisper.cpp ${WHISPER.version}` })
       const unpacked = join(work, 'source')
       mkdirSync(unpacked)
-      run('tar', ['-xzf', tarball, '-C', unpacked, '--strip-components=1'])
+      run(TAR, ['-xzf', tarball, '-C', unpacked, '--strip-components=1'])
       rmSync(paths.source, { recursive: true, force: true })
       mkdirSync(dirname(paths.source), { recursive: true })
       renameSync(unpacked, paths.source)
@@ -83,7 +87,19 @@ if (skipWhisper) {
       rmSync(work, { recursive: true, force: true })
     }
     info('Building whisper.cpp (about a minute)…')
-    run('make', ['-C', paths.source, `-j${Math.max(2, Math.min(8, cpus().length))}`, ...WHISPER_MAKE_FLAGS, 'main'], { env: nativeBuildEnv() })
+    const jobs = String(Math.max(2, Math.min(8, cpus().length)))
+    if (WHISPER_BUILD === 'make') {
+      run('make', ['-C', paths.source, `-j${jobs}`, ...WHISPER_MAKE_FLAGS, 'main'], { env: nativeBuildEnv() })
+    } else {
+      // CMake puts the binary in build/bin (build/bin/Release with Visual Studio); copy it to
+      // source/main like the make build, so the app and the packaging find it in one place.
+      const build = join(paths.source, 'build')
+      run('cmake', ['-S', paths.source, '-B', build, ...WHISPER_CMAKE_FLAGS], { env: nativeBuildEnv() })
+      run('cmake', ['--build', build, '--config', 'Release', '--target', 'main', '--parallel', jobs], { env: nativeBuildEnv() })
+      const output = [join(build, 'bin', 'Release', `main${EXE}`), join(build, 'bin', `main${EXE}`)].find(path => existsSync(path))
+      if (!output) die('The whisper.cpp build finished, but its `main` program was not found under build/bin.')
+      copyFileSync(output, join(paths.source, `main${EXE}`))
+    }
     const built = whisperPaths()
     if (!whisperRuns(built.binary)) die(`The build finished but ${built.binary} does not run.`)
     writeFileSync(built.stamp, `${WHISPER_STAMP}\n`)

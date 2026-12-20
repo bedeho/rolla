@@ -4,8 +4,8 @@
 //   npm run brand
 //
 // Writes resources/brand/*.svg (logomark, wordmark, lockups, app icon artwork) and the
-// app icons resources/icon.png, resources/icon.icns (macOS) and resources/icon.ico
-// (Windows). The PNGs are rendered with Electron, the icns is packed with macOS iconutil.
+// app icons resources/icon.png, resources/icon.icns (macOS), resources/icon.ico (Windows) and
+// resources/icons/<size>x<size>.png (Linux). The PNGs are rendered with Electron, the icns is packed with macOS iconutil.
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
@@ -119,9 +119,10 @@ function ico(pngs) {
   return Buffer.concat([header, ...pngs.map(p => p.data)])
 }
 
-function run(command, args) {
-  const result = spawnSync(command, args, { stdio: ['ignore', 'ignore', 'inherit'] })
-  if (result.status !== 0) throw new Error(`${command} ${args.join(' ')} failed`)
+function run(command, args, options = {}) {
+  // The timeout stops a stuck renderer from holding up a release build until the job times out.
+  const result = spawnSync(command, args, { stdio: ['ignore', 'ignore', 'inherit'], timeout: 120_000, ...options })
+  if (result.status !== 0) throw new Error(`${command} ${args.join(' ')} failed${result.error ? `: ${result.error.message}` : result.signal ? ` (${result.signal})` : ''}`)
 }
 
 const brandDir = join(ROOT, 'resources', 'brand')
@@ -132,13 +133,24 @@ console.log(`Wrote ${Object.keys(files()).length} SVGs to resources/brand/`)
 const electron = electronBinary()
 if (!electron) { console.error('Electron is not installed, so the PNG and icon files were not rendered. Run `npm ci` first.'); process.exit(1) }
 const work = mkdtempSync(join(tmpdir(), 'rolla-brand-'))
+// Each render gets a fresh Electron profile inside `work`, deleted with it below (see brand-render.cjs).
+let renders = 0
+const render = (svg, out, size) => run(electron, [join(ROOT, 'scripts', 'brand-render.cjs'), join(brandDir, svg), out, String(size)], {
+  env: { ...process.env, ROLLA_RENDER_PROFILE: mkdtempSync(join(work, `profile-${++renders}-`)) },
+})
 try {
   const master = join(work, 'icon-1024.png')
-  run(electron, [join(ROOT, 'scripts', 'brand-render.cjs'), join(brandDir, 'rolla-app-icon.svg'), master, '1024'])
+  render('rolla-app-icon.svg', master, 1024)
   writeFileSync(join(ROOT, 'resources', 'icon.png'), readFileSync(master))
 
   const iconset = join(work, 'icon.iconset'); mkdirSync(iconset)
-  const sized = size => { const out = join(work, `icon-${size}.png`); run('sips', ['-z', String(size), String(size), master, '--out', out]); return out }
+  // Each size is drawn from the SVG itself (sharper than scaling the 1024 px master, and the same on
+  // every platform).
+  const rendered = new Map()
+  const sized = size => {
+    if (!rendered.has(size)) { const out = join(work, `icon-${size}.png`); render('rolla-app-icon.svg', out, size); rendered.set(size, out) }
+    return rendered.get(size)
+  }
   for (const base of [16, 32, 128, 256, 512]) {
     writeFileSync(join(iconset, `icon_${base}x${base}.png`), readFileSync(sized(base)))
     writeFileSync(join(iconset, `icon_${base}x${base}@2x.png`), readFileSync(base * 2 === 1024 ? master : sized(base * 2)))
@@ -147,13 +159,20 @@ try {
   else console.warn('Skipped icon.icns: iconutil is only available on macOS.')
 
   writeFileSync(join(ROOT, 'resources', 'icon.ico'), ico([16, 32, 48, 256].map(size => ({ size, data: readFileSync(sized(size)) }))))
-  console.log('Wrote resources/icon.png, resources/icon.icns and resources/icon.ico')
+
+  // Linux desktops look icons up by size (48, 128, 256…), so the .deb and AppImage get a set.
+  const linuxIcons = join(ROOT, 'resources', 'icons')
+  rmSync(linuxIcons, { recursive: true, force: true }); mkdirSync(linuxIcons)
+  for (const size of [16, 24, 32, 48, 64, 128, 256, 512]) writeFileSync(join(linuxIcons, `${size}x${size}.png`), readFileSync(sized(size)))
+  console.log('Wrote resources/icon.png, resources/icon.icns, resources/icon.ico and resources/icons/ (Linux)')
   // The Discord icon is uploaded by hand, so its PNG goes outside the repository.
   const discordOut = process.env.ROLLA_DISCORD_ICON_OUT
   if (discordOut) {
-    run(electron, [join(ROOT, 'scripts', 'brand-render.cjs'), join(brandDir, 'rolla-discord-icon.svg'), discordOut, '512'])
+    render('rolla-discord-icon.svg', discordOut, 512)
     console.log(`Wrote the Discord server icon to ${discordOut}`)
   }
 } finally {
-  rmSync(work, { recursive: true, force: true })
+  // Windows can hold Electron's profile files for a moment after it exits; a leftover temporary
+  // folder is no reason to fail.
+  try { rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 }) } catch (error) { console.warn(`Could not remove the temporary folder ${work}: ${error.message}`) }
 }

@@ -1,10 +1,10 @@
-import { app, BrowserWindow, dialog, ipcMain, protocol, safeStorage, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, protocol, safeStorage, shell } from 'electron'
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, statSync } from 'node:fs'
-import { extname, join, resolve } from 'node:path'
+import { extname, isAbsolute, join, relative, resolve } from 'node:path'
 import { AppDatabase } from './database'
 import { mediaResponse } from './media-response'
 import { playbackStream, stopPlaybackStreams } from './playback-stream'
-import { fileState, requestDownload } from './icloud'
+import { fileState, requestDownload } from './cloud-files'
 import { AnalysisService } from './analysis'
 import { renderAnnotatedFrame } from './annotation-render'
 import { DiagramService } from './diagram-service'
@@ -15,21 +15,25 @@ import { ProcessingJobManager } from './job-manager'
 import { FolderImportManager } from './folder-import-manager'
 import { migrateLegacyDataFolder, rebaseLegacyDataPaths } from './legacy-data'
 import { captureConsole, fileLog } from './main-log'
-import type { AnalysisEvent, AnalysisModel, Diagram, DiagramAnnotation, DiagramKind, FolderImportJob, FolderImportPreview, Instructional, ProcessingLogEntry, QuizGenerationInput, ReasoningEffort, Video } from '../shared/types'
+import { crashReportsStatus, startCrashReports, stopCrashReports } from './crash-reports'
+import type { AnalysisEvent, AppStatus, AnalysisModel, Diagram, DiagramAnnotation, DiagramKind, FolderImportJob, FolderImportPreview, Instructional, ProcessingLogEntry, QuizGenerationInput, ReasoningEffort, Video } from '../shared/types'
 import { mediaPathFromUrl, mediaUrl } from '../shared/media-url'
-import { DEFAULT_ANALYSIS_MODEL, DEFAULT_REASONING_EFFORT, isAnalysisModel, isClaudeAnalysisModel, isPickableModel, isReasoningEffort, CLAUDE_TITLE_MODEL, QUIZ_MODEL, TITLE_MODEL, type PickableModel } from '../shared/models'
-import { apiAvailability, claudeAvailability, usableModel, type ApiAvailability } from '../shared/api-key'
+import { diagramBoxes, mermaidPdfHtml } from '../shared/diagram-pdf'
+import { DEFAULT_ANALYSIS_MODEL, DEFAULT_REASONING_EFFORT, isAnalysisModel, isReasoningEffort, QUIZ_MODEL, TITLE_MODEL } from '../shared/models'
+import { apiAvailability, usableModel, type ApiAvailability } from '../shared/api-key'
 import { ApiKeyMonitor } from './api-key-monitor'
 import { OpenAIAccess } from './openai-access'
 import { deviceHash, RollaCredit } from './rolla-credit'
 import { randomUUID } from 'node:crypto'
 import { OPENAI_BILLING_URL } from '../shared/openai-failure'
-import { DISCORD_INVITE_URL } from '../shared/community'
+import { CRASH_REPORTS_ARG, DISCORD_INVITE_URL } from '../shared/community'
 import { checkApiKey, fallbackSessionTitle, formatProblem } from './openai-check'
-import { checkAnthropicKey } from './anthropic-check'
 import { keyFor } from '../shared/api-key-format'
 import { ffmpegPath } from './ffmpeg'
-import { whisperMissing } from './whisper'
+import { installedModelDir, whisperMissing } from './whisper'
+import { AppUpdater, RELEASES_URL, testFeed, updateMode } from './updater'
+import { appMenuTemplate, windowFrameOptions, windowShortcut } from './window-frame'
+import { autoUpdater } from 'electron-updater'
 import { createSampleInstructional, SAMPLE_INSTRUCTIONAL_TITLE, sampleInstructionalFolder, sampleIsComplete } from './sample-library'
 import { FanaticsService } from './bjjfanatics'
 import { CATALOG_FORMAT, catalogPath, StoreCatalog, STORES } from './store-catalog'
@@ -45,8 +49,6 @@ let storeCatalog: StoreCatalog
 let catalogUpdates: CatalogUpdater | null = null
 let labels: LabelService
 let keyMonitor: ApiKeyMonitor
-// The status of the saved Anthropic key, for Claude models.
-let anthropicMonitor: ApiKeyMonitor
 let openai: OpenAIAccess
 let credit: RollaCredit
 let db: AppDatabase; let processor: ProcessingJobManager; let folderImporter: FolderImportManager; let media: MediaProcessor; let analysis: AnalysisService; let diagrams: DiagramService; let quizzes: QuizGenerationService; let window: BrowserWindow | null = null
@@ -67,14 +69,13 @@ async function importSampleInstructional(): Promise<FolderImportJob> {
   if (!sampleIsComplete(parent)) {
     if (!ffmpegPath) throw new Error('FFmpeg is missing, so the sample videos cannot be created.')
     // Narrate a lesson only when local Whisper can transcribe it; otherwise both get subtitles.
-    await createSampleInstructional(parent, { ffmpeg: ffmpegPath, speak: process.platform === 'darwin' && !whisperMissing() })
+    await createSampleInstructional(parent, { ffmpeg: ffmpegPath, speak: !whisperMissing() })
   }
   const job = db.createFolderImport(folder, SAMPLE_INSTRUCTIONAL_TITLE)
   folderImporter.enqueue(job.id)
   return job
 }
 let thumbnailQueue = Promise.resolve()
-protocol.registerSchemesAsPrivileged([{ scheme: 'rolla-media', privileges: { standard: true, stream: true } }])
 // Keep all data in another folder (tests, or a second profile). Set before anything reads userData.
 if (process.env.ROLLA_USER_DATA_DIR) app.setPath('userData', resolve(process.env.ROLLA_USER_DATA_DIR))
 // Must run before anything touches userData (the single-instance lock creates it).
@@ -88,25 +89,28 @@ process.on('uncaughtExceptionMonitor', (error, origin) => console.error(`[main] 
 process.on('warning', warning => console.warn('[main] Warning:', warning.stack ?? warning.message))
 app.on('render-process-gone', (_event, contents, details) => console.error(`[renderer] Process gone (${details.reason}, exit code ${details.exitCode}) at ${contents.getURL()}`))
 app.on('child-process-gone', (_event, details) => console.error(`[process] ${details.name ?? details.type} gone (${details.reason}, exit code ${details.exitCode})`))
+// Where the packaged app finds the speech model its installer downloaded (whisper.ts). Set before any
+// worker starts: they inherit it. The app never downloads the model itself.
+if (app.isPackaged && !process.env.ROLLA_WHISPER_MODEL_DIR) process.env.ROLLA_WHISPER_MODEL_DIR = installedModelDir()
 const processingLog: ProcessingLogEntry[] = []
 const dataRoot = () => app.getPath('userData'); const settingsPath = () => join(dataRoot(), 'settings.json')
+// Crash reports are on unless the person turned them off (Feedback dialog). Sentry must start before
+// the app registers its own scheme: it registers one too, and keeps both only in this order.
+let crashReportsOn = readSettings().crashReports !== false
+if (isPrimaryInstance) startCrashReports(() => crashReportsOn)
+protocol.registerSchemesAsPrivileged([{ scheme: 'rolla-media', privileges: { standard: true, stream: true } }])
 const processorLogPath = () => join(dataRoot(), 'logs', 'processor.log')
 // resources/icon.png sits next to out/ in development and inside the app bundle when packaged.
 const appIconPath = () => { const path = join(app.getAppPath(), 'resources', 'icon.png'); return existsSync(path) ? path : undefined }
 const MAX_PROCESSOR_LOG_BYTES = 5 * 1024 * 1024
 // A generated title is a nicety: never let a slow or failing title call stop a conversation from starting.
-async function sessionTitle(firstPrompt: string, model?: unknown): Promise<string> {
-  // A Claude chat gets its title from Claude, so it works with only an Anthropic key saved.
-  const claude = isClaudeAnalysisModel(model)
+async function sessionTitle(firstPrompt: string): Promise<string> {
   // Skip the title call when the key or the title model cannot be used: it would only fail.
-  const usable = claude
-    ? claudeAvailability(anthropicMonitor.current(), credit.current()).models.includes(CLAUDE_TITLE_MODEL)
-    : currentAvailability().models.includes(TITLE_MODEL)
-  if (!usable) return fallbackSessionTitle(firstPrompt)
+  if (!currentAvailability().models.includes(TITLE_MODEL)) return fallbackSessionTitle(firstPrompt)
   let timer: NodeJS.Timeout | undefined
   const timeout = new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), 10_000) })
-  try { return (await Promise.race([analysis.titleFor(firstPrompt, claude ? model : undefined), timeout])) || fallbackSessionTitle(firstPrompt) }
-  catch (error) { openai.failed(error, claude ? CLAUDE_TITLE_MODEL : TITLE_MODEL); console.warn(`[analysis] Title generation failed; using the question instead: ${error instanceof Error ? error.message : error}`); return fallbackSessionTitle(firstPrompt) }
+  try { return (await Promise.race([analysis.titleFor(firstPrompt), timeout])) || fallbackSessionTitle(firstPrompt) }
+  catch (error) { openai.failed(error); console.warn(`[analysis] Title generation failed; using the question instead: ${error instanceof Error ? error.message : error}`); return fallbackSessionTitle(firstPrompt) }
   finally { clearTimeout(timer) }
 }
 /**
@@ -124,20 +128,11 @@ async function requireOpenAI(): Promise<ApiAvailability> {
   if (!availability.usable) throw new Error(availability.message ?? 'OpenAI is not available.')
   return availability
 }
-/** Like requireOpenAI, for Claude: returns the Claude model to use, or throws why Claude cannot be used. */
-async function requireClaude(preferred: PickableModel): Promise<PickableModel> {
-  let claude = claudeAvailability(anthropicMonitor.current(), credit.current())
-  if (!claude.usable && anthropicKey()) claude = claudeAvailability(await anthropicMonitor.refresh(), credit.current())
-  else if (!claude.usable && claude.source === 'credit') claude = claudeAvailability(anthropicMonitor.current(), await credit.refresh())
-  if (!claude.usable) throw new Error(claude.message ?? 'Claude models need an Anthropic key. Open AI access from the top bar to add one.')
-  return isClaudeAnalysisModel(preferred) && claude.models.includes(preferred) ? preferred : claude.models[0]
-}
-// The saved keys, decrypted once at startup (decryption is async), so the services can read them synchronously.
-// apiKey is the OpenAI key; anthropicKey is the Anthropic key, used only for Claude models.
+// The saved OpenAI key, decrypted once at startup (decryption is async), so the services can read it synchronously.
+// anthropicKey is only ever removed: Rolla once took Anthropic keys too, and forgets any it saved then.
 type KeyField = 'apiKey' | 'anthropicKey'
 const savedKeys: Record<KeyField, string | null> = { apiKey: null, anthropicKey: null }
 function apiKey(): string | null { return savedKeys.apiKey }
-function anthropicKey(): string | null { return savedKeys.anthropicKey }
 function readSettings(): Record<string, unknown> { try { return JSON.parse(readFileSync(settingsPath(), 'utf8')) } catch { return {} } }
 async function loadKey(field: KeyField): Promise<void> {
   savedKeys[field] = null
@@ -147,7 +142,7 @@ async function loadKey(field: KeyField): Promise<void> {
     const { result, shouldReEncrypt } = await safeStorage.decryptStringAsync(Buffer.from(encrypted, 'base64'))
     savedKeys[field] = result
     if (shouldReEncrypt) await saveKey(field, result)
-  } catch (error) { console.error(`[settings] Could not decrypt the saved ${field === 'apiKey' ? 'OpenAI' : 'Anthropic'} API key; enter it again:`, error instanceof Error ? error.message : error) }
+  } catch (error) { console.error('[settings] Could not decrypt the saved API key; enter it again:', error instanceof Error ? error.message : error) }
 }
 // Keeps anything else the settings file holds. The key is decrypted again before it is written, so a format the next start cannot read never replaces a working one.
 async function saveKey(field: KeyField, key: string): Promise<void> {
@@ -183,15 +178,44 @@ function installId(): string {
 }
 // The Rolla credits server: set at build time, or with ROLLA_CREDITS_URL when running from source.
 const CREDITS_URL = process.env.ROLLA_CREDITS_URL || import.meta.env.MAIN_VITE_ROLLA_CREDITS_URL || null
-// On macOS the native title bar is hidden and Rolla's own top bar takes its place, with the
-// window buttons drawn over its left end, centred in its height (styles.css --topbar-height).
-const MAC_TITLE_BAR: Electron.BrowserWindowConstructorOptions = process.platform === 'darwin' ? { titleBarStyle: 'hidden', trafficLightPosition: { x: 24, y: 32 }, backgroundColor: '#101410' } : {}
-// Run again by activate after the window was closed: keep one-time work (bootstrap, IPC handlers) out of it.
+// Outside macOS: Rolla's own menu, and on Windows, where the window has no menu bar, the View
+// menu's shortcuts (see window-frame.ts). The system's title bar on Linux, and the dialogs and
+// menus everywhere, are told that Rolla is dark (nativeTheme, set before the window opens).
+function setUpWindowFrame(target: BrowserWindow): void {
+  if (process.platform === 'darwin') return
+  const showAbout = () => void dialog.showMessageBox(target, { type: 'info', title: 'About Rolla', message: `Rolla ${app.getVersion()}`, detail: `Electron ${process.versions.electron} · ${process.platform} ${process.arch}` })
+  Menu.setApplicationMenu(Menu.buildFromTemplate(appMenuTemplate({ openReleaseNotes: () => void shell.openExternal(RELEASES_URL), showAbout }, !app.isPackaged)))
+  if (process.platform !== 'win32') return
+  target.webContents.on('before-input-event', (event, input) => {
+    const shortcut = windowShortcut(input)
+    if (!shortcut) return
+    event.preventDefault()
+    const contents = target.webContents
+    if (shortcut === 'full-screen') target.setFullScreen(!target.isFullScreen())
+    else contents.setZoomLevel(shortcut === 'zoom-reset' ? 0 : contents.getZoomLevel() + (shortcut === 'zoom-in' ? 0.5 : -0.5))
+  })
+}
+// The packaged app updates itself (updater.ts); from source it doesn't.
+let updater: AppUpdater | null = null
+const appStatus = (): AppStatus => ({ update: updater?.status() ?? null })
+function startPackagedServices(): void {
+  if (!app.isPackaged) return
+  if (!process.env.ROLLA_DISABLE_UPDATES) {
+    const feed = testFeed()
+    if (feed) autoUpdater.setFeedURL(feed)
+    updater = new AppUpdater(autoUpdater, updateMode(app.getAppPath()), () => sendToRenderer('app:status', appStatus()), url => shell.openExternal(url))
+    updater.start()
+  }
+}
+// Opens Rolla's window. activate runs it again after the window was closed on macOS, so it holds only
+// what each window needs: one-time work (bootstrap, IPC handlers, services) stays out of it.
 function createWindow(): void {
+  if (process.platform !== 'darwin') nativeTheme.themeSource = 'dark'
   window = createMainWindow({
-    constructorOptions: { width: 1440, height: 900, minWidth: 1100, minHeight: 700, icon: appIconPath(), ...MAC_TITLE_BAR, webPreferences: { preload: join(__dirname, '../preload/index.js'), contextIsolation: true, nodeIntegration: false, sandbox: true } },
-    url: process.env.ELECTRON_RENDERER_URL || `file://${join(__dirname, '../renderer/index.html')}`,
+    constructorOptions: { width: 1440, height: 900, minWidth: 1100, minHeight: 700, icon: appIconPath(), ...windowFrameOptions(process.platform), webPreferences: { preload: join(__dirname, '../preload/index.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, additionalArguments: crashReportsStatus(crashReportsOn).active ? [CRASH_REPORTS_ARG] : [] } },
+    page: process.env.ELECTRON_RENDERER_URL ? { url: process.env.ELECTRON_RENDERER_URL } : { file: join(__dirname, '../renderer/index.html') },
     devTools: Boolean(process.env.ELECTRON_RENDERER_URL),
+    setUp: setUpWindowFrame,
     onFullScreen: fullScreen => sendToRenderer('window:full-screen', fullScreen),
     onClosed: closed => { if (window === closed) window = null }
   })
@@ -230,6 +254,31 @@ async function exportDiagramPdf(id: string): Promise<string | null> {
   const printer = new BrowserWindow({ show: false, webPreferences: { sandbox: true } })
   try { await printer.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(diagramPdfHtml(diagram, db.annotations(id)))}`); writeFileSync(result.filePath, await printer.webContents.printToPDF({ printBackground: true, landscape: true, pageSize: 'A4' })); return result.filePath } finally { if (!printer.isDestroyed()) printer.destroy() }
 }
+// A diagram drawn in a chat answer, saved as it is shown. Its state images are local frame files;
+// the PDF page may load nothing but itself, so each is inlined, and only from the frames folder.
+function inlineDiagramFrames(svg: string): string {
+  const framesRoot = join(dataRoot(), 'assets')
+  return svg.replace(/\bhref="(rolla-media:\/\/[^"]+)"/g, (_, url: string) => {
+    let path: string | null = null
+    try { path = mediaPathFromUrl(url.replace(/&amp;/g, '&')) } catch { path = null }
+    const file = path ? resolve(path) : null
+    const inside = file ? relative(framesRoot, file) : ''
+    if (!file || !inside || inside.startsWith('..') || isAbsolute(inside) || extname(file).toLowerCase() !== '.jpg' || !existsSync(file)) return 'href=""'
+    return `href="data:image/jpeg;base64,${readFileSync(file).toString('base64')}"`
+  })
+}
+async function exportMermaidPdf(title: unknown, svg: unknown, boxes: unknown): Promise<string | null> {
+  if (typeof svg !== 'string' || !svg.trim().startsWith('<svg') || svg.length > 20_000_000) throw new Error('This diagram can’t be exported.')
+  const name = typeof title === 'string' && title.trim() ? title.trim().slice(0, 120) : 'Diagram'
+  const html = mermaidPdfHtml(name, inlineDiagramFrames(svg), diagramBoxes(boxes))
+  const result = await dialog.showSaveDialog(window!, { title: 'Export diagram as PDF', defaultPath: `${name.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '') || 'diagram'}.pdf`, filters: [{ name: 'PDF document', extensions: ['pdf'] }] })
+  if (result.canceled || !result.filePath) return null
+  // The drawing came from model output: print it with scripts off, in a window that is never shown.
+  const printer = new BrowserWindow({ show: false, webPreferences: { sandbox: true, javascript: false } })
+  // A file, not a data: URL: a large diagram (or one with frames) is past Chromium's 2 MB URL limit.
+  const page = join(app.getPath('temp'), `rolla-diagram-${randomUUID()}.html`)
+  try { writeFileSync(page, html); await printer.loadFile(page); writeFileSync(result.filePath, await printer.webContents.printToPDF({ printBackground: true, preferCSSPageSize: true, pageSize: 'A4', margins: { top: 0, bottom: 0, left: 0, right: 0 } })); return result.filePath } finally { if (!printer.isDestroyed()) printer.destroy(); rmSync(page, { force: true }) }
+}
 function importFiles(instructionalId: string, files: ImportedFile[]) { if (!files.length) log('No valid video files were received.'); return files.map(file => { const video = db.createVideo({ instructionalId, title: MediaProcessor.title(file.path), sourcePath: file.path, sourceSize: file.size, sourceMtimeMs: file.mtimeMs }); log(`Queued ${video.title}`, video.id); processor.enqueue(video.id); return video }) }
 async function importPaths(instructionalId: string, paths: string[]) { const folder = await inspectInstructionalFolderForPaths(paths); return importFiles(instructionalId, folder) }
 async function inspectInstructionalFolderForPaths(paths: string[]): Promise<ImportedFile[]> { return (await inspectMediaPaths(paths)).videoPaths.map(path => { const stat = statSync(path); return { path, size: stat.size, mtimeMs: stat.mtimeMs } }) }
@@ -262,21 +311,21 @@ function openStoreCatalog(): void {
 }
 async function bootstrap(): Promise<void> {
   await loadKey('apiKey')
-  await loadKey('anthropicKey')
+  removeKey('anthropicKey')
   db = new AppDatabase(join(dataRoot(), 'library.sqlite'))
   openStoreCatalog()
   const rebased = rebaseLegacyDataPaths(db, app.getPath('appData'), dataRoot()); if (rebased) console.info(`[library] Pointed ${rebased} stored paths at the moved data folder.`)
-  media = new MediaProcessor(db, join(dataRoot(), 'assets'), () => undefined); processor = new ProcessingJobManager(db, join(dataRoot(), 'assets'), join(dataRoot(), 'logs', 'jobs'), video => { log(`${video.title}: ${video.stage}${video.error ? ` — ${video.error}` : ''}`, video.id); sendToRenderer('library:progress', video); if (video.stage === 'ready' || video.stage === 'warning') labels.schedule() }, event => sendToRenderer('processing:event', event)); labels = new LabelService(db, () => sendToRenderer('labels:changed')); folderImporter = new FolderImportManager(db, job => { labels.schedule(); const instructional = db.listInstructionals().find(item => item.id === job.instructionalId); if (instructional) queueCoverThumbnail(instructional); sendToRenderer('library:import', job) }, videoId => processor.enqueue(videoId)); processor.recover(); folderImporter.recover(); keyMonitor = new ApiKeyMonitor(apiKey, status => sendToRenderer('settings:key-status', status)); void keyMonitor.refresh(); anthropicMonitor = new ApiKeyMonitor(anthropicKey, status => sendToRenderer('settings:anthropic-status', status), (key, probe) => checkAnthropicKey(key, undefined, undefined, { probe }), 'anthropic'); void anthropicMonitor.refresh(); credit = new RollaCredit({ url: CREDITS_URL, device: () => deviceHash(installId), loadToken: loadCreditToken, saveToken: saveCreditToken, onChange: status => sendToRenderer('credit:status', status) }); // Credit pays for whichever provider has no key saved; with both keys saved, the server is not asked.
-  if (!apiKey() || !anthropicKey()) void credit.refresh(); openai = new OpenAIAccess(apiKey, (error, provider) => { const ownKey = provider === 'anthropic' ? anthropicKey() : apiKey(); if (!ownKey) credit.noteFailure(error); else if (provider === 'anthropic') anthropicMonitor.noteFailure(error); else keyMonitor.noteFailure(error) }, credit, anthropicKey); analysis = new AnalysisService(db, openai, renderAnnotatedFrame, storeCatalog); diagrams = new DiagramService(db, openai); quizzes = new QuizGenerationService(db, openai)
-  protocol.handle('rolla-media', request => {
+  media = new MediaProcessor(db, join(dataRoot(), 'assets'), () => undefined); processor = new ProcessingJobManager(db, join(dataRoot(), 'assets'), join(dataRoot(), 'logs', 'jobs'), video => { log(`${video.title}: ${video.stage}${video.error ? ` — ${video.error}` : ''}`, video.id); sendToRenderer('library:progress', video); if (video.stage === 'ready' || video.stage === 'warning') labels.schedule() }, event => sendToRenderer('processing:event', event)); labels = new LabelService(db, () => sendToRenderer('labels:changed')); folderImporter = new FolderImportManager(db, job => { labels.schedule(); const instructional = db.listInstructionals().find(item => item.id === job.instructionalId); if (instructional) queueCoverThumbnail(instructional); sendToRenderer('library:import', job) }, videoId => processor.enqueue(videoId)); processor.recover(); folderImporter.recover(); keyMonitor = new ApiKeyMonitor(apiKey, status => sendToRenderer('settings:key-status', status)); void keyMonitor.refresh(); credit = new RollaCredit({ url: CREDITS_URL, device: () => deviceHash(installId), loadToken: loadCreditToken, saveToken: saveCreditToken, onChange: status => sendToRenderer('credit:status', status) }); // Credit pays for whichever provider has no key saved; with both keys saved, the server is not asked.
+  if (!apiKey()) void credit.refresh(); openai = new OpenAIAccess(apiKey, error => { if (!apiKey()) credit.noteFailure(error); else keyMonitor.noteFailure(error) }, credit); analysis = new AnalysisService(db, openai, renderAnnotatedFrame, storeCatalog); diagrams = new DiagramService(db, openai); quizzes = new QuizGenerationService(db, openai)
+  protocol.handle('rolla-media', async request => {
     const url = new URL(request.url)
     if (url.host === 'playback') {
       const video = db.getVideo(decodeURIComponent(url.pathname.slice(1)))
       if (!video || !existsSync(video.sourcePath)) return new Response('Video unavailable', { status: 404 })
       const start = Number(url.searchParams.get('start'))
       if (!Number.isSafeInteger(start) || start < 0 || (video.durationMs && start >= video.durationMs)) return new Response('Invalid playback position', { status: 416 })
-      // ffmpeg would block on a file still in iCloud until all of it downloads; ask for it instead.
-      if (fileState(video.sourcePath) === 'cloud') { requestDownload(video.sourcePath); return new Response('Downloading from iCloud', { status: 503, headers: { 'Retry-After': '5' } }) }
+      // ffmpeg would block on a file still in the cloud until all of it downloads; ask for it instead.
+      if (await fileState(video.sourcePath) === 'cloud') { requestDownload(video.sourcePath); return new Response('Downloading from cloud storage', { status: 503, headers: { 'Retry-After': '5' } }) }
       return playbackStream(video.sourcePath, start, request.signal)
     }
     const path = mediaPathFromUrl(request.url)
@@ -345,9 +394,9 @@ async function bootstrap(): Promise<void> {
     db.updateInstructionalCoverThumbnail(instructionalId, thumbnailPath)
     return true
   })
-  ipcMain.handle('sessions:list', () => db.listSessions()); ipcMain.handle('sessions:create', (_, title?: string) => db.createSession(title)); ipcMain.handle('sessions:start', async (_, firstPrompt: string, model?: unknown) => db.createSession(await sessionTitle(firstPrompt, model))); ipcMain.handle('sessions:delete', (_, id: string) => db.deleteSession(id)); ipcMain.handle('sessions:messages', (_, id: string) => db.messages(id)); ipcMain.handle('sessions:turns', (_, id: string) => db.turns(id)); ipcMain.handle('sessions:audit', (_, id: string) => db.audit(id))
+  ipcMain.handle('sessions:list', () => db.listSessions()); ipcMain.handle('sessions:create', (_, title?: string) => db.createSession(title)); ipcMain.handle('sessions:start', async (_, firstPrompt: string) => db.createSession(await sessionTitle(firstPrompt))); ipcMain.handle('sessions:delete', (_, id: string) => db.deleteSession(id)); ipcMain.handle('sessions:messages', (_, id: string) => db.messages(id)); ipcMain.handle('sessions:turns', (_, id: string) => db.turns(id)); ipcMain.handle('sessions:audit', (_, id: string) => db.audit(id))
   // retry: the question was sent before and got no answer, so it is saved only if it is not already the last message.
-  ipcMain.handle('sessions:send', async (_, sessionId: string, text: string, model: PickableModel = DEFAULT_ANALYSIS_MODEL, effort: ReasoningEffort = DEFAULT_REASONING_EFFORT, retry = false) => { if (!isPickableModel(model)) throw new Error('Unsupported analysis model.'); if (!isReasoningEffort(effort)) throw new Error('Unsupported reasoning effort.'); model = isAnalysisModel(model) ? usableModel(model, await requireOpenAI()) : await requireClaude(model); const last = retry ? db.messages(sessionId).at(-1) : undefined; if (!(last?.role === 'user' && last.text === text)) db.addMessage(sessionId, 'user', text); try { send({ type: 'tool', text: 'Reviewing your instructional library' }); const result = await analysis.answer(sessionId, text, value => send({ type: 'delta', text: value }), value => send({ type: 'tool', text: value }), value => send({ type: 'replace', text: value }), model, effort); const message = db.addMessage(sessionId, 'assistant', result.text, result.citations); send({ type: 'complete', message }) } catch (error) { send({ type: 'error', text: openai.failed(error, model) }) } })
+  ipcMain.handle('sessions:send', async (_, sessionId: string, text: string, model: AnalysisModel = DEFAULT_ANALYSIS_MODEL, effort: ReasoningEffort = DEFAULT_REASONING_EFFORT, retry = false) => { if (!isAnalysisModel(model)) throw new Error('Unsupported analysis model.'); if (!isReasoningEffort(effort)) throw new Error('Unsupported reasoning effort.'); model = usableModel(model, await requireOpenAI()); const last = retry ? db.messages(sessionId).at(-1) : undefined; if (!(last?.role === 'user' && last.text === text)) db.addMessage(sessionId, 'user', text); try { send({ type: 'tool', text: 'Reviewing your instructional library' }); const result = await analysis.answer(sessionId, text, value => send({ type: 'delta', text: value }), value => send({ type: 'tool', text: value }), value => send({ type: 'replace', text: value }), model, effort); const message = db.addMessage(sessionId, 'assistant', result.text, result.citations); send({ type: 'complete', message }) } catch (error) { send({ type: 'error', text: openai.failed(error) }) } })
   ipcMain.handle('quizzes:list', () => db.listQuizzes())
   ipcMain.handle('quizzes:get', (_, id: string) => db.getQuiz(id))
   ipcMain.handle('quizzes:generate', async (_, input: QuizGenerationInput) => { const model = usableModel(QUIZ_MODEL, await requireOpenAI()); try { return await quizzes.generate(input, status => sendToRenderer('quiz:generation-event', { status }), model) } catch (error) { throw new Error(openai.failed(error), { cause: error }) } })
@@ -360,7 +409,6 @@ async function bootstrap(): Promise<void> {
   ipcMain.handle('diagrams:create', async (_, input: { sessionId: string; title: string; kind: DiagramKind; instructionalIds: string[]; prompt: string; model?: AnalysisModel; effort?: ReasoningEffort }) => {
     const session = db.listSessions().find(item => item.id === input.sessionId)
     if (!session) throw new Error('Analysis session not found')
-    // Diagrams are drawn by OpenAI models only: a Claude model picked for chat falls back to the default.
     const model = usableModel(isAnalysisModel(input.model) ? input.model : DEFAULT_ANALYSIS_MODEL, await requireOpenAI())
     const diagram = db.createDiagram(input)
     try { const graph = await diagrams.generate({ ...input, model, effort: input.effort ?? DEFAULT_REASONING_EFFORT }); return db.updateDiagram(diagram.id, { graph, status: 'ready', error: null }) }
@@ -375,6 +423,7 @@ async function bootstrap(): Promise<void> {
   ipcMain.handle('diagrams:save-annotation', (_, input) => db.saveDiagramAnnotation(input))
   ipcMain.handle('diagrams:delete-annotation', (_, id: string) => db.deleteDiagramAnnotation(id))
   ipcMain.handle('diagrams:export-pdf', (_, id: string) => exportDiagramPdf(id))
+  ipcMain.handle('diagrams:export-mermaid-pdf', (_, title: unknown, svg: unknown, boxes: unknown) => exportMermaidPdf(title, svg, boxes))
   ipcMain.handle('settings:has-key', () => Boolean(apiKey()))
   ipcMain.handle('settings:key-status', () => keyMonitor.current())
   ipcMain.handle('settings:refresh-key', () => keyMonitor.refresh())
@@ -387,14 +436,24 @@ async function bootstrap(): Promise<void> {
   ipcMain.handle('credit:sign-out', () => credit.signOut())
   ipcMain.handle('window:is-full-screen', () => window?.isFullScreen() ?? false)
   ipcMain.handle('feedback:send', (_, message: unknown, email: unknown) => credit.sendFeedback({ message: typeof message === 'string' ? message : '', email: typeof email === 'string' ? email : '', appVersion: app.getVersion(), platform: `${process.platform} ${process.arch}` }))
+  ipcMain.handle('app:status', () => appStatus())
+  ipcMain.handle('app:install-update', () => updater?.install())
+  ipcMain.handle('app:open-update-page', () => updater?.openPage())
+  ipcMain.handle('settings:crash-reports', () => crashReportsStatus(crashReportsOn))
+  ipcMain.handle('settings:set-crash-reports', (_, enabled: unknown) => {
+    crashReportsOn = enabled !== false
+    if (!crashReportsOn) stopCrashReports()
+    writeFileSync(settingsPath(), JSON.stringify({ ...readSettings(), crashReports: crashReportsOn }), { mode: 0o600 })
+    return crashReportsStatus(crashReportsOn)
+  })
   ipcMain.handle('community:open-discord', () => DISCORD_INVITE_URL ? shell.openExternal(DISCORD_INVITE_URL) : undefined)
   ipcMain.handle('credit:ask-plan', (_, email: unknown) => credit.askForPlan(typeof email === 'string' ? email : ''))
   // A key is checked before it is saved, and one OpenAI refuses is not saved, so a typo never replaces a working key.
   // The check sends one tiny request too: a new OpenAI account often has a valid key and no credit.
   ipcMain.handle('settings:save-key', async (_, key: string) => {
     if (!(await safeStorage.isAsyncEncryptionAvailable())) throw new Error('Secure key storage is unavailable.')
-    // A key shaped wrong, or another provider's, is refused here without sending it to anyone.
-    const typed = keyFor('openai', String(key ?? ''))
+    // A key shaped wrong, or another company's, is refused here without sending it to anyone.
+    const typed = keyFor(String(key ?? ''))
     if (!typed) return checkApiKey('')
     if ('problem' in typed) return formatProblem(typed.problem)
     const check = await checkApiKey(typed.key, undefined, undefined, { probe: true })
@@ -413,39 +472,11 @@ async function bootstrap(): Promise<void> {
   })
   // With a typed key, tests that key only; without, checks the saved key again and records the result.
   ipcMain.handle('settings:check-key', async (_, key?: string) => {
-    const typed = keyFor('openai', String(key ?? ''))
+    const typed = keyFor(String(key ?? ''))
     if (typed && 'problem' in typed) return formatProblem(typed.problem)
     if (typed) return checkApiKey(typed.key, undefined, undefined, { probe: true })
     const status = await keyMonitor.refresh({ probe: true })
     return status.state === 'checked' ? status.check : checkApiKey('')
-  })
-  // The Anthropic key, for Claude models, is handled the same way as the OpenAI key above.
-  ipcMain.handle('settings:anthropic-status', () => anthropicMonitor.current())
-  ipcMain.handle('settings:refresh-anthropic', () => anthropicMonitor.refresh())
-  ipcMain.handle('settings:save-anthropic-key', async (_, key: string) => {
-    if (!(await safeStorage.isAsyncEncryptionAvailable())) throw new Error('Secure key storage is unavailable.')
-    const typed = keyFor('anthropic', String(key ?? ''))
-    if (!typed) return checkAnthropicKey('')
-    if ('problem' in typed) return formatProblem(typed.problem)
-    const check = await checkAnthropicKey(typed.key, undefined, undefined, { probe: true })
-    if (check.problem === 'missing' || check.problem === 'rejected') return check
-    await saveKey('anthropicKey', typed.key)
-    anthropicMonitor.saved(check)
-    return check
-  })
-  ipcMain.handle('settings:remove-anthropic-key', () => {
-    removeKey('anthropicKey')
-    anthropicMonitor.removed()
-    // Free credit, if any is left, pays for Claude Haiku again.
-    void credit.refresh()
-    return anthropicMonitor.current()
-  })
-  ipcMain.handle('settings:check-anthropic-key', async (_, key?: string) => {
-    const typed = keyFor('anthropic', String(key ?? ''))
-    if (typed && 'problem' in typed) return formatProblem(typed.problem)
-    if (typed) return checkAnthropicKey(typed.key, undefined, undefined, { probe: true })
-    const status = await anthropicMonitor.refresh({ probe: true })
-    return status.state === 'checked' ? status.check : checkAnthropicKey('')
   })
   ipcMain.handle('chapters:instructional', (_, id: string) => db.instructionalChapters(id))
   ipcMain.handle('labels:library', () => labels.library())
@@ -454,11 +485,11 @@ async function bootstrap(): Promise<void> {
   ipcMain.handle('labels:update', (_, id: string, patch: { name?: string; description?: string }) => labels.update(String(id), patch ?? {}))
   ipcMain.handle('labels:delete', (_, id: string) => labels.delete(String(id)))
   ipcMain.handle('labels:relabel', async () => { await labels.relabelAll(); return labels.library() })
-  ipcMain.handle('media:file-states', (_, ids: string[], download?: string[]) => Object.fromEntries(ids.map(id => {
-    const video = db.getVideo(id); const state = video ? fileState(video.sourcePath) : 'missing'
+  ipcMain.handle('media:file-states', async (_, ids: string[], download?: string[]) => Object.fromEntries(await Promise.all(ids.map(async id => {
+    const video = db.getVideo(id); const state = video ? await fileState(video.sourcePath) : 'missing'
     if (state === 'cloud' && download?.includes(id)) requestDownload(video!.sourcePath)
-    return [id, state]
-  })))
+    return [id, state] as const
+  }))))
   ipcMain.handle('media:source-url', (_, id: string) => { const video = db.getVideo(id); return video && existsSync(video.sourcePath) ? mediaUrl(video.sourcePath) : null })
   ipcMain.handle('media:reveal', (_, id: string) => { const video = db.getVideo(id); if (!video || !existsSync(video.sourcePath)) throw new Error('The original video file is unavailable.'); shell.showItemInFolder(video.sourcePath) })
   ipcMain.handle('media:play', async (_, id: string) => { const video = db.getVideo(id); if (!video || !existsSync(video.sourcePath)) throw new Error('The original video file is unavailable.'); const error = await shell.openPath(video.sourcePath); if (error) throw new Error(error) })
@@ -467,12 +498,24 @@ async function bootstrap(): Promise<void> {
   ipcMain.handle('media:frame', async (_, id: string, timestamp: number) => { const path = await media.evidence(id, timestamp, timestamp); return path ? mediaUrl(path) : null })
   // These are source subtitles, kept separate from the model's optional citation
   // label. The renderer uses their original timestamps to keep the cue in sync.
-  ipcMain.handle('media:citation-cues', (_, id: string, start: number, end: number) => db.transcriptRange(id, start, end).map(segment => ({ startMs: segment.startMs, endMs: segment.endMs, text: segment.text })))
   ipcMain.handle('media:subtitles', (_, id: string) => db.subtitles(id))
   // What has been watched of each video, for the share watched shown on the Instructionals page.
-  ipcMain.handle('watch:record', (_, id: string, startMs: number, endMs: number) => (Number.isFinite(startMs) && Number.isFinite(endMs) ? db.recordWatched(id, startMs, endMs) : 0))
+  ipcMain.handle('watch:record', (_, id: string, startMs: number, endMs: number) => (Number.isFinite(startMs) && Number.isFinite(endMs) ? db.recordWatched(id, startMs, endMs) : { total: 0, ranges: [] }))
+  // Which chapters have been viewed and which are favourites, for the player's outline; favourite instructionals for the Instructionals page.
+  ipcMain.handle('watch:ranges', (_, instructionalId: string) => db.watchRanges(String(instructionalId)))
+  ipcMain.handle('watch:marks', (_, instructionalId: string) => db.chapterMarks(String(instructionalId)))
+  ipcMain.handle('watch:set-mark', (_, videoId: string, startMs: number, patch: { favourite?: unknown; viewed?: unknown }) => {
+    if (!Number.isFinite(startMs)) throw new Error('A chapter mark needs the chapter start')
+    return db.setChapterMark(String(videoId), startMs, {
+      favourite: typeof patch?.favourite === 'boolean' ? patch.favourite : undefined,
+      viewed: patch?.viewed === null || typeof patch?.viewed === 'boolean' ? patch.viewed : undefined
+    })
+  })
+  ipcMain.handle('watch:favourites', () => db.favouriteInstructionals())
+  ipcMain.handle('watch:set-favourite', (_, instructionalId: string, favourite: boolean) => db.setInstructionalFavourite(String(instructionalId), favourite === true))
   ipcMain.handle('watch:watched', () => db.watchedByVideo())
   ipcMain.handle('watch:clear', (_, instructionalId: string) => db.clearWatched(instructionalId))
+  ipcMain.handle('media:citation-cues', (_, id: string, start: number, end: number) => db.transcriptRange(id, start, end).map(segment => ({ startMs: segment.startMs, endMs: segment.endMs, text: segment.text })))
 }
 if (!isPrimaryInstance) app.quit()
 else {
@@ -481,7 +524,7 @@ else {
     if (window.isMinimized()) window.restore()
     window.focus()
   })
-  app.whenReady().then(async () => { const icon = appIconPath(); if (icon && process.platform === 'darwin') app.dock?.setIcon(icon); await bootstrap(); const rootArg = process.argv.find(value => value.startsWith('--import-instructionals-root=')); if (rootArg) { const root = rootArg.slice('--import-instructionals-root='.length); const imports = await importInstructionalRoot(root); console.info(`[import] Imported ${imports.length} instructionals from ${root}.`); app.quit(); return } createWindow(); backfillCoverThumbnails(); labels.schedule(3000); const thumbnailRetry = setInterval(backfillCoverThumbnails, 5 * 60_000); thumbnailRetry.unref(); app.on('activate', () => reopenMainWindow(createWindow)) }).catch(error => { console.error('[import] Failed:', error instanceof Error ? error.message : error); app.exit(1) })
+  app.whenReady().then(async () => { const icon = appIconPath(); if (icon && process.platform === 'darwin') app.dock?.setIcon(icon); await bootstrap(); const rootArg = process.argv.find(value => value.startsWith('--import-instructionals-root=')); if (rootArg) { const root = rootArg.slice('--import-instructionals-root='.length); const imports = await importInstructionalRoot(root); console.info(`[import] Imported ${imports.length} instructionals from ${root}.`); app.quit(); return } createWindow(); backfillCoverThumbnails(); startPackagedServices(); labels.schedule(3000); const thumbnailRetry = setInterval(backfillCoverThumbnails, 5 * 60_000); thumbnailRetry.unref(); app.on('activate', () => reopenMainWindow(createWindow)) }).catch(error => { console.error('[import] Failed:', error instanceof Error ? error.message : error); app.exit(1) })
 }
 let quitting = false
 app.on('before-quit', event => {
@@ -489,7 +532,7 @@ app.on('before-quit', event => {
   event.preventDefault()
   stopPlaybackStreams()
   fanatics?.shutdown()
-  catalogUpdates?.stop()
+  updater?.stop(); catalogUpdates?.stop()
   void Promise.all([processor.shutdown(), folderImporter.shutdown()])
     .catch(error => console.error('[shutdown] Failed to stop background work:', error instanceof Error ? error.message : error))
     // Quit again on a later task. After SIGTERM or SIGINT, Electron emits before-quit from native code and runs promise

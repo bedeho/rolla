@@ -1,10 +1,11 @@
 import { EventEmitter } from 'node:events'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
 import { AppDatabase } from '../src/main/database'
 import { ProcessingJobManager } from '../src/main/job-manager'
+import { removeTemp } from './helpers/temp'
 
 const fork = vi.hoisted(() => vi.fn())
 vi.mock('electron', () => ({ utilityProcess: { fork } }))
@@ -51,7 +52,7 @@ it('allows a responsive cloud download to finish and still retries a stalled tra
     await shutdown
     vi.useRealTimers()
     fork.mockReset()
-    rmSync(root, { recursive: true, force: true })
+    removeTemp(root)
   }
 })
 
@@ -85,7 +86,7 @@ it('resumes the same attempt after closing the app, even at the retry limit', as
   } finally {
     vi.useRealTimers()
     fork.mockReset()
-    rmSync(root, { recursive: true, force: true })
+    removeTemp(root)
   }
 })
 
@@ -115,6 +116,6 @@ it('refreshes transcripts only for the videos it is given', () => {
   } finally {
     void manager.shutdown()
     db.close()
-    rmSync(root, { recursive: true, force: true })
+    removeTemp(root)
   }
 })

@@ -11,6 +11,8 @@ export default tseslint.config(
   // A renderer .tsx module that exports anything but components can't be updated in place by
   // Fast Refresh, so editing it reloads the window and loses state. Put hooks and helpers in .ts files.
   { files: ['src/renderer/**/*.tsx'], plugins: { 'react-refresh': reactRefresh }, rules: { 'react-refresh/only-export-components': ['error', { allowConstantExport: true }] } },
+  // The website (site/) is plain browser JavaScript.
+  { files: ['site/**/*.js'], languageOptions: { globals: globals.browser } },
   // CommonJS scripts (Electron entry points run directly) must use require().
   { files: ['**/*.cjs'], languageOptions: { sourceType: 'commonjs' }, rules: { '@typescript-eslint/no-require-imports': 'off' } }
 )

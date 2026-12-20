@@ -3,14 +3,14 @@ import { createHash, randomUUID } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { dirname, sep } from 'node:path'
 import { RE2 } from 're2-wasm'
-import type { AnalysisToolCall, AnalysisTurn, ChatMessage, ChatSession, Citation, FolderImportItem, FolderImportItemKind, FolderImportJob, FolderImportStage, FolderImportStatus, Instructional, JobStatus, ProcessingEvent, ProcessingEventType, ProcessingJob, ProcessingStage, QuizAnswerFeedback, QuizAttempt, QuizDetail, QuizQuestion, QuizSummary, TranscriptCatalogueItem, TranscriptOrigin, TranscriptReadPage, TranscriptSearchPage, TranscriptSegment, Video, VideoChapter, VideoInspection, VisualFrame } from '../shared/types'
+import type { AnalysisToolCall, AnalysisTurn, ChapterMark, ChatMessage, ChatSession, Citation, FolderImportItem, FolderImportItemKind, FolderImportJob, FolderImportStage, FolderImportStatus, Instructional, JobStatus, ProcessingEvent, ProcessingEventType, ProcessingJob, ProcessingStage, QuizAnswerFeedback, QuizAttempt, QuizDetail, QuizQuestion, QuizSummary, TranscriptCatalogueItem, TranscriptOrigin, TranscriptReadPage, TranscriptSearchPage, TranscriptSegment, Video, VideoChapter, VideoInspection, VisualFrame } from '../shared/types'
 import type { Diagram, DiagramAnnotation, DiagramGraph, DiagramKind, DiagramStatus, TerminologyReviewItem } from '../shared/types'
 import { validateDiagramGraph } from '../shared/diagram'
 import { BJJ_TERMS, findTermMatches, TERMINOLOGY_VERSION, expandBjjQuery } from '../shared/terminology'
 import { VIDEO_CHAPTERS_SQL } from './chapters'
 import type { LabelAssignment, LabelDefinition, LabelInput, LabelKind } from '../shared/labels'
 import { SHORT_REF } from './source-ids'
-import { addWatchRange, parseWatchRanges, watchedTotal } from '../shared/watch-ranges'
+import { addWatchRange, parseWatchRanges, watchedTotal, type WatchRange } from '../shared/watch-ranges'
 
 const now = () => new Date().toISOString()
 /** `status` is 'downloading', 'failed', 'imported' or 'linked'; `error` holds a FanaticsFailure as JSON. */
@@ -105,6 +105,13 @@ export class AppDatabase {
     this.db.exec('CREATE TABLE IF NOT EXISTS fanatics_links (product_id TEXT PRIMARY KEY, instructional_id TEXT, title TEXT NOT NULL, status TEXT NOT NULL, error TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)')
     // The stretches of each video that have been watched in the player; see src/shared/watch-ranges.ts.
     this.db.exec('CREATE TABLE IF NOT EXISTS watch_ranges (video_id TEXT PRIMARY KEY, ranges TEXT NOT NULL, watched_ms INTEGER NOT NULL, updated_at TEXT NOT NULL)')
+    // Marks on chapters: a favourite, and viewed or unviewed set by hand (null leaves it to how much
+    // was watched). Keyed by video and start, since a chapter's id changes when its list is fetched again.
+    // A video without chapters is marked as one chapter starting at 0.
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS chapter_marks (video_id TEXT NOT NULL, start_ms INTEGER NOT NULL, favourite INTEGER NOT NULL DEFAULT 0, viewed INTEGER, updated_at TEXT NOT NULL, PRIMARY KEY (video_id, start_ms));
+      CREATE TABLE IF NOT EXISTS instructional_favourites (instructional_id TEXT PRIMARY KEY, created_at TEXT NOT NULL);
+    `)
     try { this.db.exec('ALTER TABLE instructionals ADD COLUMN cover_path TEXT') } catch { /* existing database already has the column */ }
     try { this.db.exec('ALTER TABLE instructionals ADD COLUMN cover_thumbnail_path TEXT') } catch { /* existing database already has the column */ }
     try { this.db.exec('ALTER TABLE sessions ADD COLUMN conversation_id TEXT') } catch { /* existing database already has the column */ }
@@ -172,8 +179,8 @@ export class AppDatabase {
   deleteInstructional(id: string): string[] {
     const videoIds = (this.db.prepare('SELECT id FROM videos WHERE instructional_id=?').all(id) as Array<{ id: string }>).map(video => video.id)
     const tx = this.db.transaction(() => {
-      for (const videoId of videoIds) { this.db.prepare('DELETE FROM video_chapters WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM transcript_fts WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM transcript_segments WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM transcripts WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM derivatives WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM visual_frames WHERE video_id=?').run(videoId) }
-      this.db.prepare('DELETE FROM videos WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM folder_import_items WHERE import_id IN (SELECT id FROM folder_import_jobs WHERE instructional_id=?)').run(id); this.db.prepare('DELETE FROM folder_import_jobs WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM instructional_labels WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM label_runs WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM instructionals WHERE id=?').run(id)
+      for (const videoId of videoIds) { this.db.prepare('DELETE FROM chapter_marks WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM video_chapters WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM transcript_fts WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM transcript_segments WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM transcripts WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM derivatives WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM visual_frames WHERE video_id=?').run(videoId) }
+      this.db.prepare('DELETE FROM videos WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM folder_import_items WHERE import_id IN (SELECT id FROM folder_import_jobs WHERE instructional_id=?)').run(id); this.db.prepare('DELETE FROM folder_import_jobs WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM instructional_labels WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM label_runs WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM instructional_favourites WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM instructionals WHERE id=?').run(id)
     }); tx(); return videoIds
   }
   /** Labels people made; the built-in ones are in src/shared/labels. */
@@ -292,12 +299,12 @@ export class AppDatabase {
     return this.db.transaction(() => {
       const item = this.saveFolderFile(importId, input)
       let video: Video | null = null
-      if (input.kind === 'video' && !item.videoId) { const job = this.getFolderImport(importId); if (!job) throw new Error('Folder import no longer exists.'); video = this.createVideo({ instructionalId: job.instructionalId, title: input.path.split('/').pop()!.replace(/\.[^.]+$/, ''), sourcePath: input.path, sourceSize: input.size, sourceMtimeMs: input.mtimeMs }); this.db.prepare('UPDATE folder_import_items SET video_id=?,updated_at=? WHERE id=?').run(video.id, now(), item.id); item.videoId = video.id }
+      if (input.kind === 'video' && !item.videoId) { const job = this.getFolderImport(importId); if (!job) throw new Error('Folder import no longer exists.'); video = this.createVideo({ instructionalId: job.instructionalId, title: input.path.split(/[\\/]/).pop()!.replace(/\.[^.]+$/, ''), sourcePath: input.path, sourceSize: input.size, sourceMtimeMs: input.mtimeMs }); this.db.prepare('UPDATE folder_import_items SET video_id=?,updated_at=? WHERE id=?').run(video.id, now(), item.id); item.videoId = video.id }
       this.refreshFolderImportCounts(importId); return { item, video }
     })()
   }
   refreshFolderImportCover(importId: string): void { const job = this.getFolderImport(importId); if (!job) return; const images = this.db.prepare("SELECT path,width,height FROM folder_import_items WHERE import_id=? AND kind='image'").all(importId) as Array<{ path: string; width: number | null; height: number | null }>; const best = images.sort((a,b) => this.coverScore(b) - this.coverScore(a))[0]; this.updateInstructionalCover(job.instructionalId, best?.path ?? null) }
-  private coverScore(image: { path: string; width: number | null; height: number | null }): number { const name = image.path.split('/').pop()?.toLowerCase() ?? ''; return (/(cover|poster|thumbnail|thumb|title|front)/.test(name) ? 1e12 : 0) + ((image.width ?? 0) >= (image.height ?? 0) ? 1e9 : 0) + (image.width ?? 0) * (image.height ?? 0) }
+  private coverScore(image: { path: string; width: number | null; height: number | null }): number { const name = image.path.split(/[\\/]/).pop()?.toLowerCase() ?? ''; return (/(cover|poster|thumbnail|thumb|title|front)/.test(name) ? 1e12 : 0) + ((image.width ?? 0) >= (image.height ?? 0) ? 1e9 : 0) + (image.width ?? 0) * (image.height ?? 0) }
   private refreshFolderImportCounts(importId: string): void { const counts = this.db.prepare("SELECT count(*) as discoveredFiles,sum(CASE WHEN kind!='pending' THEN 1 ELSE 0 END) as completedFiles,sum(CASE WHEN kind='video' THEN 1 ELSE 0 END) as videoFiles,sum(CASE WHEN kind='ignored' THEN 1 ELSE 0 END) as ignoredFiles FROM folder_import_items WHERE import_id=?").get(importId) as Record<string, number | null>; this.db.prepare('UPDATE folder_import_jobs SET discovered_files=?,completed_files=?,video_files=?,ignored_files=?,updated_at=? WHERE id=?').run(counts.discoveredFiles ?? 0, counts.completedFiles ?? 0, counts.videoFiles ?? 0, counts.ignoredFiles ?? 0, now(), importId) }
   createVideo(input: Pick<Video, 'instructionalId' | 'title' | 'sourcePath'> & { sourceSize: number; sourceMtimeMs: number }): Video {
     const row: Video & { sourceSize: number; sourceMtimeMs: number } = { id: randomUUID(), ...input, durationMs: null, availability: 'available', stage: 'queued', progress: 0, error: null, transcriptOrigin: null, createdAt: now() }
@@ -530,15 +537,45 @@ export class AppDatabase {
     return { segments, nextCursor: rows.length > segments.length ? cursor({ videoId, endMs: state.endMs, lastStartMs: last.startMs, lastId: last.id }) : null }
   }
   /** Add a stretch of a video that played in the player. Returns how much of the video has been watched in all. */
-  recordWatched(videoId: string, startMs: number, endMs: number): number {
+  recordWatched(videoId: string, startMs: number, endMs: number): { total: number; ranges: WatchRange[] } {
     const id = this.canonicalVideoId(videoId)
     const row = this.db.prepare('SELECT ranges FROM watch_ranges WHERE video_id=?').get(id) as { ranges: string } | undefined
     const video = this.db.prepare('SELECT duration_ms as durationMs FROM videos WHERE id=?').get(id) as { durationMs: number | null } | undefined
-    if (!video) return 0
+    if (!video) return { total: 0, ranges: [] }
     const ranges = addWatchRange(parseWatchRanges(row?.ranges), startMs, endMs)
     const watched = watchedTotal(ranges, video.durationMs)
     this.db.prepare('INSERT INTO watch_ranges (video_id,ranges,watched_ms,updated_at) VALUES (?,?,?,?) ON CONFLICT(video_id) DO UPDATE SET ranges=excluded.ranges, watched_ms=excluded.watched_ms, updated_at=excluded.updated_at').run(id, JSON.stringify(ranges), watched, new Date().toISOString())
-    return watched
+    return { total: watched, ranges }
+  }
+  /** The stretches watched of each of an instructional's videos, to tell which chapters have been viewed. */
+  watchRanges(instructionalId: string): Record<string, WatchRange[]> {
+    const rows = this.db.prepare('SELECT w.video_id as videoId, w.ranges FROM watch_ranges w JOIN videos v ON v.id=w.video_id WHERE v.instructional_id=?').all(instructionalId) as Array<{ videoId: string; ranges: string }>
+    return Object.fromEntries(rows.map((row) => [row.videoId, parseWatchRanges(row.ranges)]))
+  }
+  /** The favourites and hand-set viewed marks on an instructional's chapters. */
+  chapterMarks(instructionalId: string): ChapterMark[] {
+    const rows = this.db.prepare('SELECT m.video_id as videoId, m.start_ms as startMs, m.favourite, m.viewed FROM chapter_marks m JOIN videos v ON v.id=m.video_id WHERE v.instructional_id=?').all(instructionalId) as Array<{ videoId: string; startMs: number; favourite: number; viewed: number | null }>
+    return rows.map((row) => ({ videoId: row.videoId, startMs: row.startMs, favourite: Boolean(row.favourite), viewed: row.viewed === null ? null : Boolean(row.viewed) }))
+  }
+  /** Change a chapter's marks. Viewed null goes back to counting it viewed by how much was watched. */
+  setChapterMark(videoId: string, startMs: number, patch: { favourite?: boolean; viewed?: boolean | null }): ChapterMark {
+    const id = this.canonicalVideoId(videoId)
+    const start = Math.max(0, Math.round(startMs))
+    const row = this.db.prepare('SELECT favourite, viewed FROM chapter_marks WHERE video_id=? AND start_ms=?').get(id, start) as { favourite: number; viewed: number | null } | undefined
+    const favourite = patch.favourite ?? Boolean(row?.favourite)
+    const saved = row?.viewed ?? null
+    const viewed = patch.viewed === undefined ? (saved === null ? null : Boolean(saved)) : patch.viewed
+    if (!favourite && viewed === null) this.db.prepare('DELETE FROM chapter_marks WHERE video_id=? AND start_ms=?').run(id, start)
+    else this.db.prepare('INSERT INTO chapter_marks (video_id,start_ms,favourite,viewed,updated_at) VALUES (?,?,?,?,?) ON CONFLICT(video_id,start_ms) DO UPDATE SET favourite=excluded.favourite, viewed=excluded.viewed, updated_at=excluded.updated_at').run(id, start, Number(favourite), viewed === null ? null : Number(viewed), new Date().toISOString())
+    return { videoId: id, startMs: start, favourite, viewed }
+  }
+  /** The ids of the instructionals marked as favourites. */
+  favouriteInstructionals(): string[] {
+    return (this.db.prepare('SELECT f.instructional_id as id FROM instructional_favourites f JOIN instructionals i ON i.id=f.instructional_id').all() as Array<{ id: string }>).map((row) => row.id)
+  }
+  setInstructionalFavourite(instructionalId: string, favourite: boolean): void {
+    if (favourite) this.db.prepare('INSERT OR IGNORE INTO instructional_favourites (instructional_id,created_at) VALUES (?,?)').run(instructionalId, new Date().toISOString())
+    else this.db.prepare('DELETE FROM instructional_favourites WHERE instructional_id=?').run(instructionalId)
   }
   /** How much of each video has been watched. */
   watchedByVideo(): Record<string, number> {
@@ -547,7 +584,12 @@ export class AppDatabase {
   }
   /** Forget what has been watched of an instructional's videos. */
   clearWatched(instructionalId: string): void {
-    this.db.prepare('DELETE FROM watch_ranges WHERE video_id IN (SELECT id FROM videos WHERE instructional_id=?)').run(instructionalId)
+    this.db.transaction(() => {
+      this.db.prepare('DELETE FROM watch_ranges WHERE video_id IN (SELECT id FROM videos WHERE instructional_id=?)').run(instructionalId)
+      // Chapters marked viewed by hand go back to unviewed; favourites stay.
+      this.db.prepare('UPDATE chapter_marks SET viewed=NULL WHERE video_id IN (SELECT id FROM videos WHERE instructional_id=?)').run(instructionalId)
+      this.db.prepare('DELETE FROM chapter_marks WHERE favourite=0 AND viewed IS NULL').run()
+    })()
   }
   /** Every line of a video's transcript, in order, for the player's subtitles. */
   subtitles(videoId: string): Array<{ startMs: number; endMs: number; text: string }> { return this.db.prepare('SELECT start_ms as startMs,end_ms as endMs,text FROM transcript_segments WHERE video_id=? ORDER BY start_ms').all(this.canonicalVideoId(videoId)) as Array<{ startMs: number; endMs: number; text: string }> }

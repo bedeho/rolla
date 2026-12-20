@@ -2,6 +2,10 @@ import { readdir, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { inspectMediaFile, mediaDimensions } from './library-import'
 
+// When the main process sends crash reports, this worker's uncaught errors go to it as well. Loaded
+// only then, so the worker (and its tests) start as fast as before otherwise.
+if (process.env.ROLLA_CRASH_REPORTS === '1') void import('@sentry/electron/utility').then(sentry => sentry.init())
+
 type KnownItem = { path: string; size: number; mtimeMs: number; kind: 'pending' | 'video' | 'image' | 'ignored' }
 type Start = { type: 'start'; importId: string; folder: string; known: KnownItem[] }
 type Command = Start | { type: 'cancel'; importId: string }

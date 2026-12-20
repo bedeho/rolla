@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -24,6 +25,7 @@ import {
   RefreshCw,
   Search,
   ShoppingBag,
+  Star,
   Tag,
   Tags,
   Trash2,
@@ -40,7 +42,7 @@ import { mediaUrl } from "../../shared/media-url";
 import { displayTitle } from "../../shared/instructional-title";
 import { LabelEditor, LabelsPage, SelectedLabels } from "./labels";
 import { useLabelFilter, type LabelState } from "./label-state";
-import { LibraryRail, type LibraryView } from "./library-browse";
+import { LibraryRail, LibraryRailSkeleton, type LibraryView } from "./library-browse";
 import {
   buildShelves,
   LIBRARY_AREA_SORTS,
@@ -56,8 +58,10 @@ import {
 import { FanaticsPanel } from "./fanatics-panel";
 import { reuseShallowEqualArray } from "./ui-helpers";
 import { SampleButton } from "./setup-checklist";
-import { clearWatched, useWatched } from "./watch-progress";
+import { clearWatched, setInstructionalFavourite, useFavouriteInstructionals, useWatched } from "./watch-progress";
 import { watchedPercent } from "../../shared/watch-ranges";
+import { notifyError, useDelayedFlag, useLastDefined, usePresence } from "./feedback";
+import { ErrorNotice, LoadingRegion, Skeleton } from "./feedback-ui";
 
 type LibraryPhase = "processing" | "ready" | "attention" | "empty";
 type LibraryLayout = "grid" | "list";
@@ -109,6 +113,7 @@ export function Videos({
   onLabelFilterChange,
   onWatch,
   labelCount,
+  libraryLoaded = true,
 }: {
   grouped: Array<Instructional & { videos: Video[] }>;
   addInstructional: (title: string) => Promise<Instructional>;
@@ -127,6 +132,8 @@ export function Videos({
   onWatch: (instructionalId: string) => void;
   /** How many labels the Labels tab lists at first, for its count. */
   labelCount: number;
+  /** False until the library's first listing arrives: placeholders show instead of the empty state. */
+  libraryLoaded?: boolean;
 }): ReactElement {
   const [dragging, setDragging] = useState(false);
   // The page's two tabs: the instructionals themselves, or the labels they are sorted by.
@@ -155,11 +162,18 @@ export function Videos({
   );
   const paginationSentinelRef = useRef<HTMLDivElement>(null);
   const [logs, setLogs] = useState<ProcessingLogEntry[]>([]);
+  const [logsLoaded, setLogsLoaded] = useState(false);
+  const [logsError, setLogsError] = useState<unknown>(null);
+  const [logsRetrying, setLogsRetrying] = useState(false);
+  // Asks the log effect below for a fresh copy; a no-op until it has started.
+  const refreshLogs = useRef<() => void>(() => undefined);
   const [nameDialog, setNameDialog] = useState<{
     title: string;
     paths: string[];
     coverPaths: string[];
     coverPath: string | null;
+    /** Set once the instructional exists, so trying again after a failed import doesn't make a second one. */
+    createdId?: string;
   } | null>(null);
   const [pendingLooseMedia, setPendingLooseMedia] =
     useState<typeof nameDialog>(null);
@@ -167,13 +181,35 @@ export function Videos({
     FolderImportPreview & { selected: boolean }
   > | null>(null);
   const [importing, setImporting] = useState<string | null>(null);
-  const [importError, setImportError] = useState<string | null>(null);
+  // How many items are being looked through before the import dialogs open.
+  const [reviewing, setReviewing] = useState<number | null>(null);
+  // Bumped to drop the answer of a review the user cancelled.
+  const reviewRun = useRef(0);
+  const [importError, setImportError] = useState<{ title: string; error: unknown; retry?: () => void } | null>(null);
   const [pausedImports, setPausedImports] = useState<FolderImportJob[]>([]);
+  const [resumingImports, setResumingImports] = useState(false);
+  // Import changes seen before the first list arrived, which are newer than it.
+  const importChanges = useRef(new Map<string, FolderImportJob>());
+  const loadPausedImports = useCallback(async () => {
+    try {
+      const initial = await window.rolla.library.imports();
+      const jobs = new Map(initial.map((job) => [job.id, job]));
+      for (const [id, job] of importChanges.current) jobs.set(id, job);
+      setPausedImports([...jobs.values()].filter((job) => job.status === "paused"));
+    } catch (error) {
+      setImportError({
+        title: "Couldn’t check for paused imports",
+        error,
+        retry: () => {
+          setImportError(null);
+          void loadPausedImports();
+        },
+      });
+    }
+  }, []);
   useEffect(() => {
-    let disposed = false;
-    const changes = new Map<string, FolderImportJob>();
     const unsubscribe = window.rolla.library.onImport((job) => {
-      changes.set(job.id, job);
+      importChanges.current.set(job.id, job);
       setPausedImports((current) => {
         const matches = current.some((item) => item.id === job.id);
         if (!matches && job.status !== "paused") return current;
@@ -181,14 +217,12 @@ export function Videos({
         return job.status === "paused" ? [...others, job] : others;
       });
     });
-    void window.rolla.library.imports().then((initial) => {
-      if (disposed) return;
-      const jobs = new Map(initial.map((job) => [job.id, job]));
-      for (const [id, job] of changes) jobs.set(id, job);
-      setPausedImports([...jobs.values()].filter((job) => job.status === "paused"));
-    }).catch((error) => { if (!disposed) setImportError(String(error)); });
-    return () => { disposed = true; unsubscribe(); };
-  }, []);
+    void loadPausedImports();
+    return unsubscribe;
+  }, [loadPausedImports]);
+  const refreshLibrary = useCallback(() => {
+    void reload().catch((error) => notifyError("Couldn’t refresh the library", error));
+  }, [reload]);
   // The processing log, refreshed as videos move through processing.
   useEffect(() => {
     let disposed = false;
@@ -212,19 +246,29 @@ export function Videos({
       refreshRunning = true;
       try {
         const nextLogs = await window.rolla.library.logs();
-        if (!disposed) setLogs((current) => reuseShallowEqualArray(current, nextLogs));
+        if (!disposed) {
+          setLogs((current) => reuseShallowEqualArray(current, nextLogs));
+          setLogsError(null);
+        }
       } catch (error) {
-        if (!disposed) setImportError(String(error));
+        // The last log stays on screen; the failure shows beside it in the Processing view.
+        if (!disposed) setLogsError(error);
       } finally {
         refreshRunning = false;
+        if (!disposed) {
+          setLogsLoaded(true);
+          setLogsRetrying(false);
+        }
         if (refreshQueued && !disposed) scheduleRefresh();
       }
     };
     void refresh();
+    refreshLogs.current = scheduleRefresh;
     const progress = window.rolla.library.onProgress(scheduleRefresh);
     const events = window.rolla.library.onJobEvent(scheduleRefresh);
     return () => {
       disposed = true;
+      refreshLogs.current = () => undefined;
       if (refreshTimer !== undefined) window.clearTimeout(refreshTimer);
       progress();
       events();
@@ -236,6 +280,8 @@ export function Videos({
       phases.set(item.id, instructionalPhase(item.videos));
     return phases;
   }, [grouped]);
+  const favourites = useFavouriteInstructionals();
+  const favouriteCount = useMemo(() => grouped.filter((item) => favourites.has(item.id)).length, [grouped, favourites]);
   const statusCounts = useMemo(() => {
     const counts = { processing: 0, ready: 0, attention: 0, empty: 0 };
     for (const itemPhase of phaseByInstructional.values())
@@ -264,7 +310,7 @@ export function Videos({
     const term = query.trim().toLocaleLowerCase();
     return grouped.filter(
       (item) =>
-        (view === "all" || view === "recent" || phaseByInstructional.get(item.id) === view) &&
+        (view === "all" || view === "recent" || (view === "favourites" ? favourites.has(item.id) : phaseByInstructional.get(item.id) === view)) &&
         (!term ||
           item.title.toLocaleLowerCase().includes(term) ||
           item.videos.some((video) =>
@@ -276,7 +322,7 @@ export function Videos({
             labels.byId.get(assignment.labelId)?.name.toLocaleLowerCase().includes(term),
           )),
     );
-  }, [grouped, view, phaseByInstructional, query, labels.applied, labels.byId]);
+  }, [grouped, view, favourites, phaseByInstructional, query, labels.applied, labels.byId]);
   const passesLabels = useLabelFilter(labels, labelFilter);
   const filteredGrouped = useMemo(
     () =>
@@ -347,17 +393,20 @@ export function Videos({
     return () => observer.disconnect();
   }, [displayedEntries.length, sortedEntries.length]);
   const importPaths = async (paths: string[]) => {
+    if (!paths.length) return;
+    const run = ++reviewRun.current;
     setImportError(null);
     setImporting("Reviewing selected media…");
+    setReviewing(paths.length);
     try {
-      if (!paths.length) return;
       const folders = await window.rolla.library.previewFolders(paths);
       const media = await window.rolla.library.inspectFiles(paths);
+      if (run !== reviewRun.current) return;
       const looseMedia = media.videoPaths.length
         ? {
             title:
               media.videoPaths[0]
-                .split("/")
+                .split(/[\\/]/)
                 .pop()
                 ?.replace(/\.[^.]+$/, "") || "New instructional",
             paths: media.videoPaths,
@@ -372,20 +421,36 @@ export function Videos({
         );
         return;
       }
-      if (!looseMedia)
-        throw new Error(
-          "No decodable video files were found in the selected items.",
-        );
+      if (!looseMedia) {
+        setImportError({
+          title: "No videos to add",
+          error: "No decodable video files were found in the selected items.",
+        });
+        return;
+      }
       setNameDialog(looseMedia);
     } catch (error) {
-      setImportError(error instanceof Error ? error.message : String(error));
+      if (run === reviewRun.current) setImportError({ title: "Couldn’t review the selected media", error });
     } finally {
-      setImporting(null);
+      if (run === reviewRun.current) {
+        setImporting(null);
+        setReviewing(null);
+      }
     }
   };
+  // The folders keep being read in the main process; their answer is dropped when it comes.
+  const cancelReview = () => {
+    reviewRun.current += 1;
+    setImporting(null);
+    setReviewing(null);
+  };
   const chooseImportItems = async () => {
-    const paths = await window.rolla.library.chooseImportItems();
-    if (paths.length) await importPaths(paths);
+    try {
+      const paths = await window.rolla.library.chooseImportItems();
+      if (paths.length) await importPaths(paths);
+    } catch (error) {
+      setImportError({ title: "Couldn’t open the file picker", error });
+    }
   };
   useEffect(() => {
     if (!importRequested) return;
@@ -402,42 +467,83 @@ export function Videos({
     setImporting("Adding instructional videos…");
     try {
       await window.rolla.library.queueFolders(selected);
-      setFolderDialog(null);
-      if (pendingLooseMedia) setNameDialog(pendingLooseMedia);
-      setPendingLooseMedia(null);
-      await reload();
-      setLogs(await window.rolla.library.logs());
     } catch (error) {
-      setImportError(error instanceof Error ? error.message : String(error));
+      setImportError({ title: "Couldn’t add the folders", error });
+      return;
     } finally {
       setImporting(null);
     }
+    setFolderDialog(null);
+    if (pendingLooseMedia) setNameDialog(pendingLooseMedia);
+    setPendingLooseMedia(null);
+    // The folders are queued: the library and log catch up in the background.
+    refreshLibrary();
+    refreshLogs.current();
   };
   const confirmName = async () => {
     if (!nameDialog?.title.trim()) return;
     setImportError(null);
     setImporting("Adding instructional videos…");
+    let createdId = nameDialog.createdId;
     try {
-      const instructional = nameDialog.coverPath
-        ? await window.rolla.library.createInstructional(
-            nameDialog.title.trim(),
-            nameDialog.coverPath,
-          )
-        : await addInstructional(nameDialog.title.trim());
+      if (!createdId) {
+        const instructional = nameDialog.coverPath
+          ? await window.rolla.library.createInstructional(
+              nameDialog.title.trim(),
+              nameDialog.coverPath,
+            )
+          : await addInstructional(nameDialog.title.trim());
+        createdId = instructional.id;
+        setNameDialog((current) => current && { ...current, createdId });
+      }
       if (nameDialog.paths.length)
-        await window.rolla.library.importFiles(
-          instructional.id,
-          nameDialog.paths,
-        );
-      setNameDialog(null);
-      await reload();
-      setLogs(await window.rolla.library.logs());
+        await window.rolla.library.importFiles(createdId, nameDialog.paths);
     } catch (error) {
-      setImportError(error instanceof Error ? error.message : String(error));
+      setImportError({
+        title: createdId ? "Couldn’t add the videos to it" : "Couldn’t create the instructional",
+        error,
+      });
+      return;
     } finally {
       setImporting(null);
     }
+    setNameDialog(null);
+    refreshLibrary();
+    refreshLogs.current();
   };
+  const resumeImports = async () => {
+    setResumingImports(true);
+    try {
+      await window.rolla.library.resumeImports();
+    } catch (error) {
+      setImportError({ title: "Couldn’t retry the paused imports", error });
+    } finally {
+      setResumingImports(false);
+    }
+  };
+  // The import dialogs share one backdrop, so moving from one to the next swaps the card
+  // instead of fading the whole screen out and in again. Reading the selected items only
+  // gets a dialog when it takes a moment.
+  const reviewShown = useDelayedFlag(reviewing !== null, 300);
+  const importKind = folderDialog ? "folders" : nameDialog ? "name" : reviewing !== null && reviewShown ? "review" : null;
+  const importModal = usePresence(importKind !== null);
+  const shownImportKind = useLastDefined(importKind);
+  const shownFolders = useLastDefined(folderDialog);
+  const shownName = useLastDefined(nameDialog);
+  const shownReviewCount = useLastDefined(reviewing) ?? 1;
+  const fanatics = usePresence(fanaticsOpen);
+  const importErrorNotice = importError && (
+    <ErrorNotice compact className="import-notice" title={importError.title} error={importError.error} onRetry={importError.retry}>
+      {!importKind && (
+        <button type="button" className="import-notice-dismiss" onClick={() => setImportError(null)}>
+          Dismiss
+        </button>
+      )}
+    </ErrorNotice>
+  );
+  // Instructionals already listed mean the listing has arrived, whatever the flag says.
+  const libraryPending = !libraryLoaded && !grouped.length;
+  const skeletonCount = layout === "list" ? 8 : Math.min(columns * 2, 12);
   return (
     <section
       className={`videos-page${dragging ? " dragging" : ""}`}
@@ -466,6 +572,7 @@ export function Videos({
           labels={labels}
           scope={searchedIds}
           total={grouped.length}
+          favouriteCount={favouriteCount}
           statusCounts={statusCounts}
           view={view}
           onView={(next) => { setView(next); setTab("library"); }}
@@ -481,11 +588,13 @@ export function Videos({
           }}
         />
       )}
+      {libraryPending && <LibraryRailSkeleton />}
       <div className="library-main" ref={mainRef} style={{ "--library-columns": columns } as CSSProperties}>
       <div className="library-head">
         <div>
           <h1>Instructionals</h1>
           {grouped.length > 0 && <LibrarySummary grouped={grouped} />}
+          {libraryPending && <Skeleton className="library-summary-skeleton" width={280} height={13} />}
         </div>
         <button
           className="import-media"
@@ -498,6 +607,7 @@ export function Videos({
           className="import-media primary"
           onClick={() => void chooseImportItems()}
           disabled={Boolean(importing)}
+          aria-busy={Boolean(importing)}
         >
           {importing ? (
             <LoaderCircle className="spin" size={17} />
@@ -507,31 +617,35 @@ export function Videos({
           Add instructional
         </button>
       </div>
-      {fanaticsOpen && (
+      {fanatics.mounted && (
         <FanaticsPanel
+          presence={fanatics.state}
           onClose={() => setFanaticsOpen(false)}
-          onLibraryChanged={() => void reload()}
+          onLibraryChanged={refreshLibrary}
         />
       )}
       <div className="library-tabs" role="tablist" aria-label="Instructionals page">
         <button type="button" role="tab" aria-selected={tab === "library"} className={tab === "library" ? "selected" : ""} onClick={() => setTab("library")}>
-          <LayoutGrid size={16} /> Library <span className="library-tab-count">{grouped.length}</span>
+          <LayoutGrid size={16} /> Library{" "}
+          {!libraryPending ? <span className="library-tab-count">{grouped.length}</span> : <Skeleton width={26} height={17} radius={999} />}
         </button>
         <button type="button" role="tab" aria-selected={tab === "labels"} className={tab === "labels" ? "selected" : ""} onClick={() => setTab("labels")}>
           <Tags size={16} /> Labels <span className="library-tab-count">{labelCount}</span>
         </button>
       </div>
       {tab === "labels" && (
-        <LabelsPage
-          embedded
-          state={labels}
-          onShowInstructionals={(labelId) => {
-            onLabelFilterChange([labelId]);
-            setTab("library");
-          }}
-        />
+        <div className="library-tab-panel" key="labels">
+          <LabelsPage
+            embedded
+            state={labels}
+            onShowInstructionals={(labelId) => {
+              onLabelFilterChange([labelId]);
+              setTab("library");
+            }}
+          />
+        </div>
       )}
-      {tab === "library" && (<>
+      {tab === "library" && (<div className="library-tab-panel" key="library">
       {grouped.length > 0 && (
         <div className="library-list-controls">
           <label className="instructional-search">
@@ -589,23 +703,27 @@ export function Videos({
         </div>
       )}
       <SelectedLabels state={labels} selected={labelFilter} onChange={onLabelFilterChange} />
-      {importError && (
-        <p className="import-error" role="alert">
-          {importError}
-        </p>
-      )}
+      {!importKind && importErrorNotice}
       {pausedImports.length > 0 && (
-        <div className="import-error" role="status">
+        <div className="import-error import-paused" role="status">
           {pausedImports.map((job) => (
             <p key={job.id}><strong>{job.title}</strong> — {job.error || "Import paused."}</p>
           ))}
-          <button type="button" onClick={() => void window.rolla.library.resumeImports().catch((error) => setImportError(String(error)))}>
-            Retry paused imports
+          <button type="button" onClick={() => void resumeImports()} disabled={resumingImports} aria-busy={resumingImports}>
+            {resumingImports && <LoaderCircle className="spin" size={14} />}
+            {resumingImports ? "Retrying…" : "Retry paused imports"}
           </button>
         </div>
       )}
-      {!grouped.length && (
-        <div className="drop-empty">
+      {libraryPending && (
+        <LoadingRegion label="Loading your library…" className="library-skeleton">
+          <div className={layout === "list" ? "instructional-list" : "instructional-grid"}>
+            {Array.from({ length: skeletonCount }, (_, index) => <InstructionalSkeleton key={index} row={layout === "list"} />)}
+          </div>
+        </LoadingRegion>
+      )}
+      {!libraryPending && !grouped.length && (
+        <div className="drop-empty rise-in">
           <Upload size={42} />
           <h2>Add your first instructional</h2>
           <p>Add videos or folders, or drop them anywhere on this page.</p>
@@ -634,17 +752,19 @@ export function Videos({
           )}
         </div>
       )}
-      {grouped.length > 0 && !filteredGrouped.length && (
-        <div className="drop-empty search-empty">
+      {grouped.length > 0 && !filteredGrouped.length && (view === "favourites" && !favouriteCount ? (
+        <div className="drop-empty search-empty fade-in">
+          <Star size={42} />
+          <h2>No favourites yet</h2>
+          <p>Star an instructional to keep it here.</p>
+        </div>
+      ) : (
+        <div className="drop-empty search-empty fade-in">
           <Search size={42} />
           <h2>No matching instructionals</h2>
           <p>Try another search, or fewer filters.</p>
         </div>
-      )}
-      {editingLabels && (() => {
-        const item = grouped.find((entry) => entry.id === editingLabels);
-        return item ? <LabelEditor instructionalId={item.id} title={item.title} state={labels} onClose={() => setEditingLabels(null)} /> : null;
-      })()}
+      ))}
       {(() => {
         const card = (id: string, subline: "instructor" | "techniques") => {
           const item = itemById.get(id);
@@ -656,19 +776,11 @@ export function Videos({
               layout={layout}
               subline={subline}
               onWatch={() => onWatch(id)}
-              onChanged={() => void reload()}
+              onChanged={refreshLibrary}
               labels={labels}
               onEditLabels={() => setEditingLabels(id)}
-              onAdd={() =>
-                void window.rolla.library.addVideos(id).then(reload)
-              }
-              onDelete={() =>
-                void window.rolla.library
-                  .deleteInstructional(id)
-                  .then((deleted) => {
-                    if (deleted) void reload();
-                  })
-              }
+              onAdd={() => window.rolla.library.addVideos(id).then(refreshLibrary)}
+              onDelete={() => window.rolla.library.deleteInstructional(id)}
             />
           );
         };
@@ -745,8 +857,26 @@ export function Videos({
           Showing {displayedEntries.length} of {sortedEntries.length}
         </div>
       )}
+      {view === "processing" && logsError !== null && (
+        <ErrorNotice
+          compact
+          className="processing-log-notice"
+          title="Couldn’t load the processing activity"
+          error={logsError}
+          retrying={logsRetrying}
+          onRetry={() => {
+            setLogsRetrying(true);
+            refreshLogs.current();
+          }}
+        />
+      )}
+      {view === "processing" && !logsLoaded && (
+        <LoadingRegion label="Loading processing activity…" className="processing-log-loading">
+          <Skeleton height={38} radius={9} />
+        </LoadingRegion>
+      )}
       {view === "processing" && logs.length > 0 && (
-        <details className="processing-log">
+        <details className="processing-log fade-in">
           <summary>Processing activity</summary>
           {logs.slice(0, 8).map((entry, index) => (
             <div key={`${entry.at}-${index}`}>
@@ -756,178 +886,218 @@ export function Videos({
           ))}
         </details>
       )}
-      </>)}
-      {nameDialog && (
-        <div className="modal-backdrop">
-          <form
-            className="modal"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void confirmName();
-            }}
-          >
-            <button
-              type="button"
-              className="close"
-              onClick={() => setNameDialog(null)}
-            >
-              ×
-            </button>
-            <Upload />
-            <h2>Name instructional</h2>
-            <p>
-              {nameDialog.paths.length
-                ? `${nameDialog.paths.length} dropped videos will be added to this instructional.`
-                : "Create an empty instructional, then add videos."}
-            </p>
-            <input
-              autoFocus
-              value={nameDialog.title}
-              onChange={(event) =>
-                setNameDialog(
-                  (current) =>
-                    current && { ...current, title: event.target.value },
-                )
-              }
-              placeholder="e.g. Guard Passing Fundamentals"
-            />
-            {nameDialog.coverPaths.length > 1 && (
-              <label className="cover-picker">
-                Choose the instructional cover image
-                <select
-                  value={nameDialog.coverPath ?? ""}
-                  onChange={(event) =>
-                    setNameDialog(
-                      (current) =>
-                        current && {
-                          ...current,
-                          coverPath: event.target.value || null,
-                        },
-                    )
-                  }
-                >
-                  <option value="">No cover image</option>
-                  {nameDialog.coverPaths.map((path) => (
-                    <option key={path} value={path}>
-                      {path.split("/").pop()}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-            <button type="submit" className="new">
-              {importing ? "Adding…" : "Create instructional"}
-            </button>
-          </form>
-        </div>
-      )}
-      {folderDialog && (
-        <div className="modal-backdrop" role="presentation">
-          <form
-            className="modal folder-import-modal"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void confirmFolders();
-            }}
-          >
-            <button
-              type="button"
-              className="close"
-              onClick={() => {
-                setFolderDialog(null);
-                setPendingLooseMedia(null);
+      </div>)}
+      {tab === "library" && editingLabels && (() => {
+        const item = grouped.find((entry) => entry.id === editingLabels);
+        return item ? <LabelEditor instructionalId={item.id} title={item.title} state={labels} onClose={() => setEditingLabels(null)} /> : null;
+      })()}
+      {importModal.mounted && (
+        <div className="modal-backdrop import-backdrop" role="presentation" data-presence={importModal.state}>
+          {shownImportKind === "review" && (
+            <div className="modal folder-import-modal import-review" key="review" role="dialog" aria-label="Reviewing selected media">
+              <Upload />
+              <h2>Reviewing selected media…</h2>
+              <p>Looking through what you chose for videos, folders and cover images.</p>
+              <LoadingRegion label="Reviewing selected media…" className="folder-import-list" delay={0}>
+                {Array.from({ length: Math.min(shownReviewCount, 5) }, (_, index) => (
+                  <div className="folder-import-row import-review-row" key={index}>
+                    <Skeleton width={16} height={16} radius={4} />
+                    <Skeleton width={74} height={50} radius={5} />
+                    <span className="folder-import-details">
+                      <Skeleton height={38} radius={8} />
+                      <Skeleton width="45%" height={10} />
+                    </span>
+                  </div>
+                ))}
+              </LoadingRegion>
+              <div className="folder-import-actions">
+                <button type="button" onClick={cancelReview}>
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )}
+          {shownImportKind === "name" && shownName && (
+            <form
+              className="modal"
+              key="name"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void confirmName();
               }}
             >
-              ×
-            </button>
-            <Upload />
-            <h2>Import folders as instructionals</h2>
-            <p>
-              Review the detected folders before adding them. They will scan and
-              validate safely in the background.
-            </p>
-            <div className="folder-import-list">
-              {folderDialog.map((folder, index) => (
-                <label
-                  className={
-                    folder.selected
-                      ? "folder-import-row"
-                      : "folder-import-row unchecked"
-                  }
-                  key={folder.folder}
-                >
-                  <input
-                    type="checkbox"
-                    checked={folder.selected}
+              <button
+                type="button"
+                className="close"
+                onClick={() => {
+                  setNameDialog(null);
+                  setImportError(null);
+                }}
+              >
+                ×
+              </button>
+              <Upload />
+              <h2>Name instructional</h2>
+              <p>
+                {shownName.paths.length
+                  ? `${shownName.paths.length} dropped videos will be added to this instructional.`
+                  : "Create an empty instructional, then add videos."}
+              </p>
+              <input
+                autoFocus
+                value={shownName.title}
+                onChange={(event) =>
+                  setNameDialog(
+                    (current) =>
+                      current && { ...current, title: event.target.value },
+                  )
+                }
+                placeholder="e.g. Guard Passing Fundamentals"
+              />
+              {shownName.coverPaths.length > 1 && (
+                <label className="cover-picker">
+                  Choose the instructional cover image
+                  <select
+                    value={shownName.coverPath ?? ""}
                     onChange={(event) =>
-                      setFolderDialog(
+                      setNameDialog(
                         (current) =>
-                          current?.map((item, itemIndex) =>
-                            itemIndex === index
-                              ? { ...item, selected: event.target.checked }
-                              : item,
-                          ) ?? null,
+                          current && {
+                            ...current,
+                            coverPath: event.target.value || null,
+                          },
                       )
                     }
-                    aria-label={`Import ${folder.title}`}
-                  />
-                  {folder.coverPath ? (
-                    <img src={mediaUrl(folder.coverPath)} alt="" />
-                  ) : (
-                    <div className="folder-cover-placeholder">
-                      <Film />
-                    </div>
-                  )}
-                  <span className="folder-import-details">
+                  >
+                    <option value="">No cover image</option>
+                    {shownName.coverPaths.map((path) => (
+                      <option key={path} value={path}>
+                        {path.split(/[\\/]/).pop()}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              {importErrorNotice}
+              <button type="submit" className="new" disabled={Boolean(importing)} aria-busy={Boolean(importing)}>
+                {importing && <LoaderCircle className="spin" size={16} />}
+                {importing ? "Adding…" : "Create instructional"}
+              </button>
+            </form>
+          )}
+          {shownImportKind === "folders" && shownFolders && (
+            <form
+              className="modal folder-import-modal"
+              key="folders"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void confirmFolders();
+              }}
+            >
+              <button
+                type="button"
+                className="close"
+                onClick={() => {
+                  setFolderDialog(null);
+                  setPendingLooseMedia(null);
+                  setImportError(null);
+                }}
+              >
+                ×
+              </button>
+              <Upload />
+              <h2>Import folders as instructionals</h2>
+              <p>
+                Review the detected folders before adding them. They will scan and
+                validate safely in the background.
+              </p>
+              <div className="folder-import-list stagger-in">
+                {shownFolders.map((folder, index) => (
+                  <label
+                    className={
+                      folder.selected
+                        ? "folder-import-row"
+                        : "folder-import-row unchecked"
+                    }
+                    key={folder.folder}
+                  >
                     <input
-                      value={folder.title}
+                      type="checkbox"
+                      checked={folder.selected}
                       onChange={(event) =>
                         setFolderDialog(
                           (current) =>
                             current?.map((item, itemIndex) =>
                               itemIndex === index
-                                ? { ...item, title: event.target.value }
+                                ? { ...item, selected: event.target.checked }
                                 : item,
                             ) ?? null,
                         )
                       }
-                      aria-label="Instructional name"
+                      aria-label={`Import ${folder.title}`}
                     />
-                    <small>
-                      {folder.videoCount === null
-                        ? "Video count will be checked in the background"
-                        : `${folder.videoCount} validated ${folder.videoCount === 1 ? "video" : "videos"}`}
-                    </small>
-                  </span>
-                </label>
-              ))}
-            </div>
-            <div className="folder-import-actions">
-              <button
-                type="button"
-                onClick={() => {
-                  setFolderDialog(null);
-                  setPendingLooseMedia(null);
-                }}
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                className="new"
-                disabled={
-                  Boolean(importing) ||
-                  !folderDialog.some(
-                    (folder) => folder.selected && folder.title.trim(),
-                  )
-                }
-              >
-                {importing
-                  ? "Queueing…"
-                  : `Add selected (${folderDialog.filter((folder) => folder.selected && folder.title.trim()).length})`}
-              </button>
-            </div>
-          </form>
+                    {folder.coverPath ? (
+                      <img src={mediaUrl(folder.coverPath)} alt="" />
+                    ) : (
+                      <div className="folder-cover-placeholder">
+                        <Film />
+                      </div>
+                    )}
+                    <span className="folder-import-details">
+                      <input
+                        value={folder.title}
+                        onChange={(event) =>
+                          setFolderDialog(
+                            (current) =>
+                              current?.map((item, itemIndex) =>
+                                itemIndex === index
+                                  ? { ...item, title: event.target.value }
+                                  : item,
+                              ) ?? null,
+                          )
+                        }
+                        aria-label="Instructional name"
+                      />
+                      <small>
+                        {folder.videoCount === null
+                          ? "Video count will be checked in the background"
+                          : `${folder.videoCount} validated ${folder.videoCount === 1 ? "video" : "videos"}`}
+                      </small>
+                    </span>
+                  </label>
+                ))}
+              </div>
+              {importErrorNotice}
+              <div className="folder-import-actions">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFolderDialog(null);
+                    setPendingLooseMedia(null);
+                    setImportError(null);
+                  }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="new"
+                  aria-busy={Boolean(importing)}
+                  disabled={
+                    Boolean(importing) ||
+                    !shownFolders.some(
+                      (folder) => folder.selected && folder.title.trim(),
+                    )
+                  }
+                >
+                  {importing && <LoaderCircle className="spin" size={16} />}
+                  {importing
+                    ? "Queueing…"
+                    : `Add selected (${shownFolders.filter((folder) => folder.selected && folder.title.trim()).length})`}
+                </button>
+              </div>
+            </form>
+          )}
         </div>
       )}
       </div>
@@ -947,6 +1117,27 @@ function LibrarySummary({ grouped }: { grouped: Array<Instructional & { videos: 
     !videos.length ? null : ready === videos.length ? "all ready to analyse" : `${ready.toLocaleString()} of ${videos.length.toLocaleString()} ready to analyse`,
   ].filter(Boolean);
   return <p className="library-summary">{parts.join(" · ")}</p>;
+}
+/** A gray card (or row) in the shape of an instructional, while the library is read. */
+function InstructionalSkeleton({ row }: { row: boolean }): ReactElement {
+  if (row)
+    return (
+      <div className="instructional row instructional-skeleton" aria-hidden="true">
+        <Skeleton className="instructional-skeleton-cover" height="auto" radius={6} />
+        <Skeleton width="72%" height={13} />
+        <Skeleton width="60%" height={11} />
+        <Skeleton width="80%" height={11} />
+        <Skeleton width="70%" height={10} />
+      </div>
+    );
+  return (
+    <div className="instructional instructional-skeleton" aria-hidden="true">
+      <Skeleton className="instructional-skeleton-cover" height="auto" radius={10} />
+      <Skeleton width="86%" height={14} style={{ marginTop: 11 }} />
+      <Skeleton width="58%" height={11} style={{ marginTop: 8 }} />
+      <Skeleton width="42%" height={10} style={{ marginTop: 8 }} />
+    </div>
+  );
 }
 const chipStage: Partial<Record<Video["stage"], string>> = {
   queued: "Queued",
@@ -970,8 +1161,10 @@ function InstructionalCard({
 }: {
   item: Instructional & { videos: Video[] };
   onWatch: () => void;
-  onAdd: () => void;
-  onDelete: () => void;
+  /** Picks videos and adds them; rejects when that fails. */
+  onAdd: () => Promise<unknown>;
+  /** Asks, then deletes; true when it was deleted. */
+  onDelete: () => Promise<boolean>;
   onChanged: () => void;
   labels: LabelState;
   onEditLabels: () => void;
@@ -984,11 +1177,20 @@ function InstructionalCard({
   const [landscape, setLandscape] = useState(false);
   const [coverVersion, setCoverVersion] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
+  const menu = usePresence(menuOpen, 120);
   const menuRef = useRef<HTMLDivElement>(null);
+  // An action from the menu is running: the menu button spins until it is done.
+  const [pending, setPending] = useState(false);
+  // Deleted: fades out before the list closes the gap.
+  const [removing, setRemoving] = useState(false);
   const cover =
     item.coverThumbnailPath && item.coverThumbnailPath !== failedCover
       ? item.coverThumbnailPath
       : null;
+  const coverSrc = cover ? `${mediaUrl(cover)}${coverVersion ? `?v=${coverVersion}` : ""}` : null;
+  // The cover shimmers until its picture has loaded, then fades in.
+  const [loadedCover, setLoadedCover] = useState<string | null>(null);
+  const coverLoading = coverSrc !== null && loadedCover !== coverSrc;
   const labelAssignments = labels.applied.get(item.id) ?? [];
   const parsed = useMemo(() => displayTitle(item.title), [item.title]);
   const title = parsed.title;
@@ -1019,6 +1221,7 @@ function InstructionalCard({
   );
   // How much of it has been watched in the player, over the length of all its videos.
   const watched = watchedPercent(item.videos, useWatched());
+  const favourite = useFavouriteInstructionals().has(item.id);
   const progress = count
     ? item.videos.reduce(
         (total, video) =>
@@ -1044,7 +1247,7 @@ function InstructionalCard({
   const row = layout === "list";
   const sub = row ? instructor : subline === "techniques" ? techniques || instructor : instructor || techniques;
   const chipNode = chip && (
-    <span className={`instructional-chip ${chip.kind}`}>
+    <span key={chip.kind} className={`instructional-chip ${chip.kind}`}>
       {chip.icon}
       {chip.label}
     </span>
@@ -1070,25 +1273,54 @@ function InstructionalCard({
   }, [menuOpen]);
 
   const menuAction = (action: () => void) => () => { setMenuOpen(false); action(); };
-  const changeCover = () =>
-    void window.rolla.library.setCover(item.id).then((changed) => {
-      if (!changed) return;
-      setFailedCover(null);
-      setCoverVersion(Date.now());
-      onChanged();
-    });
+  // Runs one card action at a time; a failure is reported, since the menu that started it has closed.
+  const run = (failure: string, action: () => Promise<unknown>) => () => {
+    if (pending) return;
+    setPending(true);
+    void action()
+      .catch((error) => notifyError(failure, error))
+      .finally(() => setPending(false));
+  };
+  const add = run("Couldn’t add the videos", onAdd);
+  const remove = run("Couldn’t delete the instructional", async () => {
+    if (!(await onDelete())) return;
+    setRemoving(true);
+    await new Promise((resolve) => window.setTimeout(resolve, 180));
+    onChanged();
+  });
+  const changeCover = run("Couldn’t change the cover", async () => {
+    if (!(await window.rolla.library.setCover(item.id))) return;
+    setFailedCover(null);
+    setCoverVersion(Date.now());
+    onChanged();
+  });
+  const retryProblems = run("Couldn’t retry the failed videos", async () => {
+    await Promise.all(problemVideos.map((video) => window.rolla.library.retry(video.id)));
+    onChanged();
+  });
+  const refreshTranscripts = run("Couldn’t refresh the transcripts", async () => {
+    await window.rolla.library.refreshTerminology(item.id);
+    onChanged();
+  });
   return (
-    <section className={`instructional${row ? " row" : ""}${menuOpen ? " menu-open" : ""}`} aria-label={item.title}>
+    <section
+      className={`instructional${row ? " row" : ""}${menuOpen ? " menu-open" : ""}${pending ? " pending" : ""}${removing ? " removing" : ""}`}
+      aria-label={item.title}
+      aria-busy={pending}
+    >
       {count ? (
-        <div className={`instructional-cover-frame${landscape ? " landscape" : ""}`} onClick={onWatch} title={`Watch ${item.title}`}>
-          {cover ? (
+        <div className={`instructional-cover-frame${landscape ? " landscape" : ""}${coverLoading ? " cover-loading" : ""}`} onClick={onWatch} title={`Watch ${item.title}`}>
+          {coverSrc ? (
             <img
-              className="instructional-cover"
-              src={`${mediaUrl(cover)}${coverVersion ? `?v=${coverVersion}` : ""}`}
+              className={`instructional-cover${coverLoading ? "" : " loaded"}`}
+              src={coverSrc}
               alt=""
               loading="lazy"
               decoding="async"
-              onLoad={(event) => setLandscape(event.currentTarget.naturalWidth > event.currentTarget.naturalHeight)}
+              onLoad={(event) => {
+                setLandscape(event.currentTarget.naturalWidth > event.currentTarget.naturalHeight);
+                setLoadedCover(coverSrc);
+              }}
               onError={() => setFailedCover(cover)}
             />
           ) : (
@@ -1119,24 +1351,34 @@ function InstructionalCard({
       ) : (
         <div className="instructional-cover-frame empty">
           <p>No videos yet</p>
-          <button className="primary" onClick={onAdd}>
-            <Upload size={15} /> Add videos
+          <button className="primary" onClick={add} disabled={pending}>
+            {pending ? <LoaderCircle className="spin" size={15} /> : <Upload size={15} />} Add videos
           </button>
         </div>
       )}
+      <button
+        className={`instructional-favourite${favourite ? " on" : ""}`}
+        aria-pressed={favourite}
+        aria-label={`Favourite: ${item.title}`}
+        title={favourite ? "Remove from favourites" : "Add to favourites"}
+        onClick={() => setInstructionalFavourite(item.id, !favourite)}
+      >
+        <Star size={16} fill={favourite ? "currentColor" : "none"} />
+      </button>
       <div className="instructional-menu" ref={menuRef}>
         <button
           className="instructional-menu-button"
           aria-label={`More actions for ${item.title}`}
           aria-haspopup="menu"
           aria-expanded={menuOpen}
+          disabled={pending}
           onClick={() => setMenuOpen((value) => !value)}
         >
-          <MoreHorizontal size={17} />
+          {pending ? <LoaderCircle className="spin" size={17} /> : <MoreHorizontal size={17} />}
         </button>
-        {menuOpen && (
-          <div className="instructional-menu-list" role="menu">
-            <button role="menuitem" onClick={menuAction(onAdd)}>
+        {menu.mounted && (
+          <div className="instructional-menu-list" role="menu" data-presence={menu.state}>
+            <button role="menuitem" onClick={menuAction(add)}>
               <Upload size={15} /> Add videos
             </button>
             <button role="menuitem" onClick={menuAction(changeCover)}>
@@ -1149,7 +1391,7 @@ function InstructionalCard({
               <button
                 role="menuitem"
                 title="Process these videos again from the start"
-                onClick={menuAction(() => void Promise.all(problemVideos.map((video) => window.rolla.library.retry(video.id))).then(onChanged))}
+                onClick={menuAction(retryProblems)}
               >
                 <RefreshCw size={15} /> Retry {problem} failed video{problem === 1 ? "" : "s"}
               </button>
@@ -1158,7 +1400,7 @@ function InstructionalCard({
               <button
                 role="menuitem"
                 title="Transcribe this instructional's local Whisper videos again with the current BJJ terminology prompt; embedded subtitles are reindexed"
-                onClick={menuAction(() => void window.rolla.library.refreshTerminology(item.id).then(onChanged))}
+                onClick={menuAction(refreshTranscripts)}
               >
                 <Languages size={15} /> Refresh transcripts
               </button>
@@ -1169,13 +1411,13 @@ function InstructionalCard({
               </button>
             )}
             <hr />
-            <button role="menuitem" className="danger" onClick={menuAction(onDelete)}>
+            <button role="menuitem" className="danger" onClick={menuAction(remove)}>
               <Trash2 size={15} /> Delete instructional
             </button>
           </div>
         )}
       </div>
-      <button className="instructional-name" title={item.title} onClick={count ? onWatch : onAdd}>
+      <button className="instructional-name" title={item.title} onClick={count ? onWatch : add}>
         {title}
       </button>
       <p className="instructional-sub" title={sub ?? undefined}>{sub}</p>
@@ -1185,8 +1427,8 @@ function InstructionalCard({
         <div className="instructional-row-actions">
           {chipNode}
           {!count && (
-            <button className="primary" onClick={onAdd}>
-              <Upload size={14} /> Add videos
+            <button className="primary" onClick={add} disabled={pending}>
+              {pending ? <LoaderCircle className="spin" size={14} /> : <Upload size={14} />} Add videos
             </button>
           )}
         </div>

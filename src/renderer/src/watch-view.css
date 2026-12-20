@@ -3,6 +3,10 @@
 .instructional-tabs { flex: none; display: flex; align-items: flex-end; gap: 3px; padding: 8px 16px 0; overflow-x: auto; border-bottom: 1px solid #2c362c; background: #080a08; scrollbar-width: thin; scrollbar-color: #2c362c transparent; }
 .instructional-tab { position: relative; display: flex; flex: 0 1 250px; align-items: center; min-width: 185px; margin-bottom: -1px; border: 1px solid #1a201a; border-bottom-color: #2c362c; border-radius: 10px 10px 0 0; background: #111611; color: #8f9b8c; transition: background .12s, color .12s; }
 .instructional-tab:hover { background: #171e17; color: #e6ede1; }
+/* Back to the page a clip was left from, such as the chat, before the tabs. */
+.watch-back { flex: none; display: inline-flex; align-items: center; gap: 6px; align-self: center; margin: 0 8px 8px 0; padding: 6px 11px 6px 8px; border: 1px solid #344033; border-radius: 8px; background: #111611; color: #d6ff62; font-family: inherit; font-size: 12px; font-weight: 600; line-height: 1; cursor: pointer; transition: background .12s, color .12s; }
+.watch-back:hover { background: #1e291e; color: #e8ff9e; }
+.watch-back:focus-visible { outline: 2px solid rgba(255, 255, 255, .6); outline-offset: 2px; }
 .instructional-tab.selected { border-color: #344033; border-bottom-color: #171e17; background: #171e17; color: #fff; }
 .instructional-tab > button { border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
 .instructional-tab > button[role="tab"] { display: flex; flex: 1; align-items: center; gap: 10px; min-width: 0; padding: 8px 8px 8px 9px; font-size: 14px; font-weight: 600; text-align: left; }
@@ -33,7 +37,7 @@
    line between them that can be dragged. Both sit on the colour of the instructional's tab. */
 .watch-view { flex: 1; min-height: 0; display: flex; flex-direction: column; background: #0d110e; color: #eff1ed; }
 .watch-view[hidden] { display: none; }
-.watch-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 1px clamp(260px, var(--outline-width, 360px), 60%); }
+.watch-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 1px clamp(260px, var(--outline-width, 440px), 60%); }
 .watch-body.wide { grid-template-columns: minmax(0, 1fr); }
 .watch-body.resizing { cursor: col-resize; user-select: none; }
 .watch-body.resizing .player { pointer-events: none; }
@@ -70,15 +74,22 @@
 .player { position: relative; flex: 1; min-height: 0; display: grid; place-items: center; overflow: hidden; border-radius: 12px; background: #000; color: #f3f6f0; user-select: none; }
 .player > * { grid-area: 1 / 1; }
 .player.fullscreen { border-radius: 0; }
-.player video { width: 100%; height: 100%; object-fit: contain; cursor: pointer; }
+/* The video fades in over its placeholder once its first frame is ready. It sits on a layer of its
+   own, so the placeholder, which animates its opacity, can never paint over it. */
+.player video { position: relative; z-index: 1; width: 100%; height: 100%; object-fit: contain; cursor: pointer; opacity: 0; transition: opacity var(--motion) var(--ease-out); }
+.player video.ready { opacity: 1; }
 .player:not(.controls-shown) { cursor: none; }
 .player:not(.controls-shown) video { cursor: none; }
-.watch-loading { position: absolute; inset: 0; display: grid; place-items: center; color: #e6ede1; pointer-events: none; }
+.watch-loading { position: absolute; inset: 0; z-index: 1; display: grid; place-items: center; color: #e6ede1; pointer-events: none; }
 .watch-empty { display: flex; align-items: center; gap: 8px; color: #c8d3c6; padding: 20px; text-align: center; }
-.watch-error { position: relative; z-index: 1; border-radius: 10px; background: rgba(0, 0, 0, .75); }
-.watch-downloading { flex-direction: column; max-width: 420px; gap: 6px; line-height: 1.45; }
+/* Failures over the player sit above the video, at a readable width. */
+.player > .error-notice { position: relative; z-index: 1; max-width: min(480px, calc(100% - 40px)); box-shadow: 0 12px 36px rgba(0, 0, 0, .5); }
+.watch-downloading { position: relative; z-index: 1; flex-direction: column; max-width: 420px; gap: 6px; line-height: 1.45; }
 .watch-downloading svg { color: #e6ede1; animation: watch-pulse 1.6s ease-in-out infinite; }
 .watch-downloading span { color: #8e9b8c; font-size: 13px; }
+.watch-downloading-slow { display: flex; flex-direction: column; align-items: center; gap: 10px; margin-top: 6px; animation: ui-fade-in var(--motion) var(--ease-out) both; }
+.watch-downloading-slow button { padding: 7px 14px; border: 1px solid #3a4639; border-radius: 8px; background: #1b221b; color: #fff; font: 600 13px inherit; cursor: pointer; }
+.watch-downloading-slow button:hover { background: #263026; }
 @keyframes watch-pulse { 50% { opacity: .45; } }
 
 .player-top, .player-controls { position: absolute; left: 0; right: 0; z-index: 2; transition: opacity .22s ease; }
@@ -209,19 +220,127 @@
 
 /* A chapter: the button that opens it in a new tab first, shown on hover, then its time and title. */
 .watch-chapters { margin: 0 0 8px 6px !important; padding-bottom: 4px !important; }
-.watch-chapter { display: grid; grid-template-columns: 30px minmax(0, 1fr); align-items: start; border-radius: 8px; }
+.watch-chapter { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; align-items: center; border-radius: 8px; }
 .watch-chapter:hover { background: #222a22; }
 .watch-chapter.active { background: #2a3429; }
-.watch-chapters .watch-chapter-new { display: grid; place-items: center; width: 26px; height: 26px; margin: 5px 0 0 4px; padding: 0; border-radius: 6px; color: #9eaa9a; opacity: 0; }
+.watch-chapters .watch-chapter-new { display: grid; place-items: center; width: 26px; height: 26px; margin: 0 0 0 4px; padding: 0; border-radius: 6px; color: #9eaa9a; opacity: 0; }
 .watch-chapter:hover .watch-chapter-new, .watch-chapters .watch-chapter-new:focus-visible { opacity: 1; }
 .watch-chapters .watch-chapter-new:hover { background: #33402f; color: #fff; }
-.watch-chapters .watch-chapter-play { display: grid; grid-template-columns: 62px minmax(0, 1fr); gap: 8px; padding: 8px 10px 8px 2px; border-radius: 8px; color: #c8d3c6; font-size: 14px; line-height: 1.4; }
-.watch-chapter-play time { padding-top: 2px; color: #8e9b8c; font: 500 12px "DM Mono", monospace; }
+.watch-chapters .watch-chapter-play { display: grid; grid-template-columns: 62px minmax(0, 1fr); align-items: baseline; gap: 8px; padding: 8px 4px 8px 2px; border-radius: 8px; color: #c8d3c6; font-size: 14px; line-height: 1.4; }
+.watch-chapter-play time { color: #8e9b8c; font: 500 12px "DM Mono", monospace; }
+/* One line per chapter: a long title ends in an ellipsis and shows whole in a tip on hover. */
+.watch-chapter-play span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.watch-chapter.viewed .watch-chapter-play { color: #8e9b8c; }
+.watch-chapter.viewed .watch-chapter-play time { color: #667263; }
 .watch-chapter:hover .watch-chapter-play, .watch-chapter.active .watch-chapter-play { color: #fff; }
 .watch-chapter.active .watch-chapter-play time { color: #e6ede1; }
+
+/* Each chapter's favourite star, shown on hover or once set, and its viewed mark. */
+.watch-marks { display: flex; align-items: center; gap: 1px; padding-right: 4px; }
+.watch-volume-head > .watch-marks { padding-right: 0; }
+.watch-volume .watch-marks button { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border-radius: 6px; color: #7f8b7c; }
+.watch-volume .watch-marks button:hover { background: #33402f; color: #fff; }
+.watch-volume .watch-mark-favourite { opacity: 0; }
+.watch-chapter:hover .watch-mark-favourite, .watch-volume-head:hover .watch-mark-favourite, .watch-volume .watch-mark-favourite:focus-visible, .watch-volume .watch-mark-favourite.on { opacity: 1; }
+.watch-volume .watch-mark-favourite.on, .watch-volume .watch-mark-favourite.on:hover { color: #e8b84a; }
+.watch-marks button:focus-visible { outline: 2px solid rgba(255, 255, 255, .6); outline-offset: -2px; }
+.watch-ring { flex: none; overflow: visible; }
+.watch-ring-track { fill: none; stroke: #4a5748; stroke-width: 1.6; }
+.watch-ring-arc { fill: none; stroke: #c8d3c6; stroke-width: 2; stroke-linecap: round; transition: stroke-dasharray var(--motion-slow, .3s) ease; }
+.watch-ring-fill { fill: #b9c8b4; }
+.watch-ring-check { fill: none; stroke: #131913; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.watch-marks button:hover .watch-ring-track { stroke: #8e9b8c; }
+.watch-volume-title time em { display: inline-flex; align-items: center; gap: 5px; }
+
+/* The whole title of a chapter cut short, while the pointer rests on it. */
+.watch-tip { position: fixed; z-index: 60; padding: 7px 10px; border: 1px solid #3b4a39; border-radius: 8px; background: #0f140f; box-shadow: 0 8px 24px rgba(0, 0, 0, .45); color: #f3f6f0; font-size: 13.5px; line-height: 1.4; pointer-events: none; animation: ui-fade-in 120ms ease-out; }
+
+.watch-filter .watch-filter-favourites { color: #7f8b7c; }
+.watch-filter .watch-filter-favourites.on { background: #2a3429; color: #e8b84a; }
 @media (max-width: 900px) {
   .watch-body:not(.wide) { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(260px, 1fr) minmax(200px, 40%); }
   .watch-splitter { display: none; }
   .watch-outline { border-top: 1px solid #263027; }
   .player-buttons > button:is([aria-label="Back 10 seconds"], [aria-label="Forward 10 seconds"]) { display: none; }
 }
+
+/* ---------- Loading and change ---------- */
+
+/* An instructional tab, or a clip, opens by rising into the row and closes by folding away, so the
+   tabs beside it slide over instead of jumping. TAB_EXIT_MS in watch-view.tsx matches the exit. */
+.instructional-tab, .watch-part { animation: watch-tab-in var(--motion) var(--ease-out) both; }
+.instructional-tab.leaving, .watch-part.leaving { overflow: hidden; pointer-events: none; animation: watch-tab-out 160ms var(--ease-in) forwards; }
+@keyframes watch-tab-in { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: none; } }
+@keyframes watch-tab-out { from { opacity: 1; } to { opacity: 0; min-width: 0; flex-basis: 0; border-width: 0; margin-right: -4px; } }
+
+/* Bringing another instructional or clip to the front fades it in. A tab coming back from hidden
+   restarts the animation, so this runs on every switch, not just the first. */
+.watch-view { animation: ui-fade-in var(--motion) var(--ease-out) both; }
+.watch-stage { animation: ui-fade-in var(--motion-fast) var(--ease-out) both; }
+.watch-empty-page { animation: ui-rise-in var(--motion-slow) var(--ease-out) both; }
+.watch-empty, .watch-note { animation: ui-fade-in var(--motion) var(--ease-out) both; }
+/* A volume's chapter list drops open. */
+.watch-chapters { animation: ui-expand-in var(--motion) var(--ease-out) both; }
+
+/* The video's place while its file is found, its first frame loads, or its cloud storage downloads it. */
+.watch-video-skeleton { position: relative; z-index: 0; align-self: stretch; justify-self: stretch; display: flex; }
+.watch-video-skeleton .skeleton { flex: 1; }
+
+/* The outline while its chapters load: rows shaped like a volume and its chapters. */
+.watch-outline-skeleton { display: grid; gap: 4px; }
+.watch-skeleton-volume { border-radius: 10px; }
+.watch-skeleton-volume:first-child { padding-bottom: 6px; background: #131913; }
+.watch-skeleton-head { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 12px 10px; }
+.watch-skeleton-head > span { display: grid; gap: 6px; min-width: 0; }
+.watch-skeleton-chapter { display: grid; grid-template-columns: 62px minmax(0, 1fr); align-items: center; gap: 8px; margin-left: 36px; padding: 9px 10px 9px 2px; }
+.watch-outline-error { margin: 4px 4px 10px; }
+
+/* ---------- Clips ----------
+   The clip players and previews in chat, quizzes and diagrams (their base rules are in styles.css).
+   The placeholder, the clip and any failure share one cell; the clip fades in over the
+   placeholder once it can play, on a layer of its own so the placeholder never covers it. */
+.player-frame > *, .floating-video-frame > * { grid-area: 1 / 1; }
+.clip-loading { position: relative; align-self: stretch; justify-self: stretch; display: grid; min-height: 160px; place-items: center; }
+.clip-loading-block { position: absolute; inset: 0; }
+.clip-loading-text { position: relative; display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px; background: rgb(5 7 5 / 62%); color: #bcc8b7; font-size: 13px; }
+.player-frame video, .floating-video-frame video { position: relative; z-index: 1; opacity: 0; transition: opacity var(--motion) var(--ease-out); }
+.player-frame video.ready, .floating-video-frame video.ready { opacity: 1; }
+.player-frame > .error-notice, .floating-video-frame > .error-notice { position: relative; z-index: 1; max-width: min(440px, calc(100% - 32px)); }
+/* A floating player rises in when opened and shrinks away when closed. */
+.floating-video-player.entering { animation: ui-pop-in var(--motion) var(--ease-out) both; }
+.floating-video-player.closing { pointer-events: none; animation: ui-pop-out 160ms var(--ease-in) forwards; }
+/* A clip's preview: gray until its frame arrives, then the frame fades in. */
+.clip-preview-loading { position: relative; overflow: hidden; }
+.clip-preview-skeleton { position: absolute; inset: 0; }
+.clip-preview-frame img { position: relative; opacity: 0; transition: opacity var(--motion) var(--ease-out); }
+.clip-preview-frame.loaded img { opacity: 1; }
+
+/* ---------- Diagrams ---------- */
+/* A diagram on its way: a gray canvas with node-shaped boxes, and what is happening. */
+.diagram-skeleton { margin: 0 0 16px; }
+.diagram-skeleton-canvas { position: relative; overflow: hidden; border: 1px solid #354035; border-radius: 8px; background: #121812; }
+.diagram-skeleton-node, .diagram-skeleton-link { position: absolute; }
+.diagram-skeleton-link { transform-origin: left center; opacity: .7; }
+.diagram-skeleton-status { display: flex; align-items: center; gap: 7px; margin: 8px 2px 0; color: #aab5a2; font-size: 12.5px; }
+/* A newly drawn diagram fades in; one that can't be drawn still shows its source. */
+.diagram-drawn { animation: ui-fade-in var(--motion) var(--ease-out) both; }
+.diagram-source { margin-top: 8px; }
+.diagram-source summary { width: max-content; color: #d6ff62; font-size: 12px; cursor: pointer; }
+.diagram-source pre { max-height: 240px; margin: 6px 0 0; padding: 10px; overflow: auto; border: 1px solid #354035; border-radius: 6px; background: #0d120d; color: #c8d3c6; font: 12px/1.45 "DM Mono", monospace; white-space: pre-wrap; cursor: text; -webkit-user-select: text; user-select: text; }
+/* The full-screen view fades in and out. */
+.diagram-modal[data-presence="entering"] { animation: ui-fade-in var(--motion) var(--ease-out) both; }
+.diagram-modal[data-presence="exiting"] { animation: ui-fade-out 180ms var(--ease-in) forwards; }
+
+/* The diagram workspace in the drawer. */
+.diagram-workspace-notice { margin: 0 0 12px; }
+.diagram-card:disabled { cursor: progress; }
+.diagram-card.opening { border-color: #93a37f; }
+.diagram-card:disabled:not(.opening) { opacity: .7; }
+.diagram-card-skeleton { cursor: default; }
+.diagram-card-skeleton > span { flex: 1; gap: 7px !important; }
+/* A revision fades in over the last one. While a model revises, the canvas dims under a note. */
+.diagram-revision { animation: ui-fade-in var(--motion-slow) var(--ease-out) both; }
+.diagram-flow { position: relative; }
+.diagram-flow > .react-flow { transition: opacity var(--motion) ease, filter var(--motion) ease; }
+.diagram-canvas-layout.revising .diagram-flow > .react-flow { opacity: .45; filter: saturate(.6); pointer-events: none; }
+.diagram-revising-note { position: absolute; top: 16px; right: 0; left: 0; z-index: 6; display: flex; align-items: center; gap: 8px; width: max-content; margin: 0 auto; padding: 7px 13px; border: 1px solid #354035; border-radius: 999px; background: #1a201b; box-shadow: 0 8px 24px rgb(0 0 0 / 40%); color: #dce5d8; font-size: 12.5px; animation: ui-rise-in var(--motion) var(--ease-out) both; }

@@ -1,0 +1,26 @@
+#!/bin/sh
+# The macOS .pkg's postinstall (electron-builder.yml, pkg.scripts). The Installer runs it as root
+# after it has put Rolla.app in /Applications. electron-builder makes any script whose name contains
+# "postinstall" Rolla.app's own postinstall, which may run for hours; a script named exactly
+# "postinstall" would also run as the package's, which the Installer stops after 10 minutes, too
+# short to download the model on a slow connection. It installs the speech model into
+# /Library/Application Support/Rolla/whisper: outside the app, so the app's signature stays intact
+# and the app's own updates leave the model alone. A failed download fails the installation.
+here=$(cd "$(dirname "$0")" && pwd)
+log=$(mktemp -t rolla-model) || exit 1
+/bin/sh "$here/install-whisper-model.sh" '/Library/Application Support/Rolla/whisper' 2> "$log"
+status=$?
+cat "$log" >&2
+reason=$(tail -n 1 "$log")
+rm -f "$log"
+[ "$status" -eq 0 ] && exit 0
+
+# The Installer window only says the installation failed, so tell the person installing why. Not
+# when installing from the command line (`installer -pkg`), which shows the output above instead.
+user=$(stat -f %Su /dev/console)
+if [ -z "${COMMAND_LINE_INSTALL:-}" ] && [ -n "$user" ] && [ "$user" != root ] && [ "$user" != loginwindow ]; then
+  launchctl asuser "$(id -u "$user")" sudo -u "$user" osascript \
+    -e 'on run argv' -e 'display alert "Rolla could not install its speech model" message (item 1 of argv) as critical' -e 'end run' \
+    "${reason#Rolla: }" > /dev/null 2>&1 || true
+fi
+exit 1

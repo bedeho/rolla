@@ -2,8 +2,11 @@ import { BrowserWindow } from 'electron'
 
 export interface MainWindowOptions {
   constructorOptions: Electron.BrowserWindowConstructorOptions
-  url: string
+  /** The dev server's address when running from source, or the built renderer's file. */
+  page: { url: string } | { file: string }
   devTools: boolean
+  /** Anything else a new window needs before it loads, such as its menu and shortcuts. */
+  setUp?: (window: BrowserWindow) => void
   onFullScreen: (fullScreen: boolean) => void
   onClosed: (window: BrowserWindow) => void
 }
@@ -17,7 +20,9 @@ export function createMainWindow(options: MainWindowOptions): BrowserWindow {
   window.once('closed', () => options.onClosed(window))
   window.on('enter-full-screen', () => options.onFullScreen(true))
   window.on('leave-full-screen', () => options.onFullScreen(false))
-  void window.loadURL(options.url)
+  options.setUp?.(window)
+  if ('url' in options.page) void window.loadURL(options.page.url)
+  else void window.loadFile(options.page.file)
   if (options.devTools) window.webContents.openDevTools({ mode: 'detach' })
   return window
 }

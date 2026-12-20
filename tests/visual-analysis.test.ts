@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { RunContext, setTracingDisabled } from '@openai/agents'
@@ -11,11 +11,12 @@ import { AppDatabase } from '../src/main/database'
 import { browseStoryboardTool, inspectVisualRangeTool, storyboardTimes } from '../src/main/visual-tool'
 import { forOpenAIAgents } from '../src/main/agent-tools'
 import { responsesStream } from './fake-responses'
+import { removeTemp } from './helpers/temp'
 
 const roots: string[] = []
 afterEach(() => {
   vi.unstubAllGlobals()
-  roots.splice(0).forEach(root => rmSync(root, { recursive: true, force: true }))
+  roots.splice(0).forEach(root => removeTemp(root))
 })
 
 function library() {
@@ -127,7 +128,7 @@ it('browses low-detail thumbnails, reusing stored storyboard frames and enforcin
   expect(last.filter(part => part.type === 'image')).toHaveLength(12)
   expect(last.at(-1)).toEqual({ type: 'text', text: expect.stringContaining('limit') })
   expect(await browse({})).toEqual([{ type: 'text', text: expect.stringContaining('limit') }])
-})
+}, 30_000) // runs ffmpeg several times, which takes longer than Vitest's 5 seconds on the Intel Mac runners
 
 it('gives text-only storyboard feedback for missing sources and invalid ranges', async () => {
   const { db, video } = library()

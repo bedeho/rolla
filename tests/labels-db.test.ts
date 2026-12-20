@@ -1,12 +1,13 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { AppDatabase } from '../src/main/database'
 import { LabelService } from '../src/main/labels'
+import { removeTemp } from './helpers/temp'
 
 const roots: string[] = []
-afterEach(() => roots.splice(0).forEach(root => rmSync(root, { recursive: true, force: true })))
+afterEach(() => roots.splice(0).forEach(root => removeTemp(root)))
 function setup() {
   const root = mkdtempSync(join(tmpdir(), 'rolla-labels-')); roots.push(root)
   const db = new AppDatabase(join(root, 'library.sqlite'))

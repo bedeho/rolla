@@ -44,16 +44,28 @@ export interface Config {
   emailCodesPerIpPerHour: number
   /** A session's "last used" time is written at most this often. */
   sessionTouchMs: number
-  /** What the provider charges for each model the server may call. Any other model is refused. */
+  /** What the provider charges for each model the server may call. */
   prices: ModelPrice[]
+  /**
+   * The model and effort every credit request runs with. The server sets both itself and ignores
+   * what the app asks for, so a modified app cannot pick a dearer model or more thinking. The model
+   * has a price in `prices`.
+   */
+  creditModel: CreditModel
 }
+
+export interface CreditModel { model: string; effort: string }
+
+/** The effort levels OpenAI's reasoning.effort accepts. */
+export const EFFORTS: readonly string[] = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh']
 
 /** The environment variables read by loadConfig. */
 export const CONFIG_VARIABLES = [
   'FREE_CREDIT_USD', 'FREE_CREDIT_PER_IP_PER_DAY', 'FREE_CREDIT_DAILY_BUDGET_USD', 'LOW_CREDIT_PERCENT', 'MARKUP_PERCENT',
   'MIN_BALANCE_USD', 'MAX_CONCURRENT_REQUESTS', 'MAX_OUTPUT_TOKENS', 'MAX_REQUEST_BYTES', 'REQUEST_HOLD_SECONDS',
   'ESTIMATE_BYTES_PER_TOKEN', 'STARTS_PER_IP_PER_HOUR', 'PLAN_INTEREST_PER_IP_PER_DAY', 'FEEDBACK_PER_IP_PER_DAY', 'FEEDBACK_MAX_CHARS',
-  'EMAIL_CODE_MINUTES', 'EMAIL_CODE_ATTEMPTS', 'EMAIL_CODES_PER_ADDRESS_PER_HOUR', 'EMAIL_CODES_PER_IP_PER_HOUR', 'SESSION_TOUCH_SECONDS', 'MODEL_PRICES_USD_PER_MTOK'
+  'EMAIL_CODE_MINUTES', 'EMAIL_CODE_ATTEMPTS', 'EMAIL_CODES_PER_ADDRESS_PER_HOUR', 'EMAIL_CODES_PER_IP_PER_HOUR', 'SESSION_TOUCH_SECONDS', 'MODEL_PRICES_USD_PER_MTOK',
+  'CREDIT_MODEL'
 ] as const
 
 export type ConfigEnv = Partial<Record<(typeof CONFIG_VARIABLES)[number], unknown>>
@@ -73,6 +85,7 @@ export function loadConfig(env: ConfigEnv): Config {
   }
   const usd = (name: (typeof CONFIG_VARIABLES)[number]) => Math.round(number(name, { min: 0 }) * MICROS_PER_USD)
 
+  const priced = prices(env.MODEL_PRICES_USD_PER_MTOK, problems)
   const config: Config = {
     freeCreditMicros: usd('FREE_CREDIT_USD'),
     freeCreditPerIpPerDay: number('FREE_CREDIT_PER_IP_PER_DAY', { min: 0, whole: true }),
@@ -94,7 +107,8 @@ export function loadConfig(env: ConfigEnv): Config {
     emailCodesPerAddressPerHour: number('EMAIL_CODES_PER_ADDRESS_PER_HOUR', { min: 1, whole: true }),
     emailCodesPerIpPerHour: number('EMAIL_CODES_PER_IP_PER_HOUR', { min: 1, whole: true }),
     sessionTouchMs: number('SESSION_TOUCH_SECONDS', { min: 1 }) * 1000,
-    prices: prices(env.MODEL_PRICES_USD_PER_MTOK, problems)
+    prices: priced,
+    creditModel: creditModel(env.CREDIT_MODEL, priced, problems)
   }
   if (problems.length) throw new Error(`The server's settings are not valid: ${problems.join('; ')}.`)
   return config
@@ -102,9 +116,8 @@ export function loadConfig(env: ConfigEnv): Config {
 
 /**
  * Reads {"model": {"input": 2, "cachedInput": 0.2, "output": 12}}: US dollars per million tokens.
- * Two more fields are optional: "cacheWrite", the price of writing the prompt cache (Anthropic
- * charges for it; it defaults to the input price), and "longPrompt", a second rate card with its
- * own "aboveTokens", for prompts longer than that.
+ * One more field is optional: "longPrompt", a second rate card with its own "aboveTokens", for
+ * prompts longer than that.
  */
 function prices(raw: unknown, problems: string[]): ModelPrice[] {
   let parsed: unknown = raw
@@ -119,8 +132,7 @@ function prices(raw: unknown, problems: string[]): ModelPrice[] {
       if (typeof price[field] !== 'number' || !Number.isFinite(amount) || amount < 0) problems.push(`MODEL_PRICES_USD_PER_MTOK: ${name}.${field} must be a number of dollars`)
       return Math.round(amount * MICROS_PER_USD)
     }
-    const input = micros('input')
-    return { input_micros_per_mtok: input, cached_input_micros_per_mtok: micros('cachedInput'), cache_write_micros_per_mtok: price.cacheWrite === undefined ? input : micros('cacheWrite'), output_micros_per_mtok: micros('output') }
+    return { input_micros_per_mtok: micros('input'), cached_input_micros_per_mtok: micros('cachedInput'), output_micros_per_mtok: micros('output') }
   }
   return Object.entries(parsed as Record<string, unknown>).map(([model, value]): ModelPrice => {
     const price: ModelPrice = { model, ...rates(model, value) }
@@ -132,4 +144,20 @@ function prices(raw: unknown, problems: string[]): ModelPrice[] {
     }
     return price
   }).sort((a, b) => a.model.localeCompare(b.model))
+}
+
+/** Reads {"model": "gpt-5.6-luna", "effort": "low"}. The model must have a price. */
+function creditModel(raw: unknown, priced: ModelPrice[], problems: string[]): CreditModel {
+  let parsed: unknown = raw
+  if (typeof raw === 'string') {
+    try { parsed = JSON.parse(raw) } catch { problems.push('CREDIT_MODEL is not valid JSON'); return { model: '', effort: '' } }
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) { problems.push('CREDIT_MODEL is missing or not an object'); return { model: '', effort: '' } }
+  const entry = parsed as Record<string, unknown>
+  const model = typeof entry.model === 'string' ? entry.model : ''
+  const effort = typeof entry.effort === 'string' ? entry.effort : ''
+  if (!model) problems.push('CREDIT_MODEL: model is missing')
+  else if (!priced.some(price => price.model === model)) problems.push(`CREDIT_MODEL: ${model} has no price in MODEL_PRICES_USD_PER_MTOK`)
+  if (!EFFORTS.includes(effort)) problems.push(`CREDIT_MODEL: effort must be one of ${EFFORTS.join(', ')}`)
+  return { model, effort }
 }
