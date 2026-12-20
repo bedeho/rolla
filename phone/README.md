@@ -112,12 +112,14 @@ HTTPS address, so it needs the deployed server.
 
 ## Deploy
 
-```bash
-cd phone && npx wrangler deploy
-```
+Only from GitHub: a change to `phone/`, or to a shared file the page is built from, that reaches
+`main` deploys it (`.github/workflows/phone.yml`). Nobody runs `wrangler deploy` by hand. It uses
+the credits server's Cloudflare account and secrets, and its `server` environment.
 
-Build Rolla with `MAIN_VITE_ROLLA_PHONE_URL` set to the Worker's address. Without it, the Phone
-button doesn't appear.
+Release builds of Rolla get the Worker's address from the repository variable `ROLLA_PHONE_URL`
+(`MAIN_VITE_ROLLA_PHONE_URL` at build time, in `release.yml`). Without it, the Phone button doesn't
+appear. After the first deploy, set it to the address Wrangler prints, such as
+`https://rolla-phone.<account>.workers.dev`.
 
 Type-check the Worker with `npx wrangler types && npx tsc -p tsconfig.json` in `phone/`. The phone
 page is checked with the app (`npm run typecheck`).
