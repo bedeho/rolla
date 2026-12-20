@@ -4,9 +4,6 @@
 //   npm run catalog                    download the stores and write the catalogue
 //   npm run catalog -- --out <file>    write it somewhere else
 //   npm run catalog -- --force         replace it even if a store now lists far fewer products
-//   npm run catalog -- --publish       then upload it to the Rolla server, for apps already installed
-//                                      (needs ROLLA_CREDITS_URL and ROLLA_CATALOG_TOKEN)
-//   npm run catalog -- --publish-only  upload the catalogue already compiled
 //
 // The work is in src/main/store-catalog-build.ts. It runs on Electron's Node, like the tests
 // (scripts/test.mjs), because better-sqlite3 is compiled for Electron, and through vite-node

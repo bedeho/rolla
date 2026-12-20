@@ -2,7 +2,6 @@
 // network) comes in through Deps, so the same code runs on Cloudflare and in tests.
 import { authenticate, requestTokenHash, start } from './accounts'
 import { alertOnce, noteInterest, type SendAlert } from './alerts'
-import { catalogRoute, type CatalogDeps } from './catalog'
 import type { Config } from './config'
 import { noteFeedback } from './feedback'
 import { accountById, HttpError, networkOf, readText, sha256, type Account, type Database } from './db'
@@ -21,8 +20,6 @@ export interface Deps {
   sendAlert: SendAlert
   /** Emails someone who uses Rolla: their sign-in code. */
   sendEmail: SendEmail
-  /** Where the store catalogue is kept. Without it, /catalog/ answers that there is none. */
-  catalog?: CatalogDeps
   fetch: (url: string, init: RequestInit) => Promise<Response>
   waitUntil: (work: Promise<unknown>) => void
   now: () => number
@@ -96,7 +93,6 @@ async function route(request: Request, deps: Deps): Promise<Response> {
   const now = deps.now()
 
   if (at === 'GET /health') return json({ ok: true })
-  if (path.startsWith('/catalog/')) return catalogRoute(request, deps.catalog)
 
   if (at === 'POST /start') {
     const input = await body(request, config.maxFormBytes)

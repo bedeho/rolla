@@ -119,7 +119,7 @@ npm run smoke:app -- dist/Rolla-<version>-mac-arm64.pkg --library local-data/dem
 
 The compiled file, `resources/catalog/store-catalog.sqlite` (about 32 MB), is committed to the repository, so a checkout already has it and neither `npm run dist` nor the release workflow contacts the store. To refresh it, run `npm run catalog` on your own computer and commit the new file; do that before a release when the chat should know about the newest instructionals. Each refresh adds the whole file to the repository's history, so don't refresh it more often than releases need. From source, the app uses the copy in `resources/catalog/` (or `ROLLA_STORE_CATALOG`).
 
-Between releases, `ROLLA_CREDITS_URL=… ROLLA_CATALOG_TOKEN=… npm run catalog -- --publish` compiles the catalogue and uploads it to the Rolla server (`--publish-only` uploads the one already compiled). The app asks that server a minute after launch and every 12 hours whether it has a newer catalogue of the same file format, downloads it into `catalog/` in its data folder, checks it, and switches to it without a restart. It always uses whichever of the shipped and downloaded copies was compiled last. See [server/README.md](../server/README.md#store-catalogue).
+Installed apps get a newer catalogue only with a new release: the app does not download one in between.
 
 ### Releasing
 
