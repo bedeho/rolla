@@ -144,10 +144,7 @@ em { font-style: normal; color: var(--bone); }
 .nav-inner { height: 100%; display: flex; align-items: center; gap: 32px; }
 .nav-logo { display: flex; flex: none; }
 .nav-logo img { height: 30px; width: auto; }
-.nav-links { display: flex; gap: 4px; margin-right: auto; }
-.nav-links a { padding: 8px 12px; border-radius: 8px; color: var(--text-3); font-size: 14px; font-weight: 600; text-decoration: none; }
-.nav-links a:hover { color: var(--bone); background: rgba(239, 241, 237, 0.05); }
-.nav-actions { display: flex; gap: 8px; }
+.nav-actions { display: flex; gap: 8px; margin-left: auto; }
 
 /* ---------- Hero ---------- */
 .hero { padding: clamp(48px, 7vw, 88px) 0 0; overflow: hidden; }
@@ -762,7 +759,6 @@ em { font-style: normal; color: var(--bone); }
 }
 
 @media (max-width: 900px) {
-  .nav-links { display: none; }
   .facts-grid { grid-template-columns: 1fr 1fr; }
   .fact { padding: 24px 20px; }
   .fact:nth-child(odd) { border-left: 0; padding-left: 0; }
