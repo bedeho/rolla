@@ -101,3 +101,7 @@ Rolla is built in the open with the people who use it. On [Discord](https://disc
 Running from source, configuration, troubleshooting, building and releasing the app, and licenses are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md). Contributions are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Rolla is released under the [MIT License](LICENSE).
+
+## No warranty
+
+Rolla is provided as is, without warranty of any kind, and you use it at your own risk. We can't take responsibility for how it is used or for any loss that comes from using it, including, but not limited to, loss from cyber security failures such as stolen API keys, unauthorised access or unexpected provider charges. See [DISCLAIMER.md](DISCLAIMER.md) for the full text.

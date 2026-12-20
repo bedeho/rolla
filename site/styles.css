@@ -707,6 +707,9 @@ em { font-style: normal; color: var(--bone); }
 .footer-links a { color: var(--text-3); font-size: 14px; text-decoration: none; }
 .footer-links a:hover { color: var(--bone); }
 .footer-base { margin-top: 48px; padding-top: 24px; border-top: 1px solid var(--border); font-size: 12px; color: var(--text-4); }
+.footer-base span { display: block; max-width: 72ch; }
+.footer-base span + span { margin-top: 8px; }
+.footer-base a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
 
 /* ---------- Scroll reveal (only when JS is running) ---------- */
 .js .reveal { opacity: 0; transform: translateY(14px); transition: opacity var(--motion-slow) var(--ease-out), transform 600ms var(--ease-out); }
