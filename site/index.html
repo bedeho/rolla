@@ -47,9 +47,6 @@
     <!-- Hero -->
     <section class="hero grain">
       <div class="wrap hero-copy">
-        <p class="kicker">
-          <span>Free</span><span class="dot" aria-hidden="true"></span><span>Open source</span><span class="dot" aria-hidden="true"></span><span>MIT licensed</span>
-        </p>
         <h1 class="reveal">The instructionals you own, as a training partner you can question.</h1>
         <p class="lede">Rolla watches your BJJ instructionals with you. Ask it anything and it answers from what your instructors actually teach, then takes you to the exact moment in the video.</p>
         <div class="cta-row">
@@ -68,7 +65,7 @@
       <div class="wrap-wide hero-shot">
         <div class="glow" aria-hidden="true"></div>
         <figure class="frame">
-          <img src="assets/shots/watch.webp" width="1440" height="900" alt="Rolla's Watch view: a sample lesson playing with subtitles, and the outline of its videos beside it" fetchpriority="high">
+          <img src="assets/shots/watch.webp" width="1440" height="900" alt="Rolla's Watch view: The Double Guard Pull System playing with subtitles, its chapters listed beside it, and four more instructionals open in tabs" fetchpriority="high">
         </figure>
       </div>
     </section>
@@ -213,6 +210,11 @@
             <p class="label">02 · Ask across instructionals</p>
             <h3 class="band-title">Ask the question no single instructional answers.</h3>
             <p class="band-text">Rolla reads every instructional you own, not just one. Ask how to react to a defence and it lines up what each instructor teaches, where they agree and where they don't, with the clip for each.</p>
+            <ul class="checks">
+              <li>Looks at the video itself when words aren't enough</li>
+              <li>Follow-up questions keep the context</li>
+              <li>Every conversation is saved, so you can come back to it</li>
+            </ul>
             <p class="label label-sm ask-try">Try a question</p>
             <div class="ask-questions">
               <button class="ask-q" type="button" aria-pressed="true" aria-controls="answer-berimbolo">They go for the berimbolo on me. How do my instructionals shut it down?</button>
@@ -479,25 +481,6 @@
       </div>
     </section>
 
-    <!-- Long answer, full width -->
-    <section class="section section-split">
-      <div class="wrap split">
-        <div class="split-copy reveal">
-          <p class="label">Answers you can check</p>
-          <h2>Answers that point back to the tape.</h2>
-          <p>Rolla answers from your instructors' own words, says which instructional it's drawing on and links the moment so you can watch it straight away. Follow-up questions keep the context, and every conversation is saved.</p>
-          <ul class="checks">
-            <li>Answers from the transcripts of the videos you own</li>
-            <li>Looks at the video itself when words aren't enough</li>
-            <li>Opens the cited moment in the built-in player</li>
-          </ul>
-        </div>
-        <figure class="frame split-shot reveal">
-          <img src="assets/shots/answer.webp" width="1440" height="900" loading="lazy" alt="A Rolla answer explaining the kimura setup step by step, and what to do if they straighten their arm">
-        </figure>
-      </div>
-    </section>
-
     <!-- Privacy -->
     <section class="section" id="privacy">
       <div class="wrap">
@@ -559,7 +542,7 @@
               <svg viewBox="0 0 24 24"><path d="M6 3v12m0 0a3 3 0 100 6 3 3 0 000-6zm12-6a3 3 0 100-6 3 3 0 000 6zm0 0c0 5-6 4-12 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
             </span>
             <h3>Send a pull request</h3>
-            <p>The contributing guide covers setup, tests and the brand guide. Keep it focused, say how you tested it.</p>
+            <p>The contributing guide covers setup and tests. Keep it focused, say how you tested it.</p>
             <span class="card-link">Contributing guide <span aria-hidden="true">→</span></span>
           </a>
         </div>
@@ -606,32 +589,43 @@
           <p class="section-lede"><span data-version>Version 0.2.0</span>. Free, with no account needed. Rolla checks for updates by itself.</p>
         </header>
 
+        <svg class="os-sprite" aria-hidden="true" width="0" height="0">
+          <symbol id="os-mac" viewBox="0 0 24 24"><path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"/></symbol>
+          <symbol id="os-windows" viewBox="0 0 24 24"><path d="M1 1h10.4v10.4H1zM12.6 1H23v10.4H12.6zM1 12.6h10.4V23H1zM12.6 12.6H23V23H12.6z"/></symbol>
+          <symbol id="os-linux" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M12 1.2c-2.4 0-3.8 1.8-3.8 4.2V8c0 1.3-.7 2.3-1.6 3.6-1.2 1.8-2.1 3.7-2.1 5.7 0 1.1.3 2.1.9 2.9h13.2c.6-.8.9-1.8.9-2.9 0-2-.9-3.9-2.1-5.7-.9-1.3-1.6-2.3-1.6-3.6V5.4c0-2.4-1.4-4.2-3.8-4.2zM12 10.4c-1.5 0-3.6 3.2-3.6 6.1 0 1.9 1.3 2.9 3.6 2.9s3.6-1 3.6-2.9c0-2.9-2.1-6.1-3.6-6.1zM9.7 5.3a.85.85 0 1 0 1.7 0 .85.85 0 1 0-1.7 0zM12.6 5.3a.85.85 0 1 0 1.7 0 .85.85 0 1 0-1.7 0zM12 6.7l2.1 1.1L12 9.1 9.9 7.8z"/><path d="M3.3 20.9c0-1.1 1.3-1.8 3-1.5 1.7.3 3.3 1.2 3.3 2.2 0 .8-1 1.2-2.6 1.2H5c-1 0-1.7-.8-1.7-1.9zM20.7 20.9c0-1.1-1.3-1.8-3-1.5-1.7.3-3.3 1.2-3.3 2.2 0 .8 1 1.2 2.6 1.2H19c1 0 1.7-.8 1.7-1.9z"/></symbol>
+        </svg>
+
         <div class="platforms reveal" data-platforms>
           <a class="platform" data-asset="mac-arm64.pkg" href="https://github.com/bedeho/rolla/releases/download/v0.2.0/Rolla-0.2.0-mac-arm64.pkg">
+            <svg class="platform-icon" aria-hidden="true"><use href="#os-mac"/></svg>
             <span class="platform-os">macOS</span>
             <span class="platform-name">Apple Silicon</span>
             <span class="platform-req">M1 or later, macOS 12+</span>
             <span class="platform-file"><span data-size>185 MB</span> · .pkg</span>
           </a>
           <a class="platform" data-asset="mac-x64.pkg" href="https://github.com/bedeho/rolla/releases/download/v0.2.0/Rolla-0.2.0-mac-x64.pkg">
+            <svg class="platform-icon" aria-hidden="true"><use href="#os-mac"/></svg>
             <span class="platform-os">macOS</span>
             <span class="platform-name">Intel</span>
             <span class="platform-req">macOS 12+</span>
             <span class="platform-file"><span data-size>192 MB</span> · .pkg</span>
           </a>
           <a class="platform" data-asset="windows-x64-setup.exe" href="https://github.com/bedeho/rolla/releases/download/v0.2.0/Rolla-0.2.0-windows-x64-setup.exe">
+            <svg class="platform-icon" aria-hidden="true"><use href="#os-windows"/></svg>
             <span class="platform-os">Windows</span>
             <span class="platform-name">Windows 10 or 11</span>
             <span class="platform-req">x64, version 1803 or later</span>
             <span class="platform-file"><span data-size>170 MB</span> · .exe</span>
           </a>
           <a class="platform" data-asset="linux-amd64.deb" href="https://github.com/bedeho/rolla/releases/download/v0.2.0/Rolla-0.2.0-linux-amd64.deb">
+            <svg class="platform-icon" aria-hidden="true"><use href="#os-linux"/></svg>
             <span class="platform-os">Linux</span>
             <span class="platform-name">Debian or Ubuntu</span>
             <span class="platform-req">x64</span>
             <span class="platform-file"><span data-size>152 MB</span> · .deb</span>
           </a>
           <a class="platform" data-asset="linux-x86_64.AppImage" href="https://github.com/bedeho/rolla/releases/download/v0.2.0/Rolla-0.2.0-linux-x86_64.AppImage">
+            <svg class="platform-icon" aria-hidden="true"><use href="#os-linux"/></svg>
             <span class="platform-os">Linux</span>
             <span class="platform-name">Other distributions</span>
             <span class="platform-req">x64 AppImage, speech model inside</span>
@@ -665,13 +659,12 @@
           <span class="label">Project</span>
           <a href="https://github.com/bedeho/rolla">GitHub</a>
           <a href="https://github.com/bedeho/rolla/blob/main/CONTRIBUTING.md">Contributing</a>
-          <a href="https://github.com/bedeho/rolla/blob/main/docs/BRAND.md">Brand guide</a>
           <a href="https://discord.gg/mEstyPm8h6">Discord</a>
         </div>
       </nav>
     </div>
     <div class="wrap footer-base">
-      <span>Rolla isn't affiliated with any instructor, academy or video platform. Screenshots show Rolla's sample library.</span>
+      <span>Rolla isn't affiliated with any instructor, academy or video platform. Instructional titles, covers and stills belong to their owners.</span>
     </div>
   </footer>
 </body>
