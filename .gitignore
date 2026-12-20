@@ -5,7 +5,9 @@ dist/
 *.sqlite-*
 .DS_Store
 resources/whisper/
-resources/catalog/
+# The store catalogue itself is committed; anything else written beside it is not.
+resources/catalog/*
+!resources/catalog/store-catalog.sqlite
 resources/ffmpeg/
 resources/ffmpeg-sources/
 # The installers' licence page, written by `npm run dist` from DISCLAIMER.md and LICENSE
