@@ -249,7 +249,7 @@ em { font-style: normal; color: var(--bone); }
 .showcase {
   display: grid;
   grid-template-columns: minmax(280px, 340px) 1fr;
-  grid-template-rows: repeat(10, auto) 1fr;
+  grid-template-rows: repeat(8, auto) 1fr;
   column-gap: clamp(32px, 5vw, 72px);
 }
 .feature { display: contents; }
