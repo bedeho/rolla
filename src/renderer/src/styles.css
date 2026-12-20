@@ -8,7 +8,7 @@
 @import "@fontsource/dm-mono/latin-500.css";
 .session-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 25px;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   border-radius: 8px;
   margin: 2px 0;
@@ -30,10 +30,10 @@
 .delete-session {
   display: grid;
   place-items: center;
-  align-self: start;
-  width: 25px;
-  margin: 8px 7px 0 0;
-  padding: 5px;
+  width: 28px;
+  height: 28px;
+  margin-right: 8px;
+  padding: 0;
   border: 0;
   border-radius: 6px;
   background: transparent;
