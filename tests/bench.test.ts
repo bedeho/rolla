@@ -14,22 +14,15 @@ const request = (model = 'gpt-5.6-terra') => ['https://api.openai.com/v1/respons
 describe('benchmark prices', () => {
   it('charges cached input at the cached rate and switches to long rates above 272k input tokens', () => {
     const terra = PRICES['gpt-5.6-terra']
-    expect(requestCost({ inputTokens: 250_000, cachedTokens: 200_000, cacheWriteTokens: 0, outputTokens: 1_000 }, terra)).toBeCloseTo(0.1 + 0.04 + 0.012, 6)
-    expect(requestCost({ inputTokens: 300_000, cachedTokens: 0, cacheWriteTokens: 0, outputTokens: 0 }, terra)).toBeCloseTo(1.2, 6)
+    expect(requestCost({ inputTokens: 250_000, cachedTokens: 200_000, outputTokens: 1_000 }, terra)).toBeCloseTo(0.1 + 0.04 + 0.012, 6)
+    expect(requestCost({ inputTokens: 300_000, cachedTokens: 0, outputTokens: 0 }, terra)).toBeCloseTo(1.2, 6)
   })
 })
 
 describe('benchmark usage parsing', () => {
   it('reads OpenAI usage from the completed event of a stream', () => {
     const body = sse([{ type: 'response.completed', response: { usage: { input_tokens: 10, input_tokens_details: { cached_tokens: 4 }, output_tokens: 3 } } }])
-    expect(usageFromReply('openai', body)).toEqual({ inputTokens: 10, cachedTokens: 4, cacheWriteTokens: 0, outputTokens: 3 })
-  })
-  it('adds Anthropic cache reads and writes to the input and takes the last output count', () => {
-    const body = sse([
-      { type: 'message_start', message: { usage: { input_tokens: 5, cache_read_input_tokens: 100, cache_creation_input_tokens: 20, output_tokens: 1 } } },
-      { type: 'message_delta', usage: { output_tokens: 42 } },
-    ])
-    expect(usageFromReply('anthropic', body)).toEqual({ inputTokens: 125, cachedTokens: 100, cacheWriteTokens: 20, outputTokens: 42 })
+    expect(usageFromReply(body)).toEqual({ inputTokens: 10, cachedTokens: 4, outputTokens: 3 })
   })
 })
 

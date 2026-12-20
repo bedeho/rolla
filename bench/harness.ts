@@ -18,7 +18,7 @@ import { AppDatabase } from '../src/main/database'
 import { AnalysisService } from '../src/main/analysis'
 import { OpenAIAccess } from '../src/main/openai-access'
 import { renderAnnotatedFrame } from '../src/main/annotation-render'
-import { modelProvider, type ChatModel, type ReasoningEffort } from '../src/shared/models'
+import type { AnalysisModel, ReasoningEffort } from '../src/shared/models'
 import { BudgetReached, SpendMeter } from './meter'
 import { scoreAnswer, type Question } from './score'
 import { RESULTS_FORMAT, renderHtml, renderReport, type QuestionResult, type RunResults } from './report'
@@ -100,18 +100,16 @@ async function snapshot(): Promise<void> {
   console.log(`[bench] Snapshot of ${meta.instructionals.join(', ')}: ${videos.length} videos (${kept.length} readable for frames), written to ${dataDir}`)
 }
 
-// Decrypted keys, kept for the next run of this process: each decryption can show a keychain prompt.
-const decrypted = new Map<'apiKey' | 'anthropicKey', string>()
-async function savedKey(field: 'apiKey' | 'anthropicKey'): Promise<string> {
-  const cached = decrypted.get(field)
-  if (cached !== undefined) return cached
+// The decrypted key, kept for the next run of this process: each decryption can show a keychain prompt.
+let decrypted: string | null = null
+async function savedKey(): Promise<string> {
+  if (decrypted !== null) return decrypted
   const settings = JSON.parse(readFileSync(join(ROLLA_DATA, 'settings.json'), 'utf8')) as Record<string, unknown>
-  const encrypted = settings[field]
-  if (typeof encrypted !== 'string' || !encrypted) throw new Error(`Rolla has no saved ${field === 'apiKey' ? 'OpenAI' : 'Anthropic'} key.`)
+  const encrypted = settings.apiKey
+  if (typeof encrypted !== 'string' || !encrypted) throw new Error('Rolla has no saved OpenAI key.')
   try {
-    const key = (await safeStorage.decryptStringAsync(Buffer.from(encrypted, 'base64'))).result
-    decrypted.set(field, key)
-    return key
+    decrypted = (await safeStorage.decryptStringAsync(Buffer.from(encrypted, 'base64'))).result
+    return decrypted
   } catch {
     throw new Error(`The saved key cannot be decrypted with the keychain entry "${app.getName()} Safe Storage". It may have been saved under another app name: try --keychain-name with that name, or enter the key again in Rolla's Settings.`)
   }
@@ -120,7 +118,7 @@ async function savedKey(field: 'apiKey' | 'anthropicKey'): Promise<string> {
 /** The fetch of a real request, saved before any run's meter replaces the global one. */
 const realFetch = globalThis.fetch.bind(globalThis)
 
-async function run(model: ChatModel, runDir: string): Promise<void> {
+async function run(model: AnalysisModel, runDir: string): Promise<void> {
   const dataDir = env('BENCH_DATA_DIR')
   const dry = env('BENCH_DRY', '0') === '1'
   const budgetUsd = Number(env('BENCH_BUDGET_USD'))
@@ -134,12 +132,12 @@ async function run(model: ChatModel, runDir: string): Promise<void> {
   mkdirSync(runDir, { recursive: true })
   const dbPath = join(runDir, 'library.sqlite')
   copyFileSync(join(dataDir, SNAPSHOT_DB), dbPath)
-  const key = dry ? 'dry-run-key' : await savedKey(modelProvider(model) === 'anthropic' ? 'anthropicKey' : 'apiKey')
+  const key = dry ? 'dry-run-key' : await savedKey()
   const meter = new SpendMeter({ budgetUsd, dry, fetch: realFetch })
   globalThis.fetch = meter.fetch
 
   const db = new AppDatabase(dbPath)
-  const access = modelProvider(model) === 'anthropic' ? new OpenAIAccess(() => null, () => undefined, null, () => key) : new OpenAIAccess(() => key)
+  const access = new OpenAIAccess(() => key)
   // No store catalogue: the benchmark may refer to no instructional outside bench/library.json.
   const service = new AnalysisService(db, access, renderAnnotatedFrame)
   const results: QuestionResult[] = []
@@ -220,7 +218,7 @@ app.whenReady().then(async () => {
   try {
     if (env('BENCH_MODE') === 'snapshot') await snapshot()
     else {
-      const runs = JSON.parse(env('BENCH_RUNS')) as Array<{ model: ChatModel; runDir: string }>
+      const runs = JSON.parse(env('BENCH_RUNS')) as Array<{ model: AnalysisModel; runDir: string }>
       for (const [index, { model, runDir }] of runs.entries()) {
         console.log(`[bench] Run ${index + 1} of ${runs.length}: ${model}`)
         await run(model, runDir)

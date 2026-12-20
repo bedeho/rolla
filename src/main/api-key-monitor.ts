@@ -1,13 +1,13 @@
 import type { ApiKeyCheck, ApiKeyStatus } from '../shared/api-key'
 import { suggestsKeyProblem } from '../shared/api-key'
-import { classifyOpenAIError, type FailureProvider } from '../shared/openai-failure'
+import { classifyOpenAIError } from '../shared/openai-failure'
 import { checkApiKey } from './openai-check'
 
 /** probe: also send a tiny request to a model, the only way to see an account without credit. */
 type Check = (key: string, probe: boolean) => Promise<ApiKeyCheck>
 
 /**
- * Keeps the status of a saved key, OpenAI's or Anthropic's, and tells the window when it changes.
+ * Keeps the status of the saved OpenAI key, and tells the window when it changes.
  * It checks the key when asked to and after a request fails in a way a bad key or a lost
  * connection would explain. A request that fails for lack of credit is recorded as it is: no
  * check of the key alone can show that. It has no Electron imports.
@@ -17,7 +17,7 @@ export class ApiKeyMonitor {
   private running: Promise<ApiKeyStatus> | null = null
   private generation = 0
 
-  constructor(private key: () => string | null, private onChange: (status: ApiKeyStatus) => void, private check: Check = (key, probe) => checkApiKey(key, undefined, undefined, { probe }), private provider: FailureProvider = 'openai') {
+  constructor(private key: () => string | null, private onChange: (status: ApiKeyStatus) => void, private check: Check = (key, probe) => checkApiKey(key, undefined, undefined, { probe })) {
     this.status = key() ? { state: 'checking' } : { state: 'missing' }
   }
 
@@ -62,7 +62,7 @@ export class ApiKeyMonitor {
    * other that could mean the key or the connection stopped working starts a new check.
    */
   noteFailure(error: unknown): void {
-    const failure = classifyOpenAIError(error, Date.now(), this.provider)
+    const failure = classifyOpenAIError(error)
     if (failure.kind === 'no-credit' && this.key()) {
       this.generation++; this.running = null
       this.set({ state: 'checked', check: { ok: false, problem: 'no-credit', message: failure.message, missingModels: [] }, checkedAt: new Date().toISOString() })

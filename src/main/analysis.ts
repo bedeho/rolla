@@ -1,7 +1,7 @@
 import { generateText, isStepCount, streamText, type JSONValue } from 'ai'
 import type { AppDatabase } from './database'
 import type { Citation, ReasoningEffort, TranscriptSegment } from '../shared/types'
-import { CLAUDE_TITLE_MODEL, DEFAULT_ANALYSIS_MODEL, DEFAULT_REASONING_EFFORT, TITLE_MODEL, modelProvider, type ChatModel } from '../shared/models'
+import { DEFAULT_ANALYSIS_MODEL, DEFAULT_REASONING_EFFORT, TITLE_MODEL, type AnalysisModel } from '../shared/models'
 import { forAiSdk } from './agent-tools'
 import { canonicalizeCitationLinks, consolidateCitations } from '../shared/citations'
 import { sourceAliases, transcriptTools } from './transcript-tools'
@@ -97,23 +97,9 @@ Before finalizing a BJJ state-machine diagram, validate that: (1) the perspectiv
 
 After each such diagram, add a concise model note giving the perspective, scope, state meaning, branching rule, actor-label convention, and material simplifications.`
 
-/**
- * Provider settings for one request: how hard the model thinks, and for Claude also adaptive
- * thinking, prompt caching and the refusal fallback. Without caching, every step of the agent loop
- * would pay full price again for every image already in the conversation; OpenAI caches by itself.
- */
-export function providerOptions(model: ChatModel, effort: ReasoningEffort): Record<string, { [key: string]: JSONValue }> {
-  if (modelProvider(model) === 'openai') return { openai: { reasoningEffort: effort } }
-  return {
-    anthropic: {
-      thinking: { type: 'adaptive' },
-      effort,
-      cacheControl: { type: 'ephemeral' },
-      // When a safety classifier declines a turn, Anthropic answers it with its recommended
-      // fallback model instead of failing. Haiku has no fallback.
-      ...(model === CLAUDE_TITLE_MODEL ? {} : { fallbacks: 'default' }),
-    },
-  }
+/** OpenAI settings for one request: how hard the model thinks. OpenAI caches the prompt by itself. */
+export function providerOptions(effort: ReasoningEffort): Record<string, { [key: string]: JSONValue }> {
+  return { openai: { reasoningEffort: effort } }
 }
 
 interface StreamedAnswer { text: string; inputTokens: number; outputTokens: number; totalTokens: number; responseId: string | null }
@@ -139,15 +125,14 @@ async function streamAnswer(options: Parameters<typeof streamText>[0], onDelta: 
 
 export class AnalysisService {
   constructor(private database: AppDatabase, private openai: OpenAIAccess, private renderAnnotatedFrame?: AnnotatedFrameRenderer, private store?: StoreCatalog) {}
-  async titleFor(prompt: string, model: ChatModel = DEFAULT_ANALYSIS_MODEL): Promise<string> {
-    const titleModel = modelProvider(model) === 'anthropic' ? CLAUDE_TITLE_MODEL : TITLE_MODEL
-    const text = await this.openai.runWith(titleModel, async languageModel => (await generateText({ model: languageModel, system: 'Return only a short 2-7 word BJJ analysis title.', prompt, providerOptions: providerOptions(titleModel, 'low'), maxRetries: 0 })).text)
+  async titleFor(prompt: string): Promise<string> {
+    const text = await this.openai.runWith(TITLE_MODEL, async languageModel => (await generateText({ model: languageModel, system: 'Return only a short 2-7 word BJJ analysis title.', prompt, providerOptions: providerOptions('low'), maxRetries: 0 })).text)
     return text.replace(/[\r\n]+/g, ' ').replace(/[.?!]+$/, '').trim().slice(0, 80) || 'New analysis'
   }
-  async answer(sessionId: string, question: string, onDelta: (value: string) => void, onTool: (value: string) => void, onReplace: (value: string) => void, model: ChatModel = DEFAULT_ANALYSIS_MODEL, effort: ReasoningEffort = DEFAULT_REASONING_EFFORT): Promise<{ text: string; citations: Citation[] }> {
+  async answer(sessionId: string, question: string, onDelta: (value: string) => void, onTool: (value: string) => void, onReplace: (value: string) => void, model: AnalysisModel = DEFAULT_ANALYSIS_MODEL, effort: ReasoningEffort = DEFAULT_REASONING_EFFORT): Promise<{ text: string; citations: Citation[] }> {
     const session = this.database.listSessions().find(x => x.id === sessionId); if (!session) throw new Error('Analysis session not found')
     const retained = this.database.retainedTokens(sessionId)
-    await this.openai.ready(model)
+    await this.openai.ready()
     const turn = this.database.createTurn(sessionId, model, retained); const evidence = new Map<string, Citation>(); let evidenceNo = 0; let sequence = 0
     const addEvidence = (citation: Citation) => {
       const marks = JSON.stringify(citation.annotations ?? null)
@@ -180,7 +165,7 @@ export class AnalysisService {
         instructionalRef: id => instructionalAliases.get(id) ?? id,
       }) : []),
     ])
-    const settings = { system: INSTRUCTIONS, providerOptions: providerOptions(model, effort) }
+    const settings = { system: INSTRUCTIONS, providerOptions: providerOptions(effort) }
     const videoAliases = sourceAliases(this.database).videos
     const history = this.database.messages(sessionId).slice(-6).map(m => {
       const clips = m.citations.map(({ videoId, startMs, endMs, label }) => ({ videoId: videoAliases.get(videoId) ?? videoId, startMs, endMs, label }))

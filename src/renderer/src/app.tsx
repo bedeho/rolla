@@ -26,14 +26,9 @@ import {
 } from "lucide-react";
 import {
   ANALYSIS_MODELS,
-  CLAUDE_ANALYSIS_MODELS,
-  CLAUDE_CREDIT_MODEL,
-  CREDIT_MODEL,
   DEFAULT_ANALYSIS_MODEL,
   DEFAULT_REASONING_EFFORT,
-  isAnalysisModel,
-  isClaudeAnalysisModel,
-  type PickableModel,
+  type AnalysisModel,
 } from "../../shared/models";
 import type {
   ChatMessage,
@@ -45,7 +40,6 @@ import type {
 } from "../../shared/types";
 import {
   apiAvailability,
-  claudeAvailability,
   usableModel,
   type ApiAvailability,
   type ApiKeyFix,
@@ -146,7 +140,7 @@ export function App(): ReactElement {
   const [active, setActive] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [prompt, setPrompt] = useState("");
-  const [model, setModel] = useState<PickableModel>(DEFAULT_ANALYSIS_MODEL);
+  const [model, setModel] = useState<AnalysisModel>(DEFAULT_ANALYSIS_MODEL);
   const [effort, setEffort] = useState<ReasoningEffort>(
     DEFAULT_REASONING_EFFORT,
   );
@@ -165,45 +159,13 @@ export function App(): ReactElement {
   // The credit account while free credit pays for answers: for the meter and the low-credit notice.
   const creditAccount =
     availability?.source === "credit" && creditStatus?.state === "ready" ? creditStatus.account : null;
-  // What the main process knows about the saved Anthropic key, for Claude models; null until it has answered.
-  const [anthropicStatus, setAnthropicStatus] = useState<ApiKeyStatus | null>(null);
-  const loadAnthropicStatus = () =>
-    window.rolla.settings.anthropicStatus().then(setAnthropicStatus, (error) =>
-      notifyError("Couldn’t check your Anthropic key", error, { label: "Try again", onAction: () => void loadAnthropicStatus() }),
-    );
-  useEffect(() => {
-    void loadAnthropicStatus();
-    return window.rolla.settings.onAnthropicStatus(setAnthropicStatus);
-  }, []);
-  const hasAnthropicKey = anthropicStatus ? anthropicStatus.state !== "missing" : null;
-  const claude = useMemo(
-    () => (anthropicStatus && creditStatus ? claudeAvailability(anthropicStatus, creditStatus) : null),
-    [anthropicStatus, creditStatus],
-  );
-  // Quizzes and diagrams use OpenAI models only: with Claude picked for chat, they use the OpenAI default.
-  const openaiModel = isAnalysisModel(model)
-    ? model
-    : availability
-      ? usableModel(DEFAULT_ANALYSIS_MODEL, availability)
-      : DEFAULT_ANALYSIS_MODEL;
   // Free Rolla credit runs on the model and effort the Rolla server sets, whatever the app sends, so
-  // the composer offers a choice only where the user's own key pays.
-  const openaiOnCredit = availability?.source === "credit";
-  const claudeOnCredit = claude?.source === "credit";
-  const modelPickable = availability?.source === "own-key" || claude?.source === "own-key";
-  const effortPickable = isClaudeAnalysisModel(model)
-    ? claude?.source === "own-key"
-    : availability?.source === "own-key";
-  // Offer only models the account can use: move off one it cannot, to the other provider if need be.
+  // the composer offers a choice only when the user's own key pays.
+  const settingsPickable = availability?.source === "own-key";
+  // Offer only models the account can use: move off one it cannot.
   useEffect(() => {
-    if (!availability || !claude) return;
-    if (isClaudeAnalysisModel(model)) {
-      if (claude.usable && !claude.models.includes(model)) setModel(claude.models[0]);
-      else if (!claude.usable && availability.usable) setModel(usableModel(DEFAULT_ANALYSIS_MODEL, availability));
-    } else if (availability.usable) {
-      if (!availability.models.includes(model)) setModel(usableModel(model, availability));
-    } else if (claude.usable) setModel(claude.models[0]);
-  }, [availability, claude, model]);
+    if (availability?.usable && !availability.models.includes(model)) setModel(usableModel(model, availability));
+  }, [availability, model]);
   const [libraryLoaded, setLibraryLoaded] = useState(false);
   const [importRequested, setImportRequested] = useState(false);
   // The sample instructional: pending from the click until its first video shows up.
@@ -591,13 +553,12 @@ export function App(): ReactElement {
       ["warning", "failed", "cancelled"].includes(video.stage),
     ).length;
     return {
-      known: libraryLoaded && availability !== null && claude !== null,
+      known: libraryLoaded && availability !== null,
       total: videos.length,
       ready,
       attention,
       processing: videos.length - ready - attention,
-      // Chat works with either provider; quizzes check for OpenAI on their own.
-      hasKey: availability?.usable === true || claude?.usable === true,
+      hasKey: availability?.usable === true,
       usingCredit: availability?.source === "credit",
       keyProblem:
         availability && !availability.usable && (availability.fix !== "set-up-access" || availability.source === "credit")
@@ -713,10 +674,7 @@ export function App(): ReactElement {
     setup.known && !availability?.usable
       ? {
           message:
-            setup.keyProblem ??
-            (claude?.usable
-              ? "Quizzes use OpenAI models. Add an OpenAI key to make them."
-              : "Set up AI access to make quizzes."),
+            setup.keyProblem ?? "Set up AI access to make quizzes.",
           action: keyAction.label,
           onAction: keyAction.onAction,
         }
@@ -810,7 +768,7 @@ export function App(): ReactElement {
       try {
         let sessionId = active;
         if (!sessionId) {
-          const session = await window.rolla.sessions.start(text, model);
+          const session = await window.rolla.sessions.start(text);
           sessionId = session.id;
           setSessions((current) => [session, ...current]);
           const remainingExitTime = Math.max(
@@ -1270,68 +1228,29 @@ export function App(): ReactElement {
                   className="composer-settings"
                   aria-label="Analysis settings"
                 >
-                  {modelPickable ? (
+                  {settingsPickable ? (
                     <label className="composer-setting">
                       <span>Model</span>
                       <select
                         value={model}
                         onChange={(event) =>
-                          setModel(event.target.value as PickableModel)
+                          setModel(event.target.value as AnalysisModel)
                         }
                         disabled={busy}
                       >
-                        {openaiOnCredit ? (
-                          <option value={CREDIT_MODEL} disabled={!availability?.usable}>
-                            Rolla credit (OpenAI){availability?.usable ? "" : " (unavailable)"}
-                          </option>
-                        ) : (
-                          ANALYSIS_MODELS.map((option) => {
-                            const unavailable = availability?.usable
-                              ? !availability.models.includes(option.id)
-                              : claude?.usable === true;
-                            return (
-                              <option
-                                key={option.id}
-                                value={option.id}
-                                disabled={unavailable}
-                              >
-                                {option.label}
-                                {unavailable
-                                  ? !availability?.usable
-                                    ? " (needs an OpenAI key)"
-                                    : " (not on your account)"
-                                  : ""}
-                              </option>
-                            );
-                          })
-                        )}
-                        <optgroup label="Claude">
-                          {claudeOnCredit ? (
-                            <option value={CLAUDE_CREDIT_MODEL} disabled={!claude?.usable}>
-                              Rolla credit{claude?.usable ? "" : " (unavailable)"}
+                        {ANALYSIS_MODELS.map((option) => {
+                          const unavailable = availability?.models.includes(option.id) !== true;
+                          return (
+                            <option
+                              key={option.id}
+                              value={option.id}
+                              disabled={unavailable}
+                            >
+                              {option.label}
+                              {unavailable ? " (not on your account)" : ""}
                             </option>
-                          ) : (
-                            CLAUDE_ANALYSIS_MODELS.map((option) => {
-                              const unavailable = !claude?.usable || !claude.models.includes(option.id);
-                              return (
-                                <option
-                                  key={option.id}
-                                  value={option.id}
-                                  disabled={unavailable}
-                                >
-                                  {option.label}
-                                  {unavailable
-                                    ? claude?.usable
-                                      ? " (not on your account)"
-                                      : claude?.source === "own-key"
-                                        ? " (Anthropic key not working)"
-                                        : " (needs an Anthropic key)"
-                                    : ""}
-                                </option>
-                              );
-                            })
-                          )}
-                        </optgroup>
+                          );
+                        })}
                       </select>
                     </label>
                   ) : (
@@ -1343,7 +1262,7 @@ export function App(): ReactElement {
                       <strong>Set by Rolla</strong>
                     </div>
                   )}
-                  {effortPickable && (
+                  {settingsPickable && (
                     <label className="composer-setting">
                       <span>Effort</span>
                       <select
@@ -1438,7 +1357,7 @@ export function App(): ReactElement {
           open={diagramDrawerOpen}
           session={sessions.find((session) => session.id === active) ?? null}
           instructionals={instructionals}
-          model={openaiModel}
+          model={model}
           effort={effort}
           onClose={() => setDiagramDrawerOpen(false)}
         />
@@ -1460,19 +1379,18 @@ export function App(): ReactElement {
               Questions, quizzes and diagrams use an AI model, and each answer
               costs a little. Choose how that is paid for.
             </p>
-            {!(hasApiKey && hasAnthropicKey) && creditStatus && <CreditPanel status={creditStatus} />}
+            {!hasApiKey && creditStatus && <CreditPanel status={creditStatus} />}
             {creditStatus && <RollaAccount status={creditStatus} />}
             <div className="access-options">
               <PlanCard />
               <OwnKeyCard
-                statuses={{ openai: keyStatus, anthropic: anthropicStatus }}
+                status={keyStatus}
                 onSaved={() => setKeyOpen(false)}
               />
             </div>
             <p className="access-privacy">
               Only transcript excerpts and the video stills Rolla asks for are
-              sent to the AI: OpenAI, or Anthropic when you pick a Claude model.
-              Your videos and audio never leave this computer. Keys you add are
+              sent to OpenAI. Your videos and audio never leave this computer. Keys you add are
               encrypted with your system&apos;s secure storage and stay on this
               device. With free credit, requests go through the Rolla server,
               which keeps only what each request cost.

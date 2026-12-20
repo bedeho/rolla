@@ -1,6 +1,6 @@
 // The benchmark's spend meter. It sits in front of fetch, so it sees every model request the app
-// code makes, whichever provider or SDK makes it, and:
-//   - records each request's own token counts (read from the provider's reply) and their cost;
+// code makes, whichever SDK makes it, and:
+//   - records each request's own token counts (read from OpenAI's reply) and their cost;
 //   - refuses a request once the run's budget is spent, or when the last request of the
 //     question being asked shows that one more would go over it;
 //   - refuses any model it has no price for, since it could not keep to the budget;
@@ -27,49 +27,30 @@ export class BudgetReached extends Error {
 
 type Fetch = typeof fetch
 
-const MODEL_HOSTS: Array<{ host: string; path: string; provider: 'openai' | 'anthropic' }> = [
-  { host: 'api.openai.com', path: '/v1/responses', provider: 'openai' },
-  { host: 'api.anthropic.com', path: '/v1/messages', provider: 'anthropic' },
-]
+/** Where the model requests go. */
+const MODEL_HOST = { host: 'api.openai.com', path: '/v1/responses' }
 
-/** The provider's usage object, as one shape. */
-export function normalizeUsage(provider: 'openai' | 'anthropic', usage: Record<string, unknown> | undefined): RequestUsage | null {
+/** OpenAI's usage object, as one shape. */
+export function normalizeUsage(usage: Record<string, unknown> | undefined): RequestUsage | null {
   if (!usage) return null
   const n = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : 0)
-  if (provider === 'openai') {
-    const details = (usage.input_tokens_details ?? {}) as Record<string, unknown>
-    return { inputTokens: n(usage.input_tokens), cachedTokens: n(details.cached_tokens), cacheWriteTokens: 0, outputTokens: n(usage.output_tokens) }
-  }
-  const cached = n(usage.cache_read_input_tokens); const written = n(usage.cache_creation_input_tokens)
-  return { inputTokens: n(usage.input_tokens) + cached + written, cachedTokens: cached, cacheWriteTokens: written, outputTokens: n(usage.output_tokens) }
+  const details = (usage.input_tokens_details ?? {}) as Record<string, unknown>
+  return { inputTokens: n(usage.input_tokens), cachedTokens: n(details.cached_tokens), outputTokens: n(usage.output_tokens) }
 }
 
-/**
- * The usage in a provider reply: a JSON body, or a server-sent event stream (OpenAI's
- * `response.completed`, or Anthropic's `message_start` followed by `message_delta`).
- */
-export function usageFromReply(provider: 'openai' | 'anthropic', body: string): RequestUsage | null {
+/** The usage in an OpenAI reply: a JSON body, or a server-sent event stream (`response.completed`). */
+export function usageFromReply(body: string): RequestUsage | null {
   const trimmed = body.trimStart()
   if (trimmed.startsWith('{')) {
-    try { return normalizeUsage(provider, (JSON.parse(trimmed) as { usage?: Record<string, unknown> }).usage) } catch { return null }
+    try { return normalizeUsage((JSON.parse(trimmed) as { usage?: Record<string, unknown> }).usage) } catch { return null }
   }
   let found: RequestUsage | null = null
-  let anthropic: Record<string, unknown> = {}
   for (const line of body.split('\n')) {
     if (!line.startsWith('data:')) continue
     let event: Record<string, unknown>
     try { event = JSON.parse(line.slice(5).trim()) as Record<string, unknown> } catch { continue }
-    if (provider === 'openai') {
-      if (typeof event.type === 'string' && /^response\.(completed|incomplete|failed)$/.test(event.type)) {
-        found = normalizeUsage('openai', (event.response as { usage?: Record<string, unknown> } | undefined)?.usage) ?? found
-      }
-    } else if (event.type === 'message_start') {
-      anthropic = { ...((event.message as { usage?: Record<string, unknown> } | undefined)?.usage ?? {}) }
-      found = normalizeUsage('anthropic', anthropic)
-    } else if (event.type === 'message_delta' && event.usage) {
-      // The delta's counts are running totals: later ones replace earlier ones.
-      anthropic = { ...anthropic, ...(event.usage as Record<string, unknown>) }
-      found = normalizeUsage('anthropic', anthropic)
+    if (typeof event.type === 'string' && /^response\.(completed|incomplete|failed)$/.test(event.type)) {
+      found = normalizeUsage((event.response as { usage?: Record<string, unknown> } | undefined)?.usage) ?? found
     }
   }
   return found
@@ -119,9 +100,8 @@ export class SpendMeter {
   /** The fetch to install as the global one. */
   readonly fetch: Fetch = async (input, init) => {
     const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url)
-    const target = MODEL_HOSTS.find(item => url.hostname === item.host && url.pathname === item.path)
-    if (!target) {
-      if (this.options.dry && /openai|anthropic/.test(url.hostname)) throw new Error(`Dry run: refused a request to ${url.href}.`)
+    if (url.hostname !== MODEL_HOST.host || url.pathname !== MODEL_HOST.path) {
+      if (this.options.dry && /openai/.test(url.hostname)) throw new Error(`Dry run: refused a request to ${url.href}.`)
       return this.send(input, init)
     }
     const body = typeof init?.body === 'string' ? init.body : ''
@@ -137,18 +117,18 @@ export class SpendMeter {
     const startedAt = new Date()
     const response = this.options.dry ? dryReply(model, index) : await this.send(input, init)
     const record = (usage: RequestUsage | null) => {
-      const counted = usage ?? { inputTokens: 0, cachedTokens: 0, cacheWriteTokens: 0, outputTokens: 0 }
+      const counted = usage ?? { inputTokens: 0, cachedTokens: 0, outputTokens: 0 }
       const price = PRICES[model]
       this.requests.push({
         questionId: this.questionId, index, model, ...counted,
         costUsd: price ? requestCost(counted, price) : 0,
-        images: (body.match(/"input_image"|"type":"image"/g) ?? []).length,
+        images: (body.match(/"input_image"/g) ?? []).length,
         requestBytes: body.length, startedAt: startedAt.toISOString(), ms: Date.now() - startedAt.getTime(),
       })
     }
     if (!response.body) { record(null); return response }
     const [forCaller, forMeter] = response.body.tee()
-    this.pending.push(new Response(forMeter).text().then(text => record(usageFromReply(target.provider, text)), () => record(null)))
+    this.pending.push(new Response(forMeter).text().then(text => record(usageFromReply(text)), () => record(null)))
     return new Response(forCaller, { status: response.status, statusText: response.statusText, headers: response.headers })
   }
 }

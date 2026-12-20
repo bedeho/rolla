@@ -12,10 +12,6 @@ interface Env extends ConfigEnv {
   IP_HASH_SECRET: string
   /** Where OpenAI is reached. */
   OPENAI_BASE_URL: string
-  /** The Anthropic key that pays for everyone's Claude requests. Without it, Claude is not offered with credit. */
-  ANTHROPIC_API_KEY?: string
-  /** Where Anthropic is reached. */
-  ANTHROPIC_BASE_URL?: string
   /** Where alerts for the owner are sent, and through which Resend account. EMAIL_FROM and
    * RESEND_API_KEY also send sign-in codes. */
   ALERT_EMAIL?: string
@@ -72,8 +68,6 @@ export default {
       config,
       openaiKey: env.OPENAI_API_KEY,
       openaiBaseUrl: env.OPENAI_BASE_URL,
-      anthropicKey: env.ANTHROPIC_API_KEY || null,
-      anthropicBaseUrl: env.ANTHROPIC_BASE_URL || 'https://api.anthropic.com',
       ipHashSecret: env.IP_HASH_SECRET,
       sendAlert: (subject, text, options) => sendAlert(env, subject, text, options),
       sendEmail: (to, subject, text) => sendEmail(env, to, subject, text),

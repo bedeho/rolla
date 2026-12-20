@@ -19,8 +19,8 @@ import { crashReportsStatus, startCrashReports, stopCrashReports } from './crash
 import type { AnalysisEvent, AppStatus, AnalysisModel, Diagram, DiagramAnnotation, DiagramKind, FolderImportJob, FolderImportPreview, Instructional, ProcessingLogEntry, QuizGenerationInput, ReasoningEffort, Video } from '../shared/types'
 import { mediaPathFromUrl, mediaUrl } from '../shared/media-url'
 import { diagramBoxes, mermaidPdfHtml } from '../shared/diagram-pdf'
-import { DEFAULT_ANALYSIS_MODEL, DEFAULT_REASONING_EFFORT, isAnalysisModel, isClaudeAnalysisModel, isPickableModel, isReasoningEffort, CLAUDE_TITLE_MODEL, QUIZ_MODEL, TITLE_MODEL, type PickableModel } from '../shared/models'
-import { apiAvailability, claudeAvailability, usableModel, type ApiAvailability } from '../shared/api-key'
+import { DEFAULT_ANALYSIS_MODEL, DEFAULT_REASONING_EFFORT, isAnalysisModel, isReasoningEffort, QUIZ_MODEL, TITLE_MODEL } from '../shared/models'
+import { apiAvailability, usableModel, type ApiAvailability } from '../shared/api-key'
 import { ApiKeyMonitor } from './api-key-monitor'
 import { OpenAIAccess } from './openai-access'
 import { deviceHash, RollaCredit } from './rolla-credit'
@@ -28,7 +28,6 @@ import { randomUUID } from 'node:crypto'
 import { OPENAI_BILLING_URL } from '../shared/openai-failure'
 import { CRASH_REPORTS_ARG, DISCORD_INVITE_URL } from '../shared/community'
 import { checkApiKey, fallbackSessionTitle, formatProblem } from './openai-check'
-import { checkAnthropicKey } from './anthropic-check'
 import { keyFor } from '../shared/api-key-format'
 import { ffmpegPath } from './ffmpeg'
 import { installedModelDir, whisperMissing } from './whisper'
@@ -49,8 +48,6 @@ let storeCatalog: StoreCatalog
 let catalogUpdates: CatalogUpdater | null = null
 let labels: LabelService
 let keyMonitor: ApiKeyMonitor
-// The status of the saved Anthropic key, for Claude models.
-let anthropicMonitor: ApiKeyMonitor
 let openai: OpenAIAccess
 let credit: RollaCredit
 let db: AppDatabase; let processor: ProcessingJobManager; let folderImporter: FolderImportManager; let media: MediaProcessor; let analysis: AnalysisService; let diagrams: DiagramService; let quizzes: QuizGenerationService; let window: BrowserWindow | null = null
@@ -106,18 +103,13 @@ const processorLogPath = () => join(dataRoot(), 'logs', 'processor.log')
 const appIconPath = () => { const path = join(app.getAppPath(), 'resources', 'icon.png'); return existsSync(path) ? path : undefined }
 const MAX_PROCESSOR_LOG_BYTES = 5 * 1024 * 1024
 // A generated title is a nicety: never let a slow or failing title call stop a conversation from starting.
-async function sessionTitle(firstPrompt: string, model?: unknown): Promise<string> {
-  // A Claude chat gets its title from Claude, so it works with only an Anthropic key saved.
-  const claude = isClaudeAnalysisModel(model)
+async function sessionTitle(firstPrompt: string): Promise<string> {
   // Skip the title call when the key or the title model cannot be used: it would only fail.
-  const usable = claude
-    ? claudeAvailability(anthropicMonitor.current(), credit.current()).models.includes(CLAUDE_TITLE_MODEL)
-    : currentAvailability().models.includes(TITLE_MODEL)
-  if (!usable) return fallbackSessionTitle(firstPrompt)
+  if (!currentAvailability().models.includes(TITLE_MODEL)) return fallbackSessionTitle(firstPrompt)
   let timer: NodeJS.Timeout | undefined
   const timeout = new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), 10_000) })
-  try { return (await Promise.race([analysis.titleFor(firstPrompt, claude ? model : undefined), timeout])) || fallbackSessionTitle(firstPrompt) }
-  catch (error) { openai.failed(error, claude ? CLAUDE_TITLE_MODEL : TITLE_MODEL); console.warn(`[analysis] Title generation failed; using the question instead: ${error instanceof Error ? error.message : error}`); return fallbackSessionTitle(firstPrompt) }
+  try { return (await Promise.race([analysis.titleFor(firstPrompt), timeout])) || fallbackSessionTitle(firstPrompt) }
+  catch (error) { openai.failed(error); console.warn(`[analysis] Title generation failed; using the question instead: ${error instanceof Error ? error.message : error}`); return fallbackSessionTitle(firstPrompt) }
   finally { clearTimeout(timer) }
 }
 /**
@@ -135,20 +127,11 @@ async function requireOpenAI(): Promise<ApiAvailability> {
   if (!availability.usable) throw new Error(availability.message ?? 'OpenAI is not available.')
   return availability
 }
-/** Like requireOpenAI, for Claude: returns the Claude model to use, or throws why Claude cannot be used. */
-async function requireClaude(preferred: PickableModel): Promise<PickableModel> {
-  let claude = claudeAvailability(anthropicMonitor.current(), credit.current())
-  if (!claude.usable && anthropicKey()) claude = claudeAvailability(await anthropicMonitor.refresh(), credit.current())
-  else if (!claude.usable && claude.source === 'credit') claude = claudeAvailability(anthropicMonitor.current(), await credit.refresh())
-  if (!claude.usable) throw new Error(claude.message ?? 'Claude models need an Anthropic key. Open AI access from the top bar to add one.')
-  return isClaudeAnalysisModel(preferred) && claude.models.includes(preferred) ? preferred : claude.models[0]
-}
-// The saved keys, decrypted once at startup (decryption is async), so the services can read them synchronously.
-// apiKey is the OpenAI key; anthropicKey is the Anthropic key, used only for Claude models.
+// The saved OpenAI key, decrypted once at startup (decryption is async), so the services can read it synchronously.
+// anthropicKey is only ever removed: Rolla once took Anthropic keys too, and forgets any it saved then.
 type KeyField = 'apiKey' | 'anthropicKey'
 const savedKeys: Record<KeyField, string | null> = { apiKey: null, anthropicKey: null }
 function apiKey(): string | null { return savedKeys.apiKey }
-function anthropicKey(): string | null { return savedKeys.anthropicKey }
 function readSettings(): Record<string, unknown> { try { return JSON.parse(readFileSync(settingsPath(), 'utf8')) } catch { return {} } }
 async function loadKey(field: KeyField): Promise<void> {
   savedKeys[field] = null
@@ -158,7 +141,7 @@ async function loadKey(field: KeyField): Promise<void> {
     const { result, shouldReEncrypt } = await safeStorage.decryptStringAsync(Buffer.from(encrypted, 'base64'))
     savedKeys[field] = result
     if (shouldReEncrypt) await saveKey(field, result)
-  } catch (error) { console.error(`[settings] Could not decrypt the saved ${field === 'apiKey' ? 'OpenAI' : 'Anthropic'} API key; enter it again:`, error instanceof Error ? error.message : error) }
+  } catch (error) { console.error('[settings] Could not decrypt the saved API key; enter it again:', error instanceof Error ? error.message : error) }
 }
 // Keeps anything else the settings file holds. The key is decrypted again before it is written, so a format the next start cannot read never replaces a working one.
 async function saveKey(field: KeyField, key: string): Promise<void> {
@@ -314,12 +297,12 @@ function openStoreCatalog(): void {
 }
 async function bootstrap(): Promise<void> {
   await loadKey('apiKey')
-  await loadKey('anthropicKey')
+  removeKey('anthropicKey')
   db = new AppDatabase(join(dataRoot(), 'library.sqlite'))
   openStoreCatalog()
   const rebased = rebaseLegacyDataPaths(db, app.getPath('appData'), dataRoot()); if (rebased) console.info(`[library] Pointed ${rebased} stored paths at the moved data folder.`)
-  media = new MediaProcessor(db, join(dataRoot(), 'assets'), () => undefined); processor = new ProcessingJobManager(db, join(dataRoot(), 'assets'), join(dataRoot(), 'logs', 'jobs'), video => { log(`${video.title}: ${video.stage}${video.error ? ` — ${video.error}` : ''}`, video.id); sendToRenderer('library:progress', video); if (video.stage === 'ready' || video.stage === 'warning') labels.schedule() }, event => sendToRenderer('processing:event', event)); labels = new LabelService(db, () => sendToRenderer('labels:changed')); folderImporter = new FolderImportManager(db, job => { labels.schedule(); const instructional = db.listInstructionals().find(item => item.id === job.instructionalId); if (instructional) queueCoverThumbnail(instructional); sendToRenderer('library:import', job) }, videoId => processor.enqueue(videoId)); processor.recover(); folderImporter.recover(); keyMonitor = new ApiKeyMonitor(apiKey, status => sendToRenderer('settings:key-status', status)); void keyMonitor.refresh(); anthropicMonitor = new ApiKeyMonitor(anthropicKey, status => sendToRenderer('settings:anthropic-status', status), (key, probe) => checkAnthropicKey(key, undefined, undefined, { probe }), 'anthropic'); void anthropicMonitor.refresh(); credit = new RollaCredit({ url: CREDITS_URL, device: () => deviceHash(installId), loadToken: loadCreditToken, saveToken: saveCreditToken, onChange: status => sendToRenderer('credit:status', status) }); // Credit pays for whichever provider has no key saved; with both keys saved, the server is not asked.
-  if (!apiKey() || !anthropicKey()) void credit.refresh(); openai = new OpenAIAccess(apiKey, (error, provider) => { const ownKey = provider === 'anthropic' ? anthropicKey() : apiKey(); if (!ownKey) credit.noteFailure(error); else if (provider === 'anthropic') anthropicMonitor.noteFailure(error); else keyMonitor.noteFailure(error) }, credit, anthropicKey); analysis = new AnalysisService(db, openai, renderAnnotatedFrame, storeCatalog); diagrams = new DiagramService(db, openai); quizzes = new QuizGenerationService(db, openai)
+  media = new MediaProcessor(db, join(dataRoot(), 'assets'), () => undefined); processor = new ProcessingJobManager(db, join(dataRoot(), 'assets'), join(dataRoot(), 'logs', 'jobs'), video => { log(`${video.title}: ${video.stage}${video.error ? ` — ${video.error}` : ''}`, video.id); sendToRenderer('library:progress', video); if (video.stage === 'ready' || video.stage === 'warning') labels.schedule() }, event => sendToRenderer('processing:event', event)); labels = new LabelService(db, () => sendToRenderer('labels:changed')); folderImporter = new FolderImportManager(db, job => { labels.schedule(); const instructional = db.listInstructionals().find(item => item.id === job.instructionalId); if (instructional) queueCoverThumbnail(instructional); sendToRenderer('library:import', job) }, videoId => processor.enqueue(videoId)); processor.recover(); folderImporter.recover(); keyMonitor = new ApiKeyMonitor(apiKey, status => sendToRenderer('settings:key-status', status)); void keyMonitor.refresh(); credit = new RollaCredit({ url: CREDITS_URL, device: () => deviceHash(installId), loadToken: loadCreditToken, saveToken: saveCreditToken, onChange: status => sendToRenderer('credit:status', status) }); // Credit pays for whichever provider has no key saved; with both keys saved, the server is not asked.
+  if (!apiKey()) void credit.refresh(); openai = new OpenAIAccess(apiKey, error => { if (!apiKey()) credit.noteFailure(error); else keyMonitor.noteFailure(error) }, credit); analysis = new AnalysisService(db, openai, renderAnnotatedFrame, storeCatalog); diagrams = new DiagramService(db, openai); quizzes = new QuizGenerationService(db, openai)
   protocol.handle('rolla-media', async request => {
     const url = new URL(request.url)
     if (url.host === 'playback') {
@@ -397,9 +380,9 @@ async function bootstrap(): Promise<void> {
     db.updateInstructionalCoverThumbnail(instructionalId, thumbnailPath)
     return true
   })
-  ipcMain.handle('sessions:list', () => db.listSessions()); ipcMain.handle('sessions:create', (_, title?: string) => db.createSession(title)); ipcMain.handle('sessions:start', async (_, firstPrompt: string, model?: unknown) => db.createSession(await sessionTitle(firstPrompt, model))); ipcMain.handle('sessions:delete', (_, id: string) => db.deleteSession(id)); ipcMain.handle('sessions:messages', (_, id: string) => db.messages(id)); ipcMain.handle('sessions:turns', (_, id: string) => db.turns(id)); ipcMain.handle('sessions:audit', (_, id: string) => db.audit(id))
+  ipcMain.handle('sessions:list', () => db.listSessions()); ipcMain.handle('sessions:create', (_, title?: string) => db.createSession(title)); ipcMain.handle('sessions:start', async (_, firstPrompt: string) => db.createSession(await sessionTitle(firstPrompt))); ipcMain.handle('sessions:delete', (_, id: string) => db.deleteSession(id)); ipcMain.handle('sessions:messages', (_, id: string) => db.messages(id)); ipcMain.handle('sessions:turns', (_, id: string) => db.turns(id)); ipcMain.handle('sessions:audit', (_, id: string) => db.audit(id))
   // retry: the question was sent before and got no answer, so it is saved only if it is not already the last message.
-  ipcMain.handle('sessions:send', async (_, sessionId: string, text: string, model: PickableModel = DEFAULT_ANALYSIS_MODEL, effort: ReasoningEffort = DEFAULT_REASONING_EFFORT, retry = false) => { if (!isPickableModel(model)) throw new Error('Unsupported analysis model.'); if (!isReasoningEffort(effort)) throw new Error('Unsupported reasoning effort.'); model = isAnalysisModel(model) ? usableModel(model, await requireOpenAI()) : await requireClaude(model); const last = retry ? db.messages(sessionId).at(-1) : undefined; if (!(last?.role === 'user' && last.text === text)) db.addMessage(sessionId, 'user', text); try { send({ type: 'tool', text: 'Reviewing your instructional library' }); const result = await analysis.answer(sessionId, text, value => send({ type: 'delta', text: value }), value => send({ type: 'tool', text: value }), value => send({ type: 'replace', text: value }), model, effort); const message = db.addMessage(sessionId, 'assistant', result.text, result.citations); send({ type: 'complete', message }) } catch (error) { send({ type: 'error', text: openai.failed(error, model) }) } })
+  ipcMain.handle('sessions:send', async (_, sessionId: string, text: string, model: AnalysisModel = DEFAULT_ANALYSIS_MODEL, effort: ReasoningEffort = DEFAULT_REASONING_EFFORT, retry = false) => { if (!isAnalysisModel(model)) throw new Error('Unsupported analysis model.'); if (!isReasoningEffort(effort)) throw new Error('Unsupported reasoning effort.'); model = usableModel(model, await requireOpenAI()); const last = retry ? db.messages(sessionId).at(-1) : undefined; if (!(last?.role === 'user' && last.text === text)) db.addMessage(sessionId, 'user', text); try { send({ type: 'tool', text: 'Reviewing your instructional library' }); const result = await analysis.answer(sessionId, text, value => send({ type: 'delta', text: value }), value => send({ type: 'tool', text: value }), value => send({ type: 'replace', text: value }), model, effort); const message = db.addMessage(sessionId, 'assistant', result.text, result.citations); send({ type: 'complete', message }) } catch (error) { send({ type: 'error', text: openai.failed(error) }) } })
   ipcMain.handle('quizzes:list', () => db.listQuizzes())
   ipcMain.handle('quizzes:get', (_, id: string) => db.getQuiz(id))
   ipcMain.handle('quizzes:generate', async (_, input: QuizGenerationInput) => { const model = usableModel(QUIZ_MODEL, await requireOpenAI()); try { return await quizzes.generate(input, status => sendToRenderer('quiz:generation-event', { status }), model) } catch (error) { throw new Error(openai.failed(error), { cause: error }) } })
@@ -412,7 +395,6 @@ async function bootstrap(): Promise<void> {
   ipcMain.handle('diagrams:create', async (_, input: { sessionId: string; title: string; kind: DiagramKind; instructionalIds: string[]; prompt: string; model?: AnalysisModel; effort?: ReasoningEffort }) => {
     const session = db.listSessions().find(item => item.id === input.sessionId)
     if (!session) throw new Error('Analysis session not found')
-    // Diagrams are drawn by OpenAI models only: a Claude model picked for chat falls back to the default.
     const model = usableModel(isAnalysisModel(input.model) ? input.model : DEFAULT_ANALYSIS_MODEL, await requireOpenAI())
     const diagram = db.createDiagram(input)
     try { const graph = await diagrams.generate({ ...input, model, effort: input.effort ?? DEFAULT_REASONING_EFFORT }); return db.updateDiagram(diagram.id, { graph, status: 'ready', error: null }) }
@@ -456,8 +438,8 @@ async function bootstrap(): Promise<void> {
   // The check sends one tiny request too: a new OpenAI account often has a valid key and no credit.
   ipcMain.handle('settings:save-key', async (_, key: string) => {
     if (!(await safeStorage.isAsyncEncryptionAvailable())) throw new Error('Secure key storage is unavailable.')
-    // A key shaped wrong, or another provider's, is refused here without sending it to anyone.
-    const typed = keyFor('openai', String(key ?? ''))
+    // A key shaped wrong, or another company's, is refused here without sending it to anyone.
+    const typed = keyFor(String(key ?? ''))
     if (!typed) return checkApiKey('')
     if ('problem' in typed) return formatProblem(typed.problem)
     const check = await checkApiKey(typed.key, undefined, undefined, { probe: true })
@@ -476,39 +458,11 @@ async function bootstrap(): Promise<void> {
   })
   // With a typed key, tests that key only; without, checks the saved key again and records the result.
   ipcMain.handle('settings:check-key', async (_, key?: string) => {
-    const typed = keyFor('openai', String(key ?? ''))
+    const typed = keyFor(String(key ?? ''))
     if (typed && 'problem' in typed) return formatProblem(typed.problem)
     if (typed) return checkApiKey(typed.key, undefined, undefined, { probe: true })
     const status = await keyMonitor.refresh({ probe: true })
     return status.state === 'checked' ? status.check : checkApiKey('')
-  })
-  // The Anthropic key, for Claude models, is handled the same way as the OpenAI key above.
-  ipcMain.handle('settings:anthropic-status', () => anthropicMonitor.current())
-  ipcMain.handle('settings:refresh-anthropic', () => anthropicMonitor.refresh())
-  ipcMain.handle('settings:save-anthropic-key', async (_, key: string) => {
-    if (!(await safeStorage.isAsyncEncryptionAvailable())) throw new Error('Secure key storage is unavailable.')
-    const typed = keyFor('anthropic', String(key ?? ''))
-    if (!typed) return checkAnthropicKey('')
-    if ('problem' in typed) return formatProblem(typed.problem)
-    const check = await checkAnthropicKey(typed.key, undefined, undefined, { probe: true })
-    if (check.problem === 'missing' || check.problem === 'rejected') return check
-    await saveKey('anthropicKey', typed.key)
-    anthropicMonitor.saved(check)
-    return check
-  })
-  ipcMain.handle('settings:remove-anthropic-key', () => {
-    removeKey('anthropicKey')
-    anthropicMonitor.removed()
-    // Free credit, if any is left, pays for Claude Haiku again.
-    void credit.refresh()
-    return anthropicMonitor.current()
-  })
-  ipcMain.handle('settings:check-anthropic-key', async (_, key?: string) => {
-    const typed = keyFor('anthropic', String(key ?? ''))
-    if (typed && 'problem' in typed) return formatProblem(typed.problem)
-    if (typed) return checkAnthropicKey(typed.key, undefined, undefined, { probe: true })
-    const status = await anthropicMonitor.refresh({ probe: true })
-    return status.state === 'checked' ? status.check : checkAnthropicKey('')
   })
   ipcMain.handle('chapters:instructional', (_, id: string) => db.instructionalChapters(id))
   ipcMain.handle('labels:library', () => labels.library())

@@ -46,24 +46,20 @@ EMAIL_CODES_PER_ADDRESS_PER_HOUR = "5"
 EMAIL_CODES_PER_IP_PER_HOUR = "10"
 # A session's "last used" time is written at most this often, in seconds.
 SESSION_TOUCH_SECONDS = "3600"
-# What each model free credit may use costs, at each provider's standard prices in US dollars per
-# million tokens, as published in December 2026. Check them against https://developers.openai.com/api/docs/pricing
-# and https://platform.claude.com/docs/en/about-claude/pricing before going live. Only the models in
-# CREDIT_MODELS below are ever called. Optional fields: "cacheWrite", the price of writing the
-# prompt cache (Anthropic charges 1.25x input for it; it defaults to the input price), and
-# "longPrompt", a second rate card for prompts longer than "aboveTokens" (Claude Haiku costs 5x
-# above 100K tokens). To switch credit to Terra, add its price and name it in CREDIT_MODELS:
+# What each model free credit may use costs, at OpenAI's standard prices in US dollars per million
+# tokens, as published in December 2026. Check them against https://developers.openai.com/api/docs/pricing
+# before going live. Only the model in CREDIT_MODEL below is ever called. Optional field:
+# "longPrompt", a second rate card for prompts longer than "aboveTokens". To switch credit to
+# Terra, add its price and name it in CREDIT_MODEL:
 #   "gpt-5.6-terra": {"input": 2.00, "cachedInput": 0.20, "output": 12.00}
-MODEL_PRICES_USD_PER_MTOK = '{"gpt-5.6-luna": {"input": 0.20, "cachedInput": 0.02, "output": 1.20}, "claude-haiku-5-5": {"input": 0.10, "cachedInput": 0.01, "cacheWrite": 0.125, "output": 0.50, "longPrompt": {"aboveTokens": 100000, "input": 0.50, "cachedInput": 0.05, "cacheWrite": 0.625, "output": 2.50}}}'
-# The model and effort every credit request runs with, one for each provider. The server sets both
-# and ignores what the app asks for, so a modified app cannot choose a dearer model or more thinking.
-# Each model needs a price above. Effort is OpenAI's reasoning.effort (none, minimal, low, medium,
-# high, xhigh) and Anthropic's output_config.effort (low, medium, high, xhigh, max). Higher effort
-# means more output tokens, so each answer costs more and the credit covers fewer questions.
-CREDIT_MODELS = '{"openai": {"model": "gpt-5.6-luna", "effort": "medium"}, "anthropic": {"model": "claude-haiku-5-5", "effort": "medium"}}'
-# Where OpenAI and Anthropic are reached.
+MODEL_PRICES_USD_PER_MTOK = '{"gpt-5.6-luna": {"input": 0.20, "cachedInput": 0.02, "output": 1.20}}'
+# The model and effort every credit request runs with. The server sets both and ignores what the
+# app asks for, so a modified app cannot choose a dearer model or more thinking. The model needs a
+# price above. Effort is OpenAI's reasoning.effort (none, minimal, low, medium, high, xhigh). Higher
+# effort means more output tokens, so each answer costs more and the credit covers fewer questions.
+CREDIT_MODEL = '{"model": "gpt-5.6-luna", "effort": "medium"}'
+# Where OpenAI is reached.
 OPENAI_BASE_URL = "https://api.openai.com"
-ANTHROPIC_BASE_URL = "https://api.anthropic.com"
 
 [[d1_databases]]
 binding = "DB"
@@ -80,6 +76,5 @@ bucket_name = "rolla-catalog"
 
 # Secrets are not kept in this file. Set each with `npx wrangler secret put NAME`:
 #   OPENAI_API_KEY, IP_HASH_SECRET, RESEND_API_KEY, EMAIL_FROM, ALERT_EMAIL, CATALOG_PUBLISH_TOKEN
-#   ANTHROPIC_API_KEY (optional: without it, free credit pays for OpenAI only)
 # RESEND_API_KEY and EMAIL_FROM also send sign-in codes. Without them, codes are only logged.
 # For local development, put them in server/.dev.vars (git-ignored).

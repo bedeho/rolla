@@ -42,17 +42,17 @@ Rolla never copies, uploads or changes your videos. It reads them where they are
 
 Transcripts are made on your computer, from the video's subtitles or with local speech recognition ([whisper.cpp](https://github.com/ggml-org/whisper.cpp)). That costs nothing and needs no internet.
 
-Only when you ask a question, make a quiz or draw a diagram does Rolla send anything to an AI provider: OpenAI, or Anthropic when you pick a Claude model in the chat. Quizzes and diagrams always use OpenAI.
+Only when you ask a question, make a quiz or draw a diagram does Rolla send anything to an AI provider, OpenAI.
 
-| Stays on your computer | Sent to OpenAI or Anthropic (only for chat, quizzes and diagrams) |
+| Stays on your computer | Sent to OpenAI (only for chat, quizzes and diagrams) |
 | --- | --- |
 | Your video and audio files | Your question and the conversation so far |
 | Transcripts and your library | Transcript excerpts relevant to the question |
-| Your API keys (encrypted with your system's keychain) | Up to 3 still frames per request and 12 per answer, when Rolla needs to see the video |
+| Your API key (encrypted with your system's keychain) | Up to 3 still frames per request and 12 per answer, when Rolla needs to see the video |
 
-**Your own keys:** with your own OpenAI key, OpenAI bills your account for each answer, quiz and diagram at [their API prices](https://openai.com/api/pricing/). With your own Anthropic key, Anthropic bills your account for each Claude answer at [their API prices](https://platform.claude.com/docs/en/about-claude/pricing). Requests with your own key go straight to that provider. Longer conversations and higher effort cost more.
+**Your own key:** with your own OpenAI key, OpenAI bills your account for each answer, quiz and diagram at [their API prices](https://openai.com/api/pricing/). Requests with your own key go straight to OpenAI. Longer conversations and higher effort cost more.
 
-**Free credit:** builds of Rolla connected to a Rolla credits server give each new computer some free credit, so you can try chat, quizzes and diagrams without a key. On credit the server chooses the model and effort (now the cheapest model of each provider, Luna and Claude Haiku), so the app offers no model or effort choice until you add your own key. Requests then go through that server to OpenAI or Anthropic, which see the same content as above. For a provider whose key you saved, your key is used instead and requests skip the server. Rolla works without the server too: with it down, your own keys keep working. The server keeps a hash that identifies the computer and what each request cost, never your questions or answers. A meter in the top bar shows what's left.
+**Free credit:** builds of Rolla connected to a Rolla credits server give each new computer some free credit, so you can try chat, quizzes and diagrams without a key. On credit the server chooses the model and effort (now the cheapest model, Luna), so the app offers no model or effort choice until you add your own key. Requests then go through that server to OpenAI, which sees the same content as above. Once you save a key, your key is used instead and requests skip the server. Rolla works without the server too: with it down, your own key keeps working. The server keeps a hash that identifies the computer and what each request cost, never your questions or answers. A meter in the top bar shows what's left.
 
 **Rolla account:** in **AI access** you can sign in with your email and a code we send you. Your credit then goes with you to any computer you sign in on, and the Rolla team can reach you about your account. The server keeps your address, and uses it only for that.
 
@@ -88,7 +88,7 @@ Rolla's **Get started** page walks you through it:
 
 1. **Add an instructional.** Choose a folder of videos, or a folder of such folders, one per instructional. No videos to hand? Click **Try with a sample**: a tiny made-up instructional with two short videos (the picture is a test pattern, so ask about what's said, not what's shown).
 2. **Let Rolla transcribe it.** Videos with subtitles are ready in seconds; others are transcribed on your computer, which can take a few minutes per video.
-3. **Turn on AI answers** (unless you have free credit). Click **Set up AI access**, paste your own API key under **Your own API key** and click **Save key**. Rolla works with OpenAI keys, from [platform.openai.com/api-keys](https://platform.openai.com/api-keys), and Anthropic keys for Claude, from [console.anthropic.com](https://console.anthropic.com); it tells which one you pasted. An OpenAI key covers chat, quizzes and diagrams; an Anthropic key covers chat with Claude. Rolla checks that your account can use the models it needs. A Rolla plan, with no key to manage, is coming soon.
+3. **Turn on AI answers** (unless you have free credit). Click **Set up AI access**, paste your own API key under **Your own API key** and click **Save key**. Rolla works with OpenAI keys, from [platform.openai.com/api-keys](https://platform.openai.com/api-keys), which cover chat, quizzes and diagrams. Rolla checks that your account can use the models it needs. A Rolla plan, with no key to manage, is coming soon.
 
 Then ask your first question, for example *"How do I set up the kimura from closed guard?"*, and click a clip in the answer to watch that moment.
 
