@@ -6,6 +6,7 @@ import {
 } from "lucide-react";
 import type { Instructional, Video, VideoChapter, VideoFileState } from "../../shared/types";
 import { mediaUrl, playbackUrl } from "../../shared/media-url";
+import { cloudService, GENERIC_CLOUD } from "../../shared/cloud-storage";
 import { displayTitle } from "../../shared/instructional-title";
 import { closeTab, openTab, type TabState } from "../../shared/watch-tabs";
 import { cueAt, PLAYBACK_RATES, PLAYER_SHORTCUTS, playerCommand, rateLabel, stepRate, type Cue } from "../../shared/player";
@@ -171,7 +172,7 @@ export function InstructionalWatch({ instructional, videos, active, request }: {
   const [start] = useState(() => startingParts(instructional.id, videos));
   const [parts, setParts] = useState<Part[]>(start.parts);
   const [tabs, setTabs] = useState<TabState>(() => ({ tabs: start.parts.map((part) => part.id), active: start.parts[start.active].id }));
-  // Which files are on this Mac and which are still only in iCloud.
+  // Which files are on this Mac and which are still only in cloud storage.
   const [fileStates, setFileStates] = useState<Record<string, VideoFileState>>({});
   const [wide, setWide] = useSetting("wide", false);
   const [outlineWidth, setOutlineWidth] = useSetting("outlineWidth", OUTLINE_WIDTH);
@@ -180,8 +181,8 @@ export function InstructionalWatch({ instructional, videos, active, request }: {
   const control = useRef<PlayerControl | null>(null);
   const body = useRef<HTMLDivElement | null>(null);
 
-  // Learn which volumes are still in iCloud, so the outline can say so. A failure here only costs
-  // the outline its iCloud marks: the player checks its own volume and reports a failure there.
+  // Learn which volumes are still in cloud storage, so the outline can say so. A failure here only
+  // costs the outline its cloud marks: the player checks its own volume and reports a failure there.
   useEffect(() => {
     let live = true;
     window.rolla.media.fileStates(videos.map((item) => item.id))
@@ -542,7 +543,7 @@ function WatchOutline({ hidden, active, videos, chapters, chaptersError, onRetry
                     // While filtering, every volume with a match stays open.
                     onClick={(event) => (list.length ? !filtering && toggleVolume(item.id) : play(event))}
                     onAuxClick={(event) => { if (event.button === 1 && !unavailable) onOpenPart({ videoId: item.id, positionMs: 0 }); }}
-                    title={unavailable ? "The original file is unavailable" : list.length ? `${open ? "Hide" : "Show"} the chapters of ${item.title}` : fileStates[item.id] === "cloud" ? `${item.title} is in iCloud and downloads when played` : `Play ${item.title} (⌘-click to open it in a new tab)`}
+                    title={unavailable ? "The original file is unavailable" : list.length ? `${open ? "Hide" : "Show"} the chapters of ${item.title}` : fileStates[item.id] === "cloud" ? `${item.title} is in ${storedIn(item)} and downloads when played` : `Play ${item.title} (⌘-click to open it in a new tab)`}
                   >
                     {list.length ? <ChevronRight className="watch-volume-chevron" size={16} /> : <ListVideo size={15} />}
                     <span>
@@ -550,7 +551,7 @@ function WatchOutline({ hidden, active, videos, chapters, chaptersError, onRetry
                       <small>{nowPlaying ? <><Play size={10} fill="currentColor" /> {nowPlaying}</> : item.title}</small>
                     </span>
                     <time>
-                      {fileStates[item.id] === "cloud" && <Cloud size={12} aria-label="In iCloud" />}
+                      {fileStates[item.id] === "cloud" && <Cloud size={12} aria-label={`In ${storedIn(item)}`} />}
                       {list.length > 0 && <em>{filtering ? `${visible.length}/${list.length}` : list.length} ch</em>}
                       {item.durationMs ? clock(item.durationMs) : ""}
                     </time>
@@ -670,6 +671,34 @@ const isTypingTarget = (target: EventTarget | null) => {
  * The player of the clip in front: plays the instructional from its place, volume after volume,
  * and lets the outline beside it move it to another place.
  */
+/** Which cloud service holds a video that isn't on this Mac yet, as far as its folder tells. */
+function storedIn(video: Video): string {
+  return cloudService(video.sourcePath) ?? GENERIC_CLOUD;
+}
+
+// A full volume can take many minutes on a slow connection, so only after this long does the
+// note offer a way to check on the download.
+const SLOW_DOWNLOAD_MS = 3 * 60_000;
+
+/** Shown over the player while macOS downloads the volume. Keyed by video, so its clock restarts for each one. */
+function DownloadingNotice({ video }: { video: Video }) {
+  const slow = useDelayedFlag(true, SLOW_DOWNLOAD_MS);
+  const service = storedIn(video);
+  return (
+    <div className="watch-empty watch-downloading" role="status">
+      <CloudDownload size={22} />
+      <strong>Downloading from {service}</strong>
+      <span>{video.title} is stored in {service}, not on this Mac. It will play once macOS has downloaded it, which for a full volume can take a few minutes.</span>
+      {slow && (
+        <span className="watch-downloading-slow">
+          This is taking a while. On a slow connection a large volume can take much longer. To check that it is downloading, find it in Finder.
+          <button type="button" onClick={() => window.rolla.media.reveal(video.id).catch((error: unknown) => notifyError("Couldn’t show the file in Finder", error))}>Show in Finder</button>
+        </span>
+      )}
+    </div>
+  );
+}
+
 function WatchPlayer({ videos, byVideo, initial, fileStates, setFileStates, wide, onWide, control, autoPlay, onStarted, onPlace, onOpenPart }: {
   videos: Video[];
   byVideo: Map<string, VideoChapter[]>;
@@ -825,7 +854,7 @@ function WatchPlayer({ videos, byVideo, initial, fileStates, setFileStates, wide
   const nextVideo = videos.slice(index + 1).find((item) => item.availability === "available");
   const fileState = videoId ? fileStates[videoId] : undefined;
 
-  // The playing volume: ask iCloud for it if needed, and check back until it has arrived.
+  // The playing volume: ask for it from cloud storage if needed, and check back until it has arrived.
   useEffect(() => {
     if (!videoId || fileState === "local" || fileState === "missing") return;
     let live = true;
@@ -838,7 +867,7 @@ function WatchPlayer({ videos, byVideo, initial, fileStates, setFileStates, wide
         })
         .catch((error: unknown) => {
           if (!live) return;
-          // While iCloud downloads, a missed check is simply made again in a moment. With nothing
+          // While the file downloads, a missed check is simply made again in a moment. With nothing
           // known about the file yet, the player would wait blank, so say what went wrong.
           if (fileState === undefined) setFileCheckError(error);
           else console.warn("Checking the video file failed", error);
@@ -848,13 +877,13 @@ function WatchPlayer({ videos, byVideo, initial, fileStates, setFileStates, wide
     const timer = window.setInterval(check, 3000);
     return () => { live = false; window.clearInterval(timer); };
   }, [videoId, fileState, setFileStates, fileAttempt]);
-  // While one volume plays, fetch the next from iCloud so it is ready when this one ends. If the
+  // While one volume plays, fetch the next from cloud storage so it is ready when this one ends. If the
   // request fails, the next volume asks again when it starts, and reports a failure then.
   const nextId = nextVideo?.id;
   const nextState = nextId ? fileStates[nextId] : undefined;
   useEffect(() => {
     if (fileState === "local" && nextId && nextState === "cloud") {
-      window.rolla.media.fileStates([nextId], [nextId]).catch((error: unknown) => console.warn("Fetching the next volume from iCloud failed", error));
+      window.rolla.media.fileStates([nextId], [nextId]).catch((error: unknown) => console.warn("Fetching the next volume from cloud storage failed", error));
     }
   }, [fileState, nextId, nextState]);
   // The playing volume's transcript, shown as subtitles.
@@ -1014,7 +1043,7 @@ function WatchPlayer({ videos, byVideo, initial, fileStates, setFileStates, wide
   // Before the first frame a placeholder shows; after it, a spinner while the stream catches up,
   // but only when that takes long enough to notice.
   const waitingForFile = Boolean(video) && fileState === undefined;
-  // While iCloud downloads, the placeholder sits under the note that says so.
+  // While the file downloads, the placeholder sits under the note that says so.
   const placeholder = Boolean(video) && !error && (waitingForFile ? !fileCheckError : fileState === "cloud" || (fileState === "local" && !videoReady));
   const buffering = useDelayedFlag(fileState === "local" && videoReady && loading && !error, 200);
   const updateBuffered = (element: HTMLVideoElement) => {
@@ -1033,16 +1062,12 @@ function WatchPlayer({ videos, byVideo, initial, fileStates, setFileStates, wide
             onPointerLeave={() => { if (!paused) setIdle(true); }}
           >
             {placeholder && (
-              <LoadingRegion label={waitingForFile ? "Finding the video file" : fileState === "cloud" ? "Downloading from iCloud" : "Loading the video"} className="watch-video-skeleton">
+              <LoadingRegion label={waitingForFile ? "Finding the video file" : fileState === "cloud" && video ? `Downloading from ${storedIn(video)}` : "Loading the video"} className="watch-video-skeleton">
                 <Skeleton width="100%" height="100%" radius={0} />
               </LoadingRegion>
             )}
             {video && fileState === "cloud" ? (
-              <div className="watch-empty watch-downloading">
-                <CloudDownload size={22} />
-                <strong>Downloading from iCloud</strong>
-                <span>{video.title} is stored in iCloud, not on this Mac. It will play once macOS has downloaded it, which for a full volume can take a few minutes.</span>
-              </div>
+              <DownloadingNotice key={video.id} video={video} />
             ) : video && fileState === "missing" ? (
               <p className="watch-empty"><AlertTriangle size={18} /> The original file for {video.title} is unavailable.</p>
             ) : video && fileState === undefined ? (

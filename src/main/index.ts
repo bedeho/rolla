@@ -4,7 +4,7 @@ import { extname, isAbsolute, join, relative, resolve } from 'node:path'
 import { AppDatabase } from './database'
 import { mediaResponse } from './media-response'
 import { playbackStream, stopPlaybackStreams } from './playback-stream'
-import { fileState, requestDownload } from './icloud'
+import { fileState, requestDownload } from './cloud-files'
 import { AnalysisService } from './analysis'
 import { renderAnnotatedFrame } from './annotation-render'
 import { DiagramService } from './diagram-service'
@@ -315,15 +315,15 @@ async function bootstrap(): Promise<void> {
   const rebased = rebaseLegacyDataPaths(db, app.getPath('appData'), dataRoot()); if (rebased) console.info(`[library] Pointed ${rebased} stored paths at the moved data folder.`)
   media = new MediaProcessor(db, join(dataRoot(), 'assets'), () => undefined); processor = new ProcessingJobManager(db, join(dataRoot(), 'assets'), join(dataRoot(), 'logs', 'jobs'), video => { log(`${video.title}: ${video.stage}${video.error ? ` — ${video.error}` : ''}`, video.id); sendToRenderer('library:progress', video); if (video.stage === 'ready' || video.stage === 'warning') labels.schedule() }, event => sendToRenderer('processing:event', event)); labels = new LabelService(db, () => sendToRenderer('labels:changed')); folderImporter = new FolderImportManager(db, job => { labels.schedule(); const instructional = db.listInstructionals().find(item => item.id === job.instructionalId); if (instructional) queueCoverThumbnail(instructional); sendToRenderer('library:import', job) }, videoId => processor.enqueue(videoId)); processor.recover(); folderImporter.recover(); keyMonitor = new ApiKeyMonitor(apiKey, status => sendToRenderer('settings:key-status', status)); void keyMonitor.refresh(); anthropicMonitor = new ApiKeyMonitor(anthropicKey, status => sendToRenderer('settings:anthropic-status', status), (key, probe) => checkAnthropicKey(key, undefined, undefined, { probe }), 'anthropic'); void anthropicMonitor.refresh(); credit = new RollaCredit({ url: CREDITS_URL, device: () => deviceHash(installId), loadToken: loadCreditToken, saveToken: saveCreditToken, onChange: status => sendToRenderer('credit:status', status) }); // Credit pays for whichever provider has no key saved; with both keys saved, the server is not asked.
   if (!apiKey() || !anthropicKey()) void credit.refresh(); openai = new OpenAIAccess(apiKey, (error, provider) => { const ownKey = provider === 'anthropic' ? anthropicKey() : apiKey(); if (!ownKey) credit.noteFailure(error); else if (provider === 'anthropic') anthropicMonitor.noteFailure(error); else keyMonitor.noteFailure(error) }, credit, anthropicKey); analysis = new AnalysisService(db, openai, renderAnnotatedFrame, storeCatalog); diagrams = new DiagramService(db, openai); quizzes = new QuizGenerationService(db, openai)
-  protocol.handle('rolla-media', request => {
+  protocol.handle('rolla-media', async request => {
     const url = new URL(request.url)
     if (url.host === 'playback') {
       const video = db.getVideo(decodeURIComponent(url.pathname.slice(1)))
       if (!video || !existsSync(video.sourcePath)) return new Response('Video unavailable', { status: 404 })
       const start = Number(url.searchParams.get('start'))
       if (!Number.isSafeInteger(start) || start < 0 || (video.durationMs && start >= video.durationMs)) return new Response('Invalid playback position', { status: 416 })
-      // ffmpeg would block on a file still in iCloud until all of it downloads; ask for it instead.
-      if (fileState(video.sourcePath) === 'cloud') { requestDownload(video.sourcePath); return new Response('Downloading from iCloud', { status: 503, headers: { 'Retry-After': '5' } }) }
+      // ffmpeg would block on a file still in the cloud until all of it downloads; ask for it instead.
+      if (await fileState(video.sourcePath) === 'cloud') { requestDownload(video.sourcePath); return new Response('Downloading from cloud storage', { status: 503, headers: { 'Retry-After': '5' } }) }
       return playbackStream(video.sourcePath, start, request.signal)
     }
     const path = mediaPathFromUrl(request.url)
@@ -505,11 +505,11 @@ async function bootstrap(): Promise<void> {
   ipcMain.handle('labels:update', (_, id: string, patch: { name?: string; description?: string }) => labels.update(String(id), patch ?? {}))
   ipcMain.handle('labels:delete', (_, id: string) => labels.delete(String(id)))
   ipcMain.handle('labels:relabel', async () => { await labels.relabelAll(); return labels.library() })
-  ipcMain.handle('media:file-states', (_, ids: string[], download?: string[]) => Object.fromEntries(ids.map(id => {
-    const video = db.getVideo(id); const state = video ? fileState(video.sourcePath) : 'missing'
+  ipcMain.handle('media:file-states', async (_, ids: string[], download?: string[]) => Object.fromEntries(await Promise.all(ids.map(async id => {
+    const video = db.getVideo(id); const state = video ? await fileState(video.sourcePath) : 'missing'
     if (state === 'cloud' && download?.includes(id)) requestDownload(video!.sourcePath)
-    return [id, state]
-  })))
+    return [id, state] as const
+  }))))
   ipcMain.handle('media:source-url', (_, id: string) => { const video = db.getVideo(id); return video && existsSync(video.sourcePath) ? mediaUrl(video.sourcePath) : null })
   ipcMain.handle('media:reveal', (_, id: string) => { const video = db.getVideo(id); if (!video || !existsSync(video.sourcePath)) throw new Error('The original video file is unavailable.'); shell.showItemInFolder(video.sourcePath) })
   ipcMain.handle('media:play', async (_, id: string) => { const video = db.getVideo(id); if (!video || !existsSync(video.sourcePath)) throw new Error('The original video file is unavailable.'); const error = await shell.openPath(video.sourcePath); if (error) throw new Error(error) })

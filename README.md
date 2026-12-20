@@ -38,7 +38,7 @@ Open instructionals in tabs, jump between chapters, and play any moment Rolla ci
 
 ## Your videos stay yours
 
-Rolla never copies, uploads or changes your videos. It reads them where they are, on your computer or in iCloud Drive.
+Rolla never copies, uploads or changes your videos. It reads them where they are: on your computer, on an external or network drive, or in a cloud folder such as iCloud Drive, Dropbox, Google Drive or OneDrive.
 
 Transcripts are made on your computer, from the video's subtitles or with local speech recognition ([whisper.cpp](https://github.com/ggml-org/whisper.cpp)). That costs nothing and needs no internet.
 

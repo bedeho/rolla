@@ -21,7 +21,7 @@ export interface Video {
   availability: SourceAvailability; stage: ProcessingStage; progress: number; error: string | null
   transcriptOrigin: TranscriptOrigin | null; createdAt: string
 }
-/** Whether a video's file is on this Mac, only in iCloud (not downloaded yet), or gone. */
+/** Whether a video's file is on this Mac, only in cloud storage such as iCloud Drive or Dropbox (not downloaded yet), or gone. */
 export type VideoFileState = 'local' | 'cloud' | 'missing'
 /** A chapter of a video: where a section starts, from the publisher's course outline. */
 export interface VideoChapter { id: string; videoId: string; ordinal: number; title: string; startMs: number; source: string; sourceUrl: string | null; volumeLabel: string | null }
