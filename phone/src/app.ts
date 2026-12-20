@@ -1,6 +1,6 @@
-// Rolla on a phone: browse the library of a paired Mac and watch it, streamed straight from the Mac
-// over WebRTC. The pairing secret is in the page address's fragment (#k=…), which the QR code in
-// Rolla holds; it never reaches the server. Protocol: src/renderer/src/phone-link.ts.
+// Rolla on a phone: browse the library of a paired computer and watch it, streamed straight from
+// that computer over WebRTC. The pairing secret is in the page address's fragment (#k=…), which the
+// QR code in Rolla holds; it never reaches the server. Protocol: src/renderer/src/phone-link.ts.
 import {
   connectionRoute, iceGatheringDone, isPairingSecret, mediaLabel, PHONE_ICE_SERVERS, PLAYBACK_MIME, roomForSecret, RPC_CHANNEL,
   signalUrl, signDescription, verifyDescription,
@@ -10,6 +10,7 @@ import {
   AUDIO_KBPS, closestQuality, CONVERTED_QUALITIES, isPlaybackQuality, QUALITY_SIZES,
   type ConvertedQuality, type PlaybackOptions, type PlaybackQuality,
 } from '../../src/shared/playback-quality'
+import { diagnoseFailure, failureAdvice, sdpCandidates, type FailureCause, type HostPlatform, type OutcomeReport } from '../../src/shared/phone-outcome'
 
 // ---------- Small DOM helpers ----------
 
@@ -34,6 +35,7 @@ function formatDuration(ms: number | null): string {
   const minutes = Math.round(ms / 60_000)
   return minutes >= 60 ? `${Math.floor(minutes / 60)} h ${minutes % 60} min` : `${minutes} min`
 }
+function capitalised(text: string): string { return text.charAt(0).toUpperCase() + text.slice(1) }
 function clock(seconds: number): string {
   const s = Math.max(0, Math.floor(seconds))
   const hh = Math.floor(s / 3600), mm = Math.floor((s % 3600) / 60), ss = s % 60
@@ -47,17 +49,36 @@ const fromAddress = new URLSearchParams(location.hash.slice(1)).get('k')
 const secret = isPairingSecret(fromAddress) ? fromAddress : localStorage.getItem(STORAGE_KEY)
 if (isPairingSecret(fromAddress)) localStorage.setItem(STORAGE_KEY, fromAddress)
 
-// ---------- The connection to the Mac ----------
+// ---------- The connection to the computer running Rolla ----------
 
-type Stage = 'signaling' | 'mac-offline' | 'connecting' | 'connected' | 'failed' | 'refused'
+type Stage = 'signaling' | 'host-offline' | 'connecting' | 'connected' | 'failed' | 'refused'
 let stage: Stage = 'signaling'
 let stageDetail = ''
 let socket: WebSocket | null = null
 let connection: RTCPeerConnection | null = null
 let rpcChannel: RTCDataChannel | null = null
 let route: { route: PhoneRoute; rttMs: number | null; local: string | null; remote: string | null; protocol: string | null } | null = null
-let macName = 'your Mac'
-let macOnline = false
+// The computer's name and kind, once known: kept so the next visit can name it before connecting.
+const HOST_KEY = 'rolla-host'
+let hostName: string | null = null
+let hostKind: HostPlatform | null = null
+try {
+  const saved = JSON.parse(localStorage.getItem(HOST_KEY) ?? 'null') as { name?: unknown; platform?: unknown } | null
+  if (typeof saved?.name === 'string' && saved.name) hostName = saved.name
+  if (saved?.platform === 'mac' || saved?.platform === 'windows' || saved?.platform === 'linux' || saved?.platform === 'other') hostKind = saved.platform
+} catch { /* nothing saved */ }
+function rememberHost(name: string | null, platform: HostPlatform | null): void {
+  if (name) hostName = name
+  if (platform) hostKind = platform
+  localStorage.setItem(HOST_KEY, JSON.stringify({ name: hostName, platform: hostKind }))
+}
+/** "your computer", or its name once known. */
+function computer(): string { return hostName ?? 'your computer' }
+let hostOnline = false
+let failureCause: FailureCause | null = null
+/** The connection whose outcome was last sent to the phone server: one report per connection. */
+let reported: RTCPeerConnection | null = null
+let lastReading: { peer: RTCPeerConnection; route: PhoneRoute } | null = null
 let retries = 0
 let nextRpc = 1
 const pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>()
@@ -76,10 +97,10 @@ function connectSignaling(room: string, attempt = 0): void {
     if (event.data === 'pong') return
     let message: { notice?: { type: string; online?: boolean }; data?: SignalMessage }
     try { message = JSON.parse(String(event.data)) as typeof message } catch { return }
-    if (message.notice?.type === 'mac') {
-      macOnline = message.notice.online === true
-      if (!macOnline) { if (stage !== 'connected') setStage('mac-offline') }
-      // The Mac is (back) in the room: connect unless a connection is alive, or one is being made.
+    if (message.notice?.type === 'host') {
+      hostOnline = message.notice.online === true
+      if (!hostOnline) { if (stage !== 'connected') setStage('host-offline') }
+      // The computer is (back) in the room: connect unless a connection is alive, or one is being made.
       else if (connection?.connectionState !== 'connected' && !(stage === 'connecting' && connection?.connectionState === 'new')) { retries = 0; void startPeer() }
     }
     if (message.data?.type === 'answer') void acceptAnswer(message.data)
@@ -110,8 +131,15 @@ async function startPeer(): Promise<void> {
   }
   peer.onconnectionstatechange = () => {
     if (connection !== peer) return
-    // One more try on its own (networks change, the Mac may have restarted), then say so.
-    if (peer.connectionState === 'failed') { if (macOnline && retries++ < 1) void startPeer(); else setStage('failed') }
+    // One more try on its own (networks change, the computer may have restarted), then say why.
+    if (peer.connectionState === 'failed') {
+      if (hostOnline && retries++ < 1) void startPeer()
+      else {
+        failureCause = diagnoseFailure(sdpCandidates(peer.localDescription?.sdp ?? ''), sdpCandidates(peer.remoteDescription?.sdp ?? ''))
+        report(peer, { outcome: 'failed', cause: failureCause, host: hostKind ?? 'other' })
+        setStage('failed')
+      }
+    }
     if (peer.connectionState === 'connected') retries = 0
     if (peer.connectionState === 'disconnected') setStage('connecting', 'The connection dropped. Reconnecting…')
     if (peer.connectionState === 'connected') void refreshRoute()
@@ -121,19 +149,20 @@ async function startPeer(): Promise<void> {
   if (connection !== peer) return
   const sdp = peer.localDescription!.sdp
   socket?.send(JSON.stringify({ data: { type: 'offer', sdp, proof: await signDescription(secret!, 'phone', sdp) } }))
-  // No answer in time: the Mac may have missed the offer.
+  // No answer in time: the computer may have missed the offer.
   setTimeout(() => { if (connection === peer && peer.remoteDescription === null) void startPeer() }, 15_000)
 }
 
 async function acceptAnswer(message: Extract<SignalMessage, { type: 'answer' }>): Promise<void> {
   const peer = connection
   if (!peer || peer.remoteDescription) return
-  if (!(await verifyDescription(secret!, 'mac', message.sdp, message.proof))) { setStage('refused', "Something that isn't your Mac answered. Scan the code in Rolla again."); closePeer(); return }
+  if (!(await verifyDescription(secret!, 'host', message.sdp, message.proof))) { setStage('refused', "Something that isn't your computer answered. Scan the code in Rolla again."); closePeer(); return }
+  if (message.platform) rememberHost(null, message.platform)
   await peer.setRemoteDescription({ type: 'answer', sdp: message.sdp })
 }
 
 function closePeer(): void {
-  for (const waiting of pending.values()) waiting.reject(new Error('The connection to your Mac closed.'))
+  for (const waiting of pending.values()) waiting.reject(new Error('The connection to your computer closed.'))
   pending.clear()
   rpcChannel = null
   connection?.close()
@@ -142,25 +171,39 @@ function closePeer(): void {
 }
 
 async function refreshRoute(): Promise<void> {
-  if (connection?.connectionState === 'connected') route = await connectionRoute(connection)
+  const peer = connection
+  if (peer?.connectionState === 'connected') {
+    route = await connectionRoute(peer)
+    failureCause = null
+    // The pair in use can change in the first seconds: report it once two readings agree.
+    if (route.route !== 'unknown' && lastReading?.peer === peer && lastReading.route === route.route) report(peer, { outcome: route.route, cause: null, host: hostKind ?? 'other' })
+    lastReading = { peer, route: route.route }
+  }
   for (const listener of stageListeners) listener()
+}
+
+/** Tells the phone server how a connection turned out, once (src/shared/phone-outcome.ts). */
+function report(peer: RTCPeerConnection, outcome: OutcomeReport): void {
+  if (reported === peer || socket?.readyState !== WebSocket.OPEN) return
+  reported = peer
+  socket.send(JSON.stringify({ report: outcome }))
 }
 setInterval(() => void refreshRoute(), 5000)
 
 function rpc<M extends PhoneRpcMethod>(method: M, params: PhoneRpc[M]['params']): Promise<PhoneRpc[M]['result']> {
   const channel = rpcChannel
-  if (!channel || channel.readyState !== 'open') return Promise.reject(new Error('Not connected to your Mac.'))
+  if (!channel || channel.readyState !== 'open') return Promise.reject(new Error('Not connected to your computer.'))
   const id = nextRpc++
   return new Promise((resolve, reject) => {
     pending.set(id, { resolve: resolve as (value: unknown) => void, reject })
     channel.send(JSON.stringify({ id, method, params }))
-    setTimeout(() => { if (pending.delete(id)) reject(new Error('Your Mac took too long to answer.')) }, 20_000)
+    setTimeout(() => { if (pending.delete(id)) reject(new Error('Your computer took too long to answer.')) }, 20_000)
   })
 }
 
-/** Opens a media channel. The Mac sends only as many bytes as it is granted. */
+/** Opens a media channel. The computer sends only as many bytes as it is granted. */
 function openMedia(request: MediaRequest, handlers: { onBytes: (bytes: ArrayBuffer) => void; onEnd: () => void; onError: (message: string) => void; onStatus?: (status: string) => void; onStart?: (start: StreamStart) => void; initialCredit: number }): { grant(bytes: number): void; close(): void; received(): number } {
-  if (!connection || connection.connectionState === 'closed') { handlers.onError('Not connected to your Mac.'); return { grant() {}, close() {}, received: () => 0 } }
+  if (!connection || connection.connectionState === 'closed') { handlers.onError('Not connected to your computer.'); return { grant() {}, close() {}, received: () => 0 } }
   const channel = connection.createDataChannel(mediaLabel(request))
   channel.binaryType = 'arraybuffer'
   let received = 0
@@ -251,19 +294,19 @@ function header(title: string, back?: () => void): HTMLElement {
 
 function statusScreen(): HTMLElement {
   const messages: Record<Stage, [string, string]> = {
-    signaling: ['Finding your Mac…', stageDetail || 'Connecting to Rolla.'],
-    'mac-offline': [`${macName === 'your Mac' ? 'Your Mac' : macName} isn't reachable`, 'Open Rolla on your Mac and make sure it is awake, with phone viewing on.'],
-    connecting: ['Connecting to your Mac…', stageDetail || 'This takes a few seconds.'],
+    signaling: [`Finding ${computer()}…`, stageDetail || 'Connecting to Rolla.'],
+    'host-offline': [`${capitalised(computer())} isn't reachable`, `Open Rolla on ${computer()} and make sure it is awake, with phone viewing on.`],
+    connecting: [`Connecting to ${computer()}…`, stageDetail || 'This takes a few seconds.'],
     connected: ['Connected', ''],
-    failed: ["Couldn't connect to your Mac", "Your phone and your Mac couldn't reach each other directly on these networks. On your Mac's Wi-Fi it will work. Try again, or switch between Wi-Fi and mobile data."],
-    refused: ["This phone isn't paired", stageDetail || 'Scan the code in Rolla on your Mac again.'],
+    failed: [`Couldn't connect to ${computer()}`, failureAdvice(failureCause ?? 'unknown', computer(), hostKind)],
+    refused: ["This phone isn't paired", stageDetail || `Scan the code in Rolla on ${computer()} again.`],
   }
   const [title, detail] = messages[stage]
   return h('div', { class: 'status' },
     h('img', { class: 'status-mark', src: 'icon.svg', alt: '' }),
     h('h2', {}, title),
     detail && h('p', {}, detail),
-    (stage === 'failed' || stage === 'mac-offline') && h('button', { class: 'primary', onclick: () => void startPeer() }, 'Try again'),
+    (stage === 'failed' || stage === 'host-offline') && h('button', { class: 'primary', onclick: () => void startPeer() }, 'Try again'),
   )
 }
 
@@ -277,8 +320,8 @@ function render(next: Screen): void {
   if (!secret) {
     show(h('div', { class: 'status' },
       h('img', { class: 'status-mark', src: 'icon.svg', alt: '' }),
-      h('h2', {}, 'Pair with your Mac'),
-      h('p', {}, 'Open Rolla on your Mac, click Phone in the top bar, and scan the code with your camera.'),
+      h('h2', {}, 'Pair with your computer'),
+      h('p', {}, 'Open Rolla on your computer, click Phone in the top bar, and scan the code with your camera.'),
     ))
     return
   }
@@ -301,7 +344,7 @@ function renderLibrary(): void {
     if (!library) { list.replaceChildren(h('p', { class: 'muted' }, 'Loading your library…')); return }
     const words = search.toLowerCase().split(/\s+/).filter(Boolean)
     const items = library.filter(item => words.every(word => item.title.toLowerCase().includes(word)))
-    if (!items.length) { list.replaceChildren(h('p', { class: 'muted' }, library.length ? 'Nothing matches.' : 'No instructionals on your Mac yet.')); return }
+    if (!items.length) { list.replaceChildren(h('p', { class: 'muted' }, library.length ? 'Nothing matches.' : `No instructionals on ${computer()} yet.`)); return }
     list.replaceChildren(...items.map(item => {
       const image = h('img', { class: 'cover', alt: '', 'data-id': item.id })
       if (item.hasCover) coverObserver.observe(image)
@@ -317,7 +360,7 @@ function renderLibrary(): void {
   show(header('Rolla'), h('main', { class: 'page' }, input, list))
   fill()
   if (!library) {
-    rpc('library', {}).then(result => { library = result.instructionals; macName = result.macName; if (screen.name === 'library') fill() }, (error: Error) => list.replaceChildren(h('p', { class: 'error' }, error.message)))
+    rpc('library', {}).then(result => { library = result.instructionals; rememberHost(result.hostName, result.platform); if (screen.name === 'library') fill() }, (error: Error) => list.replaceChildren(h('p', { class: 'error' }, error.message)))
   }
 }
 
@@ -396,14 +439,14 @@ const qualityLabel = (quality: QualityChoice) => (quality === 'original' ? 'Orig
 type ManagedMediaSourceCtor = typeof MediaSource
 declare global { interface Window { ManagedMediaSource?: ManagedMediaSourceCtor } }
 
-/** How far ahead of the playhead to keep, and how much the Mac may send at once. */
+/** How far ahead of the playhead to keep, and how much the computer may send at once. */
 const AHEAD_SECONDS = 90
 const CREDIT_STEP = 2 * 1024 * 1024
 
 /**
- * Plays one video from the Mac with Media Source Extensions (Managed Media Source on iPhone). The
- * Mac converts it to the quality asked for as it sends it. Seeking outside what has arrived, or
- * switching quality, asks the Mac for a new stream from that point.
+ * Plays one video from the computer with Media Source Extensions (Managed Media Source on iPhone).
+ * The computer converts it to the quality asked for as it sends it. Seeking outside what has arrived, or
+ * switching quality, asks the computer for a new stream from that point.
  */
 class StreamPlayer {
   private source: MediaSource
@@ -420,14 +463,14 @@ class StreamPlayer {
   private pendingOffset: number | null = null
   private bytesWindow: Array<[number, number]> = []
   private streamOpenedAt = 0
-  // Throughput: bytes that arrived while the Mac was allowed to send, over the time it was allowed to.
+  // Throughput: bytes that arrived while the computer was allowed to send, over the time it was.
   private measureFrom = 0
   private lastEventAt = 0
   private busyMs = 0
   private busyBytes = 0
-  /** Kbit/s the connection and the Mac manage when the phone isn't holding them back; null until measured. */
+  /** Kbit/s the connection and the computer manage when the phone isn't holding them back; null until measured. */
   throughputKbps: number | null = null
-  /** The quality asked for, and the one the Mac says it is sending (the closest it can make). */
+  /** The quality asked for, and the one the computer says it is sending (the closest it can make). */
   requested: PlaybackQuality
   sending: PlaybackQuality | null = null
 
@@ -527,7 +570,7 @@ class StreamPlayer {
     if (!this.stopped && !this.video.seeking && !this.resetting && performance.now() - this.streamOpenedAt > 4000) this.handlers.onStall()
   }
 
-  /** Counts time and bytes toward throughput, but only while the Mac had credit to send. */
+  /** Counts time and bytes toward throughput, but only while the computer had credit to send. */
   private account(bytes: number, outstandingBefore: number): void {
     const now = performance.now()
     if (now >= this.measureFrom && outstandingBefore > 64 * 1024) {
@@ -565,11 +608,11 @@ class StreamPlayer {
     } finally {
       if (generation === this.generation) this.resetting = false
     }
-    // The Mac's stream starts at 0; put it at startMs, or where the Mac says it really starts.
+    // The computer's stream starts at 0; put it at startMs, or where the computer says it really starts.
     this.pendingOffset = startMs / 1000
     this.granted = CREDIT_STEP * 2
     this.streamOpenedAt = this.lastEventAt = performance.now()
-    // The first moments of a stream are the Mac starting ffmpeg, not the connection.
+    // The first moments of a stream are the computer starting ffmpeg, not the connection.
     this.measureFrom = this.streamOpenedAt + 2000
     if (!keepBefore) this.handlers.onStatus('Loading…')
     const stream = openMedia({ kind: 'play', videoId: this.info.id, startMs, quality: this.requested }, {
@@ -589,7 +632,7 @@ class StreamPlayer {
       },
       onEnd: () => { if (generation === this.generation) { this.ended = true; this.pump() } },
       onError: message => { if (generation === this.generation && !this.stopped) this.handlers.onStatus(`Stopped: ${message}`) },
-      onStatus: status => { if (status === 'downloading') this.handlers.onStatus('Your Mac is downloading this video from the cloud…') },
+      onStatus: status => { if (status === 'downloading') this.handlers.onStatus(`${capitalised(computer())} is downloading this video from the cloud…`) },
     })
     this.stream = stream
   }
@@ -624,7 +667,7 @@ class StreamPlayer {
     this.topUp()
   }
 
-  /** Lets the Mac send more once less than AHEAD_SECONDS is buffered and its last grant is mostly used. */
+  /** Lets the computer send more once less than AHEAD_SECONDS is buffered and its last grant is mostly used. */
   private topUp = () => {
     if (!this.stream || this.ended) return
     const outstanding = this.granted - this.stream.received()
@@ -658,8 +701,8 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
   const speed = h('select', { class: 'speed', 'aria-label': 'Speed', onchange: () => { video.playbackRate = Number(speed.value) } }, ...speeds.map(value => h('option', { value: String(value), selected: value === 1 }, `${value}×`)))
   const nextButton = next ? h('button', { class: 'primary next', hidden: true, onclick: () => go({ name: 'player', instructionalId: detail!.id, videoId: next.id, startMs: 0 }, true) }, `Next: ${next.title}`) : null
 
-  // Quality: Auto, or one the person picks. Until the Mac says what it can make of this video, ask
-  // for the choice as it is: the Mac sends the closest it can.
+  // Quality: Auto, or one the person picks. Until the computer says what it can make of this video,
+  // ask for the choice as it is: the computer sends the closest it can.
   let choice = savedChoice()
   let autoLevel = savedAutoLevel()
   let options: PlaybackOptions | null = null
@@ -731,7 +774,7 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
   await current.start(startMs)
   void video.play().catch(() => undefined)
 
-  // What was watched goes back to the Mac, so Rolla there shows it too.
+  // What was watched goes back to the computer, so Rolla there shows it too.
   let rangeStart: number | null = null
   let last = video.currentTime
   const flush = () => {

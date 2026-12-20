@@ -4,6 +4,7 @@ import type { FanaticsApi } from './bjjfanatics'
 import type { StoreCatalogStatus, StoreProductView } from './store-catalog'
 import type { LabelDefinition, LabelInput, LabelLibrary } from './labels'
 import type { PlaybackQuality } from './playback-quality'
+import type { FailureCause, HostPlatform } from './phone-outcome'
 export type { LabelAssignment, LabelDefinition, LabelInput, LabelKind, LabelLibrary, LabelStatus } from './labels'
 export type { StillAnnotation } from './still-annotations'
 export type { DiagramGraph, DiagramKind, DiagramNode, DiagramTransition } from './diagram'
@@ -155,18 +156,19 @@ export interface RollaApi {
 
 // ---------- Phone viewing ----------
 
-/** How a phone is connected to this Mac: on the same network, directly over the internet, or through a relay. */
+/** How a phone is connected to this computer: on the same network, directly over the internet, or through a relay. */
 export type PhoneRouteKind = 'local-network' | 'direct' | 'relay' | 'unknown'
-export interface PhoneConnection { id: string; state: string; route: PhoneRouteKind; rttMs: number | null }
+/** One phone. cause: why it couldn't connect, once it has failed. */
+export interface PhoneConnection { id: string; state: string; route: PhoneRouteKind; rttMs: number | null; cause: FailureCause | null }
 /** What the hidden phone connection page reports. */
 export interface PhoneHostReport { signaling: 'connecting' | 'online' | 'offline'; phones: PhoneConnection[]; error: string | null }
 export interface PhoneViewerStatus {
   /** Whether this build knows a phone server. */
   available: boolean
   enabled: boolean
-  /** Whether Rolla keeps the Mac from sleeping while phone viewing is on. */
+  /** Whether Rolla keeps the computer from sleeping while phone viewing is on. */
   keepAwake: boolean
-  /** Whether the Mac is being kept awake now. */
+  /** Whether the computer is being kept awake now. */
   awake: boolean
   /** The address the QR code holds: the phone page, with the pairing secret. */
   pairingUrl: string | null
@@ -175,7 +177,7 @@ export interface PhoneViewerStatus {
   error: string | null
 }
 /** What the hidden phone connection page needs to start. */
-export interface PhoneHostConfig { phoneUrl: string; secret: string; macName: string }
+export interface PhoneHostConfig { phoneUrl: string; secret: string; hostName: string; platform: HostPlatform }
 /** The hidden phone connection page's bridge to Rolla (src/preload/phone-host.ts). */
 export interface PhoneHostApi {
   config(): Promise<PhoneHostConfig | null>

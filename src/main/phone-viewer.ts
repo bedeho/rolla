@@ -1,12 +1,13 @@
-// Watching the library from a phone: the Mac side.
+// Watching the library from a phone: the side on the computer running Rolla (macOS, Windows or Linux).
 //
 // When it's on, Rolla opens a hidden window (src/renderer/phone-host.html) that stays connected to
-// a signaling room and answers phones paired with this Mac over WebRTC. The window does the WebRTC
+// a signaling room and answers phones paired with this computer over WebRTC. The window does the WebRTC
 // work, because Chromium has it built in; this module gives it the library, the bytes of videos and
 // covers, and the pairing secret, and reports what it does to Rolla's window.
 //
-// The Mac must be awake for a phone to reach it, so while phone viewing is on Rolla can keep the
-// Mac from sleeping when idle (the display may still turn off). A closed MacBook still sleeps.
+// The computer must be awake for a phone to reach it, so while phone viewing is on Rolla can keep
+// it from sleeping when idle (the display may still turn off). A laptop with its lid closed usually
+// still sleeps.
 import { BrowserWindow, ipcMain, powerSaveBlocker, type IpcMainInvokeEvent, type WebContents } from 'electron'
 import { randomBytes } from 'node:crypto'
 import { hostname } from 'node:os'
@@ -14,6 +15,7 @@ import { join } from 'node:path'
 import type { AppDatabase } from './database'
 import type { PhoneHostConfig, PhoneHostReport, PhoneViewerStatus } from '../shared/types'
 import { isPlaybackQuality, type PlaybackOptions, type PlaybackQuality } from '../shared/playback-quality'
+import { FAILURE_CAUSES, hostPlatform, type FailureCause } from '../shared/phone-outcome'
 
 /** What phone viewing keeps in Rolla's settings file. */
 interface PhoneSettings { enabled: boolean; keepAwake: boolean; secret: string | null }
@@ -23,11 +25,11 @@ export interface PhoneViewerOptions {
   /** The phone page and signaling server, such as https://rolla-phone.example.workers.dev. Null: the feature is off in this build. */
   phoneUrl: string | null
   /**
-   * A video's playback stream from a position, at a quality or the closest this Mac can make. Its
+   * A video's playback stream from a position, at a quality or the closest this computer can make. Its
    * X-Rolla-Start-Ms and X-Rolla-Quality headers say where it really starts and at what quality.
    */
   playback(videoId: string, startMs: number, signal: AbortSignal, quality: PlaybackQuality): Promise<Response>
-  /** The qualities this Mac can send of a video. */
+  /** The qualities this computer can send of a video. */
   playbackOptions(videoId: string): Promise<PlaybackOptions>
   /** A file's bytes, for covers. */
   file(path: string, signal: AbortSignal): Promise<Response>
@@ -184,7 +186,7 @@ export class PhoneViewer {
     handle('phone-host:config', (): PhoneHostConfig | null => {
       const { phoneUrl } = this.options
       if (!phoneUrl || !this.settings.secret) return null
-      return { phoneUrl, secret: this.settings.secret, macName: macName() }
+      return { phoneUrl, secret: this.settings.secret, hostName: hostName(), platform: hostPlatform(process.platform) }
     })
     handle('phone-host:report', (_, report) => {
       this.report = sanitizeReport(report)
@@ -220,7 +222,7 @@ export class PhoneViewer {
           return { id: item.id, title: item.title, videoCount: entry.count, durationMs: entry.durationMs, hasCover: Boolean(item.coverThumbnailPath ?? item.coverPath), favourite: favourites.has(item.id), watchedMs: entry.watchedMs }
         })
         .sort((a, b) => Number(b.favourite) - Number(a.favourite) || a.title.localeCompare(b.title, undefined, { numeric: true, sensitivity: 'base' }))
-      return { instructionals, macName: macName() }
+      return { instructionals, hostName: hostName(), platform: hostPlatform(process.platform) }
     }
     if (method === 'instructional') {
       const id = String(input.id ?? '')
@@ -316,7 +318,8 @@ export class PhoneViewer {
 
 function newSecret(): string { return randomBytes(32).toString('base64url') }
 
-function macName(): string { return hostname().replace(/\.local$/i, '') }
+/** This computer's name, as a phone shows it: on a Mac, without the .local Bonjour adds. */
+function hostName(): string { return hostname().replace(/\.local$/i, '') }
 
 function sanitizeReport(value: unknown): PhoneHostReport {
   const input = (value ?? {}) as Partial<PhoneHostReport>
@@ -326,6 +329,7 @@ function sanitizeReport(value: unknown): PhoneHostReport {
     state: String(phone?.state ?? 'new').slice(0, 20),
     route: phone?.route === 'local-network' || phone?.route === 'direct' || phone?.route === 'relay' ? phone.route : 'unknown' as const,
     rttMs: typeof phone?.rttMs === 'number' && Number.isFinite(phone.rttMs) ? Math.round(phone.rttMs) : null,
+    cause: FAILURE_CAUSES.includes(phone?.cause as FailureCause) ? phone.cause : null,
   })) : []
   return { signaling, phones, error: typeof input.error === 'string' ? input.error.slice(0, 500) : null }
 }

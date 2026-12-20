@@ -1,7 +1,7 @@
 {
   "name": "Rolla",
   "short_name": "Rolla",
-  "description": "Watch the instructionals on your Mac from your phone.",
+  "description": "Watch the instructionals on your computer from your phone.",
   "display": "standalone",
   "orientation": "any",
   "background_color": "#111512",

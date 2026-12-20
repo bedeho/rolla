@@ -8,7 +8,7 @@
 // a quality only if something here makes it at least MIN_SPEED times faster than it plays.
 //
 // Up to 720p, x264 makes the picture when it is fast enough: at these bitrates it looks better than
-// most hardware encoders. Above 720p, a working hardware encoder makes it, so the Mac stays cool.
+// most hardware encoders. Above 720p, a working hardware encoder makes it, so the computer stays cool.
 import { execFile } from 'node:child_process'
 import { stat } from 'node:fs/promises'
 import { CONVERTED_QUALITIES, QUALITY_SIZES, closestQuality, type ConvertedQuality, type PlaybackOptions, type PlaybackQuality } from '../shared/playback-quality'

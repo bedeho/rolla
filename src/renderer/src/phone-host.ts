@@ -1,6 +1,6 @@
-// The hidden page that connects phones to this Mac (src/main/phone-viewer.ts opens it).
+// The hidden page that connects phones to this computer (src/main/phone-viewer.ts opens it).
 //
-// It stays in the signaling room for this Mac's pairing secret, answers each phone that proves it
+// It stays in the signaling room for this computer's pairing secret, answers each phone that proves it
 // holds the secret, and then serves the phone over WebRTC data channels: library requests on the
 // "rpc" channel, and videos and covers on a channel each (protocol in phone-link.ts).
 import type { PhoneConnection, PhoneHostApi, PhoneHostConfig, PhoneHostReport } from "../../shared/types";
@@ -8,6 +8,7 @@ import {
   connectionRoute, iceGatheringDone, MEDIA_CHUNK_BYTES, parseMediaLabel, PHONE_ICE_SERVERS, roomForSecret, RPC_CHANNEL,
   signalUrl, signDescription, verifyDescription, type MediaRequest, type PhoneRpcRequest, type SignalMessage, type StreamStart,
 } from "./phone-link";
+import { diagnoseFailure, sdpCandidates } from "../../shared/phone-outcome";
 
 declare global { interface Window { rollaHost: PhoneHostApi } }
 const host = window.rollaHost;
@@ -15,6 +16,8 @@ const host = window.rollaHost;
 /** Keep at most this much waiting in a data channel's send buffer. */
 const MAX_BUFFERED = 1024 * 1024;
 const PING_MS = 25_000;
+/** How long a phone that couldn't connect stays listed, with the reason, in Rolla's window. */
+const FAILED_SHOWN_MS = 120_000;
 
 interface Phone { id: string; connection: RTCPeerConnection; info: PhoneConnection }
 const phones = new Map<string, Phone>();
@@ -43,7 +46,7 @@ async function start(): Promise<void> {
 }
 
 function connectSignaling(config: PhoneHostConfig, room: string, attempt: number): void {
-  const socket = new WebSocket(signalUrl(config.phoneUrl, room, "mac"));
+  const socket = new WebSocket(signalUrl(config.phoneUrl, room, "host"));
   let ping: ReturnType<typeof setInterval> | undefined;
   socket.onopen = () => {
     attempt = 0;
@@ -67,9 +70,9 @@ function connectSignaling(config: PhoneHostConfig, room: string, attempt: number
   socket.onclose = (event) => {
     clearInterval(ping);
     signaling = "offline";
-    if (event.code !== 4000) lastError = navigator.onLine ? "Can't reach the phone server. Trying again…" : "This Mac is offline. Trying again…";
+    if (event.code !== 4000) lastError = navigator.onLine ? "Can't reach the phone server. Trying again…" : "This computer is offline. Trying again…";
     report();
-    // A newer connection from this Mac replaced this one: leave it be.
+    // A newer connection from this computer replaced this one: leave it be.
     if (event.code === 4000) return;
     const delay = Math.min(30_000, 1000 * 2 ** attempt);
     setTimeout(() => connectSignaling(config, room, attempt + 1), delay);
@@ -78,19 +81,23 @@ function connectSignaling(config: PhoneHostConfig, room: string, attempt: number
 
 async function answer(config: PhoneHostConfig, from: string, offer: Extract<SignalMessage, { type: "offer" }>): Promise<SignalMessage> {
   if (!(await verifyDescription(config.secret, "phone", offer.sdp, offer.proof))) {
-    return { type: "refused", reason: "This phone isn't paired with this Mac. Scan the code in Rolla again." };
+    return { type: "refused", reason: "This phone isn't paired with this computer. Scan the code in Rolla again." };
   }
   phones.get(from)?.connection.close();
   const connection = new RTCPeerConnection({ iceServers: PHONE_ICE_SERVERS });
-  const phone: Phone = { id: from, connection, info: { id: from, state: "new", route: "unknown", rttMs: null } };
+  const phone: Phone = { id: from, connection, info: { id: from, state: "new", route: "unknown", rttMs: null, cause: null } };
   phones.set(from, phone);
   connection.onconnectionstatechange = () => {
-    phone.info = { ...phone.info, state: connection.connectionState };
-    if (connection.connectionState === "connected") void connectionRoute(connection).then(({ route, rttMs }) => { phone.info = { ...phone.info, route, rttMs }; report(); });
-    if (["failed", "closed"].includes(connection.connectionState)) {
-      if (phones.get(from) === phone) phones.delete(from);
+    const state = connection.connectionState;
+    phone.info = { ...phone.info, state };
+    if (state === "connected") void connectionRoute(connection).then(({ route, rttMs }) => { phone.info = { ...phone.info, route, rttMs, cause: null }; report(); });
+    if (state === "failed") {
+      // Say why, from the addresses each side offered, and keep it listed a while so it can be read.
+      phone.info = { ...phone.info, cause: diagnoseFailure(sdpCandidates(offer.sdp), sdpCandidates(connection.localDescription?.sdp ?? "")) };
+      setTimeout(() => { if (phones.get(from) === phone) { phones.delete(from); report(); } }, FAILED_SHOWN_MS);
       connection.close();
     }
+    if (state === "closed" && phones.get(from) === phone && phone.info.cause === null) phones.delete(from);
     report();
   };
   connection.ondatachannel = ({ channel }) => {
@@ -106,7 +113,7 @@ async function answer(config: PhoneHostConfig, from: string, offer: Extract<Sign
   await iceGatheringDone(connection);
   const sdp = connection.localDescription!.sdp;
   report();
-  return { type: "answer", sdp, proof: await signDescription(config.secret, "mac", sdp) };
+  return { type: "answer", sdp, proof: await signDescription(config.secret, "host", sdp), platform: config.platform };
 }
 
 function serveRpc(channel: RTCDataChannel): void {
@@ -122,7 +129,7 @@ function serveRpc(channel: RTCDataChannel): void {
 
 /**
  * Sends a video or cover down its channel. The phone grants bytes ("credit:<n>") as it plays, so
- * the conversion on the Mac only runs as far ahead as the phone wants; closing the channel stops it.
+ * the conversion here only runs as far ahead as the phone wants; closing the channel stops it.
  */
 async function serveMedia(channel: RTCDataChannel, request: MediaRequest): Promise<void> {
   channel.binaryType = "arraybuffer";

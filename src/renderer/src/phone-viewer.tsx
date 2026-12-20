@@ -1,10 +1,11 @@
 // The Phone button in the top bar and its dialog: turn phone viewing on, pair a phone with a QR code,
-// choose whether Rolla keeps the Mac awake, and see which phones are connected and how.
+// choose whether Rolla keeps this computer awake, and see which phones are connected and how.
 import { useCallback, useEffect, useMemo, useState, type ReactElement } from "react";
 import { createPortal } from "react-dom";
 import { Smartphone } from "lucide-react";
 import qrcode from "qrcode-generator";
 import type { PhoneConnection, PhoneViewerStatus } from "../../shared/types";
+import { failureSummary } from "../../shared/phone-outcome";
 import { notifyError, usePresence, type PresenceState } from "./feedback";
 import "./phone-viewer.css";
 
@@ -28,7 +29,7 @@ function QrCode({ text }: { text: string }): ReactElement {
 }
 
 const ROUTES: Record<PhoneConnection["route"], string> = {
-  "local-network": "on this Mac's network",
+  "local-network": "on this computer's network",
   direct: "directly over the internet",
   relay: "through a relay",
   unknown: "connecting…",
@@ -36,7 +37,7 @@ const ROUTES: Record<PhoneConnection["route"], string> = {
 
 function connectionText(phone: PhoneConnection): string {
   if (phone.state === "connected") return `Connected ${ROUTES[phone.route]}${phone.rttMs !== null ? ` · ${phone.rttMs} ms` : ""}`;
-  if (phone.state === "failed") return "Couldn't connect directly";
+  if (phone.state === "failed" || phone.cause) return `Couldn't connect: ${failureSummary(phone.cause ?? "unknown")}`;
   if (phone.state === "disconnected") return "Connection lost";
   return "Connecting…";
 }
@@ -54,10 +55,10 @@ function PhoneDialog({ presence, status, onChange, onClose }: { presence: Presen
   };
   const keepAwake = (
     <label className="phone-keep-awake">
-      <input type="checkbox" checked={status.keepAwake} disabled={busy} onChange={(event) => run("Couldn’t change keeping the Mac awake", () => window.rolla.phone.setKeepAwake(event.target.checked))} />
+      <input type="checkbox" checked={status.keepAwake} disabled={busy} onChange={(event) => run("Couldn’t change keeping this computer awake", () => window.rolla.phone.setKeepAwake(event.target.checked))} />
       <span>
-        Keep this Mac awake while phone viewing is on
-        <small>Your phone can only reach Rolla while this Mac is awake and Rolla is open. The display can still turn off. A MacBook still sleeps when you close its lid.</small>
+        Keep this computer awake while phone viewing is on
+        <small>Your phone can only reach Rolla while this computer is awake and Rolla is open. The display can still turn off. A laptop usually still sleeps when you close its lid.</small>
       </span>
     </label>
   );
@@ -71,7 +72,8 @@ function PhoneDialog({ presence, status, onChange, onClose }: { presence: Presen
           <p>This copy of Rolla has no phone server set up, so phone viewing isn&apos;t available.</p>
         ) : !status.enabled || !status.pairingUrl ? (
           <>
-            <p>Browse your instructionals and watch them on your iPhone, at home or away. The videos stream straight from this Mac to your phone and are never uploaded anywhere.</p>
+            <p>Browse your instructionals and watch them on your iPhone, at home or away. The videos stream straight from this computer to your phone and are never uploaded anywhere.</p>
+            <p className="phone-note">To learn how often phones can&apos;t connect directly, your phone tells Rolla&apos;s phone server how each connection turned out: on the same network, directly, or why not. Nothing else: no addresses, names or what you watch.</p>
             {keepAwake}
             <div className="phone-actions">
               <button type="button" className="new" disabled={busy} onClick={() => run("Couldn’t turn on phone viewing", () => window.rolla.phone.setEnabled(true))}>Turn on phone viewing</button>

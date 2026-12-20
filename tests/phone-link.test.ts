@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isPairingSecret, isPrivateAddress, mediaLabel, newPairingSecret, pairingUrl, parseMediaLabel, roomForSecret, sdpFingerprints, signalUrl, signDescription, verifyDescription } from '../src/renderer/src/phone-link'
+import { isPairingSecret, isPrivateAddress, sameNetwork, mediaLabel, newPairingSecret, pairingUrl, parseMediaLabel, roomForSecret, sdpFingerprints, signalUrl, signDescription, verifyDescription } from '../src/renderer/src/phone-link'
 
 const sdp = (print: string) => `v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\na=fingerprint:sha-256 ${print}\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n`
 const PHONE = 'AA:BB:CC:DD'
@@ -16,7 +16,7 @@ describe('phone pairing', () => {
     expect(await roomForSecret(secret)).toBe(room)
     expect(await roomForSecret(newPairingSecret())).not.toBe(room)
     expect(pairingUrl('https://phone.example/', secret)).toBe(`https://phone.example/#k=${secret}`)
-    expect(signalUrl('https://phone.example/#k=x', room, 'mac')).toBe(`wss://phone.example/signal/${room}?role=mac`)
+    expect(signalUrl('https://phone.example/#k=x', room, 'host')).toBe(`wss://phone.example/signal/${room}?role=host`)
     expect(signalUrl('http://127.0.0.1:8787', room, 'phone')).toBe(`ws://127.0.0.1:8787/signal/${room}?role=phone`)
   })
 
@@ -26,7 +26,7 @@ describe('phone pairing', () => {
     expect(await verifyDescription(secret, 'phone', sdp(PHONE), proof)).toBe(true)
     // Another certificate (someone in the middle), the other role, another secret, or no proof.
     expect(await verifyDescription(secret, 'phone', sdp(OTHER), proof)).toBe(false)
-    expect(await verifyDescription(secret, 'mac', sdp(PHONE), proof)).toBe(false)
+    expect(await verifyDescription(secret, 'host', sdp(PHONE), proof)).toBe(false)
     expect(await verifyDescription(newPairingSecret(), 'phone', sdp(PHONE), proof)).toBe(false)
     expect(await verifyDescription(secret, 'phone', sdp(PHONE), undefined)).toBe(false)
     await expect(signDescription(secret, 'phone', 'v=0\r\n')).rejects.toThrow(/fingerprint/)
@@ -46,6 +46,23 @@ describe('phone media requests', () => {
     expect(parseMediaLabel('media:{"kind":"file","path":"/etc/passwd"}')).toBeNull()
     expect(parseMediaLabel('media:not json')).toBeNull()
     expect(parseMediaLabel('rpc')).toBeNull()
+  })
+})
+
+describe('same network', () => {
+  it('counts public IPv6 addresses that share a /64 as one home network', () => {
+    expect(sameNetwork('2a02:fe1:408f:4000:1c2d:3e4f:5a6b:7c8d', '2a02:fe1:408f:4000::9')).toBe(true)
+    expect(sameNetwork('[2a02:0fe1:408f:4000::1]', '2a02:fe1:408f:4000:ffff::2')).toBe(true)
+    expect(sameNetwork('2a02:fe1:408f:4000::1', '2a02:fe1:408f:4001::1')).toBe(false)
+    expect(sameNetwork('2a02:fe1:408f:4000::1', '2a01:79c:cebd::1')).toBe(false)
+  })
+
+  it('counts one address, or two private IPv4 addresses, as one network', () => {
+    expect(sameNetwork('84.208.12.3', '84.208.12.3')).toBe(true)
+    expect(sameNetwork('192.168.1.20', '192.168.1.31')).toBe(true)
+    expect(sameNetwork('84.208.12.3', '46.15.20.1')).toBe(false)
+    expect(sameNetwork('192.168.1.20', '46.15.20.1')).toBe(false)
+    expect(sameNetwork('192.168.1.20', 'fe80::1')).toBe(false)
   })
 })
 

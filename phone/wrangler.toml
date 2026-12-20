@@ -1,5 +1,6 @@
-# Cloudflare Worker settings for Rolla's phone viewer: the phone page, and the signaling rooms that
-# introduce a phone to its Mac. See README.md.
+# Cloudflare Worker settings for Rolla's phone viewer: the phone page, the signaling rooms that
+# introduce a phone to the computer running Rolla, and the count of how those connections turn out.
+# See README.md.
 name = "rolla-phone"
 main = "src/worker.ts"
 compatibility_date = "2026-12-01"
@@ -11,19 +12,27 @@ command = "node build.mjs"
 [assets]
 directory = "./public"
 not_found_handling = "single-page-application"
-run_worker_first = ["/signal/*"]
+run_worker_first = ["/signal/*", "/stats"]
 
 # One room per pairing. Free plans need SQLite-backed Durable Objects.
 [[durable_objects.bindings]]
 name = "ROOMS"
 class_name = "SignalRoom"
 
+# One instance, named "all": the anonymous count of connection outcomes.
+[[durable_objects.bindings]]
+name = "STATS"
+class_name = "ConnectionStats"
+
 [[migrations]]
 tag = "v1"
-new_sqlite_classes = ["SignalRoom"]
+new_sqlite_classes = ["SignalRoom", "ConnectionStats"]
 
 [vars]
 # Phones one room lets in at once.
 MAX_PHONES_PER_ROOM = "4"
 # The largest signaling message accepted, in bytes. An offer or answer is a few kilobytes.
 MAX_MESSAGE_BYTES = "65536"
+
+# Secrets, set with `npx wrangler secret put <name>` (and in .dev.vars for `wrangler dev`):
+# STATS_TOKEN: the bearer token GET /stats needs. Without it, /stats is not served.

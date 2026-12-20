@@ -26,3 +26,4 @@
 
 .phone-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .phone-actions button:disabled { opacity: 0.5; cursor: default; }
+.phone-modal .phone-note { color: #9aa697; font-size: 12px; line-height: 1.4; }

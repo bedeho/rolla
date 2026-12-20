@@ -1,7 +1,8 @@
-// Picture qualities a phone can ask the Mac for. Shared by the Mac (src/main/playback-quality.ts),
-// which makes them, and the phone page (phone/src/app.ts), which picks one.
+// Picture qualities a phone can ask the computer running Rolla for. Shared by that computer's side
+// (src/main/playback-quality.ts), which makes them, and the phone page (phone/src/app.ts), which
+// picks one.
 
-/** Qualities the Mac converts the video to, smallest first. */
+/** Qualities the computer converts the video to, smallest first. */
 export const CONVERTED_QUALITIES = ['360p', '480p', '720p', '1080p'] as const
 export type ConvertedQuality = (typeof CONVERTED_QUALITIES)[number]
 /** "original" sends the video as it is in the file, without converting it. */
@@ -20,9 +21,9 @@ export function isPlaybackQuality(value: unknown): value is PlaybackQuality {
   return value === 'original' || (CONVERTED_QUALITIES as readonly unknown[]).includes(value)
 }
 
-/** What the Mac can send of one video. */
+/** What the computer can send of one video. */
 export interface PlaybackOptions {
-  /** Converted qualities this Mac can make of this video, smallest first. */
+  /** Converted qualities this computer can make of this video, smallest first. */
   qualities: ConvertedQuality[]
   /** True when the file's video can go to the phone as it is (H.264, 8-bit). */
   original: boolean
