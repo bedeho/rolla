@@ -33,6 +33,8 @@ How Rolla already writes, in the README and the app, and how it should keep writ
 - **Sentence case everywhere.** Buttons, titles and menus: "Sync your BJJ Fanatics account", not "Synchronize Your BJJ Fanatics Account".
 - **Errors say what happened and what to do next,** in that order, without blaming the user.
 
+Taglines, the value proposition and the claims marketing copy may make are in [MESSAGING.md](MESSAGING.md).
+
 The assistant's own persona is set in [src/main/analysis.ts](../src/main/analysis.ts) ("You are Rolla, an analyst of BJJ instructionals"). Its answers follow the same voice.
 
 ## 3. Logo
