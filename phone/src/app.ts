@@ -282,12 +282,43 @@ function routeLabel(): string {
   return `${kind}${route.rttMs !== null ? ` · ${route.rttMs} ms` : ''}`
 }
 
+// Android browsers (Chrome, Edge, Samsung Internet) offer to install the page as an app: keep their
+// offer and show an Install button in the library's bar. iPhone has no such offer; Rolla's dialog on
+// the computer says how to add it to the Home Screen there.
+interface InstallPrompt extends Event { prompt(): Promise<void>; userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }> }
+let installPrompt: InstallPrompt | null = null
+const installListeners = new Set<() => void>()
+window.addEventListener('beforeinstallprompt', event => {
+  event.preventDefault()
+  installPrompt = event as InstallPrompt
+  for (const listener of installListeners) listener()
+})
+window.addEventListener('appinstalled', () => {
+  installPrompt = null
+  for (const listener of installListeners) listener()
+})
+
+function installButton(): HTMLElement {
+  const button = h('button', { class: 'install', hidden: !installPrompt }, 'Install')
+  button.addEventListener('click', () => {
+    const offer = installPrompt
+    if (!offer) return
+    installPrompt = null
+    button.hidden = true
+    void offer.prompt().then(() => offer.userChoice).catch(() => undefined)
+  })
+  installListeners.clear()
+  installListeners.add(() => { button.hidden = !installPrompt })
+  return button
+}
+
 function header(title: string, back?: () => void): HTMLElement {
   const badge = h('span', { class: `route route-${route?.route ?? 'unknown'}` }, routeLabel())
   stageListeners.add(() => { badge.textContent = routeLabel(); badge.className = `route route-${route?.route ?? 'unknown'}` })
   return h('header', { class: 'bar' },
     back ? h('button', { class: 'back', onclick: back, 'aria-label': 'Back' }, '‹') : h('img', { class: 'mark', src: 'icon.svg', alt: '' }),
     h('h1', {}, title),
+    !back && installButton(),
     badge,
   )
 }

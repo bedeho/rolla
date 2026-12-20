@@ -72,7 +72,7 @@ function PhoneDialog({ presence, status, onChange, onClose }: { presence: Presen
           <p>This copy of Rolla has no phone server set up, so phone viewing isn&apos;t available.</p>
         ) : !status.enabled || !status.pairingUrl ? (
           <>
-            <p>Browse your instructionals and watch them on your iPhone, at home or away. The videos stream straight from this computer to your phone and are never uploaded anywhere.</p>
+            <p>Browse your instructionals and watch them on your phone, iPhone or Android, at home or away. The videos stream straight from this computer to your phone and are never uploaded anywhere.</p>
             <p className="phone-note">To learn how often phones can&apos;t connect directly, your phone tells Rolla&apos;s phone server how each connection turned out: on the same network, directly, or why not. Nothing else: no addresses, names or what you watch.</p>
             {keepAwake}
             <div className="phone-actions">
@@ -84,8 +84,11 @@ function PhoneDialog({ presence, status, onChange, onClose }: { presence: Presen
             <div className="phone-pairing">
               <QrCode text={status.pairingUrl} />
               <ol>
-                <li>Point your iPhone&apos;s camera at the code and open the link.</li>
-                <li>In Safari, tap <strong>Share</strong>, then <strong>Add to Home Screen</strong>, to keep Rolla there.</li>
+                <li>Point your phone&apos;s camera at the code and open the link.</li>
+                <li>
+                  Keep Rolla on your Home Screen. On iPhone, tap <strong>Share</strong>, then <strong>Add to Home Screen</strong>.
+                  On Android, tap <strong>Install</strong> in Rolla&apos;s top bar, or <strong>Install app</strong> in the browser&apos;s menu.
+                </li>
               </ol>
             </div>
             <p className={`phone-signal phone-signal-${status.signaling}`} role="status">

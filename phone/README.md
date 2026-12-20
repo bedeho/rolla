@@ -1,14 +1,19 @@
 # Rolla phone viewer
 
-Watch the library on the computer running Rolla (macOS, Windows or Linux) from an iPhone, at home or
-away, with nothing installed on the phone and nothing set up on the router. **Prototype.**
+Watch the library on the computer running Rolla (macOS, Windows or Linux) from a phone, iPhone or
+Android, at home or away, with nothing from an app store and nothing set up on the router.
+**Prototype.**
 
 ## How it works
 
 1. In Rolla on the computer, **Phone** in the top bar turns phone viewing on and shows a QR code.
    The code holds this server's address and a pairing secret, in the part after `#`, which browsers
    never send to a server.
-2. The phone opens the page, and can keep it with Safari's **Share → Add to Home Screen**.
+2. The phone opens the page in its browser and can keep it as an app: on iPhone with **Share → Add
+   to Home Screen**, on Android with the page's **Install** button (Chrome's install offer) or the
+   browser menu's **Install app**. The manifest has maskable icons for Android's icon shapes, and no
+   `start_url`: an iPhone Home Screen app has storage of its own, so it must start from the address
+   it was added from, which holds the pairing secret.
 3. Both sides join a signaling room named after a hash of the secret, on this Worker. The room only
    passes a WebRTC offer and answer between them. Each side signs its own description with the
    secret, so neither the server nor anyone who learns the room's name can come between them.
@@ -17,8 +22,9 @@ away, with nothing installed on the phone and nothing set up on the router. **Pr
    allow it. Library requests go over one data channel; each video and cover gets a channel of its
    own.
 5. Videos are converted on the computer from any point (`src/main/playback-stream.ts`) and played
-   with Media Source Extensions (Managed Media Source on iPhone). The phone grants the computer
-   bytes as it plays, so the computer converts only about 90 seconds ahead.
+   with Media Source Extensions, the web standard, or Apple's Managed Media Source on iPhone, which
+   has only that. The phone grants the computer bytes as it plays, so the computer converts only
+   about 90 seconds ahead.
 6. The player's quality menu offers Auto, 360p to 1080p, and Original (the file's own video, sent
    unconverted when it is H.264). Which of these a computer offers depends on that computer: the
    first time a phone asks, Rolla tests the encoders its ffmpeg has, hardware ones included, and
