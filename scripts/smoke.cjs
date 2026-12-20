@@ -46,6 +46,15 @@ app.on('browser-window-created', (_event, window) => {
       if (!(await evaluate("typeof window.rolla === 'object'"))) return finish(1, 'The preload API (window.rolla) is missing.')
       console.log('[smoke] UI rendered')
 
+      // A new data folder opens on the first-run notice: agree through it, as a person would.
+      if (!(await evaluate("Boolean(document.querySelector('.first-run'))"))) return finish(1, 'The first-run notice (the disclaimer) was not shown.')
+      await evaluate("[...document.querySelectorAll('.first-run button')].find(b => b.textContent === 'Agree and continue').click()")
+      let opened = false
+      for (let i = 0; i < 50 && !opened; i++) { await new Promise(r => setTimeout(r, 200)); opened = await evaluate("Boolean(document.querySelector('.topbar')) && !document.querySelector('.first-run')") }
+      if (!opened) return finish(1, 'Agreeing to the disclaimer did not open the app.')
+      if (!(await evaluate('window.rolla.legal.status()')).accepted) return finish(1, 'Agreeing to the disclaimer was not saved.')
+      console.log('[smoke] Disclaimer agreed to; the app opened')
+
       if (library) {
         const folders = readdirSync(library).map(name => join(library, name)).filter(path => statSync(path).isDirectory())
         if (!folders.length) return finish(1, `No instructional folders found in ${library}.`)

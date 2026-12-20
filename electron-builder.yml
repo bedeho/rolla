@@ -59,6 +59,9 @@ pkg:
   artifactName: Rolla-${version}-mac-${arch}.${ext}
   # rolla-postinstall and what it runs (relative to resources/).
   scripts: installer
+  # The licence page: the Installer asks people to agree to it before installing. scripts/dist.mjs
+  # writes it from DISCLAIMER.md and LICENSE.
+  license: resources/installer/license.txt
   installLocation: /Applications
   # Always install into /Applications, not over some other copy of Rolla.app found on the disk, and
   # only for the whole computer: rolla-postinstall writes to /Library, which needs the administrator.
@@ -79,11 +82,12 @@ win:
     - from: resources/whisper/source/main.exe
       to: whisper/source/main.exe
 nsis:
-  # One click, per user: no administrator prompt, and updates install silently.
+  # One click, per user: no administrator prompt, and updates install silently. The one page it
+  # shows is the licence (whisper-model.nsh), which updates skip.
   oneClick: true
   perMachine: false
   deleteAppDataOnUninstall: false
-  # Downloads the speech model when installing (relative to resources/).
+  # The licence page, and downloading the speech model once it is agreed to (relative to resources/).
   include: installer/whisper-model.nsh
 linux:
   # AppImage updates itself; the .deb is updated by the app too (it asks for the password). The .deb

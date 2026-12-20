@@ -27,6 +27,7 @@ import { deviceHash, RollaCredit } from './rolla-credit'
 import { randomUUID } from 'node:crypto'
 import { OPENAI_BILLING_URL } from '../shared/openai-failure'
 import { CRASH_REPORTS_ARG, DISCORD_INVITE_URL } from '../shared/community'
+import { acceptsCurrentDisclaimer, DISCLAIMER_VERSION, type DisclaimerAcceptance } from '../shared/legal'
 import { checkApiKey, fallbackSessionTitle, formatProblem } from './openai-check'
 import { keyFor } from '../shared/api-key-format'
 import { ffmpegPath } from './ffmpeg'
@@ -178,13 +179,15 @@ function installId(): string {
 }
 // The Rolla credits server: set at build time, or with ROLLA_CREDITS_URL when running from source.
 const CREDITS_URL = process.env.ROLLA_CREDITS_URL || import.meta.env.MAIN_VITE_ROLLA_CREDITS_URL || null
+// What the About box says under the version, on every platform.
+const ABOUT_LEGAL = 'Free and open source under the MIT License. Provided as is, without warranty: you use Rolla at your own risk.'
 // Outside macOS: Rolla's own menu, and on Windows, where the window has no menu bar, the View
 // menu's shortcuts (see window-frame.ts). The system's title bar on Linux, and the dialogs and
 // menus everywhere, are told that Rolla is dark (nativeTheme, set before the window opens).
 function setUpWindowFrame(target: BrowserWindow): void {
-  if (process.platform === 'darwin') return
-  const showAbout = () => void dialog.showMessageBox(target, { type: 'info', title: 'About Rolla', message: `Rolla ${app.getVersion()}`, detail: `Electron ${process.versions.electron} · ${process.platform} ${process.arch}` })
-  Menu.setApplicationMenu(Menu.buildFromTemplate(appMenuTemplate({ openReleaseNotes: () => void shell.openExternal(RELEASES_URL), showAbout }, !app.isPackaged)))
+  if (process.platform === 'darwin') return app.setAboutPanelOptions({ credits: ABOUT_LEGAL })
+  const showAbout = () => void dialog.showMessageBox(target, { type: 'info', title: 'About Rolla', message: `Rolla ${app.getVersion()}`, detail: `${ABOUT_LEGAL}\n\nElectron ${process.versions.electron} · ${process.platform} ${process.arch}` })
+  Menu.setApplicationMenu(Menu.buildFromTemplate(appMenuTemplate({ openReleaseNotes: () => void shell.openExternal(RELEASES_URL), showAbout, showLegal: () => sendToRenderer('legal:open') }, !app.isPackaged)))
   if (process.platform !== 'win32') return
   target.webContents.on('before-input-event', (event, input) => {
     const shortcut = windowShortcut(input)
@@ -446,6 +449,17 @@ async function bootstrap(): Promise<void> {
     writeFileSync(settingsPath(), JSON.stringify({ ...readSettings(), crashReports: crashReportsOn }), { mode: 0o600 })
     return crashReportsStatus(crashReportsOn)
   })
+  // The disclaimer people agree to before first use (legal.tsx), and again when DISCLAIMER_VERSION is raised.
+  ipcMain.handle('legal:status', () => {
+    const saved = readSettings().disclaimer
+    return { accepted: acceptsCurrentDisclaimer(saved), acceptedAt: acceptsCurrentDisclaimer(saved) ? (saved as DisclaimerAcceptance).acceptedAt ?? null : null }
+  })
+  ipcMain.handle('legal:accept', () => {
+    const disclaimer: DisclaimerAcceptance = { version: DISCLAIMER_VERSION, acceptedAt: new Date().toISOString() }
+    writeFileSync(settingsPath(), JSON.stringify({ ...readSettings(), disclaimer }), { mode: 0o600 })
+  })
+  // "Quit Rolla" on the first-run notice, for someone who doesn't agree.
+  ipcMain.handle('legal:quit', () => app.quit())
   ipcMain.handle('community:open-discord', () => DISCORD_INVITE_URL ? shell.openExternal(DISCORD_INVITE_URL) : undefined)
   ipcMain.handle('credit:ask-plan', (_, email: unknown) => credit.askForPlan(typeof email === 'string' ? email : ''))
   // A key is checked before it is saved, and one OpenAI refuses is not saved, so a typo never replaces a working key.

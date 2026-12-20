@@ -5,10 +5,12 @@
 ; Windows 10 (1803 and later) and 11 include, in a console window that shows its progress (hidden
 ; when the installer runs silently); electron-builder's NSIS has no download plugin.
 ;
-; It runs when the installer starts (customInit), before any file is installed, so a failed
-; download stops the installation with nothing half-installed. An update skips it (electron-updater
-; runs the installer silently with --updated), and so does a reinstall that finds the model already
-; there and correct. Uninstalling removes the model; an update's uninstall step leaves it.
+; It runs when the person agrees to the licence (leaving the licence page, below), or for a silent
+; install, which shows no pages, when the installer starts (customInit). Either way it is before any
+; file is installed, so a failed download stops the installation with nothing half-installed, and
+; nothing is downloaded for someone who doesn't agree. An update skips it (electron-updater runs the
+; installer silently with --updated), and so does a reinstall that finds the model already there and
+; correct. Uninstalling removes the model; an update's uninstall step leaves it.
 ; A failure is explained in a message box and, for silent installs, in %TEMP%\Rolla-install.log.
 !include LogicLib.nsh
 
@@ -136,8 +138,23 @@
   FunctionEnd
 !endif
 
+; The licence page: resources/installer/license.txt, written by scripts/dist.mjs from DISCLAIMER.md
+; and LICENSE. electron-builder's one-click installer shows it when this macro is defined, and skips it
+; for an update. Clicking I Agree leaves the page, which downloads the model.
+!ifndef BUILD_UNINSTALLER
+  !macro licensePage
+    !define MUI_PAGE_CUSTOMFUNCTION_LEAVE rollaLicenseAgreed
+    !insertmacro MUI_PAGE_LICENSE "${BUILD_RESOURCES_DIR}\installer\license.txt"
+  !macroend
+
+  Function rollaLicenseAgreed
+    Call rollaInstallSpeechModel
+  FunctionEnd
+!endif
+
 !macro customInit
   ${IfNot} ${isUpdated}
+  ${AndIf} ${Silent}
     Call rollaInstallSpeechModel
   ${EndIf}
 !macroend

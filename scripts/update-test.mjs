@@ -24,6 +24,7 @@ import yaml from 'js-yaml'
 import { fail, formatBytes, info, ok } from './lib/common.mjs'
 import { appExecutable, launchApp, readAsarFile } from './lib/app-driver.mjs'
 import { serveUpdates } from './lib/update-feed.mjs'
+import disclaimer from './lib/disclaimer.cjs'
 
 const argv = process.argv.slice(2)
 const feedIndex = argv.indexOf('--feed')
@@ -60,6 +61,7 @@ await new Promise(resolveListen => server.listen(0, '127.0.0.1', resolveListen))
 const executable = appExecutable(app)
 if (!executable) finish(1, `No Rolla executable in ${app}.`)
 const env = { ...process.env, ROLLA_USER_DATA_DIR: join(work, 'data'), ROLLA_UPDATE_URL: `http://127.0.0.1:${server.address().port}/` }
+disclaimer.agreeToDisclaimer(join(work, 'data'))
 delete env.ROLLA_DISABLE_UPDATES
 let quitting = false
 try {
