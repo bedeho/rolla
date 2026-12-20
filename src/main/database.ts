@@ -175,6 +175,10 @@ export class AppDatabase {
   deleteDiagramAnnotation(id: string): boolean { return this.db.prepare('DELETE FROM diagram_annotations WHERE id=?').run(id).changes > 0 }
   reconcileDiagramAnnotations(diagramId: string, graph: DiagramGraph): void { const ids = new Set(graph.nodes.map(node => node.id)); this.db.prepare('UPDATE diagram_annotations SET needs_review=CASE WHEN node_id IN (' + (ids.size ? [...ids].map(() => '?').join(',') : "''") + ') THEN 0 ELSE 1 END,updated_at=? WHERE diagram_id=?').run(...ids, now(), diagramId) }
   createInstructional(title: string, coverPath: string | null = null): Instructional { const row = { id: randomUUID(), title: title.trim() || 'Untitled instructional', coverPath, coverThumbnailPath: null, createdAt: now() }; this.db.prepare('INSERT INTO instructionals (id,title,cover_path,cover_thumbnail_path,created_at) VALUES (@id,@title,@coverPath,@coverThumbnailPath,@createdAt)').run(row); return row }
+  /** Whether a path is one of the library's files: a video's original, or an instructional's cover or its thumbnail. */
+  isLibraryFile(path: string): boolean {
+    return Boolean(this.db.prepare('SELECT 1 FROM videos WHERE source_path=@path UNION ALL SELECT 1 FROM instructionals WHERE cover_path=@path OR cover_thumbnail_path=@path LIMIT 1').get({ path }))
+  }
   listInstructionals(): Instructional[] { return this.db.prepare('SELECT id,title,cover_path as coverPath,cover_thumbnail_path as coverThumbnailPath,created_at as createdAt FROM instructionals ORDER BY created_at DESC').all() as Instructional[] }
   deleteInstructional(id: string): string[] {
     const videoIds = (this.db.prepare('SELECT id FROM videos WHERE instructional_id=?').all(id) as Array<{ id: string }>).map(video => video.id)

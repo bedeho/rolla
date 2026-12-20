@@ -107,15 +107,69 @@ describe('the OpenAI proxy', () => {
     expect((await server.call('POST', '/v1/responses', { token, body: ask })).status).toBe(200)
   })
 
-  it('forgets a hold whose request never finished', async () => {
+  it('charges a request that never reported its usage the most it could have cost, once its hold expires', async () => {
     const server = testServer({}, { MAX_CONCURRENT_REQUESTS: '1' })
     const token = await server.startDevice('ada')
     const account = server.account('ada')
-    server.raw.prepare('INSERT INTO holds (id, account_id, expires_at) VALUES (?, ?, ?)').run('hold_stuck', account.id, server.now() + 60_000)
+    server.raw.prepare('INSERT INTO holds (id, account_id, expires_at, reserve_micros) VALUES (?, ?, ?, ?)').run('hold_stuck', account.id, server.now() + 60_000, 40_000)
     expect((await server.call('POST', '/v1/responses', { token, body: ask })).status).toBe(429)
+    expect(server.account('ada').credit_micros).toBe(500_000)
     server.advance(61_000)
     server.respond(() => openaiReply(USAGE))
     expect((await server.call('POST', '/v1/responses', { token, body: ask })).status).toBe(200)
+    expect(server.account('ada').credit_micros).toBe(500_000 - 40_000 - COST)
+    expect(server.ledger(account.id)).toContainEqual({ kind: 'usage', delta: -40_000, ref: 'unsettled:hold_stuck' })
+  })
+
+  it('does not charge a request twice when it reports its usage after its hold expired', async () => {
+    const server = testServer({}, { REQUEST_HOLD_SECONDS: '60' })
+    const token = await server.startDevice('ada')
+    let reply: (response: Response) => void = () => {}
+    server.respond(() => new Promise<Response>(resolve => { reply = resolve }))
+    const slow = server.call('POST', '/v1/responses', { token, body: ask })
+    await new Promise(resolve => setTimeout(resolve, 20))
+    server.advance(61_000)
+    // The next request finds the expired hold and charges its reserve.
+    server.respond(() => openaiReply(USAGE))
+    expect((await server.call('POST', '/v1/responses', { token, body: ask })).status).toBe(200)
+    const afterReserve = server.account('ada').credit_micros
+    expect(afterReserve).toBeLessThan(500_000 - COST)
+    reply(openaiReply(USAGE))
+    expect((await slow).status).toBe(200)
+    expect(server.account('ada').credit_micros).toBe(afterReserve)
+  })
+
+  it('refuses requests that continue or reuse something kept in the server\'s OpenAI account', async () => {
+    const server = testServer()
+    const token = await server.startDevice('ada')
+    for (const extra of [{ previous_response_id: 'resp_other' }, { conversation: 'conv_other' }, { conversation: { id: 'conv_other' } }, { prompt: { id: 'pmpt_1' } }]) {
+      const response = await server.call('POST', '/v1/responses', { token, body: { ...ask, ...extra } })
+      expect(response.status).toBe(400)
+    }
+    expect(server.sent).toHaveLength(0)
+  })
+
+  it('refuses files and images that OpenAI would have to fetch, and takes images sent in the request', async () => {
+    const server = testServer()
+    const token = await server.startDevice('ada')
+    const message = (part: unknown) => ({ ...ask, input: [{ role: 'user', content: [{ type: 'input_text', text: 'What is this?' }, part] }] })
+    for (const part of [{ type: 'input_image', image_url: 'https://example.com/huge.png' }, { type: 'input_image', file_id: 'file_1' }, { type: 'input_file', file_url: 'https://example.com/book.pdf' }, { type: 'input_file', file_id: 'file_2' }]) {
+      expect((await server.call('POST', '/v1/responses', { token, body: message(part) })).status).toBe(400)
+    }
+    expect(server.sent).toHaveLength(0)
+    server.respond(() => openaiReply(USAGE))
+    const kept = { ...message({ type: 'input_image', image_url: 'data:image/jpeg;base64,AAAA', detail: 'low' }) }
+    kept.input.push({ type: 'item_reference', id: 'rs_1' } as never)
+    expect((await server.call('POST', '/v1/responses', { token, body: kept })).status).toBe(200)
+    expect(JSON.parse(String(server.sent[0].init.body)).input).toEqual(kept.input)
+  })
+
+  it('never asks OpenAI for a dearer service tier', async () => {
+    const server = testServer()
+    const token = await server.startDevice('ada')
+    server.respond(() => openaiReply(USAGE))
+    await server.call('POST', '/v1/responses', { token, body: { ...ask, service_tier: 'priority' } })
+    expect(JSON.parse(String(server.sent[0].init.body))).not.toHaveProperty('service_tier')
   })
 
   it('runs every request on the server\'s model and effort, whatever the app asked for', async () => {
@@ -217,12 +271,35 @@ describe('streamed replies', () => {
     expect(server.raw.prepare('SELECT COUNT(*) AS count FROM holds').get()).toEqual({ count: 0 })
   })
 
-  it('charges an estimate when the app stops listening before the usage arrives', async () => {
+  it('reads a reply to its end after the app hangs up, and charges what OpenAI counted', async () => {
     const server = testServer()
     const token = await server.startDevice('ada')
-    let cancelled = false
+    let finish = () => {}
     server.respond(() => new Response(new ReadableStream<Uint8Array>({
-      pull(controller) { controller.enqueue(new TextEncoder().encode(sse(deltas))) },
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode(sse(deltas.slice(0, 1))))
+        // The rest arrives after the app has gone.
+        finish = () => { controller.enqueue(new TextEncoder().encode(sse([...deltas.slice(1), completed]))); controller.close() }
+      }
+    }), { headers: { 'Content-Type': 'text/event-stream' } }))
+    const response = await server.call('POST', '/v1/responses', { token, body: { ...ask, stream: true } })
+    const reader = response.body!.getReader()
+    await reader.read()
+    await reader.cancel()
+    finish()
+    await server.settle()
+    expect(server.raw.prepare('SELECT response_id, estimated, charged_micros FROM usage').get()).toEqual({ response_id: 'resp_stream', estimated: 0, charged_micros: COST })
+    expect(server.account('ada').credit_micros).toBe(500_000 - COST)
+    expect(server.raw.prepare('SELECT COUNT(*) AS count FROM holds').get()).toEqual({ count: 0 })
+  })
+
+  it('stops a reply that outlasts the wait after the app hangs up, and charges the most it could have cost', async () => {
+    const server = testServer({}, { DISCONNECT_WAIT_SECONDS: '0.05', MAX_OUTPUT_TOKENS: '2000' })
+    const token = await server.startDevice('ada')
+    let cancelled = false
+    // The model is thinking: no text arrives, so counting text pieces would charge next to nothing.
+    server.respond(() => new Response(new ReadableStream<Uint8Array>({
+      start(controller) { controller.enqueue(new TextEncoder().encode(sse(deltas.slice(0, 1)))) },
       cancel() { cancelled = true }
     }), { headers: { 'Content-Type': 'text/event-stream' } }))
     const response = await server.call('POST', '/v1/responses', { token, body: { ...ask, stream: true } })
@@ -231,12 +308,25 @@ describe('streamed replies', () => {
     await reader.cancel()
     await server.settle()
     expect(cancelled).toBe(true)
-    const usage = server.raw.prepare('SELECT input_tokens, output_tokens, charged_micros, estimated FROM usage').get() as { input_tokens: number; output_tokens: number; charged_micros: number; estimated: number }
-    expect(usage.estimated).toBe(1)
-    expect(usage.output_tokens).toBeGreaterThanOrEqual(3)
-    expect(usage.charged_micros).toBeGreaterThan(0)
+    const usage = server.raw.prepare('SELECT output_tokens, charged_micros, estimated FROM usage').get() as { output_tokens: number; charged_micros: number; estimated: number }
+    expect(usage).toMatchObject({ output_tokens: 2000, estimated: 1 })
+    // 2000 output tokens at $1.20 per million, and the request's own size as input.
+    expect(usage.charged_micros).toBeGreaterThanOrEqual(2400)
     expect(server.account('ada').credit_micros).toBe(500_000 - usage.charged_micros)
     expect(server.raw.prepare('SELECT COUNT(*) AS count FROM holds').get()).toEqual({ count: 0 })
+  })
+
+  it('still charges a reply that is not streamed when the app hangs up before it is ready', async () => {
+    const server = testServer()
+    const token = await server.startDevice('ada')
+    let reply: (response: Response) => void = () => {}
+    server.respond(() => new Promise<Response>(resolve => { reply = resolve }))
+    // The app never reads the answer: the work is handed to waitUntil, which outlives the connection.
+    void server.call('POST', '/v1/responses', { token, body: ask }).catch(() => undefined)
+    await new Promise(resolve => setTimeout(resolve, 20))
+    reply(openaiReply(USAGE))
+    await server.settle()
+    expect(server.account('ada').credit_micros).toBe(500_000 - COST)
   })
 
   it('reads usage from a reply that ended incomplete', () => {

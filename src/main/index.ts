@@ -3,6 +3,7 @@ import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSy
 import { extname, isAbsolute, join, relative, resolve } from 'node:path'
 import { AppDatabase } from './database'
 import { mediaResponse } from './media-response'
+import { servableMediaPath } from './media-access'
 import { playbackStream, stopPlaybackStreams } from './playback-stream'
 import { fileState, requestDownload } from './cloud-files'
 import { AnalysisService } from './analysis'
@@ -218,6 +219,7 @@ function createWindow(): void {
     constructorOptions: { width: 1440, height: 900, minWidth: 1100, minHeight: 700, icon: appIconPath(), ...windowFrameOptions(process.platform), webPreferences: { preload: join(__dirname, '../preload/index.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, additionalArguments: crashReportsStatus(crashReportsOn).active ? [CRASH_REPORTS_ARG] : [] } },
     page: process.env.ELECTRON_RENDERER_URL ? { url: process.env.ELECTRON_RENDERER_URL } : { file: join(__dirname, '../renderer/index.html') },
     devTools: Boolean(process.env.ELECTRON_RENDERER_URL),
+    openExternal: url => void shell.openExternal(url),
     setUp: setUpWindowFrame,
     onFullScreen: fullScreen => sendToRenderer('window:full-screen', fullScreen),
     onClosed: closed => { if (window === closed) window = null }
@@ -331,7 +333,8 @@ async function bootstrap(): Promise<void> {
       if (await fileState(video.sourcePath) === 'cloud') { requestDownload(video.sourcePath); return new Response('Downloading from cloud storage', { status: 503, headers: { 'Retry-After': '5' } }) }
       return playbackStream(video.sourcePath, start, request.signal)
     }
-    const path = mediaPathFromUrl(request.url)
+    // Only the library's own videos and covers, and what Rolla made from them: never any file on the disk.
+    const path = servableMediaPath(mediaPathFromUrl(request.url), dataRoot(), file => db.isLibraryFile(file))
     if (!path || !existsSync(path)) return new Response('Not found', { status: 404 })
     return mediaResponse(path, request.headers.get('range'))
   })

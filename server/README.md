@@ -188,9 +188,17 @@ npm test -- tests/server
 
 ## Known limits
 
-- **Dropped connections are charged by estimate.** OpenAI reports token counts in the last event of
-  a stream. If the app disconnects before that, the request is charged from the request size and
-  the text sent so far, and marked `estimated` in `usage`. Hidden reasoning tokens are not in that estimate.
+- **A request the app hangs up on is still charged in full.** OpenAI reports token counts in the
+  last event of a stream. If the app disconnects before that, the server keeps reading the reply
+  for `DISCONNECT_WAIT_SECONDS` to get that count. A reply still running then is stopped and
+  charged the most it could have cost: the request's size as input and its whole output limit,
+  marked `estimated` in `usage`. A request that is never charged at all (the server was stopped)
+  is charged the same amount once its hold expires (`REQUEST_HOLD_SECONDS`), the next time the
+  account asks. So someone who presses Stop on a long answer can pay more than the answer cost.
+- **Replies are stored by OpenAI.** The app's SDK refers to the items of earlier steps of an answer
+  by id, which needs OpenAI's default of keeping replies (`store`). The server leaves that as it
+  is, and refuses `previous_response_id`, `conversation`, `prompt`, and files or images given by
+  id or address.
 - **No admin page.** Accounts and credit are changed with SQL (`npx wrangler d1 execute`).
 - **An account has one email address.** Verifying a new address on a signed-in Mac replaces it.
   There is no way to merge two linked accounts.

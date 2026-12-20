@@ -126,4 +126,25 @@ describe('signing in with an email code', () => {
     await server.call('POST', '/plan/interest', { token: signedIn.token, body: {} })
     expect(server.alerts.at(-1)?.text).toContain('Email: ada@example.com')
   })
+
+  it('counts guesses sent together, so no more than the allowed tries are checked', async () => {
+    const server = testServer()
+    const token = await server.startDevice('ada')
+    await server.call('POST', '/sign-in/code', { token, body: { email: 'ada@example.com' } })
+    const real = server.codeFor('ada@example.com')
+    const guesses = Array.from({ length: 60 }, (_, index) => String(index).padStart(6, '0')).filter(code => code !== real)
+    const replies = await Promise.all(guesses.map(async code => ((await (await server.call('POST', '/sign-in/verify', { body: { email: 'ada@example.com', code } })).json()) as { error: { code: string } }).error.code))
+    expect(replies.filter(code => code === 'invalid_code')).toHaveLength(5)
+    expect(replies.filter(code => code === 'code_expired')).toHaveLength(guesses.length - 5)
+    // The real code no longer works either: its tries are used up.
+    expect((await server.call('POST', '/sign-in/verify', { token, body: { email: 'ada@example.com', code: real } })).status).toBe(400)
+  })
+
+  it('stops emailing codes for the day once the day\'s limit for everyone is reached', async () => {
+    const server = testServer({}, { EMAIL_CODES_PER_DAY: '3' })
+    const ask = (index: number) => server.call('POST', '/sign-in/code', { body: { email: `person${index}@example.com` }, ip: `198.51.100.${index}` })
+    for (let index = 0; index < 3; index++) expect((await ask(index)).status).toBe(200)
+    expect((await ask(3)).status).toBe(429)
+    expect(server.emails).toHaveLength(3)
+  })
 })

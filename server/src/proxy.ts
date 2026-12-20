@@ -4,7 +4,7 @@
 // arrives, so streaming works unchanged. The model and effort are the server's choice, not the
 // app's: see CREDIT_MODEL.
 import type { Config, CreditModel } from './config'
-import { HttpError, type Account, type Database } from './db'
+import { HttpError, readText, type Account, type Database } from './db'
 import { admit, charge, release } from './ledger'
 import { chargedMicros, costMicros, usageFromResponse, type ModelPrice, type TokenUsage } from './money'
 
@@ -75,14 +75,30 @@ export function creditModel(deps: Pick<ProxyDeps, 'config'>): CreditModel & { pr
   return { ...choice, price: deps.config.prices.find(price => price.model === choice.model)! }
 }
 
+/**
+ * Throws when the input points at something outside the request: a file by id or address, or an
+ * image by address. OpenAI would fetch it and count its tokens, which the size of the request says
+ * nothing about, so a request cut off before OpenAI reported its usage could not be charged fairly.
+ * Images sent inside the request, as data: URLs, are fine; so are references to items of earlier
+ * replies (item_reference), which the app's SDK sends between the steps of one answer.
+ */
+function refuseOutsideContent(value: unknown, depth = 0): void {
+  if (!value || typeof value !== 'object' || depth > 12) return
+  if (Array.isArray(value)) { for (const item of value) refuseOutsideContent(item, depth + 1); return }
+  for (const [key, item] of Object.entries(value)) {
+    if (key === 'file_id' || key === 'file_url') throw new HttpError(400, 'invalid_request_error', 'Files by id or address are not available with Rolla credit.')
+    if (key === 'image_url') {
+      const address = typeof item === 'string' ? item : string(object(item).url)
+      if (!address?.startsWith('data:')) throw new HttpError(400, 'invalid_request_error', 'Images must be sent inside the request with Rolla credit, not by address.')
+    } else refuseOutsideContent(item, depth + 1)
+  }
+}
+
 /** POST /v1/responses for a signed-in account. */
 export async function proxyResponses(request: Request, account: Account, deps: ProxyDeps): Promise<Response> {
   const { db, config } = deps
-  const declared = Number(request.headers.get('Content-Length'))
-  if (declared > config.maxRequestBytes) throw new HttpError(413, 'request_too_large', 'This request is too large.')
-  const text = await request.text()
+  const text = await readText(request, config.maxRequestBytes)
   const requestBytes = new TextEncoder().encode(text).length
-  if (requestBytes > config.maxRequestBytes) throw new HttpError(413, 'request_too_large', 'This request is too large.')
   let body: Record<string, unknown>
   try {
     const parsed: unknown = JSON.parse(text)
@@ -94,25 +110,57 @@ export async function proxyResponses(request: Request, account: Account, deps: P
   // tokens: neither could be charged here, so neither is allowed.
   if (body.background === true) throw new HttpError(400, 'invalid_request_error', 'Background requests are not available with Rolla credit.')
   if (Array.isArray(body.tools) && body.tools.some(tool => (tool as { type?: unknown } | null)?.type !== 'function')) throw new HttpError(400, 'invalid_request_error', 'Only function tools are available on the Rolla plan.')
-  body.max_output_tokens = cap(body.max_output_tokens, config.maxOutputTokens)
+  // These continue or reuse something kept in our OpenAI account. The app sends none of them, and
+  // whoever knew another person's id could read what it names.
+  for (const field of ['previous_response_id', 'conversation', 'prompt']) {
+    if (body[field] !== undefined && body[field] !== null) throw new HttpError(400, 'invalid_request_error', `${field} is not available with Rolla credit.`)
+  }
+  refuseOutsideContent(body.input)
+  // OpenAI charges more for its faster tiers than the prices the account is charged at.
+  delete body.service_tier
+  const maxOutputTokens = cap(body.max_output_tokens, config.maxOutputTokens)
+  body.max_output_tokens = maxOutputTokens
   // The server says which model and effort, whatever the app asked for. Other reasoning fields,
   // such as asking for a summary, are kept.
   const { model, effort, price } = creditModel(deps)
   body.model = model
   body.reasoning = { ...object(body.reasoning), effort }
 
-  const admission = await admit(db, account.id, { minBalanceMicros: config.minBalanceMicros, maxConcurrent: config.maxConcurrentRequests, holdMs: config.requestHoldMs }, deps.now())
+  const amount = (usage: TokenUsage) => { const cost = costMicros(usage, price); return { cost, charged: chargedMicros(cost, config.markupPercent) } }
+  const inputEstimate = Math.ceil(requestBytes / config.estimateBytesPerToken)
+  // The most this request could cost: what it is charged when its real usage can never be known.
+  const worstCase: TokenUsage = { inputTokens: inputEstimate, cachedTokens: 0, outputTokens: maxOutputTokens }
+  const admission = await admit(db, account.id, { minBalanceMicros: config.minBalanceMicros, maxConcurrent: config.maxConcurrentRequests, holdMs: config.requestHoldMs, reserveMicros: amount(worstCase).charged }, deps.now())
   if (!admission.admitted) {
     if (admission.reason === 'no-credit') return openaiError(402, 'credits_exhausted', 'Your free Rolla credit is used up.')
     return openaiError(429, 'rate_limit_exceeded', 'Too many requests are running at once. Wait for one to finish.', { 'Retry-After': '5' })
   }
   const { holdId } = admission
   const settle = (usage: TokenUsage, responseId: string | null, estimated: boolean) => {
-    const cost = costMicros(usage, price)
-    return charge(db, account.id, { holdId, model: price.model, usage, costMicros: cost, chargedMicros: chargedMicros(cost, config.markupPercent), responseId, estimated }, deps.now())
+    const { cost, charged } = amount(usage)
+    return charge(db, account.id, { holdId, model: price.model, usage, costMicros: cost, chargedMicros: charged, responseId, estimated }, deps.now())
   }
-  const estimateReply = (length: number): TokenUsage => ({ inputTokens: Math.ceil(requestBytes / config.estimateBytesPerToken), cachedTokens: 0, outputTokens: Math.ceil(length / config.estimateBytesPerToken) })
+  const estimateReply = (length: number): TokenUsage => ({ inputTokens: inputEstimate, cachedTokens: 0, outputTokens: Math.ceil(length / config.estimateBytesPerToken) })
 
+  // From here the request costs money, so the work is kept alive until it has been charged, even
+  // if the app hangs up before the reply is ready.
+  const work = forward(request, body, deps, { holdId, settle, estimateReply, worstCase, requestBytes })
+  deps.waitUntil(work.then(() => undefined, () => undefined))
+  return work
+}
+
+interface Billing {
+  holdId: string
+  settle: (usage: TokenUsage, responseId: string | null, estimated: boolean) => Promise<void>
+  estimateReply: (length: number) => TokenUsage
+  worstCase: TokenUsage
+  requestBytes: number
+}
+
+/** Sends an admitted request to OpenAI, passes the reply on and charges for it. */
+async function forward(request: Request, body: Record<string, unknown>, deps: ProxyDeps, billing: Billing): Promise<Response> {
+  const { db, config } = deps
+  const { holdId, settle, estimateReply, worstCase, requestBytes } = billing
   let upstream: Response
   try {
     upstream = await deps.fetch(`${deps.openaiBaseUrl}/v1/responses`, {
@@ -152,27 +200,52 @@ export async function proxyResponses(request: Request, account: Account, deps: P
   }
 
   // Pass the stream on piece by piece, reading the usage as it goes by. The account is charged
-  // once, when the stream ends or the app stops listening, whichever comes first.
+  // once, when the stream ends.
   const meter = new StreamMeter()
   const reader = upstream.body.getReader()
   let settled = false
-  const finish = () => {
+  /** True once the app has hung up: the reply is then read to its end here, for its usage. */
+  let left = false
+  const finish = (fallback: TokenUsage) => {
     if (settled) return
     settled = true
     meter.end()
-    deps.waitUntil(settle(meter.usage ?? meter.estimate(requestBytes, config.estimateBytesPerToken), meter.responseId, !meter.usage)
+    deps.waitUntil(settle(meter.usage ?? fallback, meter.responseId, !meter.usage)
       .catch(error => console.error('[proxy] A finished request could not be charged:', error instanceof Error ? error.message : error)))
+  }
+  const counted = () => meter.estimate(requestBytes, config.estimateBytesPerToken)
+  // After the app hangs up, OpenAI goes on writing the reply, and charges us for it. Text pieces
+  // seen so far say nothing about the thinking the model did, so the reply is read on for a
+  // while to get OpenAI's own count. If that takes too long, the reply is stopped and charged
+  // the most it could have cost: hanging up early must never be the cheap way to ask.
+  const readOn = async () => {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const timeout = new Promise<'timeout'>(resolve => { timer = setTimeout(() => resolve('timeout'), config.disconnectWaitMs) })
+    // The clock is checked too: a reply arriving without a pause would never let the timer run.
+    const deadline = Date.now() + config.disconnectWaitMs
+    try {
+      for (;;) {
+        const next = Date.now() >= deadline ? 'timeout' : await Promise.race([reader.read(), timeout])
+        if (next === 'timeout') { void reader.cancel().catch(() => undefined); break }
+        if (next.done) break
+        meter.push(next.value)
+      }
+    } catch { /* Charged the most it could have cost, below. */ }
+    finally { clearTimeout(timer) }
+    finish(worstCase)
   }
   const stream = new ReadableStream<Uint8Array>({
     async pull(controller) {
       try {
         const { done, value } = await reader.read()
-        if (done) { finish(); controller.close(); return }
+        // The app left while this piece was on its way: readOn has the rest.
+        if (left) { if (value) meter.push(value); return }
+        if (done) { finish(counted()); controller.close(); return }
         meter.push(value)
         controller.enqueue(value)
-      } catch (error) { finish(); controller.error(error) }
+      } catch (error) { if (!left) { finish(counted()); controller.error(error) } }
     },
-    cancel(reason) { finish(); return reader.cancel(reason) }
+    cancel() { left = true; deps.waitUntil(readOn()) }
   })
   return new Response(stream, { status: upstream.status, headers: { 'Content-Type': contentType, 'Cache-Control': 'no-cache' } })
 }

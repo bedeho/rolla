@@ -47,4 +47,14 @@ describe('feedback from the app', () => {
     expect((await server.call('POST', '/feedback', { body: { message: 'Hi' } })).status).toBe(200)
     expect(server.raw.prepare('SELECT COUNT(*) AS count FROM feedback').get()).toEqual({ count: 1 })
   })
+
+  it('stops taking feedback for the day once everyone together has sent the day\'s limit', async () => {
+    const server = testServer({}, { FEEDBACK_PER_DAY: '3' })
+    const send = (index: number) => server.call('POST', '/feedback', { body: { message: `Note ${index}` }, ip: `198.51.100.${index}` })
+    for (let index = 0; index < 3; index++) expect((await send(index)).status).toBe(200)
+    expect((await send(3)).status).toBe(429)
+    expect(server.alerts).toHaveLength(3)
+    server.advance(25 * 3_600_000)
+    expect((await send(4)).status).toBe(200)
+  })
 })
