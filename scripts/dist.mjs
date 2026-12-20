@@ -67,11 +67,11 @@ ok('Whisper is built')
 // The AppImage carries the model `npm run setup` downloaded (checked against its SHA-256 then).
 if (LINUX && !(existsSync(whisper.model) && statSync(whisper.model).size === WHISPER_MODEL.bytes)) die('The Whisper model, which the AppImage carries, is not downloaded.', 'Run `npm run setup`, then try again.')
 
-// The store catalogue the chat suggests instructionals from: compiled by us, shipped in the app.
+// The store catalogue the chat suggests instructionals from: compiled by us, committed to the
+// repository and shipped in the app.
 const catalog = join(ROOT, 'resources', 'catalog', 'store-catalog.sqlite')
-if (!existsSync(catalog)) die('The store catalogue is missing.', 'Run `npm run catalog` (about a minute), then try again.')
-const catalogDays = Math.floor((Date.now() - statSync(catalog).mtimeMs) / 86_400_000)
-ok(`Store catalogue (${formatBytes(statSync(catalog).size)}, compiled ${catalogDays ? `${catalogDays} day${catalogDays === 1 ? '' : 's'} ago` : 'today'}${catalogDays > 7 ? '; run `npm run catalog` for newer instructionals' : ''})`)
+if (!existsSync(catalog)) die('The store catalogue is missing.', 'It is part of the repository: restore it with `git checkout -- resources/catalog`, then try again.')
+ok(`Store catalogue (${formatBytes(statSync(catalog).size)})`)
 
 const ffmpeg = await buildFfmpeg()
 
