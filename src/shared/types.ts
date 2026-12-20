@@ -142,4 +142,45 @@ export interface RollaApi {
     favourites(): Promise<string[]>
     setFavourite(instructionalId: string, favourite: boolean): Promise<void>
   }
+  /** Watching the library from a phone (src/main/phone-viewer.ts). */
+  phone: {
+    status(): Promise<PhoneViewerStatus>
+    setEnabled(enabled: boolean): Promise<PhoneViewerStatus>
+    setKeepAwake(keepAwake: boolean): Promise<PhoneViewerStatus>
+    resetPairing(): Promise<PhoneViewerStatus>
+    onStatus(listener: (status: PhoneViewerStatus) => void): () => void
+  }
+}
+
+// ---------- Phone viewing ----------
+
+/** How a phone is connected to this Mac: on the same network, directly over the internet, or through a relay. */
+export type PhoneRouteKind = 'local-network' | 'direct' | 'relay' | 'unknown'
+export interface PhoneConnection { id: string; state: string; route: PhoneRouteKind; rttMs: number | null }
+/** What the hidden phone connection page reports. */
+export interface PhoneHostReport { signaling: 'connecting' | 'online' | 'offline'; phones: PhoneConnection[]; error: string | null }
+export interface PhoneViewerStatus {
+  /** Whether this build knows a phone server. */
+  available: boolean
+  enabled: boolean
+  /** Whether Rolla keeps the Mac from sleeping while phone viewing is on. */
+  keepAwake: boolean
+  /** Whether the Mac is being kept awake now. */
+  awake: boolean
+  /** The address the QR code holds: the phone page, with the pairing secret. */
+  pairingUrl: string | null
+  signaling: PhoneHostReport['signaling'] | 'off'
+  phones: PhoneConnection[]
+  error: string | null
+}
+/** What the hidden phone connection page needs to start. */
+export interface PhoneHostConfig { phoneUrl: string; secret: string; macName: string }
+/** The hidden phone connection page's bridge to Rolla (src/preload/phone-host.ts). */
+export interface PhoneHostApi {
+  config(): Promise<PhoneHostConfig | null>
+  report(report: PhoneHostReport): Promise<void>
+  rpc(method: string, params: unknown): Promise<unknown>
+  open(request: { kind: 'play'; videoId: string; startMs: number } | { kind: 'cover'; instructionalId: string }): Promise<{ id: number } | { error: string; retryAfterMs?: number }>
+  read(id: number): Promise<Uint8Array | null>
+  close(id: number): Promise<void>
 }

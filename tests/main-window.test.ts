@@ -50,6 +50,16 @@ describe('main window', () => {
     expect(fullScreen.mock.calls).toEqual([[true], [false]])
   })
 
+  it('opens a window from the Dock when only background windows are left', () => {
+    create()
+    const first = current!
+    const background = new FakeWindow({ show: false })
+    first.close()
+    reopenMainWindow(create, window => (window as unknown) === background)
+    expect(open).toHaveLength(2)
+    expect(current).not.toBe(first)
+  })
+
   it('leaves an open window alone', () => {
     create()
     const first = current

@@ -3,6 +3,7 @@ import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSy
 import { extname, isAbsolute, join, relative, resolve } from 'node:path'
 import { AppDatabase } from './database'
 import { mediaResponse } from './media-response'
+import { PhoneViewer, phoneHostPage } from './phone-viewer'
 import { playbackStream, stopPlaybackStreams } from './playback-stream'
 import { fileState, requestDownload } from './cloud-files'
 import { AnalysisService } from './analysis'
@@ -51,6 +52,7 @@ let labels: LabelService
 let keyMonitor: ApiKeyMonitor
 let openai: OpenAIAccess
 let credit: RollaCredit
+let phone: PhoneViewer | undefined
 let db: AppDatabase; let processor: ProcessingJobManager; let folderImporter: FolderImportManager; let media: MediaProcessor; let analysis: AnalysisService; let diagrams: DiagramService; let quizzes: QuizGenerationService; let window: BrowserWindow | null = null
 const thumbnailJobs = new Set<string>()
 let sampleImport: Promise<FolderImportJob> | null = null
@@ -178,6 +180,8 @@ function installId(): string {
 }
 // The Rolla credits server: set at build time, or with ROLLA_CREDITS_URL when running from source.
 const CREDITS_URL = process.env.ROLLA_CREDITS_URL || import.meta.env.MAIN_VITE_ROLLA_CREDITS_URL || null
+// The phone viewer's page and signaling server (phone/): set at build time, or with ROLLA_PHONE_URL when running from source.
+const PHONE_URL = process.env.ROLLA_PHONE_URL || import.meta.env.MAIN_VITE_ROLLA_PHONE_URL || null
 // Outside macOS: Rolla's own menu, and on Windows, where the window has no menu bar, the View
 // menu's shortcuts (see window-frame.ts). The system's title bar on Linux, and the dialogs and
 // menus everywhere, are told that Rolla is dark (nativeTheme, set before the window opens).
@@ -217,7 +221,8 @@ function createWindow(): void {
     devTools: Boolean(process.env.ELECTRON_RENDERER_URL),
     setUp: setUpWindowFrame,
     onFullScreen: fullScreen => sendToRenderer('window:full-screen', fullScreen),
-    onClosed: closed => { if (window === closed) window = null }
+    // Off macOS, closing the window quits Rolla, which the hidden phone window would otherwise prevent.
+    onClosed: closed => { if (window === closed) window = null; if (process.platform !== 'darwin') phone?.stop() }
   })
 }
 function sendToRenderer(channel: string, ...args: unknown[]): void {
@@ -317,21 +322,38 @@ async function bootstrap(): Promise<void> {
   const rebased = rebaseLegacyDataPaths(db, app.getPath('appData'), dataRoot()); if (rebased) console.info(`[library] Pointed ${rebased} stored paths at the moved data folder.`)
   media = new MediaProcessor(db, join(dataRoot(), 'assets'), () => undefined); processor = new ProcessingJobManager(db, join(dataRoot(), 'assets'), join(dataRoot(), 'logs', 'jobs'), video => { log(`${video.title}: ${video.stage}${video.error ? ` — ${video.error}` : ''}`, video.id); sendToRenderer('library:progress', video); if (video.stage === 'ready' || video.stage === 'warning') labels.schedule() }, event => sendToRenderer('processing:event', event)); labels = new LabelService(db, () => sendToRenderer('labels:changed')); folderImporter = new FolderImportManager(db, job => { labels.schedule(); const instructional = db.listInstructionals().find(item => item.id === job.instructionalId); if (instructional) queueCoverThumbnail(instructional); sendToRenderer('library:import', job) }, videoId => processor.enqueue(videoId)); processor.recover(); folderImporter.recover(); keyMonitor = new ApiKeyMonitor(apiKey, status => sendToRenderer('settings:key-status', status)); void keyMonitor.refresh(); credit = new RollaCredit({ url: CREDITS_URL, device: () => deviceHash(installId), loadToken: loadCreditToken, saveToken: saveCreditToken, onChange: status => sendToRenderer('credit:status', status) }); // Credit pays for whichever provider has no key saved; with both keys saved, the server is not asked.
   if (!apiKey()) void credit.refresh(); openai = new OpenAIAccess(apiKey, error => { if (!apiKey()) credit.noteFailure(error); else keyMonitor.noteFailure(error) }, credit); analysis = new AnalysisService(db, openai, renderAnnotatedFrame, storeCatalog); diagrams = new DiagramService(db, openai); quizzes = new QuizGenerationService(db, openai)
+  // A video converted for playback from a position, for Rolla's player and for phones.
+  const playbackResponse = async (videoId: string, start: number, signal: AbortSignal): Promise<Response> => {
+    const video = db.getVideo(videoId)
+    if (!video || !existsSync(video.sourcePath)) return new Response('Video unavailable', { status: 404 })
+    if (!Number.isSafeInteger(start) || start < 0 || (video.durationMs && start >= video.durationMs)) return new Response('Invalid playback position', { status: 416 })
+    // ffmpeg would block on a file still in the cloud until all of it downloads; ask for it instead.
+    if (await fileState(video.sourcePath) === 'cloud') { requestDownload(video.sourcePath); return new Response('Downloading from cloud storage', { status: 503, headers: { 'Retry-After': '5' } }) }
+    return playbackStream(video.sourcePath, start, signal)
+  }
   protocol.handle('rolla-media', async request => {
     const url = new URL(request.url)
-    if (url.host === 'playback') {
-      const video = db.getVideo(decodeURIComponent(url.pathname.slice(1)))
-      if (!video || !existsSync(video.sourcePath)) return new Response('Video unavailable', { status: 404 })
-      const start = Number(url.searchParams.get('start'))
-      if (!Number.isSafeInteger(start) || start < 0 || (video.durationMs && start >= video.durationMs)) return new Response('Invalid playback position', { status: 416 })
-      // ffmpeg would block on a file still in the cloud until all of it downloads; ask for it instead.
-      if (await fileState(video.sourcePath) === 'cloud') { requestDownload(video.sourcePath); return new Response('Downloading from cloud storage', { status: 503, headers: { 'Retry-After': '5' } }) }
-      return playbackStream(video.sourcePath, start, request.signal)
-    }
+    if (url.host === 'playback') return playbackResponse(decodeURIComponent(url.pathname.slice(1)), Number(url.searchParams.get('start')), request.signal)
     const path = mediaPathFromUrl(request.url)
     if (!path || !existsSync(path)) return new Response('Not found', { status: 404 })
     return mediaResponse(path, request.headers.get('range'))
   })
+  const viewer = new PhoneViewer({
+    db,
+    phoneUrl: PHONE_URL,
+    playback: playbackResponse,
+    file: async path => (existsSync(path) ? mediaResponse(path, null) : new Response('Not found', { status: 404 })),
+    readSettings,
+    writeSettings: patch => writeFileSync(settingsPath(), JSON.stringify({ ...readSettings(), ...patch }), { mode: 0o600 }),
+    onStatus: status => sendToRenderer('phone:status', status),
+    hostPage: phoneHostPage(process.env.ELECTRON_RENDERER_URL, __dirname),
+    preloadPath: join(__dirname, '../preload/phone-host.js'),
+  })
+  phone = viewer
+  ipcMain.handle('phone:status', () => viewer.status())
+  ipcMain.handle('phone:set-enabled', (_, enabled: unknown) => viewer.setEnabled(enabled === true))
+  ipcMain.handle('phone:set-keep-awake', (_, keepAwake: unknown) => viewer.setKeepAwake(keepAwake === true))
+  ipcMain.handle('phone:reset-pairing', () => viewer.resetPairing())
   fanatics = new FanaticsService({ db, downloadsRoot: () => join(dataRoot(), 'bjjfanatics'), ffmpeg: ffmpegPath, appVersion: app.getVersion(), parentWindow: () => window, log, emit: download => sendToRenderer('fanatics:download', download), importDownload: importFanaticsDownload })
   ipcMain.handle('catalog:products', (_, keys: unknown) => storeCatalog.views(storeCatalog.get(Array.isArray(keys) ? keys.filter((key): key is string => typeof key === 'string').slice(0, 50) : []), localInstructionals(db)))
   ipcMain.handle('catalog:open', async (_, key: unknown) => {
@@ -524,7 +546,7 @@ else {
     if (window.isMinimized()) window.restore()
     window.focus()
   })
-  app.whenReady().then(async () => { const icon = appIconPath(); if (icon && process.platform === 'darwin') app.dock?.setIcon(icon); await bootstrap(); const rootArg = process.argv.find(value => value.startsWith('--import-instructionals-root=')); if (rootArg) { const root = rootArg.slice('--import-instructionals-root='.length); const imports = await importInstructionalRoot(root); console.info(`[import] Imported ${imports.length} instructionals from ${root}.`); app.quit(); return } createWindow(); backfillCoverThumbnails(); startPackagedServices(); labels.schedule(3000); const thumbnailRetry = setInterval(backfillCoverThumbnails, 5 * 60_000); thumbnailRetry.unref(); app.on('activate', () => reopenMainWindow(createWindow)) }).catch(error => { console.error('[import] Failed:', error instanceof Error ? error.message : error); app.exit(1) })
+  app.whenReady().then(async () => { const icon = appIconPath(); if (icon && process.platform === 'darwin') app.dock?.setIcon(icon); await bootstrap(); const rootArg = process.argv.find(value => value.startsWith('--import-instructionals-root=')); if (rootArg) { const root = rootArg.slice('--import-instructionals-root='.length); const imports = await importInstructionalRoot(root); console.info(`[import] Imported ${imports.length} instructionals from ${root}.`); app.quit(); return } createWindow(); backfillCoverThumbnails(); startPackagedServices(); labels.schedule(3000); const thumbnailRetry = setInterval(backfillCoverThumbnails, 5 * 60_000); thumbnailRetry.unref(); app.on('activate', () => reopenMainWindow(createWindow, open => phone?.isHostWindow(open) === true)) }).catch(error => { console.error('[import] Failed:', error instanceof Error ? error.message : error); app.exit(1) })
 }
 let quitting = false
 app.on('before-quit', event => {

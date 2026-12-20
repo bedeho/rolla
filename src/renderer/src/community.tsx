@@ -1,10 +1,11 @@
-// The right end of the top bar: send feedback to the Rolla team, or join Rolla's Discord.
+// The right end of the top bar: watch on your phone, send feedback to the Rolla team, or join Rolla's Discord.
 import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
 import { createPortal } from "react-dom";
 import { CheckCircle2, MessageCircleHeart } from "lucide-react";
 import { DISCORD_INVITE_URL } from "../../shared/community";
 import type { CrashReportsStatus } from "../../shared/types";
 import { errorText, notifyError, usePresence, type PresenceState } from "./feedback";
+import { PhoneButton } from "./phone-viewer";
 import "./community.css";
 
 /** Discord's mark, which lucide does not ship. */
@@ -121,6 +122,7 @@ export function CommunityButtons(): ReactElement {
   };
   return (
     <div className="community-buttons">
+      <PhoneButton />
       <button type="button" className="nav" title="Send feedback" onClick={() => setFeedbackOpen(true)}>
         <MessageCircleHeart /> <span className="community-label">Feedback</span>
       </button>

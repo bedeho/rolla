@@ -1,0 +1,67 @@
+/* Rolla on a phone. Colours from docs/BRAND.md. */
+:root { color-scheme: dark; --ink: #111512; --mat: #161c15; --raised: #1a201b; --line: #2c362c; --moss: #71816d; --sage: #93a37f; --lime: #d6ff62; --bone: #eff1ed; --soft: #c8d3c6; --faint: #8e9b8c; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; background: var(--ink); color: var(--bone); font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif; -webkit-text-size-adjust: 100%; }
+body { min-height: 100dvh; padding-bottom: env(safe-area-inset-bottom); }
+button, input, select { font: inherit; color: inherit; }
+button { background: none; border: 0; padding: 0; cursor: pointer; text-align: left; -webkit-tap-highlight-color: transparent; }
+
+.bar { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 10px; padding: calc(env(safe-area-inset-top) + 10px) 16px 10px; background: rgba(17, 21, 18, 0.92); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-bottom: 1px solid var(--line); }
+.bar h1 { flex: 1; margin: 0; font-size: 17px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bar .mark { width: 26px; height: 26px; }
+.bar .back { font-size: 32px; line-height: 1; width: 28px; color: var(--lime); margin-top: -4px; }
+.route { font: 500 11px/1 ui-monospace, "SF Mono", monospace; letter-spacing: 0.04em; color: var(--faint); white-space: nowrap; }
+.route-local-network, .route-direct { color: #c8ed66; }
+.route-relay { color: #ffd79a; }
+
+.page { padding: 14px 16px 32px; }
+.muted { color: var(--faint); }
+.error { color: #ffb6a8; }
+.search { width: 100%; margin-bottom: 14px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--mat); font-size: 16px; }
+.search:focus { outline: none; border-color: var(--sage); }
+
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 16px 12px; }
+.card { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.cover-box { position: relative; aspect-ratio: 16 / 9; border-radius: 8px; overflow: hidden; background: var(--raised) url(icon.svg) center / 30% no-repeat; }
+.cover { width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity 200ms; }
+.cover.loaded { opacity: 1; }
+.progress { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--lime); }
+.card .title { font-weight: 600; font-size: 14px; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.meta { color: var(--faint); font-size: 12px; }
+
+.volume { border-bottom: 1px solid var(--line); padding: 10px 0; }
+.volume-head { display: flex; align-items: center; gap: 12px; width: 100%; padding: 6px 0; }
+.volume-head .play { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--lime); color: var(--ink); font-size: 13px; padding-left: 2px; }
+.volume-text { display: flex; flex-direction: column; min-width: 0; }
+.volume-text .title { font-weight: 600; }
+.chapters { list-style: none; margin: 4px 0 0; padding: 0; }
+.chapters button { display: flex; gap: 12px; width: 100%; padding: 8px 0 8px 46px; color: var(--soft); font-size: 14px; }
+.chapters .time { flex: none; min-width: 52px; font: 12px/1.9 ui-monospace, "SF Mono", monospace; color: var(--faint); font-variant-numeric: tabular-nums; }
+.player-chapters button { padding-left: 0; }
+.player-chapters li.active button { color: var(--lime); }
+.player-chapters li.active .time { color: #b6dd66; }
+
+.player { position: sticky; top: calc(env(safe-area-inset-top) + 51px); z-index: 5; background: #000; }
+.video { display: block; width: 100%; aspect-ratio: 16 / 9; background: #000; }
+.player-page { padding-top: 12px; }
+.video-title { margin: 0 0 10px; font-size: 17px; }
+.controls { display: flex; gap: 8px; margin-bottom: 8px; }
+.controls button, .speed { padding: 8px 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--mat); font-size: 14px; }
+.speed { appearance: none; -webkit-appearance: none; }
+.player-status { min-height: 1.4em; margin: 4px 0; color: var(--faint); font-size: 13px; }
+.stats { margin-top: 20px; font: 11px/1.5 ui-monospace, "SF Mono", monospace; color: var(--moss); }
+.primary { display: inline-block; margin: 8px 0; padding: 11px 18px; border-radius: 10px; background: var(--lime); color: var(--ink); font-weight: 700; }
+
+/* Turned sideways, the player is the whole screen: just the video and its controls, clear of the notch. */
+@media (orientation: landscape) and (max-height: 600px) {
+  body[data-screen="player"] { overflow: hidden; background: #000; }
+  body[data-screen="player"] .bar, body[data-screen="player"] .player-page { display: none; }
+  body[data-screen="player"] .player { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left); }
+  body[data-screen="player"] .video { width: 100%; height: 100dvh; aspect-ratio: auto; object-fit: contain; }
+}
+
+.status { min-height: 80dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 32px; gap: 6px; }
+.status-mark { width: 64px; height: 64px; margin-bottom: 12px; }
+.status h2 { margin: 0; font-size: 20px; }
+.status p { margin: 0 0 8px; max-width: 32ch; color: var(--soft); }

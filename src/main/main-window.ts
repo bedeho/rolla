@@ -28,6 +28,7 @@ export function createMainWindow(options: MainWindowOptions): BrowserWindow {
 }
 
 // For the app's activate event (a click on the Dock icon): open a window only when none is open.
-export function reopenMainWindow(create: () => void): void {
-  if (BrowserWindow.getAllWindows().length === 0) create()
+// Windows that are never shown, such as the phone viewer's (phone-viewer.ts), don't count.
+export function reopenMainWindow(create: () => void, background: (window: BrowserWindow) => boolean = () => false): void {
+  if (BrowserWindow.getAllWindows().every(background)) create()
 }

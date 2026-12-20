@@ -12,8 +12,9 @@ const sourceMaps = (mode: string) => (mode === 'production' && process.env.SENTR
 
 export default defineConfig(({ mode }) => ({
   main: { plugins: [externalizeDepsPlugin(), ...sourceMaps(mode)], build: { rollupOptions: { input: { index: resolve('src/main/index.ts'), 'processor-worker': resolve('src/main/processor-worker.ts'), 'folder-import-worker': resolve('src/main/folder-import-worker.ts') } } } },
-  preload: { plugins: [externalizeDepsPlugin()] },
+  // phone-host: the hidden window that connects phones to this Mac (src/main/phone-viewer.ts).
+  preload: { plugins: [externalizeDepsPlugin()], build: { rollupOptions: { input: { index: resolve('src/preload/index.ts'), 'phone-host': resolve('src/preload/phone-host.ts') } } } },
   // Keep each renderer .tsx module exporting only components (and types), so
   // Fast Refresh can update it in place. Shared helpers belong in .ts files.
-  renderer: { plugins: [react(), ...sourceMaps(mode)] }
+  renderer: { plugins: [react(), ...sourceMaps(mode)], build: { rollupOptions: { input: { index: resolve('src/renderer/index.html'), 'phone-host': resolve('src/renderer/phone-host.html') } } } }
 }))

@@ -1,0 +1,29 @@
+# Cloudflare Worker settings for Rolla's phone viewer: the phone page, and the signaling rooms that
+# introduce a phone to its Mac. See README.md.
+name = "rolla-phone"
+main = "src/worker.ts"
+compatibility_date = "2026-12-01"
+
+# The phone page. `node build.mjs` bundles phone/src/app.ts into public/app.js first.
+[build]
+command = "node build.mjs"
+
+[assets]
+directory = "./public"
+not_found_handling = "single-page-application"
+run_worker_first = ["/signal/*"]
+
+# One room per pairing. Free plans need SQLite-backed Durable Objects.
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "SignalRoom"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["SignalRoom"]
+
+[vars]
+# Phones one room lets in at once.
+MAX_PHONES_PER_ROOM = "4"
+# The largest signaling message accepted, in bytes. An offer or answer is a few kilobytes.
+MAX_MESSAGE_BYTES = "65536"

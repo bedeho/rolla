@@ -1,0 +1,28 @@
+/* The Phone button in the top bar and its dialog (phone-viewer.tsx). */
+.phone-button { position: relative; }
+.phone-dot { position: absolute; top: 7px; right: 7px; width: 7px; height: 7px; border-radius: 50%; background: #d6ff62; box-shadow: 0 0 0 2px #111512; }
+
+.phone-backdrop { z-index: 900; }
+.modal.phone-modal { width: min(480px, calc(100vw - 36px)); align-items: stretch; gap: 16px; }
+.modal.phone-modal p { margin: 0; color: #c8d3c6; line-height: 1.5; }
+
+.phone-pairing { display: flex; align-items: center; gap: 18px; }
+.phone-qr { width: 168px; height: 168px; flex: none; border-radius: 10px; }
+.phone-pairing ol { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 10px; color: #dfe7da; font-size: 13px; line-height: 1.45; }
+.phone-pairing strong { color: #eff1ed; font-weight: 600; }
+
+.modal.phone-modal .phone-signal { font-size: 13px; color: #aeb7ad; }
+.modal.phone-modal .phone-signal-online { color: #c8ed66; }
+.modal.phone-modal .phone-signal-offline { color: #ffd79a; }
+
+.phone-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: #dfe7da; }
+.phone-list li { display: flex; align-items: center; gap: 8px; }
+.phone-list svg { width: 15px; height: 15px; color: #93a37f; }
+
+/* The keep-awake switch: a checkbox with its explanation beside it, like the crash reports one. */
+.phone-keep-awake { display: flex; align-items: flex-start; gap: 9px; color: #dfe7da; font-size: 13px; cursor: pointer; }
+.phone-keep-awake input { width: auto; margin: 2px 0 0; padding: 0; accent-color: #b6dd66; flex: none; }
+.phone-keep-awake small { display: block; margin-top: 2px; color: #9aa697; font-size: 12px; line-height: 1.4; }
+
+.phone-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.phone-actions button:disabled { opacity: 0.5; cursor: default; }

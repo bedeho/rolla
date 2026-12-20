@@ -5,7 +5,7 @@ import reactHooks from 'eslint-plugin-react-hooks'
 import reactRefresh from 'eslint-plugin-react-refresh'
 
 export default tseslint.config(
-  { ignores: ['out', 'node_modules', 'resources/whisper', '.claude'] },
+  { ignores: ['out', 'node_modules', 'resources/whisper', '.claude', '**/.wrangler', 'phone/public/app.js', 'phone/worker-configuration.d.ts'] },
   { extends: [js.configs.recommended, ...tseslint.configs.recommended], languageOptions: { globals: globals.node } },
   { files: ['src/renderer/**/*.{ts,tsx}'], languageOptions: { globals: globals.browser }, plugins: { 'react-hooks': reactHooks }, rules: { ...reactHooks.configs.recommended.rules, 'react-hooks/exhaustive-deps': 'off' } },
   // A renderer .tsx module that exports anything but components can't be updated in place by
@@ -13,6 +13,9 @@ export default tseslint.config(
   { files: ['src/renderer/**/*.tsx'], plugins: { 'react-refresh': reactRefresh }, rules: { 'react-refresh/only-export-components': ['error', { allowConstantExport: true }] } },
   // The website (site/) is plain browser JavaScript.
   { files: ['site/**/*.js'], languageOptions: { globals: globals.browser } },
+  // The phone viewer's page runs in the phone's browser, its server in a Cloudflare Worker.
+  { files: ['phone/src/app.ts'], languageOptions: { globals: globals.browser } },
+  { files: ['phone/src/worker.ts'], languageOptions: { globals: globals.serviceworker } },
   // CommonJS scripts (Electron entry points run directly) must use require().
   { files: ['**/*.cjs'], languageOptions: { sourceType: 'commonjs' }, rules: { '@typescript-eslint/no-require-imports': 'off' } }
 )
