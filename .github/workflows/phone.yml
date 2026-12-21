@@ -13,6 +13,8 @@ name: Phone
 # reviewers of that environment approve phone deploys as well.
 #
 # The Worker's own secret STATS_TOKEN (for GET /stats) stays in Cloudflare and is not needed here.
+# SENTRY_DSN (optional, repository secret, shared with the credits server) is where error reports
+# go: each deploy sets it on the Worker. Without it, no reports are sent.
 on:
   push:
     branches: [main]
@@ -24,6 +26,7 @@ on:
       - src/shared/playback-quality.ts
       - src/shared/player.ts
       - src/shared/watch-ranges.ts
+      - src/shared/worker-sentry.ts
       - .github/workflows/phone.yml
   workflow_dispatch:
 
@@ -77,6 +80,7 @@ jobs:
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
@@ -91,6 +95,7 @@ jobs:
             echo "::error::Set CLOUDFLARE_API_TOKEN (repository secret) and CLOUDFLARE_ACCOUNT_ID (secret of the server environment); see the top of .github/workflows/phone.yml."
             exit 1
           fi
+          [ -n "$SENTRY_DSN" ] || echo "::warning::SENTRY_DSN is not set on GitHub: the phone viewer sends no error reports."
 
       # The page's bundler (esbuild) is one of Rolla's development dependencies, so NODE_ENV must not
       # be production here: npm would leave those out.
@@ -102,4 +107,11 @@ jobs:
         env:
           # Minifies the phone page (phone/build.mjs).
           NODE_ENV: production
-        run: npx --yes "$WRANGLER" deploy
+        # SENTRY_DSN goes up with the code, when it is set. Secrets left out of the file, such as
+        # STATS_TOKEN, are kept. The file is outside the checkout and is removed either way.
+        run: |
+          if [ -z "$SENTRY_DSN" ]; then npx --yes "$WRANGLER" deploy; exit; fi
+          file="$RUNNER_TEMP/worker-secrets.json"
+          trap 'rm -f "$file"' EXIT
+          ( umask 077; node -e 'process.stdout.write(JSON.stringify({ SENTRY_DSN: process.env.SENTRY_DSN }))' > "$file" )
+          npx --yes "$WRANGLER" deploy --secrets-file "$file"

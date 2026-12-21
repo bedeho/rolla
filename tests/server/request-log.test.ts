@@ -188,9 +188,12 @@ describe('the request log of streamed replies', () => {
     const server = testServer({}, { REQUEST_HOLD_SECONDS: '60' })
     const token = await server.startDevice('ada')
     let reply: (response: Response) => void = () => {}
-    server.respond(() => new Promise<Response>(resolve => { reply = resolve }))
+    // Waits until the request has reached OpenAI, rather than a guessed time a slow computer can miss.
+    let reached: () => void = () => {}
+    const atOpenAI = new Promise<void>(resolve => { reached = resolve })
+    server.respond(() => new Promise<Response>(resolve => { reply = resolve; reached() }))
     const slow = server.call('POST', '/v1/responses', { token, body: ask })
-    await new Promise(resolve => setTimeout(resolve, 20))
+    await atOpenAI
     server.advance(61_000)
     server.respond(() => openaiReply(USAGE))
     await server.call('POST', '/v1/responses', { token, body: ask })

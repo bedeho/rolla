@@ -61,6 +61,7 @@
   "devDependencies": {
     "@electron-toolkit/tsconfig": "^1.0.1",
     "@electron/rebuild": "^4.2.1",
+    "@sentry/cloudflare": "11.16.0",
     "@sentry/vite-plugin": "^11.28.0",
     "@types/better-sqlite3": "^7.6.12",
     "@types/js-yaml": "^4.0.9",

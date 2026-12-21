@@ -2,6 +2,12 @@
 name = "rolla-credits"
 main = "src/index.ts"
 compatibility_date = "2026-12-01"
+# Sentry's SDK (error reports, src/index.ts) needs Node's built-in modules.
+compatibility_flags = ["nodejs_compat"]
+
+# This deploy's version id, which names the release on error reports in Sentry.
+[version_metadata]
+binding = "CF_VERSION_METADATA"
 
 # Every number that tunes the server is here. The server reads them when it starts and refuses to
 # run if one is missing or malformed. Change a value and run `npx wrangler deploy` to apply it.
@@ -103,5 +109,6 @@ enabled = true
 # Secrets are not kept in this file. They are GitHub secrets, and each deploy sets them on the
 # Worker (.github/workflows/server.yml):
 #   OPENAI_API_KEY, IP_HASH_SECRET, RESEND_API_KEY, EMAIL_FROM, ALERT_EMAIL
+#   SENTRY_DSN (optional): where error reports go. Without it, none are sent.
 # RESEND_API_KEY and EMAIL_FROM also send sign-in codes. Without them, codes are only logged.
 # For local development, put them in server/.dev.vars (git-ignored).

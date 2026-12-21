@@ -11,17 +11,28 @@
 // out. The count keeps only the day, the outcome, the cause of a failure and the kind of computer:
 // no addresses, rooms or anything else that could tell one person from another. GET /stats, with
 // the STATS_TOKEN secret, shows the totals.
+//
+// Errors go to Sentry when SENTRY_DSN is set (src/shared/worker-sentry.ts), with each room's name
+// taken out of the path first.
+import * as Sentry from '@sentry/cloudflare'
 import { DurableObject } from 'cloudflare:workers'
 import { isOutcomeReport, type OutcomeReport } from '../../src/shared/phone-outcome'
+import { workerSentryOptions } from '../../src/shared/worker-sentry'
 
 interface Env {
-  ROOMS: DurableObjectNamespace<SignalRoom>
-  STATS: DurableObjectNamespace<ConnectionStats>
+  ROOMS: DurableObjectNamespace<SignalRoomObject>
+  STATS: DurableObjectNamespace<ConnectionStatsObject>
   MAX_PHONES_PER_ROOM: string
   MAX_MESSAGE_BYTES: string
   /** A secret (`wrangler secret put STATS_TOKEN`). Without it, /stats is not served. */
   STATS_TOKEN?: string
+  /** Where error reports go: a Sentry project's DSN, set by each deploy. Unset or empty: none are sent. */
+  SENTRY_DSN?: string
 }
+
+/** A room's name could let someone join it, so reports say only that a room was asked for. */
+const hideRoom = (path: string) => path.replace(/\/signal\/[^/?#\s]+/g, '/signal/:room')
+const sentryOptions = (env: Env) => workerSentryOptions({ worker: 'phone', dsn: env.SENTRY_DSN, hidePath: hideRoom })
 
 const ROOM_PATTERN = /^\/signal\/([A-Za-z0-9_-]{32})$/
 /** Outcome reports one phone connection may send: one per connection attempt, with room for retries. */
@@ -35,7 +46,7 @@ function positive(value: string, name: string): number {
 
 type Attachment = { role: 'host' } | { role: 'phone'; id: string; reports: number }
 
-export class SignalRoom extends DurableObject<Env> {
+class SignalRoomObject extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env)
     // Keep-alive pings are answered without waking the room.
@@ -104,7 +115,7 @@ export class SignalRoom extends DurableObject<Env> {
 interface CountRow { day: string; outcome: string; cause: string; host: string; count: number }
 
 /** The count of connection outcomes: one instance for everything, named "all". */
-export class ConnectionStats extends DurableObject<Env> {
+class ConnectionStatsObject extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env)
     // cause is '' for connections that worked, so it can be part of the key.
@@ -147,7 +158,10 @@ function hasStatsToken(request: Request, token: string | undefined): boolean {
   return given.byteLength === wanted.byteLength && crypto.subtle.timingSafeEqual(given, wanted)
 }
 
-export default {
+export const SignalRoom = Sentry.instrumentDurableObjectWithSentry(sentryOptions, SignalRoomObject)
+export const ConnectionStats = Sentry.instrumentDurableObjectWithSentry(sentryOptions, ConnectionStatsObject)
+
+const worker = {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url)
     if (url.pathname === '/stats') {
@@ -162,3 +176,5 @@ export default {
     return env.ROOMS.get(env.ROOMS.idFromName(room)).fetch(request)
   },
 } satisfies ExportedHandler<Env>
+
+export default Sentry.withSentry(sentryOptions, worker)

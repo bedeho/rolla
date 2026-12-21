@@ -1,0 +1,69 @@
+#!/usr/bin/env node
+// Downloads this platform's installer from the newest published release older than the version
+// being built, so the release workflow can install it and check that it updates itself to the new
+// build: the update people with Rolla installed will actually get (scripts/update-test.mjs).
+//
+//   node scripts/previous-release.mjs <pkg|deb|appimage|exe> <folder>
+//
+// Prints the downloaded file's path, or nothing when no older release exists. Uses GH_TOKEN, when
+// set, so CI isn't held to GitHub's limit for anonymous requests.
+import { createWriteStream, mkdirSync, readFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { Readable } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
+import { pathToFileURL } from 'node:url'
+import yaml from 'js-yaml'
+
+/** The installer file name's ending for each kind, on this computer's architecture. */
+export function installerSuffix(kind, arch = process.arch) {
+  switch (kind) {
+    case 'pkg': return `-mac-${arch}.pkg`
+    case 'deb': return '-linux-amd64.deb'
+    case 'appimage': return '-linux-x86_64.AppImage'
+    case 'exe': return '-windows-x64-setup.exe'
+    default: throw new Error(`Unknown installer kind ${kind}: use pkg, deb, appimage or exe.`)
+  }
+}
+
+/** Compares two x.y.z versions: negative, zero or positive. */
+export function compareVersions(a, b) {
+  const parts = version => version.replace(/^v/, '').split(/[.-]/).slice(0, 3).map(Number)
+  const [x, y] = [parts(a), parts(b)]
+  for (let index = 0; index < 3; index++) if (x[index] !== y[index]) return x[index] - y[index]
+  return 0
+}
+
+/** The newest published, non-prerelease release older than `version`, from GitHub's release list. */
+export function previousRelease(releases, version) {
+  return releases
+    .filter(release => !release.draft && !release.prerelease && /^v\d+\.\d+\.\d+$/.test(release.tag_name) && compareVersions(release.tag_name, version) < 0)
+    .sort((a, b) => compareVersions(b.tag_name, a.tag_name))[0] ?? null
+}
+
+/** Where releases are published, as electron-builder.yml tells the app. */
+export function publishTarget(root = '.') {
+  const { publish } = yaml.load(readFileSync(join(root, 'electron-builder.yml'), 'utf8'))
+  return { owner: publish.owner, repo: publish.repo }
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+  const [kind, folder] = process.argv.slice(2)
+  if (!kind || !folder) { console.error('Usage: node scripts/previous-release.mjs <pkg|deb|appimage|exe> <folder>'); process.exit(1) }
+  const suffix = installerSuffix(kind)
+  const version = JSON.parse(readFileSync('package.json', 'utf8')).version
+  const { owner, repo } = publishTarget()
+  const headers = { Accept: 'application/vnd.github+json', ...(process.env.GH_TOKEN ? { Authorization: `Bearer ${process.env.GH_TOKEN}` } : {}) }
+  const response = await fetch(`https://api.github.com/repos/${owner}/${repo}/releases?per_page=100`, { headers })
+  if (!response.ok) { console.error(`GitHub's release list answered ${response.status}.`); process.exit(1) }
+  const release = previousRelease(await response.json(), version)
+  if (!release) { console.error(`No published release older than ${version}: nothing to update from.`); process.exit(0) }
+  const asset = release.assets.find(item => item.name.endsWith(suffix))
+  if (!asset) { console.error(`${release.tag_name} has no installer ending in ${suffix}.`); process.exit(1) }
+  mkdirSync(folder, { recursive: true })
+  const path = resolve(folder, asset.name)
+  const download = await fetch(asset.browser_download_url)
+  if (!download.ok || !download.body) { console.error(`Downloading ${asset.name} failed: ${download.status}.`); process.exit(1) }
+  await pipeline(Readable.fromWeb(download.body), createWriteStream(path))
+  console.error(`Downloaded ${asset.name} from ${release.tag_name}.`)
+  console.log(path)
+}

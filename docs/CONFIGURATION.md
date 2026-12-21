@@ -153,6 +153,12 @@ For `wrangler dev`, put them in `server/.dev.vars`.
 Locally, without `RESEND_API_KEY` and `EMAIL_FROM` the server prints sign-in codes in the terminal
 instead of emailing them, and without any one of the three email settings it prints alerts there.
 
+One more, optional everywhere: `SENTRY_DSN`, the DSN of a Sentry project (platform: Cloudflare
+Workers). With it, the server sends its errors to Sentry: errors nothing caught, and every line it
+prints with `console.error`. A report never carries a request's headers, body or query string, nor
+the address it came from ([src/shared/worker-sentry.ts](../src/shared/worker-sentry.ts)). Without it,
+no reports are sent; a deploy only warns. The phone viewer's deploy reads the same GitHub secret.
+
 ### Settings
 
 `[vars]` in [server/wrangler.toml](../server/wrangler.toml), where each one is explained beside its
@@ -240,6 +246,9 @@ it in `phone/.dev.vars`.
 | --- | --- | --- |
 | `STATS_TOKEN` | Any long random text. It is the bearer token `GET /stats` asks for | `/stats` is not served |
 
+`SENTRY_DSN` (optional) is not set this way: each deploy sets it from the GitHub secret of the same
+name, as for the credits server. Its reports tag each with `worker: phone` and leave room names out.
+
 ## GitHub
 
 What the workflows in [.github/workflows/](../.github/workflows/) read. The `server` environment is
@@ -251,6 +260,7 @@ variables > Actions. A workflow that runs in the `server` environment reads both
 | `CLOUDFLARE_API_TOKEN` | Secret | Repository | Server and phone deploys | Yes. A token that may edit Workers Scripts and D1 on the account |
 | `CLOUDFLARE_ACCOUNT_ID` | Secret | `server` environment | Server and phone deploys | Yes |
 | `OPENAI_API_KEY`, `IP_HASH_SECRET`, `RESEND_API_KEY`, `EMAIL_FROM`, `ALERT_EMAIL` | Secrets | `server` environment | Server deploy | Yes, all five (see [Secrets](#secrets)) |
+| `SENTRY_DSN` | Secret | Repository or `server` environment | Server and phone deploys: where both Workers send error reports | No. Without it, the Workers send none |
 | `ROLLA_CREDITS_URL` | Variable | Repository | Release: becomes `MAIN_VITE_ROLLA_CREDITS_URL` | No. Without it, released apps offer no Rolla credit |
 | `ROLLA_PHONE_URL` | Variable | Repository | Release: becomes `MAIN_VITE_ROLLA_PHONE_URL` | No. Without it, released apps have no Phone button |
 | `MAC_CERTIFICATE_P12`, `MAC_CERTIFICATE_PASSWORD` | Secrets | Repository | Release: become `CSC_LINK` and `CSC_KEY_PASSWORD` | No. Without them, the Mac app is ad-hoc signed |

@@ -1,4 +1,7 @@
 // The Cloudflare Worker entry point: reads the settings, secrets and bindings, then hands over to app.ts.
+// Errors go to Sentry when SENTRY_DSN is set: see src/shared/worker-sentry.ts for what is sent.
+import * as Sentry from '@sentry/cloudflare'
+import { workerSentryOptions } from '../../src/shared/worker-sentry'
 import { handle } from './app'
 import { loadConfig, type Config, type ConfigEnv } from './config'
 import type { Database } from './db'
@@ -17,6 +20,10 @@ interface Env extends ConfigEnv {
   ALERT_EMAIL?: string
   EMAIL_FROM?: string
   RESEND_API_KEY?: string
+  /** Where error reports go: a Sentry project's DSN. Unset or empty: none are sent. */
+  SENTRY_DSN?: string
+  /** This deploy's version (wrangler.toml), which names the release in Sentry. */
+  CF_VERSION_METADATA?: { id: string }
 }
 
 // The settings are read once, when the first request arrives, and kept for the life of the server.
@@ -53,7 +60,7 @@ async function sendEmail(env: Env, to: string, subject: string, text: string): P
   if (!response.ok) throw new Error(`Resend refused the email (HTTP ${response.status}): ${(await response.text()).slice(0, 300)}`)
 }
 
-export default {
+const worker = {
   async fetch(request: Request, env: Env, context: { waitUntil(work: Promise<unknown>): void }): Promise<Response> {
     let config: Config
     try { config = configFor(env) } catch (error) {
@@ -82,3 +89,5 @@ export default {
     context.waitUntil(runDaily(env.DB, config, (subject, text, options) => sendAlert(env, subject, text, options), Date.now()))
   }
 }
+
+export default Sentry.withSentry((env: Env) => workerSentryOptions({ worker: 'credits', dsn: env.SENTRY_DSN }), worker)

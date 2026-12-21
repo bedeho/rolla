@@ -83,7 +83,7 @@ export async function handle(request: Request, deps: Deps): Promise<Response> {
     return await route(request, deps)
   } catch (error) {
     if (error instanceof HttpError) return openaiError(error.status, error.code, error.message)
-    console.error('[server] Unhandled error:', error instanceof Error ? error.stack ?? error.message : error)
+    console.error('[server] Unhandled error:', error)
     return openaiError(500, 'server_error', 'Something went wrong on the Rolla server. Try again in a moment.')
   }
 }
