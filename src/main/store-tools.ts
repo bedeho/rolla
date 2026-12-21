@@ -5,7 +5,7 @@
 import { defineTool } from './agent-tools'
 import { z } from 'zod'
 import type { LocalInstructional } from './fanatics-match'
-import { ownedCopy, type CatalogRecord, type StoreCatalog } from './store-catalog'
+import { ownedCopy, type CatalogRecord, type ChapterMatches, type StoreCatalog } from './store-catalog'
 
 type Trace = <T>(name: string, args: unknown, fn: () => T | Promise<T>) => Promise<T>
 
@@ -33,7 +33,18 @@ export interface StoreToolOptions {
 }
 
 const READ_LIMIT = 8_000
+/** How many matching chapters a search result names. */
+const CHAPTERS_SHOWN = 6
 const EMPTY = 'This build of Rolla has no store catalogue, so no store instructionals can be suggested. Answer from the library alone.'
+
+/** The chapters about the query as one line, grouped by volume: "Part 2: Knee shield; Underhook. Part 3: …". */
+function chapterLine({ total, matches }: ChapterMatches): string {
+  const volumes = new Map<string | null, string[]>()
+  for (const { volume, title } of matches.slice(0, CHAPTERS_SHOWN)) volumes.set(volume, [...(volumes.get(volume) ?? []), `"${title}"`])
+  const named = [...volumes].map(([volume, titles]) => `${volume ? `${volume} → ` : ''}${titles.join(', ')}`).join('; ')
+  const more = matches.length - CHAPTERS_SHOWN
+  return `   Chapters matching the query: ${matches.length} of the ${total} listed. ${named}${more > 0 ? `; and ${more} more` : ''}`
+}
 
 export function storeTools(options: StoreToolOptions) {
   const { catalog, refs } = options
@@ -57,7 +68,7 @@ export function storeTools(options: StoreToolOptions) {
   return [
     defineTool({
       name: 'search_store',
-      description: 'Search the catalogue of instructionals sold in online stores (currently BJJ Fanatics), including ones the user does not own. Pass plain words or "quoted phrases" about the technique, position or problem; products with every word come first, then those with some. Optionally pass instructor (a name or surname) to list or narrow to one instructor. Each result has a short product reference (P1, P2, …) for [store:P#], its instructor, price, gi/no-gi, the store\'s technique tags, release month, whether it is already in the library, and the start of its description.',
+      description: 'Search the catalogue of instructionals sold in online stores (currently BJJ Fanatics), including ones the user does not own. Pass plain words or "quoted phrases" about the technique, position or problem; products with every word come first, then those with some, and products with more chapters on the topic rank higher. Name one topic per search in the words a chapter title would use ("knee shield", "side control escape"), not a whole sentence. Optionally pass instructor (a name or surname) to list or narrow to one instructor. Each result has a short product reference (P1, P2, …) for [store:P#], its instructor, price, gi/no-gi, the store\'s technique tags, release month, whether it is already in the library, the chapters whose titles match the query (how many of those the store lists, and the best few), and the start of its description.',
       parameters: z.object({ query: z.string().max(240).optional(), instructor: z.string().max(80).optional(), limit: z.number().int().min(1).max(12).optional() }),
       execute: (input) => {
         options.onStatus?.('Searching the store catalogue')
@@ -70,6 +81,7 @@ export function storeTools(options: StoreToolOptions) {
           const lines = [`${results.length} store instructional${results.length === 1 ? '' : 's'}, best match first. None is in the library unless its entry says so.`]
           for (const record of results) {
             lines.push(...describe(record, library))
+            if (record.chapters) lines.push(chapterLine(record.chapters))
             if (record.summary) lines.push(`   ${record.summary}`)
           }
           return lines.join('\n')
