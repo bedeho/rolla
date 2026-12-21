@@ -115,11 +115,6 @@ function FirstRunNotice({ leaving, onAgree }: { leaving: boolean; onAgree: () =>
             </li>
           ))}
         </ul>
-        <p className="first-run-liability">
-          To the fullest extent the law allows, the people who make Rolla aren&apos;t responsible for how it&apos;s used or for any
-          loss from using it, including, but not limited to, loss from cyber security failures such as stolen keys, unauthorised
-          access or unexpected charges.
-        </p>
         <button type="button" className="first-run-more" aria-expanded={reading} onClick={() => setReading((open) => !open)}>
           {reading ? "Hide the full disclaimer" : "Read the full disclaimer"} <ChevronDown aria-hidden="true" />
         </button>

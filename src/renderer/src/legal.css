@@ -111,16 +111,6 @@
   color: #93a37f;
 }
 .first-run-icon svg { width: 16px; height: 16px; }
-.first-run-liability {
-  margin: 0 0 12px;
-  padding: 12px 16px;
-  border-left: 2px solid #71816d;
-  border-radius: 0 8px 8px 0;
-  background: #1a201b;
-  color: #c8d3c6;
-  font-size: 13px;
-  line-height: 1.6;
-}
 .first-run-more {
   display: inline-flex;
   align-items: center;
