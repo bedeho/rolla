@@ -14,6 +14,13 @@ const DAY_MS = 24 * HOUR_MS
  */
 export type FreeCredit = 'granted' | 'already-given' | 'unavailable' | 'budget-reached'
 
+/**
+ * Why an account that has had no free credit yet is waiting for it, and the time (ms since the
+ * epoch) from which it can be given: when enough of the last 24 hours' grants have grown older
+ * than that. The app asks again then, and shows the person when to expect it.
+ */
+export interface FreeCreditWait { reason: 'daily-budget' | 'network-limit'; at: number }
+
 function randomToken(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(32))
   return `rolla_${[...bytes].map(byte => byte.toString(16).padStart(2, '0')).join('')}`
@@ -48,6 +55,48 @@ async function grantFreeCredit(db: Database, accountId: string, ipHash: string |
   return 'budget-reached'
 }
 
+/**
+ * When free credit could next be given from this network address: the later of the moments the
+ * day's budget and the address's daily limit leave room for one more grant. Null when free credit
+ * is off, or no grant could ever fit.
+ */
+export async function freeCreditWait(db: Database, ipHash: string | null, config: Config, now: number): Promise<FreeCreditWait | null> {
+  const free = config.freeCreditMicros
+  if (free <= 0 || free > config.freeCreditDailyBudgetMicros) return null
+  const waits: FreeCreditWait[] = []
+  const grants = (await db.prepare("SELECT created_at, delta_micros FROM ledger WHERE kind = 'signup_grant' AND created_at > ? ORDER BY created_at")
+    .bind(now - DAY_MS).all<{ created_at: number; delta_micros: number }>()).results
+  let total = grants.reduce((sum, grant) => sum + grant.delta_micros, 0)
+  // Grants leave the window oldest first: the first one whose leaving makes room sets the time.
+  if (total + free > config.freeCreditDailyBudgetMicros) {
+    for (const grant of grants) {
+      total -= grant.delta_micros
+      if (total + free <= config.freeCreditDailyBudgetMicros) { waits.push({ reason: 'daily-budget', at: grant.created_at + DAY_MS }); break }
+    }
+  }
+  if (ipHash) {
+    if (config.freeCreditPerIpPerDay <= 0) return null
+    const given = (await db.prepare('SELECT granted_at FROM accounts WHERE ip_hash = ? AND granted_at > ? ORDER BY granted_at')
+      .bind(ipHash, now - DAY_MS).all<{ granted_at: number }>()).results
+    if (given.length >= config.freeCreditPerIpPerDay) waits.push({ reason: 'network-limit', at: given[given.length - config.freeCreditPerIpPerDay].granted_at + DAY_MS })
+  }
+  // Refused, yet neither limit is reached now: a grant raced this one. Asking again soon will do.
+  if (!waits.length) return { reason: 'daily-budget', at: now }
+  return waits.reduce((later, wait) => (wait.at > later.at ? wait : later))
+}
+
+/**
+ * For an account that has had no free credit yet, tries to give it, and when it still cannot be
+ * given, says when it could be. An account that had it gets 'already-given' and no wait.
+ */
+export async function offerFreeCredit(db: Database, accountId: string, ipHash: string | null, config: Config, now: number): Promise<{ freeCredit: FreeCredit; wait: FreeCreditWait | null }> {
+  const row = await db.prepare('SELECT granted_at FROM accounts WHERE id = ?').bind(accountId).first<{ granted_at: number | null }>()
+  if (!row || row.granted_at !== null) return { freeCredit: 'already-given', wait: null }
+  const freeCredit = await grantFreeCredit(db, accountId, ipHash, config, now)
+  const waiting = freeCredit === 'unavailable' || freeCredit === 'budget-reached'
+  return { freeCredit, wait: waiting ? await freeCreditWait(db, ipHash, config, now) : null }
+}
+
 /** Creates a session for an account and returns its token. The token is shown once: only its hash is stored. */
 export async function issueSession(db: Database, accountId: string, ipHash: string | null, now: number): Promise<string> {
   return (await issueLimitedSession(db, accountId, ipHash, now, null))!
@@ -72,7 +121,7 @@ async function issueLimitedSession(db: Database, accountId: string, ipHash: stri
  * An account that got no free credit before, because a limit was reached that day, is offered it
  * again. An account linked to an email address is refused: the Mac has to sign in with the email.
  */
-export async function start(db: Database, input: { device: unknown; ipHash: string | null }, config: Config, now: number): Promise<{ token: string; account: Account; freeCredit: FreeCredit }> {
+export async function start(db: Database, input: { device: unknown; ipHash: string | null }, config: Config, now: number): Promise<{ token: string; account: Account; freeCredit: FreeCredit; wait: FreeCreditWait | null }> {
   const device = typeof input.device === 'string' ? input.device : ''
   const tooManyStarts = new HttpError(429, 'rate_limit_exceeded', 'Too many sessions were started from this network. Try again in an hour.')
   if (!/^[0-9a-f]{64}$/.test(device)) throw new HttpError(400, 'invalid_device', 'The device id is not valid.')
@@ -80,23 +129,23 @@ export async function start(db: Database, input: { device: unknown; ipHash: stri
     const recent = await db.prepare('SELECT COUNT(*) AS count FROM sessions WHERE ip_hash = ? AND created_at > ?').bind(input.ipHash, now - HOUR_MS).first<{ count: number }>()
     if ((recent?.count ?? 0) >= config.startsPerIpPerHour) throw tooManyStarts
   }
-  const select = `SELECT ${ACCOUNT_COLUMNS}, granted_at FROM accounts WHERE device_hash = ?`
-  let row = await db.prepare(select).bind(device).first<Account & { granted_at: number | null }>()
+  const select = `SELECT ${ACCOUNT_COLUMNS} FROM accounts WHERE device_hash = ?`
+  let row = await db.prepare(select).bind(device).first<Account>()
   if (!row) {
     await db.prepare('INSERT OR IGNORE INTO accounts (id, device_hash, created_at, ip_hash) VALUES (?, ?, ?, ?)').bind(newId('acct'), device, now, input.ipHash).run()
-    row = await db.prepare(select).bind(device).first<Account & { granted_at: number | null }>()
+    row = await db.prepare(select).bind(device).first<Account>()
     if (!row) throw new HttpError(500, 'server_error', 'The account could not be created. Try again.')
   }
   // Otherwise anyone who learned the device hash could take over an account someone signed in to.
   if (row.email) throw new HttpError(403, 'sign_in_required', 'This Mac\'s Rolla account is linked to an email address. Sign in with it to keep using Rolla credit.')
-  const freeCredit = row.granted_at === null ? await grantFreeCredit(db, row.id, input.ipHash, config, now) : 'already-given'
+  const { freeCredit, wait } = await offerFreeCredit(db, row.id, input.ipHash, config, now)
   const account = (await db.prepare(`SELECT ${ACCOUNT_COLUMNS} FROM accounts WHERE id = ?`).bind(row.id).first<Account>())!
 
   const token = await issueLimitedSession(db, account.id, input.ipHash, now, config.startsPerIpPerHour)
   if (!token) throw tooManyStarts
   // One session per device: an older token, from before a reinstall, stops working.
   await db.prepare('UPDATE sessions SET revoked_at = ? WHERE account_id = ? AND revoked_at IS NULL AND token_hash != ?').bind(now, account.id, await sha256(token)).run()
-  return { token, account, freeCredit }
+  return { token, account, freeCredit, wait }
 }
 
 /** The hash of the session token in a request's "Authorization: Bearer" header, or null. */

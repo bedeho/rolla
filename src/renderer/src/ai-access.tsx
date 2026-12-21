@@ -3,7 +3,7 @@
 // The dialog that holds them is in access-dialog.tsx, the user's own key in own-key-card.tsx.
 import { useEffect, useRef, useState, type ReactElement } from "react";
 import { Sparkles } from "lucide-react";
-import { creditPercent, type CreditAccount, type CreditStatus } from "../../shared/credit";
+import { creditPercent, creditReturn, creditWait, creditWaitText, type CreditAccount, type CreditStatus } from "../../shared/credit";
 import { errorText } from "./feedback";
 import { LoadingRegion, Skeleton, SkeletonText } from "./feedback-ui";
 import "./ai-access.css";
@@ -11,10 +11,10 @@ import "./ai-access.css";
 /** How long the low-credit notice takes to slide away (see ai-access.css). */
 const NOTICE_EXIT_MS = 180;
 
-/** The credit left, as a bar. */
+/** The credit left, as a bar; an empty dashed track while free credit is on its way. */
 export function CreditBar({ account, size = "small" }: { account: CreditAccount; size?: "small" | "large" }): ReactElement {
   const percent = creditPercent(account);
-  const state = !account.usable ? "empty" : account.low ? "low" : "ok";
+  const state = creditWait(account) ? "waiting" : !account.usable ? "empty" : account.low ? "low" : "ok";
   return (
     <span
       className={`credit-bar ${size} ${state}`}
@@ -40,11 +40,14 @@ export function CreditBadge({ status }: { status: CreditStatus }): ReactElement 
       </>
     );
   const { account } = status;
+  const wait = creditWait(account);
   return (
     <>
       <Sparkles /> Free credit
       <CreditBar account={account} />
-      {!account.usable ? (
+      {wait ? (
+        <span className="credit-wait-label">{creditReturn(wait.at).short}</span>
+      ) : !account.usable ? (
         <span className="key-missing">used up</span>
       ) : (
         <span className={`credit-left${account.low ? " low" : ""}`}>{creditPercent(account)}%</span>
@@ -77,25 +80,44 @@ export function LowCreditNotice({ account, onShowOptions, onDismiss }: { account
   );
 }
 
+/** Shown above the chat box once, when free credit this Mac was waiting for has arrived. */
+export function CreditArrivedNotice({ onDismiss }: { onDismiss: () => void }): ReactElement {
+  return (
+    <div className="composer-blocker credit-arrived-notice rise-in" role="status">
+      <span>
+        <Sparkles /> <strong>Your free credit is here.</strong> Ask away.
+      </span>
+      <button type="button" onClick={onDismiss}>Got it</button>
+    </div>
+  );
+}
+
 /** Free credit in the AI access dialog, while it pays for answers: how much is left. */
 export function CreditPanel({ status }: { status: CreditStatus }): ReactElement | null {
   if (status.state === "off") return null;
   const account = status.state === "ready" ? status.account : null;
+  const wait = account ? creditWait(account) : null;
   return (
     <section className="access-section" aria-labelledby="credit-panel-title">
       <div className="access-row">
         <h3 id="credit-panel-title"><Sparkles /> Free credit</h3>
-        {account && (
-          <span className={`access-state ${!account.usable ? "error" : account.low ? "warn" : "ok"}`}>
-            {!account.usable ? (account.grantedMicros > 0 ? "Used up" : "Not available") : `${creditPercent(account)}% left`}
-          </span>
+        {wait ? (
+          <span className="access-state wait">Arrives {creditReturn(wait.at).short}</span>
+        ) : (
+          account && (
+            <span className={`access-state ${!account.usable ? "error" : account.low ? "warn" : "ok"}`}>
+              {!account.usable ? (account.grantedMicros > 0 ? "Used up" : "Not available") : `${creditPercent(account)}% left`}
+            </span>
+          )
         )}
       </div>
       {account ? (
         <>
           <CreditBar account={account} size="large" />
           <p className="fade-in">
-            {!account.usable
+            {wait
+              ? `${creditWaitText(wait)} There is nothing you need to do. To ask questions now, add your own key below.`
+              : !account.usable
               ? account.grantedMicros > 0
                 ? "Add your own OpenAI key below to keep asking questions."
                 : "Free credit is not available on this Mac right now. Add your own OpenAI key below."

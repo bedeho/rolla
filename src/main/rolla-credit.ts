@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import type { CreditAccount, CreditStatus } from '../shared/credit'
+import { creditWait, type CreditAccount, type CreditStatus, type FreeCreditWait } from '../shared/credit'
 import { classifyOpenAIError } from '../shared/openai-failure'
 
 type Fetch = (url: string, init: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal }) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>
@@ -19,6 +19,14 @@ export interface RollaCreditOptions {
   fetch?: Fetch
   timeoutMs?: number
 }
+
+/** While waiting for free credit: the least and most time before asking the server again. */
+const WAIT_CHECK_MIN_MS = 60_000
+const WAIT_CHECK_MAX_MS = 3_600_000
+/** Asked a little after the wait ends, so the server's clock has surely passed it. */
+const WAIT_CHECK_SLACK_MS = 30_000
+/** After a check that could not reach the server. */
+const WAIT_RETRY_MS = 10 * 60_000
 
 /** The server's error message, or a plain one with the status. */
 async function serverError(response: { status: number; json(): Promise<unknown> }): Promise<Error & { status: number; code?: string }> {
@@ -40,6 +48,9 @@ export class RollaCredit {
   private tokenLoaded = false
   private starting: Promise<CreditSession> | null = null
   private refreshing: Promise<CreditStatus> | null = null
+  private waitTimer: ReturnType<typeof setTimeout> | null = null
+  /** The free credit this Mac was last told is on its way, so a failed check is tried again. */
+  private waitingFor: FreeCreditWait | null = null
   private readonly fetch: Fetch
   private readonly timeoutMs: number
   private readonly url: string | null
@@ -105,7 +116,8 @@ export class RollaCredit {
         let response = await this.request('GET', '/account', undefined, token)
         if (response.status === 401) response = await this.request('GET', '/account', undefined, (await this.restart()).token)
         if (!response.ok) throw await serverError(response)
-        this.ready(await response.json() as CreditAccount)
+        const { freeCreditGiven, ...account } = await response.json() as CreditAccount & { freeCreditGiven?: boolean }
+        this.ready(account, freeCreditGiven === true)
       } catch (error) {
         // A session that failed to start has already said why.
         if (this.status.state !== 'unreachable' && this.status.state !== 'sign-in-required') this.unreachable(error)
@@ -198,7 +210,31 @@ export class RollaCredit {
     })
   }
 
-  private ready(account: CreditAccount): void { this.set({ state: 'ready', account, checkedAt: new Date().toISOString() }) }
+  /**
+   * A new answer from the server. Credit this Mac was waiting for counts as arrived when the
+   * server says it just gave it, or when an account seen waiting now has some.
+   */
+  private ready(account: CreditAccount, given = false): void {
+    const before = this.status.state === 'ready' ? this.status.account : null
+    const arrived = account.grantedMicros > 0 && (given || (before !== null && creditWait(before) !== null))
+    this.waitingFor = creditWait(account)
+    this.set({ state: 'ready', account, checkedAt: new Date().toISOString(), ...(arrived ? { arrived: true } : {}) })
+    const wait = this.waitingFor
+    this.checkAgainIn(wait ? Math.min(WAIT_CHECK_MAX_MS, Math.max(WAIT_CHECK_MIN_MS, wait.at - Date.now() + WAIT_CHECK_SLACK_MS)) : null)
+  }
+
+  /**
+   * While free credit is on its way, asks the server again after a delay: when it should be there,
+   * at least hourly, and a while after a check that failed. Null stops asking.
+   */
+  private checkAgainIn(delay: number | null): void {
+    if (this.waitTimer) clearTimeout(this.waitTimer)
+    this.waitTimer = null
+    if (delay === null) return
+    this.waitTimer = setTimeout(() => { this.waitTimer = null; void this.refresh() }, delay)
+    // A timer of its own must not keep the app running.
+    this.waitTimer.unref?.()
+  }
 
   private unreachable(error: unknown): void {
     const value = error as { status?: unknown } | null
@@ -206,6 +242,7 @@ export class RollaCredit {
       ? error.message
       : 'Rolla could not reach its server for free credit. Check your internet connection.'
     this.set({ state: 'unreachable', message })
+    this.checkAgainIn(this.waitingFor ? WAIT_RETRY_MS : null)
   }
 
   private set(status: CreditStatus): void { this.status = status; this.onChangeSafe(status) }

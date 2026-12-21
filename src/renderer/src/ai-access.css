@@ -169,3 +169,20 @@
 /* A new save or test result rises in, so a repeat of the same check still reads as an answer. */
 .modal .access-section .key-status,
 .modal .rolla-account .key-status { animation: ui-rise-in var(--motion) var(--ease-out) backwards; }
+
+/* ---------- Free credit on its way ---------- */
+/* A daily limit kept the credit back and it comes by itself: nothing is wrong, so blue, not the
+   amber of a warning or the red of credit used up. The meter is an empty dashed track. */
+.credit-bar.waiting { background: transparent; outline: 1px dashed #4a5a78; outline-offset: -1px; }
+.credit-bar.waiting.small { height: 6px; }
+.credit-bar.waiting > span { display: none; }
+.credit-wait-label { color: #b9cdf5; font-size: 12px; font-weight: 700; }
+.access-state.wait { color: #b9cdf5; }
+.composer-blocker.credit-wait { border-color: #34405a; background: #1d2330; color: #c9d8f7; }
+.composer-blocker.credit-wait button { background: #b9cdf5; color: #18203a; }
+/* Shown once when the credit arrives. */
+.composer-blocker.credit-arrived-notice { border-color: #3f5223; background: #212a17; color: #d6ef9f; }
+.composer-blocker.credit-arrived-notice span { display: inline-flex; align-items: center; gap: 6px; }
+.composer-blocker.credit-arrived-notice strong { color: #e4ff91; }
+.composer-blocker.credit-arrived-notice svg { width: 14px; height: 14px; }
+.composer-blocker.credit-arrived-notice button { background: #d6ff62; color: #172008; }

@@ -45,11 +45,11 @@ import { forgetClips, loadSharedPlaces, loadWatchTabs, saveWatchTabs } from "./w
 import { closeTab, keepTabs, openTab, type TabState } from "../../shared/watch-tabs";
 import { useLabels } from "./label-state";
 import { AccessDialog } from "./access-dialog";
-import { CreditBadge, LowCreditNotice } from "./ai-access";
+import { CreditArrivedNotice, CreditBadge, LowCreditNotice } from "./ai-access";
 import { CommunityButtons } from "./community";
 import { AppStatusPill } from "./app-status";
 import { useFitTopbar } from "./topbar-fit";
-import type { CreditStatus } from "../../shared/credit";
+import { creditReturn, creditWait, type CreditStatus } from "../../shared/credit";
 import { ipcErrorMessage, reuseShallowEqualArray } from "./ui-helpers";
 import { SetupChecklist, type SetupState } from "./setup-checklist";
 import { type ChatBlocker, Quizzes } from "./quizzes";
@@ -71,11 +71,18 @@ const SESSION_ROW_EXIT_MS = 180;
 
 const clampSessionListWidth = (width: number) =>
   Math.min(SESSION_LIST_MAX_WIDTH, Math.max(SESSION_LIST_MIN_WIDTH, width));
+/** The chat box's text while free credit is on its way: when it comes, and the other way meanwhile. */
+function creditWaitHint(status: CreditStatus | null): string | undefined {
+  const wait = status?.state === "ready" ? creditWait(status.account) : null;
+  return wait ? `Free credit arrives ${creditReturn(wait.at).short}. Or add your own key to ask now.` : undefined;
+}
+
 const KEY_FIX_LABELS: Record<ApiKeyFix, string> = {
   "set-up-access": "Set up AI access",
   "replace-key": "Replace API key",
   "add-credit": "Add credit at OpenAI",
   "check-again": "Check again",
+  "wait-for-credit": "Use my own key",
 };
 
 /** A page button's count, left out while there is nothing to count. */
@@ -146,6 +153,8 @@ export function App(): ReactElement {
   // Free Rolla credit, which pays for answers while no key is saved; null until the main process has answered.
   const [creditStatus, setCreditStatus] = useState<CreditStatus | null>(null);
   const [lowCreditDismissed, setLowCreditDismissed] = useState(false);
+  // The "free credit is here" notice was closed; shown again only for a later arrival.
+  const [arrivalSeen, setArrivalSeen] = useState<string | null>(null);
   const availability: ApiAvailability | null = useMemo(
     () => (keyStatus && creditStatus ? apiAvailability(keyStatus, creditStatus) : null),
     [keyStatus, creditStatus],
@@ -491,6 +500,7 @@ export function App(): ReactElement {
             action: keyAction.label,
             onAction: keyAction.onAction,
             quiet: needsAiSetup,
+            ...(keyFix === "wait-for-credit" ? { tone: "wait" as const, hint: creditWaitHint(creditStatus) } : {}),
           }
         : !setup.ready
           ? setup.processing
@@ -509,7 +519,7 @@ export function App(): ReactElement {
   // What each instructional's own conversation on the Watch page shares with this one.
   const watchChat = useMemo(
     (): WatchChatSettings => ({ model, effort, blocker: chatBlocker, instructionals, onOpenInstructional: openWatch }),
-    [model, effort, chatBlocker?.message, chatBlocker?.action, chatBlocker?.quiet, instructionals],
+    [model, effort, chatBlocker?.message, chatBlocker?.action, chatBlocker?.quiet, chatBlocker?.tone, chatBlocker?.hint, instructionals],
   );
   // A question with no answer after it: the request failed, or the app closed while it ran.
   // Error notes are shown as system messages and are not answers.
@@ -905,12 +915,15 @@ export function App(): ReactElement {
                 </div>
               )}
               {active && chatBlocker && !chatBlocker.quiet && (
-                <div className="composer-blocker rise-in" role="status">
+                <div className={`composer-blocker rise-in${chatBlocker.tone === "wait" ? " credit-wait" : ""}`} role="status">
                   <span>{chatBlocker.message}</span>
                   <button type="button" onClick={chatBlocker.onAction}>
                     {chatBlocker.action}
                   </button>
                 </div>
+              )}
+              {!chatBlocker && creditStatus?.state === "ready" && creditStatus.arrived && creditAccount && arrivalSeen !== creditStatus.checkedAt && (
+                <CreditArrivedNotice onDismiss={() => setArrivalSeen(creditStatus.checkedAt)} />
               )}
               {!chatBlocker && creditAccount?.usable && creditAccount.low && !lowCreditDismissed && (
                 <LowCreditNotice
@@ -936,7 +949,7 @@ export function App(): ReactElement {
                 onSend={() => void send()}
                 placeholder={
                   chatBlocker
-                    ? chatBlocker.message
+                    ? (chatBlocker.hint ?? chatBlocker.message)
                     : active
                       ? "Ask about your instructional library…"
                       : "Ask a question to start a new analysis"

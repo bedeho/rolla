@@ -76,6 +76,8 @@ export function SetupChecklist({
 }): ReactElement {
   const videosLabel = (count: number) =>
     `${count} ${count === 1 ? "video" : "videos"}`;
+  // A daily limit kept free credit back; it comes by itself (see creditWait).
+  const creditOnItsWay = keyAction.fix === "wait-for-credit" && setup.keyProblem !== null;
   const steps: Array<{
     done: boolean;
     title: string;
@@ -137,18 +139,23 @@ export function SetupChecklist({
     {
       done: setup.hasKey,
       title:
-        setup.usingCredit && setup.hasKey
+        creditOnItsWay
+          ? "Free credit is on its way"
+          : setup.usingCredit && setup.hasKey
           ? "Start with free credit"
           : setup.keyProblem && !setup.usingCredit
             ? "Fix your API key"
             : "Turn on AI answers",
       detail:
-        setup.usingCredit && setup.hasKey
+        creditOnItsWay
+          ? `${setup.keyProblem} Or use your own API key to start now.`
+          : setup.usingCredit && setup.hasKey
           ? "Rolla gives you free credit to ask questions, make quizzes and draw diagrams. When it runs low, you can switch to your own API key."
           : setup.hasKey
             ? "Your API key is saved and working."
             : "Questions, quizzes and diagrams use an AI model, and each answer costs a little. Use your own API key, and the AI company bills you for what you use. A Rolla plan with no key to manage is coming soon.",
-      error: setup.keyProblem ?? undefined,
+      // Credit on its way is not a problem: it is told in the step's own words.
+      error: creditOnItsWay ? undefined : (setup.keyProblem ?? undefined),
       // Once it works, the same dialog is where the key or the credit is looked after.
       action: setup.hasKey
         ? { label: "Manage", onClick: onManageAccess }
