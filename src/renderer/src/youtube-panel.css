@@ -1,0 +1,80 @@
+/* Adding from YouTube: the menu under "Add instructional", the dialog, and the list of downloads. */
+.add-instructional, .library-head > .add-instructional { position: relative; flex: none; }
+.add-instructional-menu {
+  position: absolute; z-index: 30; top: calc(100% + 8px); right: 0; width: 290px; padding: 6px;
+  border: 1px solid #485343; border-radius: 12px; background: #1f271f; box-shadow: 0 12px 30px rgb(0 0 0 / 40%);
+}
+.add-instructional-menu[data-presence="entering"] { animation: library-menu-in 160ms var(--ease-out) both; }
+.drop-empty-actions .add-instructional-menu { right: auto; left: 0; }
+.add-instructional-menu button { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px; border: 0; border-radius: 8px; background: none; color: #e8efe3; text-align: left; cursor: pointer; }
+.add-instructional-menu button:hover, .add-instructional-menu button:focus-visible { background: #2a332a; outline: none; }
+.add-instructional-menu svg { flex: none; color: #b6dd66; }
+.add-instructional-menu span { display: flex; flex-direction: column; gap: 2px; }
+.add-instructional-menu strong { font-size: 13.5px; }
+.add-instructional-menu small { color: #92a08f; font-size: 12px; }
+
+.youtube-backdrop { z-index: 850; }
+.modal.youtube-modal { width: min(620px, calc(100vw - 36px)); max-height: min(760px, calc(100vh - 36px)); padding: 22px 24px 18px; gap: 14px; align-items: stretch; }
+.modal.youtube-modal > header { display: flex; align-items: center; justify-content: space-between; height: auto; min-height: 0; padding: 0; border: 0; background: none; }
+.youtube-modal h2 { margin: 0; font-size: 20px; }
+.youtube-close { display: grid; place-items: center; width: 32px; height: 32px; border: 1px solid #3a4537; border-radius: 8px; background: #171d18; color: #c8d3c6; cursor: pointer; }
+.youtube-close:hover { background: #293129; color: #fff; }
+.youtube-sources { display: flex; gap: 4px; padding: 4px; border: 1px solid #3a4537; border-radius: 10px; background: #171d18; }
+.youtube-sources button { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 8px; border: 0; border-radius: 7px; background: none; color: #a7b49f; font: 700 13px Manrope, sans-serif; cursor: pointer; }
+.youtube-sources button:hover { color: #eff7e6; }
+.youtube-sources button.selected { background: #354331; color: #eff7e6; }
+.youtube-link { display: flex; align-items: center; gap: 8px; padding: 0 6px 0 11px; border: 1px solid #4a5747; border-radius: 9px; background: #151a16; color: #9eaa9a; }
+.youtube-link:focus-within { border-color: #b6dd66; }
+.modal .youtube-link input { flex: 1; min-width: 0; padding: 11px 0; border: 0; background: transparent; outline: none; }
+.youtube-link button, .youtube-actions button {
+  display: inline-flex; align-items: center; gap: 6px; padding: 7px 11px; border: 1px solid #485343; border-radius: 8px;
+  background: #283226; color: #eff7e6; font: 700 12px Manrope, sans-serif; white-space: nowrap; cursor: pointer;
+}
+.youtube-link button:hover, .youtube-actions button:hover { border-color: #b6dd66; background: #354331; }
+.youtube-link button:disabled, .youtube-actions button:disabled { opacity: .6; cursor: default; }
+.youtube-actions button.primary { border-color: #d6ff62; background: #d6ff62; color: #172008; }
+.youtube-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.youtube-actions:empty { display: none; }
+.youtube-updating { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; }
+
+.youtube-preview { display: flex; gap: 16px; align-items: flex-start; }
+.youtube-preview img, .youtube-no-picture { flex: none; width: 208px; height: 117px; border-radius: 9px; object-fit: cover; background: #2a3329; }
+.youtube-no-picture { display: grid; place-items: center; color: #a7b79b; }
+.youtube-preview-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 7px; }
+.youtube-preview-main strong { font-size: 15px; line-height: 1.35; }
+.youtube-preview-main span { color: #a7b49f; font-size: 13px; }
+.youtube-preview-main small { color: #92a08f; font-size: 12px; line-height: 1.45; }
+.youtube-preview-main .youtube-have { display: inline-flex; align-items: center; gap: 5px; color: #b6dd66; }
+.youtube-videos { flex: 1 1 auto; min-height: 60px; max-height: 250px; margin: 0; padding: 8px 14px 8px 40px; overflow: auto; border: 1px solid #333d31; border-radius: 9px; background: #171d18; color: #7f8c7b; font-size: 12.5px; }
+.youtube-videos li { padding: 4px 0; }
+.youtube-videos li > span { color: #dfe7dc; }
+.youtube-videos li > small { margin-left: 8px; color: #8e9b8c; }
+.youtube-modal > footer { display: flex; align-items: center; gap: 10px; padding-top: 4px; }
+.youtube-modal > footer small { flex: 1; color: #8e9b8c; font-size: 12px; line-height: 1.4; }
+
+.youtube-problem { display: grid; grid-template-columns: auto 1fr; gap: 10px; padding: 12px 14px; border: 1px solid #7a4a3f; border-radius: 10px; background: #2a1d1a; color: #f2d4cd; animation: ui-rise-in var(--motion) var(--ease-out); }
+.youtube-problem > svg { margin-top: 1px; color: #e4867e; }
+.youtube-problem.passing { border-color: #5f5a35; background: #24241a; color: #eee3bd; }
+.youtube-problem.passing > svg { color: #e8c76a; }
+.youtube-problem > div { display: flex; flex-direction: column; gap: 7px; }
+.youtube-problem p { margin: 0; color: inherit; font-size: 13px; line-height: 1.45; }
+.youtube-problem small { color: inherit; opacity: .75; font-size: 12px; }
+
+.youtube-downloads { display: flex; flex-direction: column; gap: 10px; margin: 20px 0 0; padding: 14px 16px; border: 1px solid #333d31; border-radius: 12px; background: #171d18; animation: ui-rise-in var(--motion) var(--ease-out); }
+.youtube-downloads > h2 { margin: 0; color: #92a08f; font-size: 12.5px; font-weight: 700; }
+.youtube-download { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 16px; align-items: center; }
+.youtube-download + .youtube-download { padding-top: 10px; border-top: 1px solid #293129; }
+.youtube-download-main { min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.youtube-download-main > strong { overflow: hidden; font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
+.youtube-download-main > small { overflow: hidden; color: #9eaa9a; font-size: 12px; font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
+.youtube-bar { height: 5px; overflow: hidden; border-radius: 3px; background: #2c362b; }
+.youtube-bar > i { display: block; height: 100%; background: #d6ff62; transition: width var(--motion-slow) var(--ease-out); }
+.youtube-failed { grid-column: 1 / -1; color: #d9b7a9; font-size: 12.5px; }
+.youtube-failed summary { cursor: pointer; }
+.youtube-failed summary svg { vertical-align: -2px; color: #e4867e; }
+.youtube-failed ul { margin: 8px 0 10px; padding-left: 20px; line-height: 1.5; }
+.youtube-failed li strong { color: #eff7e6; }
+
+/* A card whose first video hasn't arrived: its cover shows, but there is nothing to play yet. */
+.instructional-cover-frame.arriving { cursor: default; }
+.instructional-cover-frame.arriving .instructional-cover { opacity: .55; }

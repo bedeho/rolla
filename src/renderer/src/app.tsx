@@ -62,6 +62,7 @@ import { VideoPlayerOverlay } from "./video-players";
 import { ClipSourceContext, WatchOpenerContext, type ClipSource, type WatchOpener } from "./watch-opener";
 import { ErrorBoundary, ErrorNotice, LoadingRegion, Skeleton, Toaster } from "./feedback-ui";
 import { notifyError, usePresence, useUnhandledRejectionToasts } from "./feedback";
+import { useYouTubeImports } from "./youtube-imports";
 
 const SESSION_LIST_MIN_WIDTH = 200;
 const SESSION_LIST_MAX_WIDTH = 480;
@@ -126,6 +127,7 @@ export function App(): ReactElement {
     setWatchReturn(null);
     setView(next);
   };
+  const youtubeImports = useYouTubeImports(() => showView("videos"));
   // How many quizzes there are, for the Quizzes button; the Quizzes page updates it as it loads them.
   const [quizCount, setQuizCount] = useState(0);
   // Only a count: if the lookup fails the button shows none, and the Quizzes page reports why.
@@ -1062,6 +1064,7 @@ export function App(): ReactElement {
             onLabelFilterChange={setLabelFilter}
             onWatch={openWatch}
             labelCount={labelCount}
+            youtubeImports={youtubeImports}
           />
         )}{" "}
         </ErrorBoundary>

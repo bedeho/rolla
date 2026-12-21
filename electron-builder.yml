@@ -25,6 +25,12 @@ extraResources:
   # The store catalogue, committed to the repository (scripts/dist.mjs checks it is there).
   - from: resources/catalog/store-catalog.sqlite
     to: catalog/store-catalog.sqlite
+  # yt-dlp, which downloads YouTube videos: the whole folder, as `npm run setup` unpacked it
+  # (scripts/lib/ytdlp.mjs). Its own notices are inside, in _internal/THIRD_PARTY_LICENSES.txt.
+  - from: resources/yt-dlp
+    to: yt-dlp
+  - from: resources/yt-dlp/LICENSE.txt
+    to: licenses/yt-dlp-LICENSE
   - from: resources/whisper/source/LICENSE
     to: licenses/whisper.cpp-LICENSE
   - from: THIRD_PARTY_NOTICES.md

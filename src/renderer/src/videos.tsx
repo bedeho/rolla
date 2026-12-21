@@ -56,6 +56,9 @@ import {
   type LibrarySort,
 } from "../../shared/library-view";
 import { FanaticsPanel } from "./fanatics-panel";
+import { AddInstructionalButton, YouTubeDownloads, YouTubePanel } from "./youtube-panel";
+import { useSettledImports } from "./youtube-imports";
+import type { YouTubeImport, YouTubeSource } from "../../shared/youtube";
 import { reuseShallowEqualArray } from "./ui-helpers";
 import { SampleButton } from "./setup-checklist";
 import { clearWatched, setInstructionalFavourite, useFavouriteInstructionals, useWatched } from "./watch-progress";
@@ -114,11 +117,12 @@ export function Videos({
   onWatch,
   labelCount,
   libraryLoaded = true,
+  youtubeImports: currentImports,
 }: {
   grouped: Array<Instructional & { videos: Video[] }>;
   addInstructional: (title: string) => Promise<Instructional>;
   reload: () => Promise<void>;
-  // Set by the first-run checklist: open the import picker as soon as this
+  // Set by the first-run checklist: open the choice of sources as soon as this
   // page shows, then clear it so returning to the page doesn't reopen it.
   importRequested: boolean;
   onImportRequestHandled: () => void;
@@ -134,6 +138,8 @@ export function Videos({
   labelCount: number;
   /** False until the library's first listing arrives: placeholders show instead of the empty state. */
   libraryLoaded?: boolean;
+  /** Downloads from YouTube that are running or need attention. */
+  youtubeImports: YouTubeImport[];
 }): ReactElement {
   const [dragging, setDragging] = useState(false);
   // The page's two tabs: the instructionals themselves, or the labels they are sorted by.
@@ -141,6 +147,12 @@ export function Videos({
   // The instructional whose labels are being edited.
   const [editingLabels, setEditingLabels] = useState<string | null>(null);
   const [fanaticsOpen, setFanaticsOpen] = useState(false);
+  // The choice of where an instructional comes from, and the YouTube dialog it can lead to.
+  const [sourcesOpen, setSourcesOpen] = useState(false);
+  const [emptySourcesOpen, setEmptySourcesOpen] = useState(false);
+  const [youtubeSource, setYoutubeSource] = useState<YouTubeSource | null>(null);
+  const youtubeImports = useSettledImports(currentImports, reload);
+  const downloadByInstructional = useMemo(() => new Map(youtubeImports.map((item) => [item.instructionalId, item])), [youtubeImports]);
   const [query, setQuery] = useState("");
   const [view, setView] = useState<LibraryView>("all");
   // The technique area filter: a category id.
@@ -276,10 +288,14 @@ export function Videos({
   }, []);
   const phaseByInstructional = useMemo(() => {
     const phases = new Map<string, LibraryPhase>();
-    for (const item of grouped)
-      phases.set(item.id, instructionalPhase(item.videos));
+    for (const item of grouped) {
+      const phase = instructionalPhase(item.videos);
+      const download = downloadByInstructional.get(item.id);
+      // Still downloading counts as being processed, even before its first video is there.
+      phases.set(item.id, download && download.state !== "finished" && phase !== "attention" ? "processing" : phase);
+    }
     return phases;
-  }, [grouped]);
+  }, [grouped, downloadByInstructional]);
   const favourites = useFavouriteInstructionals();
   const favouriteCount = useMemo(() => grouped.filter((item) => favourites.has(item.id)).length, [grouped, favourites]);
   const statusCounts = useMemo(() => {
@@ -455,7 +471,7 @@ export function Videos({
   useEffect(() => {
     if (!importRequested) return;
     onImportRequestHandled();
-    void chooseImportItems();
+    setSourcesOpen(true);
   }, [importRequested]);
   const confirmFolders = async () => {
     if (!folderDialog) return;
@@ -532,6 +548,8 @@ export function Videos({
   const shownName = useLastDefined(nameDialog);
   const shownReviewCount = useLastDefined(reviewing) ?? 1;
   const fanatics = usePresence(fanaticsOpen);
+  const youtube = usePresence(youtubeSource !== null);
+  const shownYoutubeSource = useLastDefined(youtubeSource);
   const importErrorNotice = importError && (
     <ErrorNotice compact className="import-notice" title={importError.title} error={importError.error} onRetry={importError.retry}>
       {!importKind && (
@@ -603,20 +621,24 @@ export function Videos({
         >
           <ShoppingBag size={17} /> Synchronize Your BJJ Fanatics Account
         </button>
-        <button
+        <AddInstructionalButton
           className="import-media primary"
-          onClick={() => void chooseImportItems()}
-          disabled={Boolean(importing)}
-          aria-busy={Boolean(importing)}
-        >
-          {importing ? (
-            <LoaderCircle className="spin" size={17} />
-          ) : (
-            <Upload size={17} />
-          )}{" "}
-          Add instructional
-        </button>
+          busy={Boolean(importing)}
+          open={sourcesOpen}
+          onOpenChange={setSourcesOpen}
+          onLocal={() => void chooseImportItems()}
+          onYouTube={setYoutubeSource}
+        />
       </div>
+      {youtube.mounted && shownYoutubeSource && (
+        <YouTubePanel
+          presence={youtube.state}
+          source={shownYoutubeSource}
+          onSource={setYoutubeSource}
+          onClose={() => setYoutubeSource(null)}
+          onAdded={refreshLibrary}
+        />
+      )}
       {fanatics.mounted && (
         <FanaticsPanel
           presence={fanatics.state}
@@ -704,6 +726,7 @@ export function Videos({
       )}
       <SelectedLabels state={labels} selected={labelFilter} onChange={onLabelFilterChange} />
       {!importKind && importErrorNotice}
+      <YouTubeDownloads imports={youtubeImports} onChanged={refreshLibrary} />
       {pausedImports.length > 0 && (
         <div className="import-error import-paused" role="status">
           {pausedImports.map((job) => (
@@ -726,16 +749,16 @@ export function Videos({
         <div className="drop-empty rise-in">
           <Upload size={42} />
           <h2>Add your first instructional</h2>
-          <p>Add videos or folders, or drop them anywhere on this page.</p>
+          <p>Add videos, folders or a YouTube playlist, or drop files anywhere on this page.</p>
           <div className="drop-empty-actions">
-            <button
+            <AddInstructionalButton
               className="new"
-              type="button"
-              onClick={() => void chooseImportItems()}
-              disabled={Boolean(importing)}
-            >
-              <Upload size={17} /> Add instructional
-            </button>
+              busy={Boolean(importing)}
+              open={emptySourcesOpen}
+              onOpenChange={setEmptySourcesOpen}
+              onLocal={() => void chooseImportItems()}
+              onYouTube={setYoutubeSource}
+            />
             <button
               type="button"
               className="setup-secondary"
@@ -773,6 +796,7 @@ export function Videos({
             <InstructionalCard
               key={id}
               item={item}
+              download={downloadByInstructional.get(id) ?? null}
               layout={layout}
               subline={subline}
               onWatch={() => onWatch(id)}
@@ -1150,6 +1174,7 @@ const chipStage: Partial<Record<Video["stage"], string>> = {
 };
 function InstructionalCard({
   item,
+  download,
   onWatch,
   onAdd,
   onDelete,
@@ -1160,6 +1185,8 @@ function InstructionalCard({
   subline,
 }: {
   item: Instructional & { videos: Video[] };
+  /** Its videos are coming from YouTube. */
+  download: YouTubeImport | null;
   onWatch: () => void;
   /** Picks videos and adds them; rejects when that fails. */
   onAdd: () => Promise<unknown>;
@@ -1232,6 +1259,12 @@ function InstructionalCard({
   // One chip at most: what needs you first, then work in progress, then offline files.
   const chip = problem
     ? { kind: "attention", icon: <AlertTriangle aria-hidden="true" />, label: `${problem} need${problem === 1 ? "s" : ""} attention` }
+    : download?.state === "stopped"
+      ? { kind: "attention", icon: <AlertTriangle aria-hidden="true" />, label: "Download stopped" }
+    : download?.state === "waiting"
+      ? { kind: "offline", icon: <CloudOff aria-hidden="true" />, label: "Waiting for YouTube" }
+    : download && download.state !== "finished"
+      ? { kind: "processing", icon: <LoaderCircle aria-hidden="true" />, label: `Downloading ${Math.min(download.done + 1, download.total)}/${download.total}` }
     : processingVideos.length
       ? { kind: "processing", icon: <LoaderCircle aria-hidden="true" />, label: `${chipStage[processingVideos.find((video) => video.stage !== "queued")?.stage ?? "queued"] ?? "Processing"} ${ready}/${count}` }
       : missing
@@ -1245,6 +1278,8 @@ function InstructionalCard({
     .map((label) => label!.name)
     .join(" · ");
   const row = layout === "list";
+  // Before its first video arrives there is nothing to play, but its cover already shows.
+  const arriving = !count && download !== null && download.state !== "finished";
   const sub = row ? instructor : subline === "techniques" ? techniques || instructor : instructor || techniques;
   const chipNode = chip && (
     <span key={chip.kind} className={`instructional-chip ${chip.kind}`}>
@@ -1308,8 +1343,8 @@ function InstructionalCard({
       aria-label={item.title}
       aria-busy={pending}
     >
-      {count ? (
-        <div className={`instructional-cover-frame${landscape ? " landscape" : ""}${coverLoading ? " cover-loading" : ""}`} onClick={onWatch} title={`Watch ${item.title}`}>
+      {count || arriving ? (
+        <div className={`instructional-cover-frame${landscape ? " landscape" : ""}${coverLoading ? " cover-loading" : ""}${arriving ? " arriving" : ""}`} onClick={count ? onWatch : undefined} title={count ? `Watch ${item.title}` : `${item.title} is downloading from YouTube`}>
           {coverSrc ? (
             <img
               className={`instructional-cover${coverLoading ? "" : " loaded"}`}
@@ -1344,9 +1379,11 @@ function InstructionalCard({
             </div>
           )}
           {/* Clicking anywhere on the cover plays it; this only says so. */}
-          <div className="instructional-hover" aria-hidden="true">
-            <span className="instructional-play"><Play /></span>
-          </div>
+          {count > 0 && (
+            <div className="instructional-hover" aria-hidden="true">
+              <span className="instructional-play"><Play /></span>
+            </div>
+          )}
         </div>
       ) : (
         <div className="instructional-cover-frame empty">
@@ -1417,7 +1454,7 @@ function InstructionalCard({
           </div>
         )}
       </div>
-      <button className="instructional-name" title={item.title} onClick={count ? onWatch : add}>
+      <button className="instructional-name" title={item.title} onClick={count ? onWatch : arriving ? undefined : add}>
         {title}
       </button>
       <p className="instructional-sub" title={sub ?? undefined}>{sub}</p>
@@ -1426,7 +1463,7 @@ function InstructionalCard({
       {row && (
         <div className="instructional-row-actions">
           {chipNode}
-          {!count && (
+          {!count && !arriving && (
             <button className="primary" onClick={add} disabled={pending}>
               {pending ? <LoaderCircle className="spin" size={14} /> : <Upload size={14} />} Add videos
             </button>

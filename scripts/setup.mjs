@@ -2,7 +2,8 @@
 // One-time (and safe to re-run) setup after `npm ci`:
 //   1. checks Node and the native SQLite binding,
 //   2. builds the pinned whisper.cpp release for local transcription,
-//   3. downloads the Whisper "small" model (466 MB) and verifies its checksum.
+//   3. downloads the Whisper "small" model (466 MB) and verifies its checksum,
+//   4. downloads the pinned yt-dlp, which downloads YouTube videos (scripts/lib/ytdlp.mjs).
 //
 //   npm run setup                  everything
 //   npm run setup -- --skip-whisper  only the checks; the app still runs, but
@@ -12,6 +13,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, wri
 import { spawnSync } from 'node:child_process'
 import { dirname, join } from 'node:path'
 import { EXE, WHISPER, WHISPER_BUILD, WHISPER_CMAKE_FLAGS, WHISPER_MAKE_FLAGS, WHISPER_STAMP, commandWorks, nativeBuildEnv, download, electronBinary, fail, formatBytes, hint, info, nodeVersionProblem, ok, platformSupport, sha256, sqliteLoadsInElectron, warn, whisperPaths, whisperRuns, ROOT } from './lib/common.mjs'
+import { setUpYtdlp } from './lib/ytdlp.mjs'
 
 const args = new Set(process.argv.slice(2))
 // On Windows, Windows' own tar: a GNU tar from Git Bash or MSYS2 earlier on PATH reads `D:\…` as a remote host.
@@ -124,6 +126,9 @@ if (skipWhisper) {
     ok('Whisper model ready')
   }
 }
+
+// 4. yt-dlp
+try { await setUpYtdlp() } catch (error) { die(`yt-dlp is not set up: ${error.message}`) }
 
 console.log('\nSetup complete. Next:\n')
 console.log('  npm run dev        launch the app')

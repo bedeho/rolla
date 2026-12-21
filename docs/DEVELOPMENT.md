@@ -19,7 +19,7 @@ git clone https://github.com/bedeho/rolla.git
 cd rolla
 nvm install          # or otherwise use Node 22
 npm ci               # dependencies (~3 min)
-npm run setup        # builds local Whisper and downloads its model (~490 MB, a few minutes)
+npm run setup        # builds local Whisper, downloads its model (~490 MB, a few minutes) and yt-dlp (~60 MB)
 npm run dev          # launches the app
 ```
 
@@ -51,6 +51,8 @@ are valid, is in [CONFIGURATION.md](CONFIGURATION.md).
 | Library database, transcripts, thumbnails, logs, encrypted API key, and the sample instructional if you added it | `~/Library/Application Support/Rolla/` on macOS, `%APPDATA%\Rolla\` on Windows, `~/.config/Rolla/` on Linux |
 | Whisper model (packaged app) | Inside the app on macOS and in the AppImage. Downloaded by the installer to `%LOCALAPPDATA%\Rolla\whisper\` on Windows and `/var/lib/rolla/whisper/` with the `.deb`. The `.pkg` of Rolla 0.3.1 and older put it in `/Library/Application Support/Rolla/whisper/` |
 | Whisper runtime and model (from source) | `resources/whisper/` in the repository (git-ignored) |
+| YouTube downloader | `yt-dlp/` in the app's resources; from source, `resources/yt-dlp/` in the repository (git-ignored) |
+| Videos downloaded from YouTube | `youtube/` in the data folder above. Deleting an instructional leaves them, and adding it again uses them |
 | Store catalogue | `resources/catalog/store-catalog.sqlite` (committed to the repository; shipped inside the app) |
 | Sample library from `npm run demo` | `local-data/demo-library/` (git-ignored) |
 
@@ -81,6 +83,7 @@ On macOS, if your videos are in iCloud Drive, give your terminal access to it. F
 | The app won't start after an interrupted install or test run | `npm run rebuild`, then `npm run doctor`. |
 | A video fails with *Local transcription is not set up* | Run `npm run setup`, then click the video's retry button. |
 | `npm run setup` reports a checksum mismatch | Run it again. If it keeps failing, the upstream file changed, so please open an issue. |
+| *YouTube downloads have stopped working* | YouTube changed something. A Rolla release with a newer yt-dlp fixes it; from source, run `npm run ytdlp:update`, then `npm run setup`. |
 | Chat says to set up AI access, or the key test fails | Open **AI access** from the top bar and use **Test key**; the message says whether the key was rejected, rate-limited, out of credit or lacks access to a model. |
 | Anything else | Run `npm run doctor` and include its output in an issue. |
 
@@ -125,6 +128,14 @@ The compiled file, `resources/catalog/store-catalog.sqlite` (about 32 MB), is co
 
 Installed apps get a newer catalogue only with a new release: the app does not download one in between.
 
+### The YouTube downloader
+
+Rolla downloads YouTube videos with [yt-dlp](https://github.com/yt-dlp/yt-dlp), which it runs as a separate program. [scripts/yt-dlp.json](../scripts/yt-dlp.json) pins its version and the checksums of its files, `npm run setup` unpacks it into `resources/yt-dlp/`, and `npm run dist` puts it in the app. How downloads survive a lost connection or a crash is in [design/youtube-instructionals.md](design/youtube-instructionals.md).
+
+YouTube changes often break older versions of yt-dlp, and installed copies of Rolla get a newer one only by updating Rolla. [yt-dlp.yml](../.github/workflows/yt-dlp.yml) looks for a new version every six hours. When there is one, it checks yt-dlp's signature, puts the version on top of the newest Rolla version tag with the next patch number, so nothing unreleased goes out with it, tags that, merges it into `main` and runs the release workflow. An issue then says that the draft is ready to publish, or what went wrong. Set the repository variable `ROLLA_YTDLP_AUTO_PUBLISH` to `true` to have it published without anyone. The workflow runs from the default branch only.
+
+To move to a new version by hand, run `npm run ytdlp:update` (needs `gpg`) and `npm run setup`, then `npm test -- tests/ytdlp.test.ts`, which runs the real program against a local server.
+
 ### Releasing
 
 Releases are built by CI ([.github/workflows/release.yml](../.github/workflows/release.yml)):
@@ -144,6 +155,8 @@ Signing is optional. The workflow's header lists the repository secrets that swi
 To sign a local build, set the same variables that [scripts/dist.mjs](../scripts/dist.mjs) lists before running `npm run dist`.
 
 ## Licenses
+
+yt-dlp is public domain (the Unlicense), but its ready-made programs contain GPL parts, so each release publishes yt-dlp's source next to the downloads too.
 
 Rolla is released under the [MIT License](../LICENSE). It uses whisper.cpp (MIT) and the OpenAI Whisper model weights (MIT). The Manrope and DM Mono fonts are bundled under the SIL Open Font License.
 

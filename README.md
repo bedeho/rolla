@@ -51,6 +51,8 @@ Rolla labels every instructional with its instructor, its academy or platform, a
 
 Bought it on BJJ Fanatics? Sign in to your account from Rolla and it lists everything you bought. Pick one and Rolla downloads it and adds it to your library, with every chapter in place. You sign in on BJJ Fanatics' own page, so your password goes only to them. Rolla isn't affiliated with BJJ Fanatics.
 
+You can add a YouTube playlist or a single video the same way: paste its link, and Rolla downloads it as one instructional, with YouTube's cover and chapters. Downloads run in the background and carry on where they were after a lost connection or a restart. Only add videos you have permission to download.
+
 ### Your library on your phone
 
 Turn on **Phone** in Rolla and scan the code. Your phone plays straight from your computer, with the same chapters, subtitles and speeds, and it picks up where you stopped. There is nothing to install from an app store, on iPhone or Android. Your computer has to be on with Rolla open.
