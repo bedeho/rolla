@@ -1,7 +1,7 @@
 // Where Rolla's installers put the speech model, and the .deb's install scripts that download it.
-// The macOS .pkg and the Windows installer have theirs in resources/installer/; the .deb's are
-// electron-builder's own with the model step added, made here by scripts/dist.mjs. Also the
-// licence page the macOS and Windows installers show, made from DISCLAIMER.md and LICENSE.
+// The Windows installer has its own in resources/installer/; the .deb's are electron-builder's own
+// with the model step added, made here by scripts/dist.mjs. The Mac app carries the model. Also the
+// licence page the Windows installer shows, made from DISCLAIMER.md and LICENSE.
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join, win32 } from 'node:path'

@@ -8,13 +8,14 @@
 #
 # Signing is optional and switched on by repository secrets (Settings → Secrets → Actions):
 #   macOS     MAC_CERTIFICATE_P12 (base64 of a Developer ID Application .p12), MAC_CERTIFICATE_PASSWORD,
-#             MAC_INSTALLER_CERTIFICATE_P12 (base64 of a Developer ID Installer .p12, which signs the .pkg),
-#             MAC_INSTALLER_CERTIFICATE_PASSWORD,
 #             APPLE_API_KEY_P8 (contents of an App Store Connect API key), APPLE_API_KEY_ID, APPLE_API_ISSUER
 #   Windows   AZURE_TENANT_ID, AZURE_CLIENT_ID, AZURE_CLIENT_SECRET, ROLLA_AZURE_ENDPOINT,
 #             ROLLA_AZURE_ACCOUNT, ROLLA_AZURE_PROFILE, ROLLA_AZURE_PUBLISHER (Azure Artifact Signing)
-# Without them the builds are unsigned: they work, but show a warning on first launch, and unsigned
-# Mac builds can only tell people about updates rather than install them.
+# Without them the builds are unsigned: macOS and Windows warn people before opening the installers,
+# and unsigned Mac builds can only tell people about updates rather than install them. Each build
+# checks its installers the way macOS and Windows will (scripts/check-signatures.mjs), and a release
+# stops if they would warn. To release unsigned anyway, set the repository variable
+# ROLLA_ALLOW_UNSIGNED to "true": the draft release then says which installers are unsigned.
 #
 # Crash reports (src/main/crash-reports.ts) are switched on by repository variables: ROLLA_SENTRY_DSN,
 # the Sentry project's DSN, built into the app. With the secret SENTRY_AUTH_TOKEN and the variables
@@ -42,6 +43,8 @@ on:
       - scripts/update-test.mjs
       - scripts/previous-release.mjs
       - scripts/check-release.mjs
+      - scripts/check-signatures.mjs
+      - scripts/install-dmg.sh
       - scripts/lib/common.mjs
       - scripts/lib/installer.mjs
       - scripts/lib/disclaimer.cjs
@@ -163,8 +166,6 @@ jobs:
         env:
           MAC_CERTIFICATE_P12: ${{ secrets.MAC_CERTIFICATE_P12 }}
           MAC_CERTIFICATE_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
-          MAC_INSTALLER_CERTIFICATE_P12: ${{ secrets.MAC_INSTALLER_CERTIFICATE_P12 }}
-          MAC_INSTALLER_CERTIFICATE_PASSWORD: ${{ secrets.MAC_INSTALLER_CERTIFICATE_PASSWORD }}
           APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
           APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
@@ -172,9 +173,6 @@ jobs:
           if [ -z "$MAC_CERTIFICATE_P12" ]; then echo "No Developer ID certificate: building an ad-hoc signed app."; exit 0; fi
           echo "CSC_LINK=$MAC_CERTIFICATE_P12" >> "$GITHUB_ENV"
           echo "CSC_KEY_PASSWORD=$MAC_CERTIFICATE_PASSWORD" >> "$GITHUB_ENV"
-          # The .pkg needs its own certificate; scripts/dist.mjs stops if it is missing.
-          echo "CSC_INSTALLER_LINK=$MAC_INSTALLER_CERTIFICATE_P12" >> "$GITHUB_ENV"
-          echo "CSC_INSTALLER_KEY_PASSWORD=$MAC_INSTALLER_CERTIFICATE_PASSWORD" >> "$GITHUB_ENV"
           if [ -n "$APPLE_API_KEY_P8" ]; then
             key="$RUNNER_TEMP/AuthKey_$APPLE_API_KEY_ID.p8"
             printf '%s' "$APPLE_API_KEY_P8" > "$key"
@@ -227,6 +225,29 @@ jobs:
             MAIN_VITE_SENTRY_DSN= SENTRY_AUTH_TOKEN= ROLLA_VERSION=99.0.0 ROLLA_DIST_DIR=dist-update ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}npm run dist
           fi
 
+      # CI installs from the command line, which skips the check macOS and Windows make before they
+      # open a download, so an unsigned installer passes every test below. This makes that check
+      # (Linux has none). Dry runs are never signed, so they only report.
+      - name: Check the installers open without a warning
+        if: runner.os != 'Linux'
+        env:
+          ALLOW_UNSIGNED: ${{ vars.ROLLA_ALLOW_UNSIGNED }}
+        run: |
+          mode=; if [ "$DRY_RUN" = true ] || [ "$ALLOW_UNSIGNED" = true ]; then mode=--report; fi
+          if [ "$RUNNER_OS" = macOS ]; then files=(dist/Rolla-*-mac-*.dmg dist/Rolla-*-mac-*.zip); else files=(dist/Rolla-*-windows-x64-setup.exe dist/win-unpacked/Rolla.exe); fi
+          node scripts/check-signatures.mjs $mode "${files[@]}" | tee signatures.log
+          # What it found, for the draft release to list.
+          mkdir -p signatures
+          grep -E '^::warning::' signatures.log | sed -E 's/^::warning:://' > "signatures/${{ matrix.target }}.txt" || true
+
+      - name: Keep what the signature check found
+        if: runner.os != 'Linux' && env.DRY_RUN != 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: signatures-${{ matrix.target }}
+          retention-days: 3
+          path: signatures/
+
       # Linux menus and launchers look the icon up by size, so check the common sizes are installed.
       - name: Check the Linux icons
         if: runner.os == 'Linux'
@@ -236,20 +257,20 @@ jobs:
             grep -q "usr/share/icons/hicolor/${size}x${size}/apps/rolla.png" <<<"$files" || { echo "::error::The .deb has no ${size}x${size} icon"; exit 1; }
           done
 
-      # Each platform's installer is run for real: it downloads the speech model (resources/installer/),
-      # and the installed app is tested with that model. A second install must keep the model.
+      # Each platform's installer is run for real: the Windows installer and the .deb download the
+      # speech model (resources/installer/), and the installed app is tested with that model. A second
+      # install must keep it. The Mac app carries its own, and is installed the way people do it: copied
+      # out of the .dmg into Applications.
       - name: Make the demo library
         run: npm run demo
 
-      - name: Install and test the .pkg
+      - name: Install and test the .dmg
         if: runner.os == 'macOS'
         run: |
-          sudo installer -pkg dist/Rolla-*-mac-*.pkg -target /
+          # Its window (Rolla, the Applications folder, the icon and background), and Rolla run from it.
+          npm run smoke:app -- dist/Rolla-*-mac-*.dmg
+          scripts/install-dmg.sh dist/Rolla-*-mac-*.dmg
           npm run smoke:app -- /Applications/Rolla.app --installed --library local-data/demo-library
-          # The Installer logs the scripts' output; read only what the second install added.
-          before=$(sudo wc -l < /var/log/install.log)
-          sudo installer -pkg dist/Rolla-*-mac-*.pkg -target /
-          sudo tail -n +$((before + 1)) /var/log/install.log | grep -q "speech model is already installed" || { echo "::error::Installing again downloaded the model again"; exit 1; }
           # Unsigned, the installed app only announces a newer version: offer it one.
           mkdir -p "$RUNNER_TEMP/feed"
           sed 's/^version: .*/version: 99.0.0/' dist/latest-mac.yml > "$RUNNER_TEMP/feed/latest-mac.yml"
@@ -316,10 +337,14 @@ jobs:
         run: |
           case "$RUNNER_OS" in
             macOS)
-              old=$(node scripts/previous-release.mjs pkg "$RUNNER_TEMP/previous")
+              old=$(node scripts/previous-release.mjs mac "$RUNNER_TEMP/previous")
               [ -n "$old" ] || exit 0
               sudo rm -rf /Applications/Rolla.app
-              sudo installer -pkg "$old" -target /
+              # Rolla 0.3.1 and older came as a .pkg.
+              case "$old" in
+                *.pkg) sudo installer -pkg "$old" -target / ;;
+                *) scripts/install-dmg.sh "$old" ;;
+              esac
               # Unsigned, the older app only announces this build, so it needs only the manifest.
               mkdir -p "$RUNNER_TEMP/previous-feed" && cp dist/latest-mac.yml "$RUNNER_TEMP/previous-feed/"
               node scripts/update-test.mjs /Applications/Rolla.app --feed "$RUNNER_TEMP/previous-feed"
@@ -387,8 +412,13 @@ jobs:
         with:
           path: artifacts
 
+      # The signature check's findings go in the draft's notes, not among the release files.
       - name: Gather the release files
         run: |
+          mkdir -p signatures
+          for dir in artifacts/signatures-*; do
+            if [ -d "$dir" ]; then cat "$dir"/*.txt >> signatures/unsigned.txt; rm -rf "$dir"; fi
+          done
           node scripts/release-assets.mjs artifacts release
 
       # Every platform's update manifest must name this version and list files that are there and
@@ -410,4 +440,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release view "$TAG" >/dev/null 2>&1 && { echo "::error::A release named $TAG already exists"; exit 1; }
-          gh release create "$TAG" release/* --draft --title "Rolla ${TAG#v}" --generate-notes --verify-tag
+          # Only with ROLLA_ALLOW_UNSIGNED: otherwise an installer that would warn stopped the build.
+          notes=
+          if [ -s signatures/unsigned.txt ]; then
+            notes=$(printf '> [!WARNING]\n> Unsigned: macOS and Windows warn people before opening these.\n%s\n' "$(sed 's/^/> - /' signatures/unsigned.txt)")
+          fi
+          gh release create "$TAG" release/* --draft --title "Rolla ${TAG#v}" --generate-notes --notes "$notes" --verify-tag

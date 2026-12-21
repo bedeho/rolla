@@ -16,9 +16,9 @@ files:
   # Development-only binary; the app ships its own ffmpeg (see extraResources).
   - '!node_modules/ffmpeg-static/ffmpeg'
   - '!node_modules/ffmpeg-static/ffmpeg.*'
-# The Whisper speech model is not in the app: each platform's installer downloads it (see
-# resources/installer/), so updates stay small and the app never installs anything itself. The
-# AppImage, which has no install step, carries it inside (scripts/dist.mjs adds it).
+# The app never downloads the Whisper speech model itself. The Windows installer and the .deb
+# download it when they install (resources/installer/). The Mac app and the AppImage have no install
+# step, so they carry it inside (the AppImage's is added by scripts/dist.mjs).
 extraResources:
   - from: resources/ffmpeg/licenses
     to: licenses/ffmpeg
@@ -39,14 +39,15 @@ publish:
   owner: bedeho
   repo: rolla
 mac:
-  # The .pkg is for first installs: it puts Rolla in /Applications and downloads the speech model
-  # (resources/installer/rolla-postinstall). The zip is what the auto-updater downloads.
-  target: [pkg, zip]
+  # The .dmg is for first installs: people drag Rolla into Applications. The zip is what the
+  # auto-updater downloads. Both carry the speech model, so Rolla transcribes as soon as it opens.
+  target: [dmg, zip]
   category: public.app-category.education
   icon: resources/icon.icns
   minimumSystemVersion: '12.0'
   artifactName: Rolla-${version}-mac-${arch}.${ext}
-  # scripts/dist.mjs picks the signing: ad-hoc by default, Developer ID when one is configured.
+  # scripts/dist.mjs picks the signing: ad-hoc by default, Developer ID (and notarization) when one
+  # is configured.
   hardenedRuntime: false
   extendInfo:
     NSHumanReadableCopyright: Copyright © 2026 Bedeho Mender. MIT licence.
@@ -55,23 +56,28 @@ mac:
       to: ffmpeg/ffmpeg
     - from: resources/whisper/source/main
       to: whisper/source/main
-pkg:
+    # The model `npm run setup` downloaded and checked (scripts/dist.mjs stops if it is missing).
+    - from: resources/whisper/models/ggml-small.bin
+      to: whisper/models/ggml-small.bin
+# The window people see when they open the .dmg: Rolla, an arrow and the Applications folder, on a
+# background drawn by `npm run brand` (scripts/brand.mjs; background@2x.png is used on Retina
+# screens). Finder shows the volume with Rolla's icon. People agree to the disclaimer when Rolla
+# first opens (src/renderer/src/legal.tsx), so the .dmg has no licence page.
+dmg:
   artifactName: Rolla-${version}-mac-${arch}.${ext}
-  # rolla-postinstall and what it runs (relative to resources/).
-  scripts: installer
-  # The licence page: the Installer asks people to agree to it before installing. scripts/dist.mjs
-  # writes it from DISCLAIMER.md and LICENSE.
-  license: resources/installer/license.txt
-  installLocation: /Applications
-  # Always install into /Applications, not over some other copy of Rolla.app found on the disk, and
-  # only for the whole computer: rolla-postinstall writes to /Library, which needs the administrator.
-  isRelocatable: false
-  # Install even over the same or a newer version, so installing again always runs rolla-postinstall
-  # (and repairs a missing model).
-  isVersionChecked: false
-  allowAnywhere: false
-  allowCurrentUserHome: false
-  allowRootDirectory: true
+  title: Rolla
+  background: resources/dmg/background.png
+  iconSize: 104
+  window:
+    width: 600
+    height: 400
+  contents:
+    - x: 160
+      y: 212
+    - x: 440
+      y: 212
+      type: link
+      path: /Applications
 win:
   target: [nsis]
   icon: resources/icon.ico

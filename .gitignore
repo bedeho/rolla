@@ -26,6 +26,7 @@ resources/icon.png
 resources/icon.icns
 resources/icon.ico
 resources/icons/
+resources/dmg/
 # Credits server: local secrets and the local Cloudflare state
 .dev.vars
 .wrangler/

@@ -16,9 +16,10 @@ export interface WhisperPaths { root: string; binary: string; model: string }
  *   WHISPER_CPP_BIN    the whisper.cpp CLI (`main` or `whisper-cli`)
  *   WHISPER_CPP_MODEL  a ggml model file
  *
- * The packaged app does not download the model: its installer does (resources/installer/), into
- * installedModelDir(). The app sets ROLLA_WHISPER_MODEL_DIR to that folder, for the workers too.
- * The AppImage, which has no install step, carries the model in resources/whisper/models instead.
+ * The packaged app never downloads the model. The Windows installer and the .deb do
+ * (resources/installer/), into installedModelDir(); the app sets ROLLA_WHISPER_MODEL_DIR to that
+ * folder, for the workers too. The Mac app and the AppImage, which have no install step, carry the
+ * model in resources/whisper/models instead, which is used whenever it is there.
  */
 /** The speech model, defined once in resources/installer/whisper-model.conf (the installers read it too). */
 export const WHISPER_MODEL = parseWhisperModel(modelDefinition)
@@ -30,7 +31,11 @@ export function parseWhisperModel(text: string): { file: string; url: string; sh
   return { file: values.WHISPER_MODEL_FILE, url: values.WHISPER_MODEL_URL, sha256: values.WHISPER_MODEL_SHA256, bytes: Number(values.WHISPER_MODEL_BYTES) }
 }
 
-/** Where each platform's installer puts the model. Mirrored in scripts/lib/installer.mjs and resources/installer/. */
+/**
+ * Where each platform's installer puts the model. Mirrored in scripts/lib/installer.mjs and
+ * resources/installer/. On macOS it is where the .pkg of Rolla 0.3.1 and older put it: today's Mac
+ * app carries its own, so this is only used if that is missing.
+ */
 export function installedModelDir(platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env): string {
   if (platform === 'darwin') return '/Library/Application Support/Rolla/whisper'
   if (platform === 'win32') return win32.join(env.LOCALAPPDATA ?? win32.join(env.USERPROFILE ?? 'C:\\Users\\Default', 'AppData', 'Local'), 'Rolla', 'whisper')
@@ -58,7 +63,7 @@ function projectRoot(start: string): string {
 }
 
 const SETUP_MESSAGE = 'Local transcription is not set up. Run `npm run setup` in the project folder, then retry this video. (Videos with embedded subtitles do not need it.)'
-export const REINSTALL_MESSAGE = "Rolla's speech model is missing or incomplete, so this video could not be transcribed. Install Rolla again, which downloads the model, then retry the video. (Videos with subtitles don't need it.)"
+export const REINSTALL_MESSAGE = "Rolla's speech model is missing or incomplete, so this video could not be transcribed. Install Rolla again to restore it, then retry the video. (Videos with subtitles don't need it.)"
 /** Why transcription cannot run: from source, setup has not run; in the packaged app, the installation is incomplete. */
 export const whisperMissingMessage = (env: NodeJS.ProcessEnv = process.env) => (env.ROLLA_WHISPER_MODEL_DIR ? REINSTALL_MESSAGE : SETUP_MESSAGE)
 

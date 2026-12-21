@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // End-to-end check of the packaged app, the way someone who downloads it would run it.
 //
-//   npm run smoke:app -- dist/Rolla-0.1.0-mac-arm64.pkg           launch, render the UI, quit
-//   npm run smoke:app -- dist/Rolla-0.1.0-mac-arm64.pkg --library local-data/demo-library
+//   npm run smoke:app -- dist/Rolla-0.1.0-mac-arm64.dmg           launch, render the UI, quit
+//   npm run smoke:app -- dist/Rolla-0.1.0-mac-arm64.dmg --library local-data/demo-library
 //                                     also import that library (`npm run demo` makes one), wait
 //                                     for every transcript, and stream a video, which exercises
 //                                     the bundled ffmpeg and Whisper
@@ -10,16 +10,16 @@
 //   npm run smoke:app -- dist/linux-unpacked           Linux: the files the .deb contains
 //   npm run smoke:app -- /Applications/Rolla.app --installed
 //                                     an installed Rolla, with the speech model its installer
-//                                     downloaded (CI installs the .pkg, the .deb and the Windows
-//                                     installer, then runs this)
+//                                     downloaded or, on a Mac, the one it carries (CI installs the
+//                                     .dmg, the .deb and the Windows installer, then runs this)
 //
-// Accepts a .pkg (its app is unpacked without installing anything), a Rolla.app, or an unpacked
+// Accepts a .dmg (its app is run from the opened disk image, without installing anything), a Rolla.app, or an unpacked
 // app folder such as those electron-builder leaves next to the Windows and Linux packages. Uses a
 // throwaway data folder, so it never touches your own library, and fails on renderer errors. It
 // drives the app through the Chrome DevTools Protocol. Without --installed, when the installer's
 // speech model is not on this computer, the app uses the one `npm run setup` downloaded
 // (WHISPER_CPP_MODEL).
-import { mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs'
+import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -34,32 +34,75 @@ const libraryIndex = argv.indexOf('--library')
 const library = libraryIndex >= 0 ? resolve(argv[libraryIndex + 1]) : null
 const installed = argv.includes('--installed')
 const target = argv.find((value, index) => !value.startsWith('--') && (libraryIndex < 0 || index !== libraryIndex + 1))
-if (!target) { fail('Pass the path to a Rolla .pkg, Rolla.app or unpacked app folder.'); process.exit(1) }
+if (!target) { fail('Pass the path to a Rolla .dmg, Rolla.app or unpacked app folder.'); process.exit(1) }
 
 const work = mkdtempSync(join(tmpdir(), 'rolla-smoke-app-'))
 let child = null
+let mounted = null
+/**
+ * Whether the app is still there: its own process (one that has exited but isn't collected yet is a
+ * "Z") or, when it runs from a .dmg, any of its helper processes, which can outlive it for a moment.
+ */
+const appRunning = () => {
+  if (mounted && spawnSync('pgrep', ['-f', `${mounted}/Rolla.app/`]).status === 0) return true
+  const { stdout } = spawnSync('ps', ['-o', 'stat=', '-p', String(child.pid)], { encoding: 'utf8' })
+  return Boolean(stdout?.trim()) && !stdout.trim().startsWith('Z')
+}
+/**
+ * Quits the app and waits until it has: it stops its background work first, and ejecting a .dmg it
+ * still runs from leaves it spinning, using every core and starving whatever is tested next. finish() ends this
+ * process, so this waits without returning to the event loop.
+ */
+const quitApp = () => {
+  if (!child || child.exitCode !== null) return
+  child.kill()
+  // On Windows kill() ends the process at once.
+  if (process.platform === 'win32') return
+  const pause = new Int32Array(new SharedArrayBuffer(4))
+  for (const end = Date.now() + 20_000; Date.now() < end; Atomics.wait(pause, 0, 0, 100)) if (!appRunning()) return
+  console.warn('The app did not quit within 20 seconds, so it was stopped.')
+  child.kill('SIGKILL')
+  if (mounted) spawnSync('pkill', ['-9', '-f', `${mounted}/Rolla.app/`])
+}
 const cleanup = () => {
-  if (child && child.exitCode === null) child.kill()
+  quitApp()
+  if (mounted) spawnSync('hdiutil', ['detach', mounted, '-force'], { stdio: 'ignore' })
   // The app may still be writing its data as it exits.
   try { rmSync(work, { recursive: true, force: true, maxRetries: 5 }) } catch (error) { console.warn(`Could not remove ${work}: ${error.message}`) }
 }
 const finish = (code, message) => { (code ? fail : ok)(message); cleanup(); process.exit(code) }
 process.on('SIGINT', () => finish(130, 'Interrupted.'))
 const timeoutMs = library ? 10 * 60_000 : 90_000
-setTimeout(() => finish(1, `Timed out after ${timeoutMs / 1000}s.`), timeoutMs).unref()
+setTimeout(() => { reportProgress(); finish(1, `Timed out after ${timeoutMs / 1000}s.`) }, timeoutMs).unref()
+
+/** What a run that timed out was doing: the import's state, the app's logs and the busiest processes. */
+let progress = null
+function reportProgress() {
+  if (progress) info(`Last seen: ${JSON.stringify(progress)}`)
+  const logs = join(work, 'data', 'logs')
+  for (const name of existsSync(logs) ? readdirSync(logs) : []) {
+    try { info(`${name}:\n${readFileSync(join(logs, name), 'utf8').slice(-3000)}`) } catch (error) { info(`${name}: ${error.message}`) }
+  }
+  if (process.platform !== 'win32') {
+    const [header, ...rows] = (spawnSync('ps', ['-Ao', 'pid,ppid,pcpu,etime,comm'], { encoding: 'utf8' }).stdout ?? '').trim().split('\n')
+    const cpu = row => Number(row.trim().split(/\s+/)[2]) || 0
+    info(`Busiest processes:\n${[header, ...rows.sort((a, b) => cpu(b) - cpu(a)).slice(0, 12)].join('\n')}`)
+  }
+}
 
 let app = resolve(target)
-if (app.endsWith('.pkg')) {
-  // The app as the .pkg would install it, without installing it (or running its postinstall).
-  info(`Unpacking ${app}…`)
-  const expanded = join(work, 'pkg')
-  const unpacked = spawnSync('pkgutil', ['--expand-full', app, expanded], { encoding: 'utf8' })
-  if (unpacked.status !== 0) finish(1, `Could not unpack ${app}: ${unpacked.stderr}`)
-  const component = readdirSync(expanded).find(name => name.endsWith('.pkg') && existsSync(join(expanded, name, 'Payload', 'Rolla.app')))
-  if (!component) finish(1, 'The .pkg has no Rolla.app in it.')
-  const scripts = join(expanded, component, 'Scripts')
-  for (const name of ['rolla-postinstall', 'install-whisper-model.sh', 'whisper-model.conf']) if (!existsSync(join(scripts, name))) finish(1, `The .pkg is missing its ${name} script.`)
-  app = join(expanded, component, 'Payload', 'Rolla.app')
+if (app.endsWith('.dmg')) {
+  // The window people see when they open the .dmg: Rolla, the Applications folder to drag it to,
+  // Rolla's icon on the volume and the background (electron-builder.yml).
+  info(`Opening ${app}…`)
+  const mountPoint = join(work, 'dmg')
+  const attached = spawnSync('hdiutil', ['attach', app, '-nobrowse', '-readonly', '-noautoopen', '-mountpoint', mountPoint], { encoding: 'utf8' })
+  if (attached.status !== 0) finish(1, `Could not open ${app}: ${attached.stderr}`)
+  mounted = mountPoint
+  // The window's layout is in .DS_Store; the background is .background.tiff (both sizes in one file).
+  const missing = ['Rolla.app', 'Applications', '.VolumeIcon.icns', '.background.tiff', '.DS_Store'].filter(name => !existsSync(join(mountPoint, name)))
+  if (missing.length) finish(1, `The .dmg is missing ${missing.join(', ')}.`)
+  app = join(mountPoint, 'Rolla.app')
 }
 const executable = appExecutable(app)
 if (!executable) finish(1, `No Rolla executable in ${app}.`)
@@ -108,6 +151,7 @@ try {
     for (;;) {
       await new Promise(r => setTimeout(r, 2000))
       const state = await evaluate(`(async () => { const { videos } = await window.rolla.library.list(); const inspections = await window.rolla.library.inspections(videos.map(v => v.id)); const imports = await window.rolla.library.imports(); return { imports: imports.map(j => j.status), videos: videos.map(v => ({ id: v.id, title: v.title, stage: v.stage, error: v.error, origin: v.transcriptOrigin, segments: inspections.find(i => i.videoId === v.id)?.transcriptSegments ?? 0 })) } })()`)
+      progress = state
       const importsDone = state.imports.length && state.imports.every(status => !['queued', 'running'].includes(status))
       if (!importsDone || !state.videos.length || !state.videos.every(v => ['ready', 'warning', 'failed', 'cancelled'].includes(v.stage))) continue
       const broken = state.videos.filter(v => v.stage !== 'ready' || v.segments === 0)

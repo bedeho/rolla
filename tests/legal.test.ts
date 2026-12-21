@@ -38,14 +38,16 @@ describe("the installers' licence page", () => {
     expect(text).toMatch(/^[\t\n\r -~]*$/)
   })
 
-  it('is shown by the macOS and Windows installers before the speech model is downloaded', () => {
-    const config = yaml.load(readFileSync(join(ROOT, 'electron-builder.yml'), 'utf8')) as { pkg: { license: string }; nsis: { license?: string } }
-    expect(join(ROOT, config.pkg.license)).toBe(INSTALLER_LICENSE)
+  it('is shown by the Windows installer before the speech model is downloaded', () => {
+    const config = yaml.load(readFileSync(join(ROOT, 'electron-builder.yml'), 'utf8')) as { dmg: { license?: string }; nsis: { license?: string } }
+    // The Mac app is dragged into Applications with no installer; people agree when it first opens.
+    expect(config.dmg.license).toBeUndefined()
     // Windows: Rolla's own licence page, so agreeing to it can start the download. electron-builder's
     // would define the same macro.
     expect(config.nsis.license).toBeUndefined()
     const nsh = readFileSync(join(ROOT, 'resources', 'installer', 'whisper-model.nsh'), 'utf8')
     expect(nsh).toContain('!insertmacro MUI_PAGE_LICENSE "${BUILD_RESOURCES_DIR}\\installer\\license.txt"')
+    expect(INSTALLER_LICENSE).toBe(join(ROOT, 'resources', 'installer', 'license.txt'))
     expect(nsh).toMatch(/!define MUI_PAGE_CUSTOMFUNCTION_LEAVE rollaLicenseAgreed[\s\S]*Function rollaLicenseAgreed\s+Call rollaInstallSpeechModel/)
     // Started by the installer itself only when it is silent and shows no licence page.
     expect(nsh).toMatch(/!macro customInit\s+\$\{IfNot\} \$\{isUpdated\}\s+\$\{AndIf\} \$\{Silent\}\s+Call rollaInstallSpeechModel/)

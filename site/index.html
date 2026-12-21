@@ -773,19 +773,19 @@
         </svg>
 
         <div class="platforms reveal" data-platforms>
-          <a class="platform" data-asset="mac-arm64.pkg" href="https://github.com/bedeho/rolla/releases/download/v0.2.0/Rolla-0.2.0-mac-arm64.pkg">
+          <a class="platform" data-asset="mac-arm64.dmg mac-arm64.pkg" href="https://github.com/bedeho/rolla/releases/download/v0.2.0/Rolla-0.2.0-mac-arm64.pkg">
             <svg class="platform-icon" aria-hidden="true"><use href="#os-mac"/></svg>
             <span class="platform-os">macOS</span>
             <span class="platform-name">Apple Silicon</span>
             <span class="platform-req">M1 or later, macOS 12+</span>
-            <span class="platform-file"><span data-size>185 MB</span> · .pkg</span>
+            <span class="platform-file"><span data-size>185 MB</span> · <span data-ext>.pkg</span></span>
           </a>
-          <a class="platform" data-asset="mac-x64.pkg" href="https://github.com/bedeho/rolla/releases/download/v0.2.0/Rolla-0.2.0-mac-x64.pkg">
+          <a class="platform" data-asset="mac-x64.dmg mac-x64.pkg" href="https://github.com/bedeho/rolla/releases/download/v0.2.0/Rolla-0.2.0-mac-x64.pkg">
             <svg class="platform-icon" aria-hidden="true"><use href="#os-mac"/></svg>
             <span class="platform-os">macOS</span>
             <span class="platform-name">Intel</span>
             <span class="platform-req">macOS 12+</span>
-            <span class="platform-file"><span data-size>192 MB</span> · .pkg</span>
+            <span class="platform-file"><span data-size>192 MB</span> · <span data-ext>.pkg</span></span>
           </a>
           <a class="platform" data-asset="windows-x64-setup.exe" href="https://github.com/bedeho/rolla/releases/download/v0.2.0/Rolla-0.2.0-windows-x64-setup.exe">
             <svg class="platform-icon" aria-hidden="true"><use href="#os-windows"/></svg>
@@ -811,8 +811,8 @@
         </div>
 
         <div class="install-notes reveal">
-          <p><strong>The installers aren't signed yet,</strong> so your system warns you the first time. On a Mac, click <em>Done</em>, then go to System Settings → Privacy &amp; Security and click <em>Open Anyway</em>. On Windows, click <em>More info</em>, then <em>Run anyway</em>.</p>
-          <p>Installing downloads the speech model Rolla transcribes with (465 MB), so it needs an internet connection and a few minutes. Checksums are in <a href="https://github.com/bedeho/rolla/releases/latest">SHA256SUMS.txt</a> on the release page.</p>
+          <p><strong>The downloads aren't signed yet,</strong> so your system warns you the first time. On a Mac, open the .dmg, drag Rolla into Applications and open it; when macOS says it can't verify Rolla, click <em>Done</em>, then go to System Settings → Privacy &amp; Security and click <em>Open Anyway</em>. On Windows, click <em>More info</em>, then <em>Run anyway</em>.</p>
+          <p>The Mac app and the AppImage carry the speech model Rolla transcribes with (465 MB). The Windows installer and the .deb download it while installing, so they need an internet connection and a few minutes. Checksums are in <a href="https://github.com/bedeho/rolla/releases/latest">SHA256SUMS.txt</a> on the release page.</p>
         </div>
       </div>
     </section>
