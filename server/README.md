@@ -88,7 +88,7 @@ daily limits are what stop that from costing much.
 
 Every number is an environment variable in `[vars]` in `wrangler.toml`, with a comment explaining
 it. There are no defaults in code: the server refuses requests and logs which variable is wrong if
-one is missing or malformed. To change one, edit `wrangler.toml` and run `npx wrangler deploy`.
+one is missing or malformed. To change one, edit `wrangler.toml` and push the change to `main`.
 
 `CREDIT_MODEL` sets the model and effort every credit request runs with. The server writes them
 into each request over whatever the app sent (`model` and `reasoning.effort`), so they are not
@@ -111,33 +111,27 @@ account to email sign-in codes and alerts. Run the commands in this folder.
    npx wrangler d1 create rolla-credits
    ```
 
-2. Create the tables:
+2. The tables are created by the first deploy, which applies the migrations in `migrations/`.
 
-   ```bash
-   npx wrangler d1 migrations apply rolla-credits --remote
-   ```
-
-3. Set the secrets, one command each (`npx wrangler secret put NAME`):
+3. Add the secrets on GitHub (Settings > Environments > server > Environment secrets). GitHub is
+   the only place they are kept: each deploy sets them on the Worker, so never use
+   `wrangler secret put`.
 
    | Name | Value |
    |---|---|
+   | `CLOUDFLARE_API_TOKEN` | A Cloudflare API token that may edit Workers Scripts and D1 on the account. |
+   | `CLOUDFLARE_ACCOUNT_ID` | The Cloudflare account's id. |
    | `OPENAI_API_KEY` | The OpenAI key that pays for everyone's requests. Give its OpenAI project a monthly budget limit too. |
-   | `IP_HASH_SECRET` | Any long random text. |
+   | `IP_HASH_SECRET` | Any long random text. Changing it resets the per-address limits once. |
    | `ALERT_EMAIL` | Where alerts go: your own address. |
    | `EMAIL_FROM` | The sender of sign-in codes and alerts, such as `Rolla <hello@yourdomain.com>`, on a domain verified in Resend. |
-   | `RESEND_API_KEY` | Resend's API key. Without it, sign-in codes and alerts are only written to the log. |
+   | `RESEND_API_KEY` | Resend's API key. |
 
-4. Deploy:
-
-   ```bash
-   npx wrangler deploy
-   ```
-
-   After this first time, GitHub deploys the server: a change under `server/` that reaches `main`
-   runs the server's tests, applies new migrations and deploys
-   ([.github/workflows/server.yml](../.github/workflows/server.yml)). That needs the repository
-   secrets `CLOUDFLARE_API_TOKEN` (a token that may edit Workers Scripts and D1) and
-   `CLOUDFLARE_ACCOUNT_ID`. Secrets set with `wrangler secret put` are kept across deploys.
+4. Deploy by pushing to `main`, or by running the Server workflow from the Actions tab
+   ([.github/workflows/server.yml](../.github/workflows/server.yml)). A change under `server/`
+   that reaches `main` runs the server's tests, applies new migrations and deploys the Worker with
+   its secrets. A deploy stops before changing anything if a secret is missing. To change a
+   secret, edit it on GitHub and run the workflow.
 
 5. Put the address it prints into the app (see "Rolla credit" in [docs/DEVELOPMENT.md](../docs/DEVELOPMENT.md#configuration)).
 
