@@ -884,6 +884,9 @@ em { font-style: normal; color: var(--bone); }
 
 @media (max-width: 640px) {
   .nav-actions .btn-ghost { display: none; }
+  /* Discord stays on small screens, as its icon alone. */
+  .nav-actions .nav-discord { display: inline-flex; width: 38px; padding: 0; }
+  .nav-discord .nav-label { display: none; }
   .facts-grid { grid-template-columns: 1fr; }
   .fact, .fact:nth-child(odd) { border-left: 0; padding-left: 0; }
   .fact + .fact { border-top: 1px solid var(--border); }
