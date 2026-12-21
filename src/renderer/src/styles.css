@@ -458,11 +458,34 @@ body,
   }
   .progress-bar.indeterminate > span { animation: none; }
 }
-.chat-diagram-toggle {
+/* What can be done to the conversation shown, floating over its top corner. */
+.chat-tools {
   position: absolute;
   z-index: 4;
   top: 14px;
   right: 22px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.chat-clear {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid #2c372d;
+  border-radius: 8px;
+  background: #1b221c;
+  color: #8e9b8c;
+  cursor: pointer;
+  transition: color 120ms ease, border-color 120ms ease;
+}
+.chat-tools .chat-clear { width: 34px; height: 34px; border-color: #475445; background: #1d251d; }
+.chat-clear:hover:not(:disabled) { border-color: #475445; color: #f2f5ef; }
+.chat-tools .chat-clear:hover:not(:disabled) { border-color: #93a37f; }
+.chat-clear:disabled { cursor: default; opacity: 0.5; }
+.chat-diagram-toggle {
   display: inline-flex;
   align-items: center;
   gap: 7px;

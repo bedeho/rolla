@@ -4,6 +4,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { AnalysisModel } from "../../shared/models";
 import type { ChatMessage, ReasoningEffort, WatchContext } from "../../shared/types";
 import { ipcErrorMessage } from "./ui-helpers";
+import { notifyError } from "./feedback";
+
+/** Told to every view of a conversation when it is cleared, so each shows it empty. */
+const CLEARED = "rolla-chat-cleared";
 
 export const RESEARCHING = "Researching your instructional library…";
 
@@ -43,6 +47,9 @@ export type Chat = {
   /** The last question when it has no answer: the request failed, or the app closed while it ran. */
   unanswered: ChatMessage | null;
   ask: (sessionId: string, text: string, options?: AskOptions) => Promise<void>;
+  /** Empty the conversation shown, once the reader confirms: its history goes for good. `name` is what the question calls it. */
+  clear: (name: string) => Promise<void>;
+  clearing: boolean;
   /** Show the wait before the conversation exists, while it is being made. */
   prepare: () => void;
   /** Making the conversation failed: stop waiting. */
@@ -168,6 +175,29 @@ export function useChat(
     },
     [effort, finish, model, status],
   );
+  useEffect(() => {
+    const cleared = (event: Event) => {
+      if ((event as CustomEvent<string>).detail === shown.current) setAttempt((count) => count + 1);
+    };
+    window.addEventListener(CLEARED, cleared);
+    return () => window.removeEventListener(CLEARED, cleared);
+  }, []);
+  const [clearing, setClearing] = useState(false);
+  const clear = useCallback(
+    async (name: string) => {
+      if (!sessionId || busy || !window.confirm(`Clear ${name}? This permanently removes its history.`)) return;
+      setClearing(true);
+      try {
+        await window.rolla.sessions.clear(sessionId);
+        window.dispatchEvent(new CustomEvent(CLEARED, { detail: sessionId }));
+      } catch (reason) {
+        notifyError("Couldn’t clear this conversation", reason);
+      } finally {
+        setClearing(false);
+      }
+    },
+    [busy, sessionId],
+  );
   const prepare = useCallback(() => {
     setDraft("");
     setBusy(true);
@@ -188,6 +218,8 @@ export function useChat(
     trail,
     unanswered,
     ask,
+    clear,
+    clearing,
     prepare,
     abandon: finish,
     isHistory: useCallback((id: string) => history.current.has(id), []),

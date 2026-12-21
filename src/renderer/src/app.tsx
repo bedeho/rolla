@@ -18,6 +18,7 @@ import {
   MonitorPlay,
   Plus,
   Trash2,
+  Eraser,
 } from "lucide-react";
 import {
   ANALYSIS_MODELS,
@@ -807,15 +808,31 @@ export function App(): ReactElement {
             <section
               className={`chat${active ? "" : " new-analysis"}${startingAnalysis ? " starting-analysis" : ""}${enteringAnalysis ? " entering-analysis" : ""}`}
             >
-              {active && diagramCount > 0 && (
-                <button
-                  type="button"
-                  className="chat-diagram-toggle fade-in"
-                  onClick={() => setDiagramDrawerOpen((open) => !open)}
-                  aria-expanded={diagramDrawerOpen}
-                >
-                  <GitBranch size={16} /> Diagrams <span>{diagramCount}</span>
-                </button>
+              {active && (chat.messages.length > 0 || diagramCount > 0) && (
+                <div className="chat-tools">
+                  {chat.messages.length > 0 && (
+                    <button
+                      type="button"
+                      className="chat-clear fade-in"
+                      onClick={() => void chat.clear(`“${sessions.find((item) => item.id === active)?.title ?? "this conversation"}”`)}
+                      disabled={chat.busy || chat.clearing}
+                      aria-label="Clear this conversation"
+                      title={chat.busy ? "Wait for the answer before clearing" : "Clear this conversation"}
+                    >
+                      <Eraser size={15} />
+                    </button>
+                  )}
+                  {diagramCount > 0 && (
+                    <button
+                      type="button"
+                      className="chat-diagram-toggle fade-in"
+                      onClick={() => setDiagramDrawerOpen((open) => !open)}
+                      aria-expanded={diagramDrawerOpen}
+                    >
+                      <GitBranch size={16} /> Diagrams <span>{diagramCount}</span>
+                    </button>
+                  )}
+                </div>
               )}
               <ChatMessages
                 chat={chat}

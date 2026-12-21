@@ -9,7 +9,7 @@ import { ChatMessages, Composer } from "./chat";
 import { COMPACTIFY_PROMPT, useChat } from "./use-chat";
 import { INSTRUCTIONAL_MAP_PROMPT } from "../../shared/instructional-map";
 import type { ChatBlocker } from "./quizzes";
-import { notifyError, useResource } from "./feedback";
+import { useResource } from "./feedback";
 import { ErrorNotice } from "./feedback-ui";
 import { ClipTabContext, WatchOpenerContext, type WatchOpener } from "./watch-opener";
 
@@ -76,23 +76,6 @@ export function WatchConversation({ instructional, videos, hidden, settings, pla
   const shown = useMemo(() => ({ ...chat, messages: chat.messages.filter((message) => !(message.role === "user" && message.text === INSTRUCTIONAL_MAP_PROMPT)) }), [chat]);
   const mapping = chat.answering && chat.messages.findLast((message) => message.role === "user")?.text === INSTRUCTIONAL_MAP_PROMPT;
   const compactify = useCallback((source: string) => send(COMPACTIFY_PROMPT(source)), [send]);
-  // Clearing empties the conversation and keeps the instructional's map, so nothing is asked again
-  // unless the reader asks for it.
-  const [clearing, setClearing] = useState(false);
-  const { reload } = chat;
-  const clear = useCallback(async () => {
-    if (!sessionId || busy || !window.confirm(`Clear the conversation about “${instructional.title}”? This permanently removes its history.`)) return;
-    setClearing(true);
-    try {
-      await window.rolla.sessions.clear(sessionId);
-      reload();
-    } catch (error) {
-      notifyError("Couldn’t clear this conversation", error);
-    } finally {
-      setClearing(false);
-    }
-  }, [busy, instructional.title, reload, sessionId]);
-
   // Clips of this instructional open as clip tabs; anything else goes where it would from any chat.
   const outer = useContext(WatchOpenerContext);
   const own = useMemo(() => new Set(videos.map((video) => video.id)), [videos]);
@@ -114,7 +97,7 @@ export function WatchConversation({ instructional, videos, hidden, settings, pla
       <ClipTabContext.Provider value={openCitation}>
         <section className="chat watch-chat" aria-label={`Conversation about ${instructional.title}`} hidden={hidden}>
           {chat.messages.length > 0 && (
-            <button type="button" className="watch-chat-clear" onClick={() => void clear()} disabled={busy || clearing} aria-label="Clear this conversation" title={busy ? "Wait for the answer before clearing" : "Clear this conversation"}>
+            <button type="button" className="chat-clear" onClick={() => void chat.clear(`the conversation about “${instructional.title}”`)} disabled={busy || chat.clearing} aria-label="Clear this conversation" title={busy ? "Wait for the answer before clearing" : "Clear this conversation. The instructional’s map is kept."}>
               <Eraser size={14} />
             </button>
           )}
