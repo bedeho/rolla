@@ -1,7 +1,8 @@
 import mermaid from "mermaid";
 import type { DiagramActor } from "../../shared/diagram-actors";
 import type { DiagramBox } from "../../shared/diagram-pdf";
-import { classicFlowchartSource, type DiagramPalette, decorateMermaidSvg, hasWellFormedSvg, measureStateMedia, withLaidOutSvg } from "./mermaid-svg";
+import { capsuleDecisions, splitActorTransitionLabels } from "../../shared/mermaid";
+import { ACTOR_PALETTES, classicFlowchartSource, type DiagramPalette, decorateMermaidSvg, hasWellFormedSvg, measureStateMedia, ON_ACTOR, withLaidOutSvg } from "./mermaid-svg";
 
 const FONT = "Manrope, system-ui, sans-serif";
 const MONO = '"DM Mono", ui-monospace, monospace';
@@ -47,10 +48,14 @@ const COLORS: Record<DiagramPalette, DiagramColors> = {
   },
 };
 
-// States are cards: rounded, with their name in bold. Decisions are filled diamonds without an
-// outline, arrows are thin, and arrow labels sit on the canvas without a box. These rules go into
-// the drawing itself, so the PDF copy carries them too.
-function themeCss(colors: DiagramColors): string {
+// States are cards: rounded, with their name in bold. A decision is a one-line capsule, filled in
+// the colour of whoever decides. Arrows are thin. An arrow label that names who moves is a small
+// card with a header band (the band itself is built in mermaid-svg.ts; the padding it needs is kept
+// here, on any label with a line break); other arrow labels sit on the canvas without a box. These
+// rules go into the drawing itself, so the PDF copy carries them too.
+function themeCss(colors: DiagramColors, palette: DiagramPalette): string {
+  const actors = ACTOR_PALETTES[palette];
+  const onActor = ON_ACTOR[palette];
   return `
     .node rect, .node .label-container { rx: 14px; ry: 14px; stroke-width: 1px; }
     .node .nodeLabel, .node .nodeLabel p { font-weight: 700; letter-spacing: -0.005em; }
@@ -59,6 +64,13 @@ function themeCss(colors: DiagramColors): string {
     .flowchart-link { stroke-width: 2px; stroke-linecap: round; }
     .edgeLabel, .edgeLabel p, .edgeLabel span { font-size: 12.5px; font-weight: 600; color: ${colors.textMuted}; background-color: ${colors.ground}; }
     .edgeLabel p { padding: 1px 6px; border-radius: 6px; }
+    .edgeLabel p:has(br) { padding: 9px 10px; }
+    .node.rollaJunction rect, .node.rollaJunction .label-container path { rx: 999px; ry: 999px; fill: ${colors.decision}; stroke: none; }
+    .node.rollaJunction .nodeLabel, .node.rollaJunction .nodeLabel p { font-size: 12.5px; font-weight: 700; }
+    .node.rollaJunctionYou rect, .node.rollaJunctionYou .label-container path { fill: ${actors.you}; }
+    .node.rollaJunctionOpponent rect, .node.rollaJunctionOpponent .label-container path { fill: ${actors.opponent}; }
+    .node.rollaJunctionYou .nodeLabel, .node.rollaJunctionYou .nodeLabel p, .node.rollaJunctionOpponent .nodeLabel, .node.rollaJunctionOpponent .nodeLabel p { color: ${onActor}; }
+    .node.rollaJunctionYou text, .node.rollaJunctionOpponent text { fill: ${onActor}; }
     .cluster rect { rx: 14px; ry: 14px; stroke-width: 1px; }
     .cluster-label .nodeLabel, .cluster-label .nodeLabel p, .cluster-label span { font-family: ${MONO}; font-size: 11px; font-weight: 500; letter-spacing: 0.08em; text-transform: uppercase; color: ${colors.groupTitle}; }
     [id*="flowchart-ROLLA_START"] circle { transform-box: fill-box; transform-origin: center; transform: scale(0.5); }
@@ -89,7 +101,7 @@ function mermaidConfig(palette: DiagramPalette) {
       textColor: colors.text,
       titleColor: colors.groupTitle,
     },
-    themeCSS: themeCss(colors),
+    themeCSS: themeCss(colors, palette),
   };
 }
 
@@ -115,11 +127,13 @@ export async function drawMermaid(
 ): Promise<string> {
   await fontsReady();
   mermaid.initialize({ ...mermaidConfig(palette), flowchart: FLOWCHART });
+  const capsuled = capsuleDecisions(source);
   let svg: string;
   try {
-    ({ svg } = await mermaid.render(renderId, source));
+    ({ svg } = await mermaid.render(renderId, splitActorTransitionLabels(capsuled)));
   } catch (firstError) {
-    const fallbackSource = classicFlowchartSource(source);
+    // The plain-text renderer cannot draw header bands, so its labels keep their "Opponent: …" wording.
+    const fallbackSource = classicFlowchartSource(capsuled);
     if (!fallbackSource) throw firstError;
     mermaid.initialize({
       ...mermaidConfig(palette),

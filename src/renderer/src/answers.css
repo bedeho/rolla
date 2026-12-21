@@ -573,15 +573,16 @@
   stroke: #93a37f;
 }
 
-/* Who moves on each arrow. These four are data colours, the only ones outside the palette. */
-:is(.diagram, .diagram-modal-svg) svg .edgeLabel[data-rolla-actor="you"] .label,
-:is(.diagram, .diagram-modal-svg) svg .edgeLabel[data-rolla-actor="you"] .label * { color: #4db8ff; fill: #4db8ff; }
-:is(.diagram, .diagram-modal-svg) svg .edgeLabel[data-rolla-actor="opponent"] .label,
-:is(.diagram, .diagram-modal-svg) svg .edgeLabel[data-rolla-actor="opponent"] .label * { color: #ff9a4d; fill: #ff9a4d; }
-:is(.diagram, .diagram-modal-svg) svg .edgeLabel[data-rolla-actor="both"] .label,
-:is(.diagram, .diagram-modal-svg) svg .edgeLabel[data-rolla-actor="both"] .label * { color: #c69bff; fill: #c69bff; }
-:is(.diagram, .diagram-modal-svg) svg .edgeLabel[data-rolla-actor="result"] .label,
-:is(.diagram, .diagram-modal-svg) svg .edgeLabel[data-rolla-actor="result"] .label * { color: #b8c0cc; fill: #b8c0cc; }
+/* Who moves on each arrow. These four are data colours, the only ones outside the palette.
+   A label with a header band is coloured where it is built (mermaid-svg.ts). */
+:is(.diagram, .diagram-modal-svg) svg .edgeLabel:not([data-rolla-band])[data-rolla-actor="you"] .label,
+:is(.diagram, .diagram-modal-svg) svg .edgeLabel:not([data-rolla-band])[data-rolla-actor="you"] .label * { color: #4db8ff; fill: #4db8ff; }
+:is(.diagram, .diagram-modal-svg) svg .edgeLabel:not([data-rolla-band])[data-rolla-actor="opponent"] .label,
+:is(.diagram, .diagram-modal-svg) svg .edgeLabel:not([data-rolla-band])[data-rolla-actor="opponent"] .label * { color: #ff9a4d; fill: #ff9a4d; }
+:is(.diagram, .diagram-modal-svg) svg .edgeLabel:not([data-rolla-band])[data-rolla-actor="both"] .label,
+:is(.diagram, .diagram-modal-svg) svg .edgeLabel:not([data-rolla-band])[data-rolla-actor="both"] .label * { color: #c69bff; fill: #c69bff; }
+:is(.diagram, .diagram-modal-svg) svg .edgeLabel:not([data-rolla-band])[data-rolla-actor="result"] .label,
+:is(.diagram, .diagram-modal-svg) svg .edgeLabel:not([data-rolla-band])[data-rolla-actor="result"] .label * { color: #b8c0cc; fill: #b8c0cc; }
 
 /* A diagram that could not be drawn. */
 .diagram-error {

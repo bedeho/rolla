@@ -1,3 +1,5 @@
+import { diagramActorFromText, type DiagramActor } from "./diagram-actors";
+
 /**
  * Mermaid accepts a subgraph and a node with the same identifier while
  * parsing, but its flowchart layout later treats them as the same graph item
@@ -46,4 +48,50 @@ export function addFlowchartStartMarker(source: string): string {
 
   const marker = `\n    ROLLA_START((●))\n    ROLLA_START --> ${firstNode}\n    style ROLLA_START fill:#d6ff62,stroke:#f4ffe8,stroke-width:3px,color:#101610\n`;
   return `${source.slice(0, header.index! + header[0].length)}${marker}${source.slice(header.index! + header[0].length)}`;
+}
+
+/** Placeholder letters on a transition label's first line, about as wide as the band's icon. */
+export const BAND_SPACER = "WW";
+export const ACTOR_NAME: Record<DiagramActor, string> = { you: "You", opponent: "Opponent", both: "Both", result: "Result" };
+
+/**
+ * Splits each transition's "Opponent: …" into a first line naming who moves and the rest below it.
+ * The first line carries placeholder letters as wide as the band's icon, so the label is laid out
+ * wide enough for it; the renderer (mermaid-svg.ts) turns that line into the band.
+ */
+export function splitActorTransitionLabels(source: string): string {
+  return source.replace(
+    /\|\s*"?\s*(You|Opponent|Both|Result)\s*:\s*([^"|\r\n]*?)\s*"?\s*\|/gi,
+    (label, who: string, what: string) => {
+      const actor = diagramActorFromText(`${who}:`);
+      // What happens now stands on its own line, so it starts with a capital.
+      return actor && what ? `|"${ACTOR_NAME[actor]} ${BAND_SPACER}<br/>${what[0].toUpperCase()}${what.slice(1)}"|` : label;
+    },
+  );
+}
+
+/**
+ * Turns each decision diamond into a capsule, classed by who decides: the opponent, you, or neither
+ * alone. A diamond is several times taller than its one line of words; a capsule is not.
+ */
+export function capsuleDecisions(source: string): string {
+  // Who moves on each arrow out of a node; "nobody" for an arrow that does not say.
+  const movers = new Map<string, Set<DiagramActor | "nobody">>();
+  for (const edge of source.matchAll(/(?:^|[\s;])([A-Za-z][\w-]*)(?:\{[^}\n]*\})?\s*[-=.]+>\s*(?:\|\s*"?\s*(You|Opponent|Both|Result)\s*:)?/gim)) {
+    const actor = edge[2] ? diagramActorFromText(`${edge[2]}:`) : null;
+    movers.set(edge[1], (movers.get(edge[1]) ?? new Set<DiagramActor | "nobody">()).add(actor ?? "nobody"));
+  }
+  const junctions = new Map<string, string>();
+  const rewritten = source.replace(
+    /\b([A-Za-z][\w-]*)\{\s*"?([^"{}\r\n]+?)"?\s*\}/g,
+    (_declaration, id: string, label: string) => {
+      const who = movers.get(id);
+      const only = who?.size === 1 ? [...who][0] : null;
+      junctions.set(id, only === "you" ? "rollaJunctionYou" : only === "opponent" ? "rollaJunctionOpponent" : "rollaJunctionOpen");
+      return `${id}(["${label.trim()}"])`;
+    },
+  );
+  if (!junctions.size) return source;
+  const classes = [...junctions].map(([id, owner]) => `  class ${id} rollaJunction\n  class ${id} ${owner}`).join("\n");
+  return `${rewritten.replace(/\s+$/, "")}\n${classes}\n`;
 }
