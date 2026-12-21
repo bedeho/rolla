@@ -14,6 +14,7 @@ import { existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { StoreCatalogStatus, StoreProduct, StoreProductView } from '../shared/store-catalog'
 import { findMatches, type LocalInstructional } from './fanatics-match'
+import { COMMON_WORDS, storeChapters, type StoreChapter } from './store-chapters'
 
 export interface StoreSource { id: string; name: string; origin: string }
 export const STORES: StoreSource[] = [{ id: 'bjjfanatics', name: 'BJJ Fanatics', origin: 'https://bjjfanatics.com' }]
@@ -71,16 +72,39 @@ export const toProduct = (record: CatalogRecord): StoreProduct => ({
  * words like AND or NEAR in a title cannot break the query. `all` joins them with AND, else OR.
  */
 export function ftsQuery(query: string, all: boolean): string | null {
+  const terms = ftsTerms(query)
+  return terms.length ? terms.join(all ? ' AND ' : ' OR ') : null
+}
+
+function ftsTerms(query: string): string[] {
   const terms: string[] = []
   const rest = query.replace(/"([^"]+)"/g, (_, phrase: string) => { const clean = phrase.replace(/[^\p{L}\p{N}]+/gu, ' ').trim(); if (clean) terms.push(`"${clean}"`); return ' ' })
   for (const word of rest.split(/[^\p{L}\p{N}]+/u)) if (word && !/^(and|or|not|near)$/i.test(word)) terms.push(`"${word}"`)
-  return terms.length ? terms.join(all ? ' AND ' : ' OR ') : null
+  return terms
 }
 
 export interface CatalogSearch { query?: string; instructor?: string; limit?: number }
 
+/** The chapters of one product that are about the query, best first. */
+export interface ChapterMatches {
+  /** How many chapters the store lists for the product. */
+  total: number
+  matches: StoreChapter[]
+}
+export interface CatalogHit extends CatalogRecord {
+  /** Null when no listed chapter is about the query, or the store lists none. */
+  chapters: ChapterMatches | null
+}
+
+interface ChapterIndex { chapters: Array<StoreChapter & { key: string }>; totals: Map<string, number> }
+/** A chapter is about the query when it has at least this share of the query's words, weighted by rarity. */
+const CHAPTER_COVERAGE = 0.7
+/** How fast a lower place in one ranking loses to a higher place in the other. */
+const RANK_SMOOTHING = 10
+
 export class StoreCatalog {
   private db!: Database.Database
+  private chapterIndex: ChapterIndex | null = null
   private info: { compiledAt: string | null; stores: Record<string, number> } = { compiledAt: null, stores: {} }
 
   /** Open a compiled catalogue read-only. A missing file, or one of another format, gives an empty catalogue. */
@@ -90,6 +114,7 @@ export class StoreCatalog {
   reopen(file: string): void {
     const previous = this.db
     this.info = { compiledAt: null, stores: {} }
+    this.chapterIndex = null
     this.open(file)
     previous.close()
   }
@@ -127,27 +152,98 @@ export class StoreCatalog {
   }
 
   /**
-   * Products matching the words, best first: title and instructor count most, then the store's
-   * technique tags, then the description. Products with every word come before those with some.
+   * Every product's chapters, with a full-text index in a temporary table in memory: the
+   * catalogue file stays read-only. Built at the first search, once per file.
    */
-  search(input: CatalogSearch): CatalogRecord[] {
+  private indexChapters(): ChapterIndex {
+    if (this.chapterIndex) return this.chapterIndex
+    const index: ChapterIndex = { chapters: [], totals: new Map() }
+    this.db.pragma('temp_store = MEMORY')
+    this.db.exec(`
+      DROP TABLE IF EXISTS temp.chapters_fts;
+      CREATE VIRTUAL TABLE temp.chapters_fts USING fts5(title, content = '', tokenize = 'porter unicode61 remove_diacritics 2');
+    `)
+    const insert = this.db.prepare('INSERT INTO temp.chapters_fts (rowid, title) VALUES (?, ?)')
+    const products = this.db.prepare('SELECT key, description FROM products').all() as Array<{ key: string; description: string }>
+    this.db.transaction(() => {
+      for (const { key, description } of products) {
+        const chapters = storeChapters(description)
+        if (chapters.length) index.totals.set(key, chapters.length)
+        for (const chapter of chapters) {
+          // With its heading, so "Introduction" under "Part 3: Half Guard" is about half guard.
+          insert.run(index.chapters.push({ ...chapter, key }), [chapter.volume?.replace(/^[^:]*(: )?/, ''), chapter.title].filter(Boolean).join(' '))
+        }
+      }
+    })()
+    return this.chapterIndex = index
+  }
+
+  /**
+   * The chapters about the query, by product, and how strongly each product covers it. Words count
+   * by how rare they are in chapter titles, so "knee shield" is about the shield, not the knee.
+   */
+  private matchChapters(query: string): Map<string, ChapterMatches & { score: number }> {
+    const found = new Map<string, ChapterMatches & { score: number }>()
+    const terms = [...new Set(ftsTerms(query.toLowerCase()))].filter(term => !COMMON_WORDS.has(term.slice(1, -1)))
+    if (!terms.length) return found
+    const { chapters, totals } = this.indexChapters()
+    const select = this.db.prepare('SELECT rowid FROM temp.chapters_fts WHERE chapters_fts MATCH ?').pluck()
+    const weights = new Map<number, number>()
+    let whole = 0
+    for (const term of terms) {
+      const rows = select.all(term) as number[]
+      const weight = Math.log(1 + chapters.length / (rows.length + 1))
+      whole += weight
+      for (const row of rows) weights.set(row, (weights.get(row) ?? 0) + weight)
+    }
+    const about = [...weights].map(([row, weight]) => ({ row, coverage: weight / whole })).filter(item => item.coverage >= CHAPTER_COVERAGE)
+    // Best chapters first; equally good ones stay in the order the store lists them.
+    about.sort((a, b) => b.coverage - a.coverage || a.row - b.row)
+    for (const { row, coverage } of about) {
+      const { key, volume, title } = chapters[row - 1]
+      let entry = found.get(key)
+      if (!entry) found.set(key, entry = { total: totals.get(key) ?? 0, matches: [], score: 0 })
+      entry.matches.push({ volume, title })
+      // A steep power, so one chapter on outside heel hook defense outweighs a handful on outside heel hooks.
+      entry.score += coverage ** 6
+    }
+    return found
+  }
+
+  /**
+   * Products matching the words, best first. Two rankings are combined: how well the product
+   * matches as a whole (title and instructor count most, then the store's technique tags, then the
+   * description), and how many of its chapters are about the query. Products with every word come
+   * before those with some.
+   */
+  search(input: CatalogSearch): CatalogHit[] {
     const limit = Math.max(1, Math.min(input.limit ?? 8, 25))
     const instructor = input.instructor?.trim() ? `%${input.instructor.trim().replace(/[%_]/g, '')}%` : null
     const byInstructor = instructor ? 'AND (p.instructor LIKE @instructor OR p.title LIKE @instructor)' : ''
     const all = input.query ? ftsQuery(input.query, true) : null
     if (!all) {
       if (!instructor) return []
-      return (this.db.prepare(`SELECT p.* FROM products p WHERE 1=1 ${byInstructor} ORDER BY p.published_at DESC LIMIT @limit`).all({ instructor, limit }) as Row[]).map(toRecord)
+      return (this.db.prepare(`SELECT p.* FROM products p WHERE 1=1 ${byInstructor} ORDER BY p.published_at DESC LIMIT @limit`).all({ instructor, limit }) as Row[]).map(row => ({ ...toRecord(row), chapters: null }))
     }
-    const run = (match: string, exclude: string[]) => (this.db.prepare(`
-      SELECT p.* FROM products_fts f JOIN products p ON p.key = f.key
-      WHERE products_fts MATCH @match ${byInstructor} ${exclude.length ? `AND p.key NOT IN (${exclude.map((_, i) => `@x${i}`).join(',')})` : ''}
-      ORDER BY bm25(products_fts, 8.0, 6.0, 4.0, 1.0) LIMIT @limit
-    `).all({ match, instructor, limit, ...Object.fromEntries(exclude.map((key, i) => [`x${i}`, key])) }) as Row[]).map(toRecord)
-    const strict = run(all, [])
-    const some = ftsQuery(input.query!, false)
-    if (strict.length >= limit || !some || some === all) return strict
-    return [...strict, ...run(some, strict.map(record => record.key)).slice(0, limit - strict.length)]
+    const chapters = this.matchChapters(input.query!)
+    const run = (match: string) => {
+      const keys = this.db.prepare(`
+        SELECT p.key FROM products_fts f JOIN products p ON p.key = f.key
+        WHERE products_fts MATCH @match ${byInstructor}
+        ORDER BY bm25(products_fts, 8.0, 6.0, 4.0, 1.0)
+      `).pluck().all(instructor ? { match, instructor } : { match }) as string[]
+      const byChapters = keys.filter(key => chapters.has(key)).sort((a, b) => chapters.get(b)!.score - chapters.get(a)!.score)
+      const scores = new Map(keys.map((key, place) => [key, 1 / (RANK_SMOOTHING + place)]))
+      byChapters.forEach((key, place) => scores.set(key, scores.get(key)! + 1 / (RANK_SMOOTHING + place)))
+      return keys.sort((a, b) => scores.get(b)! - scores.get(a)!)
+    }
+    const keys = run(all)
+    const some = ftsQuery(input.query!, false)!
+    if (keys.length < limit && some !== all) { const strict = new Set(keys); keys.push(...run(some).filter(key => !strict.has(key))) }
+    return this.get(keys.slice(0, limit)).map(record => {
+      const found = chapters.get(record.key)
+      return { ...record, chapters: found ? { total: found.total, matches: found.matches } : null }
+    })
   }
 
   /** Products as cards, each with the library instructional that is probably it. */
