@@ -111,6 +111,12 @@ The server also prints one line of JSON per finished request, without its text, 
 keeps what the server prints (`[observability]` in `wrangler.toml`): search it in the dashboard
 under the Worker's Logs.
 
+With the `SENTRY_DSN` GitHub secret set, errors also go to Sentry as they happen: errors nothing
+caught, and every line printed with `console.error` (each starts with its part of the server, such
+as `[proxy]` or `[sign-in]`). Each report is tagged `worker: credits` and names the deploy's version
+as its release. It never carries a request's headers (they hold the account's token), its body or
+query string, or the address it came from. Set up alerts for new issues in Sentry itself.
+
 To look things up, run SQL against the live database:
 
 ```bash
@@ -178,6 +184,7 @@ account to email sign-in codes and alerts. Run the commands in this folder.
    | `ALERT_EMAIL` | Where alerts go: your own address. |
    | `EMAIL_FROM` | The sender of sign-in codes and alerts, such as `Rolla <hello@yourdomain.com>`, on a domain verified in Resend. |
    | `RESEND_API_KEY` | Resend's API key. |
+   | `SENTRY_DSN` | Optional. A Sentry project's DSN (platform: Cloudflare Workers), for error reports from this server and the phone viewer. |
 
 4. Deploy by pushing to `main`, or by running the Server workflow from the Actions tab
    ([.github/workflows/server.yml](../.github/workflows/server.yml)). A change under `server/`

@@ -93,6 +93,11 @@ cd phone && npx wrangler secret put STATS_TOKEN
 curl -H "Authorization: Bearer $STATS_TOKEN" "https://<worker address>/stats?days=30"
 ```
 
+Cloudflare keeps what the Worker prints and its errors (`[observability]` in `wrangler.toml`):
+search them in the dashboard under the Worker's Logs. With the `SENTRY_DSN` GitHub secret set (the
+same one the credits server uses), errors also go to Sentry, tagged `worker: phone`, with room names
+replaced by `:room` and no headers or addresses.
+
 Without `STATS_TOKEN`, `/stats` is not served. For `wrangler dev`, copy `phone/.dev.vars.example` to
 `phone/.dev.vars` (git-ignored) and fill it in. The viewer's settings are listed in
 [docs/CONFIGURATION.md](../docs/CONFIGURATION.md#phone-viewer).

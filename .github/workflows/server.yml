@@ -13,6 +13,8 @@ name: Server
 # The Worker's own, all required for a deploy (see docs/CONFIGURATION.md for what each is; the
 # three email ones are optional only for `wrangler dev`):
 #   OPENAI_API_KEY, IP_HASH_SECRET, RESEND_API_KEY, EMAIL_FROM, ALERT_EMAIL
+# And one optional: SENTRY_DSN, where error reports go (the phone viewer's deploy uses it too).
+# Without it, no reports are sent.
 # To change one, edit it on GitHub and run this workflow from the Actions tab.
 #
 # The deploy job runs in the "server" environment, so the secrets can also be kept on that
@@ -24,6 +26,7 @@ on:
     paths:
       - server/**
       - tests/server/**
+      - src/shared/worker-sentry.ts
       - .github/workflows/server.yml
   workflow_dispatch:
 
@@ -72,17 +75,21 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       # The Worker's secrets, by the names it reads them under.
       WORKER_SECRETS: OPENAI_API_KEY IP_HASH_SECRET RESEND_API_KEY EMAIL_FROM ALERT_EMAIL
+      # Set on the Worker only when set on GitHub.
+      OPTIONAL_WORKER_SECRETS: SENTRY_DSN
       OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
       IP_HASH_SECRET: ${{ secrets.IP_HASH_SECRET }}
       RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
       EMAIL_FROM: ${{ secrets.EMAIL_FROM }}
       ALERT_EMAIL: ${{ secrets.ALERT_EMAIL }}
+      SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version-file: .nvmrc
+          cache: npm
 
       # Before anything is changed: a deploy with a secret missing would leave the server half set up.
       - name: Check every secret is set
@@ -95,6 +102,12 @@ jobs:
             echo "::error::Not set on GitHub:$missing (see the top of .github/workflows/server.yml)."
             exit 1
           fi
+          [ -n "$SENTRY_DSN" ] || echo "::warning::SENTRY_DSN is not set on GitHub: the server sends no error reports."
+
+      # The Worker bundles Sentry's SDK (@sentry/cloudflare), one of Rolla's development dependencies.
+      - name: Install dependencies
+        working-directory: .
+        run: npm ci --ignore-scripts
 
       # Before the code that needs them. A migration must leave the code now running able to work,
       # because that code keeps serving until the deploy below finishes.
@@ -107,5 +120,5 @@ jobs:
         run: |
           file="$RUNNER_TEMP/worker-secrets.json"
           trap 'rm -f "$file"' EXIT
-          ( umask 077; node -e 'const names = process.env.WORKER_SECRETS.split(" "); process.stdout.write(JSON.stringify(Object.fromEntries(names.map(name => [name, process.env[name]]))))' > "$file" )
+          ( umask 077; node -e 'const names = [...process.env.WORKER_SECRETS.split(" "), ...process.env.OPTIONAL_WORKER_SECRETS.split(" ").filter(name => process.env[name])]; process.stdout.write(JSON.stringify(Object.fromEntries(names.map(name => [name, process.env[name]]))))' > "$file" )
           npx --yes "$WRANGLER" deploy --secrets-file "$file"

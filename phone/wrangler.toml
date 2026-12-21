@@ -4,6 +4,17 @@
 name = "rolla-phone"
 main = "src/worker.ts"
 compatibility_date = "2026-12-01"
+# Sentry's SDK (error reports, src/worker.ts) needs Node's built-in modules.
+compatibility_flags = ["nodejs_compat"]
+
+# This deploy's version id, which names the release on error reports in Sentry.
+[version_metadata]
+binding = "CF_VERSION_METADATA"
+
+# Keeps what the Worker prints and its errors, so they can be searched in the Cloudflare dashboard
+# under the Worker's Logs. Rooms are named in request paths there, as in Cloudflare's own logs.
+[observability]
+enabled = true
 
 # The phone page. `node build.mjs` bundles phone/src/app.ts into public/app.js first.
 [build]
@@ -36,3 +47,7 @@ MAX_MESSAGE_BYTES = "65536"
 
 # Secrets, set with `npx wrangler secret put <name>` (and in .dev.vars for `wrangler dev`):
 # STATS_TOKEN: the bearer token GET /stats needs. Without it, /stats is not served.
+#
+# SENTRY_DSN, where error reports go, is the exception: never `wrangler secret put` it. Each deploy
+# sets it from the GitHub secret of the same name (.github/workflows/phone.yml). Without it, no
+# reports are sent.
