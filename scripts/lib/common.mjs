@@ -82,7 +82,32 @@ export const ZLIB = {
   tarballUrl: 'https://github.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.gz',
   tarballSha256: '9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23'
 }
-export const FFMPEG_STAMP = `ffmpeg ${FFMPEG.version} ${FFMPEG.tarballSha256} x264 ${X264.commit}${process.platform === 'win32' ? ` zlib ${ZLIB.version}` : ''}${TARGET === 'darwin-arm64' ? '' : ` ${TARGET}`}`
+// Headers for the GPU encoders of the Windows and Linux ffmpeg: NVIDIA's NVENC and AMD's AMF. Both
+// are headers only (MIT licence): the encoders load the graphics driver's library when used, so
+// ffmpeg still runs on a machine without that GPU or driver. NVENC's API version sets the oldest
+// driver that works, so this is the oldest branch FFmpeg 9.0 accepts (11.1: NVIDIA drivers 470 and
+// later, from 2021; 12.1 would need 530 and 13.0 would need 570). AMF 1.5.2 is the oldest FFmpeg 9.0
+// accepts. Both are the projects' own release archives, so their bytes do not change.
+export const NV_CODEC_HEADERS = {
+  version: '11.1.5.4',
+  tarballUrl: 'https://github.com/FFmpeg/nv-codec-headers/releases/download/n11.1.5.4/nv-codec-headers-11.1.5.4.tar.gz',
+  tarballSha256: '3651b887e2ada1d71b579b3dea22a7fda74e44919cf70dcff79b5b17fadc2078'
+}
+export const AMF_HEADERS = {
+  version: '1.5.2',
+  tarballUrl: 'https://github.com/GPUOpen-LibrariesAndSDKs/AMF/releases/download/v1.5.2/AMF-headers-v1.5.2.tar.gz',
+  tarballSha256: 'd3c12eb324edf05e214608b6a395a51dd95770ed9d45520185d6c3a206811c99'
+}
+/** Whether this platform's ffmpeg has NVENC and AMF (Windows and Linux; a Mac has VideoToolbox). */
+export const FFMPEG_GPU_HEADERS = process.platform === 'win32' || process.platform === 'linux'
+// What the build is made of; a build with another stamp is rebuilt.
+export const FFMPEG_STAMP = [
+  `ffmpeg ${FFMPEG.version} ${FFMPEG.tarballSha256} x264 ${X264.commit}`,
+  ...(process.platform === 'win32' ? [`zlib ${ZLIB.version}`, 'mediafoundation'] : []),
+  ...(FFMPEG_GPU_HEADERS ? [`nvenc ${NV_CODEC_HEADERS.version}`, `amf ${AMF_HEADERS.version}`] : []),
+  ...(process.platform === 'darwin' ? ['videotoolbox'] : []),
+  ...(TARGET === 'darwin-arm64' ? [] : [TARGET])
+].join(' ')
 export function ffmpegBuildPaths() {
   const root = join(ROOT, 'resources', 'ffmpeg')
   // `sources` holds the exact source archives; they are published next to the installers, not inside them.

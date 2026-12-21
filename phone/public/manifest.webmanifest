@@ -1,0 +1,18 @@
+{
+  "id": "/",
+  "name": "Rolla",
+  "short_name": "Rolla",
+  "description": "Watch the instructionals on your computer from your phone.",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#111512",
+  "theme_color": "#111512",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "apple-touch-icon.png", "sizes": "180x180", "type": "image/png", "purpose": "any" }
+  ]
+}

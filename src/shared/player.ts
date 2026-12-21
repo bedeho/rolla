@@ -105,3 +105,48 @@ export const PLAYER_SHORTCUTS: Array<[keys: string, action: string]> = [
   ['/', 'Filter the chapters'],
   ['?', 'Show these shortcuts'],
 ]
+
+// ---------- Settings shared by Rolla's window and every phone ----------
+
+export type SubtitleSize = 'small' | 'medium' | 'large'
+export const SUBTITLE_SIZES: readonly SubtitleSize[] = ['small', 'medium', 'large']
+/** The player's settings that follow the person from Rolla's window to a phone and back. Volume and the like stay with each device. */
+export interface PlayerPreferences { rate: number; subtitles: boolean; subtitleSize: SubtitleSize }
+export const DEFAULT_PLAYER_PREFERENCES: PlayerPreferences = { rate: 1, subtitles: true, subtitleSize: 'medium' }
+
+const isRate = (value: unknown): value is number => typeof value === 'number' && PLAYBACK_RATES.some(rate => rate === value)
+const isSubtitleSize = (value: unknown): value is SubtitleSize => typeof value === 'string' && (SUBTITLE_SIZES as readonly string[]).includes(value)
+
+/** The settings as saved, with anything missing or no longer valid back at its default. */
+export function readPlayerPreferences(value: unknown): PlayerPreferences {
+  const saved = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>
+  return {
+    rate: isRate(saved.rate) ? saved.rate : DEFAULT_PLAYER_PREFERENCES.rate,
+    subtitles: typeof saved.subtitles === 'boolean' ? saved.subtitles : DEFAULT_PLAYER_PREFERENCES.subtitles,
+    subtitleSize: isSubtitleSize(saved.subtitleSize) ? saved.subtitleSize : DEFAULT_PLAYER_PREFERENCES.subtitleSize,
+  }
+}
+
+/**
+ * The settings with a change applied. Changes come from phones as well as Rolla's window, so
+ * anything that isn't a setting, or isn't a valid value for one, is refused with the reason
+ * rather than saved or quietly dropped.
+ */
+export function patchPlayerPreferences(current: PlayerPreferences, patch: unknown): PlayerPreferences {
+  if (!patch || typeof patch !== 'object' || Array.isArray(patch)) throw new Error('The player settings must be an object.')
+  const next = { ...current }
+  for (const [key, value] of Object.entries(patch as Record<string, unknown>)) {
+    if (value === undefined) continue
+    if (key === 'rate') {
+      if (!isRate(value)) throw new Error(`The speed must be one of ${PLAYBACK_RATES.join(', ')}.`)
+      next.rate = value
+    } else if (key === 'subtitles') {
+      if (typeof value !== 'boolean') throw new Error('Subtitles must be true (on) or false (off).')
+      next.subtitles = value
+    } else if (key === 'subtitleSize') {
+      if (!isSubtitleSize(value)) throw new Error(`The subtitle size must be one of ${SUBTITLE_SIZES.join(', ')}.`)
+      next.subtitleSize = value
+    } else throw new Error(`Unknown player setting: ${key}`)
+  }
+  return next
+}

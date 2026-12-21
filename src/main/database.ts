@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { dirname, sep } from 'node:path'
 import { RE2 } from 're2-wasm'
-import type { AnalysisToolCall, AnalysisTurn, ChapterMark, ChatMessage, ChatSession, Citation, FolderImportItem, FolderImportItemKind, FolderImportJob, FolderImportStage, FolderImportStatus, Instructional, JobStatus, ProcessingEvent, ProcessingEventType, ProcessingJob, ProcessingStage, QuizAnswerFeedback, QuizAttempt, QuizDetail, QuizQuestion, QuizSummary, TranscriptCatalogueItem, TranscriptOrigin, TranscriptReadPage, TranscriptSearchPage, TranscriptSegment, Video, VideoChapter, VideoInspection, VisualFrame } from '../shared/types'
+import type { AnalysisToolCall, AnalysisTurn, ChapterMark, ChatMessage, ChatSession, Citation, FolderImportItem, FolderImportItemKind, FolderImportJob, FolderImportStage, FolderImportStatus, Instructional, JobStatus, ProcessingEvent, ProcessingEventType, ProcessingJob, ProcessingStage, QuizAnswerFeedback, QuizAttempt, QuizDetail, QuizQuestion, QuizSummary, TranscriptCatalogueItem, TranscriptOrigin, TranscriptReadPage, TranscriptSearchPage, TranscriptSegment, Video, VideoChapter, VideoInspection, VisualFrame, WatchPlace } from '../shared/types'
 import type { Diagram, DiagramAnnotation, DiagramGraph, DiagramKind, DiagramStatus, TerminologyReviewItem } from '../shared/types'
 import { validateDiagramGraph } from '../shared/diagram'
 import { BJJ_TERMS, findTermMatches, TERMINOLOGY_VERSION, expandBjjQuery } from '../shared/terminology'
@@ -112,6 +112,9 @@ export class AppDatabase {
       CREATE TABLE IF NOT EXISTS chapter_marks (video_id TEXT NOT NULL, start_ms INTEGER NOT NULL, favourite INTEGER NOT NULL DEFAULT 0, viewed INTEGER, updated_at TEXT NOT NULL, PRIMARY KEY (video_id, start_ms));
       CREATE TABLE IF NOT EXISTS instructional_favourites (instructional_id TEXT PRIMARY KEY, created_at TEXT NOT NULL);
     `)
+    // Where each instructional was left off, on Rolla's window or a phone, so either can pick up where
+    // the other stopped. updated_at is milliseconds since 1970, which the phones are sent as is.
+    this.db.exec('CREATE TABLE IF NOT EXISTS watch_places (instructional_id TEXT PRIMARY KEY, video_id TEXT NOT NULL, position_ms INTEGER NOT NULL, updated_at INTEGER NOT NULL)')
     try { this.db.exec('ALTER TABLE instructionals ADD COLUMN cover_path TEXT') } catch { /* existing database already has the column */ }
     try { this.db.exec('ALTER TABLE instructionals ADD COLUMN cover_thumbnail_path TEXT') } catch { /* existing database already has the column */ }
     try { this.db.exec('ALTER TABLE sessions ADD COLUMN conversation_id TEXT') } catch { /* existing database already has the column */ }
@@ -184,7 +187,7 @@ export class AppDatabase {
     const videoIds = (this.db.prepare('SELECT id FROM videos WHERE instructional_id=?').all(id) as Array<{ id: string }>).map(video => video.id)
     const tx = this.db.transaction(() => {
       for (const videoId of videoIds) { this.db.prepare('DELETE FROM chapter_marks WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM video_chapters WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM transcript_fts WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM transcript_segments WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM transcripts WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM derivatives WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM visual_frames WHERE video_id=?').run(videoId) }
-      this.db.prepare('DELETE FROM videos WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM folder_import_items WHERE import_id IN (SELECT id FROM folder_import_jobs WHERE instructional_id=?)').run(id); this.db.prepare('DELETE FROM folder_import_jobs WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM instructional_labels WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM label_runs WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM instructional_favourites WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM instructionals WHERE id=?').run(id)
+      this.db.prepare('DELETE FROM videos WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM folder_import_items WHERE import_id IN (SELECT id FROM folder_import_jobs WHERE instructional_id=?)').run(id); this.db.prepare('DELETE FROM folder_import_jobs WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM instructional_labels WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM label_runs WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM instructional_favourites WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM watch_places WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM instructionals WHERE id=?').run(id)
     }); tx(); return videoIds
   }
   /** Labels people made; the built-in ones are in src/shared/labels. */
@@ -593,6 +596,46 @@ export class AppDatabase {
       // Chapters marked viewed by hand go back to unviewed; favourites stay.
       this.db.prepare('UPDATE chapter_marks SET viewed=NULL WHERE video_id IN (SELECT id FROM videos WHERE instructional_id=?)').run(instructionalId)
       this.db.prepare('DELETE FROM chapter_marks WHERE favourite=0 AND viewed IS NULL').run()
+    })()
+  }
+  /** Where an instructional was left off, or null if it never was. */
+  watchPlace(instructionalId: string): WatchPlace | null {
+    const row = this.db.prepare('SELECT video_id as videoId, position_ms as positionMs, updated_at as updatedAt FROM watch_places WHERE instructional_id=?').get(instructionalId) as WatchPlace | undefined
+    return row ? { ...row, videoId: this.canonicalVideoId(row.videoId) } : null
+  }
+  /** Where each instructional was left off, by instructional id. */
+  watchPlaces(): Record<string, WatchPlace> {
+    const rows = this.db.prepare('SELECT instructional_id as instructionalId, video_id as videoId, position_ms as positionMs, updated_at as updatedAt FROM watch_places').all() as Array<WatchPlace & { instructionalId: string }>
+    return Object.fromEntries(rows.map(({ instructionalId, ...place }) => [instructionalId, { ...place, videoId: this.canonicalVideoId(place.videoId) }]))
+  }
+  /**
+   * Save where an instructional was left off. Throws if the video isn't one of the instructional's,
+   * since a phone or an old saved place may name one that has gone. `updatedAt` defaults to now.
+   */
+  setWatchPlace(instructionalId: string, videoId: string, positionMs: number, updatedAt = Date.now()): WatchPlace {
+    const id = this.canonicalVideoId(videoId)
+    const video = this.db.prepare('SELECT instructional_id as instructionalId FROM videos WHERE id=?').get(id) as { instructionalId: string } | undefined
+    if (!video || video.instructionalId !== instructionalId) throw new Error('That video is not part of that instructional.')
+    if (!Number.isFinite(positionMs) || positionMs < 0) throw new Error('A place in a video must be a time from its start.')
+    const place: WatchPlace = { videoId: id, positionMs: Math.round(positionMs), updatedAt: Math.round(updatedAt) }
+    this.db.prepare('INSERT INTO watch_places (instructional_id,video_id,position_ms,updated_at) VALUES (?,?,?,?) ON CONFLICT(instructional_id) DO UPDATE SET video_id=excluded.video_id, position_ms=excluded.position_ms, updated_at=excluded.updated_at').run(instructionalId, place.videoId, place.positionMs, place.updatedAt)
+    return place
+  }
+  /**
+   * Places kept before they were shared (in Rolla's window), saved only for instructionals that have
+   * none yet. One without a time of its own is dated by when its videos were last watched, the best
+   * guess there is. Places that no longer fit the library are skipped. Returns how many were saved.
+   */
+  importWatchPlaces(places: Array<{ instructionalId: string; videoId: string; positionMs: number; savedAt?: number }>): number {
+    return this.db.transaction(() => {
+      let saved = 0
+      for (const place of places) {
+        if (this.watchPlace(place.instructionalId)) continue
+        const watchedAt = this.db.prepare('SELECT max(w.updated_at) FROM watch_ranges w JOIN videos v ON v.id=w.video_id WHERE v.instructional_id=?').pluck().get(place.instructionalId) as string | null
+        const updatedAt = place.savedAt !== undefined && Number.isFinite(place.savedAt) && place.savedAt > 0 ? place.savedAt : watchedAt ? Date.parse(watchedAt) : Date.now()
+        try { this.setWatchPlace(place.instructionalId, place.videoId, place.positionMs, updatedAt); saved += 1 } catch { /* No longer fits the library. */ }
+      }
+      return saved
     })()
   }
   /** Every line of a video's transcript, in order, for the player's subtitles. */

@@ -1,0 +1,102 @@
+name: Phone
+
+# Deploys the phone viewer (phone/: the phone page, the signaling rooms and the outcome count) to
+# Cloudflare when a change to it reaches main: checks it and runs its tests, then deploys the Worker,
+# which bundles the page first (phone/build.mjs). Nothing else deploys it.
+#
+# The phone page is built from Rolla's own code as well as phone/, so a change to any of the shared
+# files listed under `paths` deploys it too. Keep that list in step with phone/src/app.ts's imports.
+#
+# It runs in the "server" environment, the same Cloudflare account as the credits server, and uses
+# the same secrets: CLOUDFLARE_API_TOKEN (repository) and CLOUDFLARE_ACCOUNT_ID (environment). The
+# token must be allowed to edit Workers Scripts, which covers the Durable Objects. Required
+# reviewers of that environment approve phone deploys as well.
+#
+# The Worker's own secret STATS_TOKEN (for GET /stats) stays in Cloudflare and is not needed here.
+on:
+  push:
+    branches: [main]
+    paths:
+      - phone/**
+      - src/renderer/src/phone-link.ts
+      - src/shared/chapter-filter.ts
+      - src/shared/phone-outcome.ts
+      - src/shared/playback-quality.ts
+      - src/shared/player.ts
+      - src/shared/watch-ranges.ts
+      - .github/workflows/phone.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One deploy at a time, in the order the changes arrived: a newer run waits for the one in progress.
+concurrency:
+  group: phone-deploy
+  cancel-in-progress: false
+
+env:
+  # Pinned, so a new Wrangler release cannot change what a deploy does. Raise it on purpose.
+  WRANGLER: wrangler@4.176.0
+
+jobs:
+  test:
+    name: Phone checks
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # The phone page is type-checked with Rolla's renderer code (tsconfig.web.json).
+      - name: Type-check
+        run: npm run typecheck
+
+      - name: Type-check the Worker
+        working-directory: phone
+        run: |
+          npx --yes "$WRANGLER" types
+          npx tsc -p tsconfig.json --noEmit
+
+      - name: Tests
+        run: npm test -- tests/phone-link.test.ts tests/phone-outcome.test.ts tests/playback-quality.test.ts tests/player.test.ts
+
+  deploy:
+    name: Deploy to Cloudflare
+    needs: test
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    environment: server
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      NODE_ENV: production
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Check the Cloudflare secrets are set
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::error::Set CLOUDFLARE_API_TOKEN (repository secret) and CLOUDFLARE_ACCOUNT_ID (secret of the server environment); see the top of .github/workflows/phone.yml."
+            exit 1
+          fi
+
+      # The page's bundler (esbuild) comes from Rolla's own dependencies.
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Deploy the Worker
+        working-directory: phone
+        run: npx --yes "$WRANGLER" deploy

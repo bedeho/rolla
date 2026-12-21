@@ -1,0 +1,15 @@
+// The Worker only (src/worker.ts). Run `npx wrangler types` here first to make worker-configuration.d.ts.
+// The phone page (src/app.ts) is checked with the app's renderer code (tsconfig.web.json).
+{
+  "compilerOptions": {
+    "target": "es2022",
+    "module": "es2022",
+    "moduleResolution": "bundler",
+    "lib": ["es2022"],
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "types": ["./worker-configuration.d.ts"]
+  },
+  "include": ["src/worker.ts", "../src/shared/phone-outcome.ts"]
+}

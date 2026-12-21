@@ -3,6 +3,9 @@ import type { StillAnnotation } from './still-annotations'
 import type { FanaticsApi } from './bjjfanatics'
 import type { StoreCatalogStatus, StoreProductView } from './store-catalog'
 import type { LabelDefinition, LabelInput, LabelLibrary } from './labels'
+import type { PlaybackQuality } from './playback-quality'
+import type { FailureCause, HostPlatform } from './phone-outcome'
+import type { PlayerPreferences } from './player'
 export type { LabelAssignment, LabelDefinition, LabelInput, LabelKind, LabelLibrary, LabelStatus } from './labels'
 export type { StillAnnotation } from './still-annotations'
 export type { DiagramGraph, DiagramKind, DiagramNode, DiagramTransition } from './diagram'
@@ -26,6 +29,14 @@ export type VideoFileState = 'local' | 'cloud' | 'missing'
 /** A chapter of a video: where a section starts, from the publisher's course outline. */
 /** A chapter's marks, by its video and start: a favourite, and viewed set by hand (null when left to how much was watched). */
 export interface ChapterMark { videoId: string; startMs: number; favourite: boolean; viewed: boolean | null }
+/** Where an instructional was left off, on Rolla's window or a phone. updatedAt: ms since 1970. */
+export interface WatchPlace { videoId: string; positionMs: number; updatedAt: number }
+/**
+ * Something in the shared watch state changed: what was watched, where an instructional was left
+ * off, favourites, chapter marks or the player's settings ("library": instructionals came or went).
+ * Rolla's window and the phones reload what they show of it.
+ */
+export interface WatchChange { what: 'library' | 'watch' | 'favourites' | 'marks' | 'place' | 'preferences'; instructionalId?: string }
 export interface VideoChapter { id: string; videoId: string; ordinal: number; title: string; startMs: number; source: string; sourceUrl: string | null; volumeLabel: string | null }
 export interface VideoInspection {
   videoId: string; sourceSizeBytes: number; sourceModifiedAt: string; transcriptLanguage: string | null
@@ -143,5 +154,62 @@ export interface RollaApi {
     setMark(videoId: string, startMs: number, patch: { favourite?: boolean; viewed?: boolean | null }): Promise<ChapterMark>
     favourites(): Promise<string[]>
     setFavourite(instructionalId: string, favourite: boolean): Promise<void>
+    /** Where an instructional was left off, on this computer or a phone. */
+    place(instructionalId: string): Promise<WatchPlace | null>
+    places(): Promise<Record<string, WatchPlace>>
+    setPlace(instructionalId: string, videoId: string, positionMs: number): Promise<WatchPlace>
+    /** Places this window kept before they were shared; each is saved only where none is yet. Returns how many were. */
+    importPlaces(places: Array<{ instructionalId: string; videoId: string; positionMs: number; savedAt?: number }>): Promise<number>
+    preferences(): Promise<PlayerPreferences>
+    setPreferences(patch: Partial<PlayerPreferences>): Promise<PlayerPreferences>
+    /** Settings this window kept before they were shared; saved only if none are yet. */
+    importPreferences(patch: Partial<PlayerPreferences>): Promise<PlayerPreferences>
+    /** A phone changed the shared watch state. */
+    onChanged(listener: (change: WatchChange) => void): () => void
   }
+  /** Watching the library from a phone (src/main/phone-viewer.ts). */
+  phone: {
+    status(): Promise<PhoneViewerStatus>
+    setEnabled(enabled: boolean): Promise<PhoneViewerStatus>
+    setKeepAwake(keepAwake: boolean): Promise<PhoneViewerStatus>
+    resetPairing(): Promise<PhoneViewerStatus>
+    onStatus(listener: (status: PhoneViewerStatus) => void): () => void
+  }
+}
+
+// ---------- Phone viewing ----------
+
+/** How a phone is connected to this computer: on the same network, directly over the internet, or through a relay. */
+export type PhoneRouteKind = 'local-network' | 'direct' | 'relay' | 'unknown'
+/** One phone. cause: why it couldn't connect, once it has failed. */
+export interface PhoneConnection { id: string; state: string; route: PhoneRouteKind; rttMs: number | null; cause: FailureCause | null }
+/** What the hidden phone connection page reports. */
+export interface PhoneHostReport { signaling: 'connecting' | 'online' | 'offline'; phones: PhoneConnection[]; error: string | null }
+export interface PhoneViewerStatus {
+  /** Whether this build knows a phone server. */
+  available: boolean
+  enabled: boolean
+  /** Whether Rolla keeps the computer from sleeping while phone viewing is on. */
+  keepAwake: boolean
+  /** Whether the computer is being kept awake now. */
+  awake: boolean
+  /** The address the QR code holds: the phone page, with the pairing secret. */
+  pairingUrl: string | null
+  signaling: PhoneHostReport['signaling'] | 'off'
+  phones: PhoneConnection[]
+  error: string | null
+}
+/** What the hidden phone connection page needs to start. */
+export interface PhoneHostConfig { phoneUrl: string; secret: string; hostName: string; platform: HostPlatform }
+/** The hidden phone connection page's bridge to Rolla (src/preload/phone-host.ts). */
+export interface PhoneHostApi {
+  config(): Promise<PhoneHostConfig | null>
+  report(report: PhoneHostReport): Promise<void>
+  rpc(method: string, params: unknown): Promise<unknown>
+  /** Opens a video or cover. A video says where it really starts and at what quality, which may differ from what was asked. */
+  open(request: { kind: 'play'; videoId: string; startMs: number; quality?: PlaybackQuality } | { kind: 'cover'; instructionalId: string }): Promise<{ id: number; startMs?: number; quality?: PlaybackQuality } | { error: string; retryAfterMs?: number }>
+  read(id: number): Promise<Uint8Array | null>
+  close(id: number): Promise<void>
+  /** The shared watch state changed, here or on a phone: tell every phone. */
+  onChanged(listener: (change: WatchChange) => void): () => void
 }

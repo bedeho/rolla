@@ -25,7 +25,22 @@ const api: RollaApi = {
     marks: instructionalId => ipcRenderer.invoke('watch:marks', instructionalId),
     setMark: (videoId, startMs, patch) => ipcRenderer.invoke('watch:set-mark', videoId, startMs, patch),
     favourites: () => ipcRenderer.invoke('watch:favourites'),
-    setFavourite: (instructionalId, favourite) => ipcRenderer.invoke('watch:set-favourite', instructionalId, favourite)
+    setFavourite: (instructionalId, favourite) => ipcRenderer.invoke('watch:set-favourite', instructionalId, favourite),
+    place: instructionalId => ipcRenderer.invoke('watch:place', instructionalId),
+    places: () => ipcRenderer.invoke('watch:places'),
+    setPlace: (instructionalId, videoId, positionMs) => ipcRenderer.invoke('watch:set-place', instructionalId, videoId, positionMs),
+    importPlaces: places => ipcRenderer.invoke('watch:import-places', places),
+    preferences: () => ipcRenderer.invoke('watch:preferences'),
+    setPreferences: patch => ipcRenderer.invoke('watch:set-preferences', patch),
+    importPreferences: patch => ipcRenderer.invoke('watch:import-preferences', patch),
+    onChanged: listener => { const handler = (_: Electron.IpcRendererEvent, change: Parameters<typeof listener>[0]) => listener(change); ipcRenderer.on('watch:changed', handler); return () => ipcRenderer.removeListener('watch:changed', handler) }
+  },
+  phone: {
+    status: () => ipcRenderer.invoke('phone:status'),
+    setEnabled: enabled => ipcRenderer.invoke('phone:set-enabled', enabled),
+    setKeepAwake: keepAwake => ipcRenderer.invoke('phone:set-keep-awake', keepAwake),
+    resetPairing: () => ipcRenderer.invoke('phone:reset-pairing'),
+    onStatus: listener => { const handler = (_: Electron.IpcRendererEvent, status: Parameters<typeof listener>[0]) => listener(status); ipcRenderer.on('phone:status', handler); return () => ipcRenderer.removeListener('phone:status', handler) }
   }
 }
 contextBridge.exposeInMainWorld('rolla', api)

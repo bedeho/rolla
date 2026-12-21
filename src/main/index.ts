@@ -3,8 +3,12 @@ import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSy
 import { extname, isAbsolute, join, relative, resolve } from 'node:path'
 import { AppDatabase } from './database'
 import { mediaResponse } from './media-response'
+import { PhoneViewer, phoneHostPage } from './phone-viewer'
+import { WatchState } from './watch-state'
 import { servableMediaPath } from './media-access'
 import { playbackStream, stopPlaybackStreams } from './playback-stream'
+import { PlaybackQualities, runFfmpeg } from './playback-quality'
+import type { PlaybackQuality } from '../shared/playback-quality'
 import { fileState, requestDownload } from './cloud-files'
 import { AnalysisService } from './analysis'
 import { renderAnnotatedFrame } from './annotation-render'
@@ -51,6 +55,8 @@ let labels: LabelService
 let keyMonitor: ApiKeyMonitor
 let openai: OpenAIAccess
 let credit: RollaCredit
+let phone: PhoneViewer | undefined
+let watchState: WatchState
 let db: AppDatabase; let processor: ProcessingJobManager; let folderImporter: FolderImportManager; let media: MediaProcessor; let analysis: AnalysisService; let diagrams: DiagramService; let quizzes: QuizGenerationService; let window: BrowserWindow | null = null
 const thumbnailJobs = new Set<string>()
 let sampleImport: Promise<FolderImportJob> | null = null
@@ -134,6 +140,8 @@ type KeyField = 'apiKey' | 'anthropicKey'
 const savedKeys: Record<KeyField, string | null> = { apiKey: null, anthropicKey: null }
 function apiKey(): string | null { return savedKeys.apiKey }
 function readSettings(): Record<string, unknown> { try { return JSON.parse(readFileSync(settingsPath(), 'utf8')) } catch { return {} } }
+// Keeps anything else the settings file holds.
+function writeSettings(patch: Record<string, unknown>): void { writeFileSync(settingsPath(), JSON.stringify({ ...readSettings(), ...patch }), { mode: 0o600 }) }
 async function loadKey(field: KeyField): Promise<void> {
   savedKeys[field] = null
   const encrypted = readSettings()[field]
@@ -178,6 +186,8 @@ function installId(): string {
 }
 // The Rolla credits server: set at build time, or with ROLLA_CREDITS_URL when running from source.
 const CREDITS_URL = process.env.ROLLA_CREDITS_URL || import.meta.env.MAIN_VITE_ROLLA_CREDITS_URL || null
+// The phone viewer's page and signaling server (phone/): set at build time, or with ROLLA_PHONE_URL when running from source.
+const PHONE_URL = process.env.ROLLA_PHONE_URL || import.meta.env.MAIN_VITE_ROLLA_PHONE_URL || null
 // What the About box says under the version, on every platform.
 const ABOUT_LEGAL = 'Free and open source under the MIT License. Provided as is, without warranty: you use Rolla at your own risk.'
 // Outside macOS: Rolla's own menu, and on Windows, where the window has no menu bar, the View
@@ -220,7 +230,8 @@ function createWindow(): void {
     openExternal: url => void shell.openExternal(url),
     setUp: setUpWindowFrame,
     onFullScreen: fullScreen => sendToRenderer('window:full-screen', fullScreen),
-    onClosed: closed => { if (window === closed) window = null }
+    // Off macOS, closing the window quits Rolla, which the hidden phone window would otherwise prevent.
+    onClosed: closed => { if (window === closed) window = null; if (process.platform !== 'darwin') phone?.stop() }
   })
 }
 function sendToRenderer(channel: string, ...args: unknown[]): void {
@@ -306,26 +317,74 @@ async function bootstrap(): Promise<void> {
   await loadKey('apiKey')
   removeKey('anthropicKey')
   db = new AppDatabase(join(dataRoot(), 'library.sqlite'))
+  // Rolla's window and the phones share one watch state; a change on either side is told to the other.
+  watchState = new WatchState({
+    db,
+    readSettings,
+    writeSettings,
+    toWindow: change => sendToRenderer('watch:changed', change),
+    toPhones: change => phone?.changed(change),
+  })
   openStoreCatalog()
   const rebased = rebaseLegacyDataPaths(db, app.getPath('appData'), dataRoot()); if (rebased) console.info(`[library] Pointed ${rebased} stored paths at the moved data folder.`)
-  media = new MediaProcessor(db, join(dataRoot(), 'assets'), () => undefined); processor = new ProcessingJobManager(db, join(dataRoot(), 'assets'), join(dataRoot(), 'logs', 'jobs'), video => { log(`${video.title}: ${video.stage}${video.error ? ` — ${video.error}` : ''}`, video.id); sendToRenderer('library:progress', video); if (video.stage === 'ready' || video.stage === 'warning') labels.schedule() }, event => sendToRenderer('processing:event', event)); labels = new LabelService(db, () => sendToRenderer('labels:changed')); folderImporter = new FolderImportManager(db, job => { labels.schedule(); const instructional = db.listInstructionals().find(item => item.id === job.instructionalId); if (instructional) queueCoverThumbnail(instructional); sendToRenderer('library:import', job) }, videoId => processor.enqueue(videoId)); processor.recover(); folderImporter.recover(); keyMonitor = new ApiKeyMonitor(apiKey, status => sendToRenderer('settings:key-status', status)); void keyMonitor.refresh(); credit = new RollaCredit({ url: CREDITS_URL, device: () => deviceHash(installId), loadToken: loadCreditToken, saveToken: saveCreditToken, onChange: status => sendToRenderer('credit:status', status) }); // Credit pays for whichever provider has no key saved; with both keys saved, the server is not asked.
+  media = new MediaProcessor(db, join(dataRoot(), 'assets'), () => undefined); processor = new ProcessingJobManager(db, join(dataRoot(), 'assets'), join(dataRoot(), 'logs', 'jobs'), video => { log(`${video.title}: ${video.stage}${video.error ? ` — ${video.error}` : ''}`, video.id); sendToRenderer('library:progress', video); if (video.stage === 'ready' || video.stage === 'warning') { labels.schedule(); watchState.changed({ what: 'library' }, 'window') } }, event => sendToRenderer('processing:event', event)); labels = new LabelService(db, () => sendToRenderer('labels:changed')); folderImporter = new FolderImportManager(db, job => { labels.schedule(); const instructional = db.listInstructionals().find(item => item.id === job.instructionalId); if (instructional) queueCoverThumbnail(instructional); sendToRenderer('library:import', job) }, videoId => processor.enqueue(videoId)); processor.recover(); folderImporter.recover(); keyMonitor = new ApiKeyMonitor(apiKey, status => sendToRenderer('settings:key-status', status)); void keyMonitor.refresh(); credit = new RollaCredit({ url: CREDITS_URL, device: () => deviceHash(installId), loadToken: loadCreditToken, saveToken: saveCreditToken, onChange: status => sendToRenderer('credit:status', status) }); // Credit pays for whichever provider has no key saved; with both keys saved, the server is not asked.
   if (!apiKey()) void credit.refresh(); openai = new OpenAIAccess(apiKey, error => { if (!apiKey()) credit.noteFailure(error); else keyMonitor.noteFailure(error) }, credit); analysis = new AnalysisService(db, openai, renderAnnotatedFrame, storeCatalog); diagrams = new DiagramService(db, openai); quizzes = new QuizGenerationService(db, openai)
+  // A video converted for playback from a position, for Rolla's player and for phones.
+  // Phones pick a quality; Rolla's own player doesn't, and gets 720p.
+  const qualities = new PlaybackQualities(runFfmpeg(ffmpegPath))
+  const playbackResponse = async (videoId: string, start: number, signal: AbortSignal, quality?: PlaybackQuality): Promise<Response> => {
+    const video = db.getVideo(videoId)
+    if (!video || !existsSync(video.sourcePath)) return new Response('Video unavailable', { status: 404 })
+    if (!Number.isSafeInteger(start) || start < 0 || (video.durationMs && start >= video.durationMs)) return new Response('Invalid playback position', { status: 416 })
+    // ffmpeg would block on a file still in the cloud until all of it downloads; ask for it instead.
+    if (await fileState(video.sourcePath) === 'cloud') { requestDownload(video.sourcePath); return new Response('Downloading from cloud storage', { status: 503, headers: { 'Retry-After': '5' } }) }
+    if (!quality) return playbackStream(video.sourcePath, start, signal)
+    let plan = await qualities.video(video.sourcePath, quality)
+    let from = start
+    if (plan.kind === 'copy') {
+      // The file's own video can only start at a keyframe; if there's none to find, convert instead.
+      const keyframe = await qualities.keyframeAtOrBefore(video.sourcePath, start)
+      if (keyframe === null) plan = await qualities.video(video.sourcePath, '1080p')
+      else from = keyframe
+    }
+    if (signal.aborted) return new Response('Cancelled', { status: 499 })
+    const response = playbackStream(video.sourcePath, from, signal, plan)
+    response.headers.set('X-Rolla-Start-Ms', String(from))
+    response.headers.set('X-Rolla-Quality', plan.quality)
+    return response
+  }
   protocol.handle('rolla-media', async request => {
     const url = new URL(request.url)
-    if (url.host === 'playback') {
-      const video = db.getVideo(decodeURIComponent(url.pathname.slice(1)))
-      if (!video || !existsSync(video.sourcePath)) return new Response('Video unavailable', { status: 404 })
-      const start = Number(url.searchParams.get('start'))
-      if (!Number.isSafeInteger(start) || start < 0 || (video.durationMs && start >= video.durationMs)) return new Response('Invalid playback position', { status: 416 })
-      // ffmpeg would block on a file still in the cloud until all of it downloads; ask for it instead.
-      if (await fileState(video.sourcePath) === 'cloud') { requestDownload(video.sourcePath); return new Response('Downloading from cloud storage', { status: 503, headers: { 'Retry-After': '5' } }) }
-      return playbackStream(video.sourcePath, start, request.signal)
-    }
+    if (url.host === 'playback') return playbackResponse(decodeURIComponent(url.pathname.slice(1)), Number(url.searchParams.get('start')), request.signal)
     // Only the library's own videos and covers, and what Rolla made from them: never any file on the disk.
     const path = servableMediaPath(mediaPathFromUrl(request.url), dataRoot(), file => db.isLibraryFile(file))
     if (!path || !existsSync(path)) return new Response('Not found', { status: 404 })
     return mediaResponse(path, request.headers.get('range'))
   })
+  const viewer = new PhoneViewer({
+    db,
+    state: watchState,
+    phoneUrl: PHONE_URL,
+    playback: playbackResponse,
+    playbackOptions: async videoId => {
+      const video = db.getVideo(videoId)
+      const local = video && existsSync(video.sourcePath) && await fileState(video.sourcePath) !== 'cloud'
+      return qualities.options(local ? video.sourcePath : null)
+    },
+    file: async path => (existsSync(path) ? mediaResponse(path, null) : new Response('Not found', { status: 404 })),
+    readSettings,
+    writeSettings,
+    onStatus: status => sendToRenderer('phone:status', status),
+    hostPage: phoneHostPage(process.env.ELECTRON_RENDERER_URL, __dirname),
+    preloadPath: join(__dirname, '../preload/phone-host.js'),
+  })
+  phone = viewer
+  // Test this machine's encoders once phone viewing is on and Rolla has settled, not when a phone first plays.
+  if (viewer.status().enabled) setTimeout(() => void qualities.encoders(), 20_000)
+  ipcMain.handle('phone:status', () => viewer.status())
+  ipcMain.handle('phone:set-enabled', (_, enabled: unknown) => viewer.setEnabled(enabled === true))
+  ipcMain.handle('phone:set-keep-awake', (_, keepAwake: unknown) => viewer.setKeepAwake(keepAwake === true))
+  ipcMain.handle('phone:reset-pairing', () => viewer.resetPairing())
   fanatics = new FanaticsService({ db, downloadsRoot: () => join(dataRoot(), 'bjjfanatics'), ffmpeg: ffmpegPath, appVersion: app.getVersion(), parentWindow: () => window, log, emit: download => sendToRenderer('fanatics:download', download), importDownload: importFanaticsDownload })
   ipcMain.handle('catalog:products', (_, keys: unknown) => storeCatalog.views(storeCatalog.get(Array.isArray(keys) ? keys.filter((key): key is string => typeof key === 'string').slice(0, 50) : []), localInstructionals(db)))
   ipcMain.handle('catalog:open', async (_, key: unknown) => {
@@ -346,7 +405,7 @@ async function bootstrap(): Promise<void> {
   ipcMain.handle('library:list', () => ({ instructionals: db.listInstructionals(), videos: db.listVideosInChapterOrder() }))
   ipcMain.handle('library:inspections', (_, ids?: string[]) => db.listVideoInspections(ids))
   ipcMain.handle('library:create', (_, title: string, coverPath?: string | null) => { const instructional = db.createInstructional(title, coverPath && existsSync(coverPath) ? coverPath : null); queueCoverThumbnail(instructional); labels.schedule(); return instructional })
-  ipcMain.handle('library:delete', async (_, id: string) => { const instructional = db.listInstructionals().find(item => item.id === id); if (!instructional) return false; const result = await dialog.showMessageBox(window!, { type: 'warning', buttons: ['Cancel', 'Delete instructional'], defaultId: 0, cancelId: 0, message: `Delete “${instructional.title}”?`, detail: 'Generated transcripts and media assets will be removed. Your original video files will remain untouched.' }); if (result.response !== 1) return false; const videoIds = db.listVideos().filter(video => video.instructionalId === id).map(video => video.id); await folderImporter.removeInstructional(id); await processor.removeVideos(videoIds); for (const videoId of db.deleteInstructional(id)) rmSync(join(dataRoot(), 'assets', videoId), { recursive: true, force: true }); rmSync(join(dataRoot(), 'assets', 'covers', `${id}.jpg`), { force: true }); log(`Deleted instructional: ${instructional.title}`); return true })
+  ipcMain.handle('library:delete', async (_, id: string) => { const instructional = db.listInstructionals().find(item => item.id === id); if (!instructional) return false; const result = await dialog.showMessageBox(window!, { type: 'warning', buttons: ['Cancel', 'Delete instructional'], defaultId: 0, cancelId: 0, message: `Delete “${instructional.title}”?`, detail: 'Generated transcripts and media assets will be removed. Your original video files will remain untouched.' }); if (result.response !== 1) return false; const videoIds = db.listVideos().filter(video => video.instructionalId === id).map(video => video.id); await folderImporter.removeInstructional(id); await processor.removeVideos(videoIds); for (const videoId of db.deleteInstructional(id)) rmSync(join(dataRoot(), 'assets', videoId), { recursive: true, force: true }); rmSync(join(dataRoot(), 'assets', 'covers', `${id}.jpg`), { force: true }); log(`Deleted instructional: ${instructional.title}`); watchState.changed({ what: 'library' }, 'window'); return true })
   ipcMain.handle('library:add-videos', async (_, instructionalId: string) => { const result = await dialog.showOpenDialog({ properties: ['openFile','multiSelections'] }); return result.canceled ? [] : importPaths(instructionalId, result.filePaths) })
   ipcMain.handle('library:choose-import-items', async () => { const result = await dialog.showOpenDialog({ properties: ['openFile', 'openDirectory', 'multiSelections'] }); return result.canceled ? [] : result.filePaths })
   ipcMain.handle('library:import-files', (_, instructionalId: string, paths: string[]) => importPaths(instructionalId, paths))
@@ -504,22 +563,25 @@ async function bootstrap(): Promise<void> {
   // These are source subtitles, kept separate from the model's optional citation
   // label. The renderer uses their original timestamps to keep the cue in sync.
   ipcMain.handle('media:subtitles', (_, id: string) => db.subtitles(id))
-  // What has been watched of each video, for the share watched shown on the Instructionals page.
-  ipcMain.handle('watch:record', (_, id: string, startMs: number, endMs: number) => (Number.isFinite(startMs) && Number.isFinite(endMs) ? db.recordWatched(id, startMs, endMs) : { total: 0, ranges: [] }))
-  // Which chapters have been viewed and which are favourites, for the player's outline; favourite instructionals for the Instructionals page.
+  // The shared watch state (src/main/watch-state.ts): what has been watched of each video, for the share
+  // watched shown on the Instructionals page; which chapters have been viewed and which are favourites,
+  // for the player's outline; favourite instructionals; where each instructional was left off; and the
+  // player's settings. Changes made here are told to the phones.
+  ipcMain.handle('watch:record', (_, id: string, startMs: number, endMs: number) => (Number.isFinite(startMs) && Number.isFinite(endMs) && endMs > startMs && startMs >= 0 && db.getVideo(String(id)) ? watchState.record(String(id), startMs, endMs, 'window') : { total: 0, ranges: [] }))
   ipcMain.handle('watch:ranges', (_, instructionalId: string) => db.watchRanges(String(instructionalId)))
   ipcMain.handle('watch:marks', (_, instructionalId: string) => db.chapterMarks(String(instructionalId)))
-  ipcMain.handle('watch:set-mark', (_, videoId: string, startMs: number, patch: { favourite?: unknown; viewed?: unknown }) => {
-    if (!Number.isFinite(startMs)) throw new Error('A chapter mark needs the chapter start')
-    return db.setChapterMark(String(videoId), startMs, {
-      favourite: typeof patch?.favourite === 'boolean' ? patch.favourite : undefined,
-      viewed: patch?.viewed === null || typeof patch?.viewed === 'boolean' ? patch.viewed : undefined
-    })
-  })
+  ipcMain.handle('watch:set-mark', (_, videoId: string, startMs: number, patch: { favourite?: unknown; viewed?: unknown }) => watchState.setMark(videoId, startMs, patch, 'window'))
   ipcMain.handle('watch:favourites', () => db.favouriteInstructionals())
-  ipcMain.handle('watch:set-favourite', (_, instructionalId: string, favourite: boolean) => db.setInstructionalFavourite(String(instructionalId), favourite === true))
+  ipcMain.handle('watch:set-favourite', (_, instructionalId: string, favourite: boolean) => watchState.setFavourite(instructionalId, favourite === true, 'window'))
   ipcMain.handle('watch:watched', () => db.watchedByVideo())
-  ipcMain.handle('watch:clear', (_, instructionalId: string) => db.clearWatched(instructionalId))
+  ipcMain.handle('watch:clear', (_, instructionalId: string) => watchState.clearWatched(String(instructionalId), 'window'))
+  ipcMain.handle('watch:place', (_, instructionalId: string) => watchState.place(String(instructionalId)))
+  ipcMain.handle('watch:places', () => db.watchPlaces())
+  ipcMain.handle('watch:set-place', (_, instructionalId: string, videoId: string, positionMs: number) => watchState.setPlace(instructionalId, videoId, positionMs, 'window'))
+  ipcMain.handle('watch:import-places', (_, places: unknown) => watchState.importPlaces(places))
+  ipcMain.handle('watch:preferences', () => watchState.preferences())
+  ipcMain.handle('watch:set-preferences', (_, patch: unknown) => watchState.setPreferences(patch, 'window'))
+  ipcMain.handle('watch:import-preferences', (_, patch: unknown) => watchState.importPreferences(patch))
   ipcMain.handle('media:citation-cues', (_, id: string, start: number, end: number) => db.transcriptRange(id, start, end).map(segment => ({ startMs: segment.startMs, endMs: segment.endMs, text: segment.text })))
 }
 if (!isPrimaryInstance) app.quit()
@@ -529,7 +591,7 @@ else {
     if (window.isMinimized()) window.restore()
     window.focus()
   })
-  app.whenReady().then(async () => { const icon = appIconPath(); if (icon && process.platform === 'darwin') app.dock?.setIcon(icon); await bootstrap(); const rootArg = process.argv.find(value => value.startsWith('--import-instructionals-root=')); if (rootArg) { const root = rootArg.slice('--import-instructionals-root='.length); const imports = await importInstructionalRoot(root); console.info(`[import] Imported ${imports.length} instructionals from ${root}.`); app.quit(); return } createWindow(); backfillCoverThumbnails(); startPackagedServices(); labels.schedule(3000); const thumbnailRetry = setInterval(backfillCoverThumbnails, 5 * 60_000); thumbnailRetry.unref(); app.on('activate', () => reopenMainWindow(createWindow)) }).catch(error => { console.error('[import] Failed:', error instanceof Error ? error.message : error); app.exit(1) })
+  app.whenReady().then(async () => { const icon = appIconPath(); if (icon && process.platform === 'darwin') app.dock?.setIcon(icon); await bootstrap(); const rootArg = process.argv.find(value => value.startsWith('--import-instructionals-root=')); if (rootArg) { const root = rootArg.slice('--import-instructionals-root='.length); const imports = await importInstructionalRoot(root); console.info(`[import] Imported ${imports.length} instructionals from ${root}.`); app.quit(); return } createWindow(); backfillCoverThumbnails(); startPackagedServices(); labels.schedule(3000); const thumbnailRetry = setInterval(backfillCoverThumbnails, 5 * 60_000); thumbnailRetry.unref(); app.on('activate', () => reopenMainWindow(createWindow, open => phone?.isHostWindow(open) === true)) }).catch(error => { console.error('[import] Failed:', error instanceof Error ? error.message : error); app.exit(1) })
 }
 let quitting = false
 app.on('before-quit', event => {
