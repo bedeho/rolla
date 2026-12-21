@@ -17,6 +17,14 @@ const api: RollaApi = {
   catalog: { products: keys => ipcRenderer.invoke('catalog:products', keys), open: key => ipcRenderer.invoke('catalog:open', key), status: () => ipcRenderer.invoke('catalog:status') },
   fanatics: { signIn: () => ipcRenderer.invoke('fanatics:sign-in'), signOut: () => ipcRenderer.invoke('fanatics:sign-out'), library: sync => ipcRenderer.invoke('fanatics:library', sync), resolveLink: link => ipcRenderer.invoke('fanatics:resolve-link', link), startImport: (productId, force) => ipcRenderer.invoke('fanatics:start-import', productId, force), link: (productId, instructionalId) => ipcRenderer.invoke('fanatics:link', productId, instructionalId), cancel: productId => ipcRenderer.invoke('fanatics:cancel', productId), reportBug: report => ipcRenderer.invoke('fanatics:report-bug', report), onDownload: listener => { const handler = (_: Electron.IpcRendererEvent, download: Parameters<typeof listener>[0]) => listener(download); ipcRenderer.on('fanatics:download', handler); return () => ipcRenderer.removeListener('fanatics:download', handler) } },
   media: { fileStates: (ids, download) => ipcRenderer.invoke('media:file-states', ids, download), sourceUrl: id => ipcRenderer.invoke('media:source-url', id), reveal: id => ipcRenderer.invoke('media:reveal', id), play: id => ipcRenderer.invoke('media:play', id), snippet: (id, start, end) => ipcRenderer.invoke('media:snippet', id, start, end), statePreview: (id, start, end) => ipcRenderer.invoke('media:state-preview', id, start, end), frame: (id, timestamp) => ipcRenderer.invoke('media:frame', id, timestamp), citationCues: (id, start, end) => ipcRenderer.invoke('media:citation-cues', id, start, end), subtitles: id => ipcRenderer.invoke('media:subtitles', id) },
+  watchQuiz: {
+    setting: instructionalId => ipcRenderer.invoke('watch-quiz:setting', instructionalId),
+    setSetting: (instructionalId, patch) => ipcRenderer.invoke('watch-quiz:set-setting', instructionalId, patch),
+    video: videoId => ipcRenderer.invoke('watch-quiz:video', videoId),
+    answer: (questionId, choice) => ipcRenderer.invoke('watch-quiz:answer', questionId, choice),
+    results: instructionalId => ipcRenderer.invoke('watch-quiz:results', instructionalId),
+    overview: () => ipcRenderer.invoke('watch-quiz:overview'),
+  },
   watch: {
     record: (id, startMs, endMs) => ipcRenderer.invoke('watch:record', id, startMs, endMs),
     watched: () => ipcRenderer.invoke('watch:watched'),

@@ -19,6 +19,8 @@ export const CREDIT_MODEL: AnalysisModel = 'gpt-5.6-luna'
 /** Short session titles. Optional: if it fails, the session is named from the first question. */
 export const TITLE_MODEL: AnalysisModel = 'gpt-5.6-luna'
 export const QUIZ_MODEL: AnalysisModel = DEFAULT_ANALYSIS_MODEL
+/** Writes the questions asked while watching: one request per video, read from its transcript, so the small model. */
+export const WATCH_QUIZ_MODEL: AnalysisModel = 'gpt-5.6-luna'
 
 export const REASONING_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
 export type ReasoningEffort = (typeof REASONING_EFFORTS)[number]
@@ -28,4 +30,4 @@ export const isAnalysisModel = (value: unknown): value is AnalysisModel => ANALY
 export const isReasoningEffort = (value: unknown): value is ReasoningEffort => (REASONING_EFFORTS as readonly unknown[]).includes(value)
 
 /** Every OpenAI model id the app may call, for the OpenAI API key check. */
-export const REQUIRED_MODELS: string[] = [...new Set<string>([...ANALYSIS_MODELS.map(model => model.id), TITLE_MODEL, QUIZ_MODEL])]
+export const REQUIRED_MODELS: string[] = [...new Set<string>([...ANALYSIS_MODELS.map(model => model.id), TITLE_MODEL, QUIZ_MODEL, WATCH_QUIZ_MODEL])]

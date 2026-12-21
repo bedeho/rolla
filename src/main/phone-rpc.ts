@@ -7,6 +7,7 @@
 // window and the other phones.
 import type { AppDatabase } from './database'
 import type { WatchState } from './watch-state'
+import type { WatchQuizService } from './watch-quiz-service'
 import type { VideoChapter, WatchPlace } from '../shared/types'
 import type { PlaybackOptions } from '../shared/playback-quality'
 import type { HostPlatform } from '../shared/phone-outcome'
@@ -14,6 +15,7 @@ import type { HostPlatform } from '../shared/phone-outcome'
 export interface PhoneRpcContext {
   db: AppDatabase
   state: WatchState
+  quiz: WatchQuizService
   /** The qualities this computer can send of a video. */
   playbackOptions(videoId: string): Promise<PlaybackOptions>
   hostName: string
@@ -145,6 +147,16 @@ export function phoneRpc(context: PhoneRpcContext, method: string, rawParams: un
       if (!db.getVideo(videoId)) throw new Error('That video is no longer in the library.')
       return context.playbackOptions(videoId)
     }
+    case 'quizSetting':
+      return context.quiz.setting(text(params, 'instructionalId'))
+    case 'setQuizSetting':
+      return context.quiz.setSetting(text(params, 'instructionalId'), { enabled: params.enabled, mode: params.mode }, 'phone')
+    case 'quiz':
+      return context.quiz.video(text(params, 'videoId'))
+    case 'quizAnswer':
+      return context.quiz.answer(text(params, 'questionId'), params.choice ?? null, 'phone')
+    case 'quizResults':
+      return context.quiz.results(text(params, 'instructionalId'))
     default:
       throw new Error(`Unknown request: ${method}`)
   }

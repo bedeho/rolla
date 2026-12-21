@@ -1,5 +1,7 @@
 import Database from 'better-sqlite3'
 import { createHash, randomUUID } from 'node:crypto'
+import { quizResult, type QuizAnswerRow, type WatchQuizMode, type WatchQuizQuestion, type WatchQuizResult, type WatchQuizSetting, type WatchQuizStatus } from '../shared/watch-quiz'
+import type { WatchQuizDraft } from '../shared/watch-quiz-draft'
 import { mkdirSync } from 'node:fs'
 import { dirname, sep } from 'node:path'
 import { RE2 } from 're2-wasm'
@@ -115,6 +117,17 @@ export class AppDatabase {
     // Where each instructional was left off, on Rolla's window or a phone, so either can pick up where
     // the other stopped. updated_at is milliseconds since 1970, which the phones are sent as is.
     this.db.exec('CREATE TABLE IF NOT EXISTS watch_places (instructional_id TEXT PRIMARY KEY, video_id TEXT NOT NULL, position_ms INTEGER NOT NULL, updated_at INTEGER NOT NULL)')
+    // Quizzes while watching (src/shared/watch-quiz.ts): the questions written for each video, every
+    // answer given, where each video's questions stand, and each instructional's setting. Answer
+    // times are milliseconds since 1970, which the phones are sent as is.
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS watch_quiz_questions (id TEXT PRIMARY KEY, video_id TEXT NOT NULL, segment_start_ms INTEGER NOT NULL, segment_end_ms INTEGER NOT NULL, segment_title TEXT NOT NULL, chapter INTEGER NOT NULL, ordinal INTEGER NOT NULL, concept TEXT NOT NULL, prompt TEXT NOT NULL, choices TEXT NOT NULL, correct_index INTEGER NOT NULL, explanation TEXT NOT NULL, evidence_ms INTEGER NOT NULL, created_at TEXT NOT NULL);
+      CREATE INDEX IF NOT EXISTS watch_quiz_questions_video_idx ON watch_quiz_questions(video_id, segment_start_ms, ordinal);
+      CREATE TABLE IF NOT EXISTS watch_quiz_answers (id TEXT PRIMARY KEY, question_id TEXT NOT NULL, video_id TEXT NOT NULL, choice INTEGER, result TEXT NOT NULL, answered_at INTEGER NOT NULL);
+      CREATE INDEX IF NOT EXISTS watch_quiz_answers_video_idx ON watch_quiz_answers(video_id, answered_at);
+      CREATE TABLE IF NOT EXISTS watch_quiz_videos (video_id TEXT PRIMARY KEY, status TEXT NOT NULL, detail TEXT, fingerprint TEXT NOT NULL, updated_at INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS watch_quiz_settings (instructional_id TEXT PRIMARY KEY, enabled INTEGER NOT NULL, mode TEXT NOT NULL, updated_at INTEGER NOT NULL);
+    `)
     try { this.db.exec('ALTER TABLE instructionals ADD COLUMN cover_path TEXT') } catch { /* existing database already has the column */ }
     try { this.db.exec('ALTER TABLE instructionals ADD COLUMN cover_thumbnail_path TEXT') } catch { /* existing database already has the column */ }
     try { this.db.exec('ALTER TABLE sessions ADD COLUMN conversation_id TEXT') } catch { /* existing database already has the column */ }
@@ -186,8 +199,8 @@ export class AppDatabase {
   deleteInstructional(id: string): string[] {
     const videoIds = (this.db.prepare('SELECT id FROM videos WHERE instructional_id=?').all(id) as Array<{ id: string }>).map(video => video.id)
     const tx = this.db.transaction(() => {
-      for (const videoId of videoIds) { this.db.prepare('DELETE FROM chapter_marks WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM video_chapters WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM transcript_fts WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM transcript_segments WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM transcripts WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM derivatives WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM visual_frames WHERE video_id=?').run(videoId) }
-      this.db.prepare('DELETE FROM videos WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM folder_import_items WHERE import_id IN (SELECT id FROM folder_import_jobs WHERE instructional_id=?)').run(id); this.db.prepare('DELETE FROM folder_import_jobs WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM instructional_labels WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM label_runs WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM instructional_favourites WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM watch_places WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM instructionals WHERE id=?').run(id)
+      for (const videoId of videoIds) { this.db.prepare('DELETE FROM chapter_marks WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM video_chapters WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM transcript_fts WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM transcript_segments WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM transcripts WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM derivatives WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM visual_frames WHERE video_id=?').run(videoId); this.deleteWatchQuiz(videoId) }
+      this.db.prepare('DELETE FROM videos WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM folder_import_items WHERE import_id IN (SELECT id FROM folder_import_jobs WHERE instructional_id=?)').run(id); this.db.prepare('DELETE FROM folder_import_jobs WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM instructional_labels WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM label_runs WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM instructional_favourites WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM watch_places WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM watch_quiz_settings WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM instructionals WHERE id=?').run(id)
     }); tx(); return videoIds
   }
   /** Labels people made; the built-in ones are in src/shared/labels. */
@@ -598,6 +611,65 @@ export class AppDatabase {
       this.db.prepare('DELETE FROM chapter_marks WHERE favourite=0 AND viewed IS NULL').run()
     })()
   }
+  // ---------- Quizzes while watching ----------
+
+  /** An instructional's quiz setting, or null while it was never changed. */
+  watchQuizSetting(instructionalId: string): WatchQuizSetting | null {
+    const row = this.db.prepare('SELECT enabled, mode FROM watch_quiz_settings WHERE instructional_id=?').get(instructionalId) as { enabled: number; mode: WatchQuizMode } | undefined
+    return row ? { enabled: Boolean(row.enabled), mode: row.mode } : null
+  }
+  setWatchQuizSetting(instructionalId: string, setting: WatchQuizSetting): void {
+    this.db.prepare('INSERT INTO watch_quiz_settings (instructional_id,enabled,mode,updated_at) VALUES (?,?,?,?) ON CONFLICT(instructional_id) DO UPDATE SET enabled=excluded.enabled, mode=excluded.mode, updated_at=excluded.updated_at').run(instructionalId, Number(setting.enabled), setting.mode, Date.now())
+  }
+  /** Where a video's questions stand, and what they were written from (fingerprint), or null if none were asked for yet. */
+  watchQuizState(videoId: string): { status: WatchQuizStatus; detail: string | null; fingerprint: string; updatedAt: number } | null {
+    return (this.db.prepare('SELECT status, detail, fingerprint, updated_at as updatedAt FROM watch_quiz_videos WHERE video_id=?').get(videoId) as { status: WatchQuizStatus; detail: string | null; fingerprint: string; updatedAt: number } | undefined) ?? null
+  }
+  setWatchQuizState(videoId: string, state: { status: WatchQuizStatus; detail?: string | null; fingerprint: string }): void {
+    this.db.prepare('INSERT INTO watch_quiz_videos (video_id,status,detail,fingerprint,updated_at) VALUES (?,?,?,?,?) ON CONFLICT(video_id) DO UPDATE SET status=excluded.status, detail=excluded.detail, fingerprint=excluded.fingerprint, updated_at=excluded.updated_at').run(videoId, state.status, state.detail ?? null, state.fingerprint, Date.now())
+  }
+  /** Replaces a video's questions. The answers to the old ones go with them: they were about other questions. */
+  replaceWatchQuiz(videoId: string, drafts: WatchQuizDraft[], fingerprint: string): void {
+    this.db.transaction(() => {
+      this.deleteWatchQuiz(videoId)
+      const insert = this.db.prepare('INSERT INTO watch_quiz_questions (id,video_id,segment_start_ms,segment_end_ms,segment_title,chapter,ordinal,concept,prompt,choices,correct_index,explanation,evidence_ms,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+      drafts.forEach((draft, ordinal) => insert.run(randomUUID(), videoId, draft.segment.startMs, draft.segment.endMs, draft.segment.title, Number(draft.segment.chapter), ordinal, draft.concept, draft.prompt, JSON.stringify(draft.choices), draft.correctIndex, draft.explanation, draft.evidenceMs, now()))
+      this.setWatchQuizState(videoId, { status: drafts.length ? 'ready' : 'empty', fingerprint })
+    })()
+  }
+  private deleteWatchQuiz(videoId: string): void {
+    for (const table of ['watch_quiz_answers', 'watch_quiz_questions', 'watch_quiz_videos']) this.db.prepare(`DELETE FROM ${table} WHERE video_id=?`).run(videoId)
+  }
+  /** The questions of these videos, in each video's order, with how often each was asked and how the last time went. */
+  watchQuizQuestions(videoIds: string[]): WatchQuizQuestion[] {
+    if (!videoIds.length) return []
+    const marks = videoIds.map(() => '?').join(',')
+    const rows = this.db.prepare(`
+      SELECT q.id, q.video_id as videoId, q.segment_start_ms as segmentStartMs, q.segment_end_ms as segmentEndMs, q.segment_title as segmentTitle, q.chapter, q.concept, q.prompt, q.choices, q.correct_index as correctIndex, q.explanation, q.evidence_ms as evidenceMs,
+        (SELECT count(*) FROM watch_quiz_answers a WHERE a.question_id=q.id) as askedCount,
+        (SELECT a.answered_at FROM watch_quiz_answers a WHERE a.question_id=q.id ORDER BY a.answered_at DESC, a.rowid DESC LIMIT 1) as lastAskedAt,
+        (SELECT a.result FROM watch_quiz_answers a WHERE a.question_id=q.id ORDER BY a.answered_at DESC, a.rowid DESC LIMIT 1) as lastResult
+      FROM watch_quiz_questions q WHERE q.video_id IN (${marks}) ORDER BY q.video_id, q.segment_start_ms, q.ordinal`).all(...videoIds) as Array<Omit<WatchQuizQuestion, 'chapter' | 'choices'> & { chapter: number; choices: string }>
+    return rows.map(row => ({ ...row, chapter: Boolean(row.chapter), choices: JSON.parse(row.choices) as string[] }))
+  }
+  /** Saves the answer to a question (choice null: skipped) and returns its video and how it went. */
+  recordWatchQuizAnswer(questionId: string, choice: number | null, answeredAt = Date.now()): { videoId: string; result: WatchQuizResult } {
+    const question = this.db.prepare('SELECT video_id as videoId, correct_index as correctIndex, choices FROM watch_quiz_questions WHERE id=?').get(questionId) as { videoId: string; correctIndex: number; choices: string } | undefined
+    if (!question) throw new Error('That question is no longer there.')
+    if (choice !== null && (!Number.isInteger(choice) || choice < 0 || choice >= (JSON.parse(question.choices) as string[]).length)) throw new Error('That is not one of the question’s choices.')
+    const result = quizResult(question, choice)
+    this.db.prepare('INSERT INTO watch_quiz_answers (id,question_id,video_id,choice,result,answered_at) VALUES (?,?,?,?,?,?)').run(randomUUID(), questionId, question.videoId, choice, result, answeredAt)
+    return { videoId: question.videoId, result }
+  }
+  watchQuizAnswers(videoIds: string[]): QuizAnswerRow[] {
+    if (!videoIds.length) return []
+    return this.db.prepare(`SELECT question_id as questionId, result, answered_at as answeredAt FROM watch_quiz_answers WHERE video_id IN (${videoIds.map(() => '?').join(',')}) ORDER BY answered_at, rowid`).all(...videoIds) as QuizAnswerRow[]
+  }
+  /** One video's chapters, by start. */
+  videoChapters(videoId: string): Array<{ title: string; startMs: number; volumeLabel: string | null }> {
+    return this.db.prepare('SELECT title, start_ms as startMs, volume_label as volumeLabel FROM video_chapters WHERE video_id=? ORDER BY start_ms, ordinal').all(videoId) as Array<{ title: string; startMs: number; volumeLabel: string | null }>
+  }
+
   /** Where an instructional was left off, or null if it never was. */
   watchPlace(instructionalId: string): WatchPlace | null {
     const row = this.db.prepare('SELECT video_id as videoId, position_ms as positionMs, updated_at as updatedAt FROM watch_places WHERE instructional_id=?').get(instructionalId) as WatchPlace | undefined

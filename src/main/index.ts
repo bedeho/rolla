@@ -14,6 +14,7 @@ import { AnalysisService } from './analysis'
 import { renderAnnotatedFrame } from './annotation-render'
 import { DiagramService } from './diagram-service'
 import { QuizGenerationService } from './quiz-service'
+import { WatchQuizService, quizPauseText } from './watch-quiz-service'
 import { createCoverThumbnail, MediaProcessor } from './media'
 import { inspectInstructionalFolder, inspectMediaPaths, instructionalFolders, instructionalTitle, type ImportedFile } from './library-import'
 import { ProcessingJobManager } from './job-manager'
@@ -24,7 +25,7 @@ import { crashReportsStatus, startCrashReports, stopCrashReports } from './crash
 import type { AnalysisEvent, AppStatus, AnalysisModel, Diagram, DiagramAnnotation, DiagramKind, FolderImportJob, FolderImportPreview, Instructional, ProcessingLogEntry, QuizGenerationInput, ReasoningEffort, Video } from '../shared/types'
 import { mediaPathFromUrl, mediaUrl } from '../shared/media-url'
 import { diagramBoxes, mermaidPdfHtml } from '../shared/diagram-pdf'
-import { DEFAULT_ANALYSIS_MODEL, DEFAULT_REASONING_EFFORT, isAnalysisModel, isReasoningEffort, QUIZ_MODEL, TITLE_MODEL } from '../shared/models'
+import { DEFAULT_ANALYSIS_MODEL, DEFAULT_REASONING_EFFORT, isAnalysisModel, isReasoningEffort, QUIZ_MODEL, TITLE_MODEL, WATCH_QUIZ_MODEL } from '../shared/models'
 import { apiAvailability, usableModel, type ApiAvailability } from '../shared/api-key'
 import { ApiKeyMonitor } from './api-key-monitor'
 import { OpenAIAccess } from './openai-access'
@@ -57,6 +58,7 @@ let openai: OpenAIAccess
 let credit: RollaCredit
 let phone: PhoneViewer | undefined
 let watchState: WatchState
+let watchQuiz: WatchQuizService
 let db: AppDatabase; let processor: ProcessingJobManager; let folderImporter: FolderImportManager; let media: MediaProcessor; let analysis: AnalysisService; let diagrams: DiagramService; let quizzes: QuizGenerationService; let window: BrowserWindow | null = null
 const thumbnailJobs = new Set<string>()
 let sampleImport: Promise<FolderImportJob> | null = null
@@ -125,6 +127,8 @@ async function sessionTitle(firstPrompt: string): Promise<string> {
  * never blocks. An account seen without credit moments ago is not asked again: no one adds credit that fast.
  */
 function currentAvailability(): ApiAvailability { return apiAvailability(keyMonitor.current(), credit.current()) }
+// A key being checked counts as usable, but says nothing new yet: paused quizzes wait for the result.
+function quizAccessChanged(): void { if (watchQuiz && keyMonitor && credit) watchQuiz.accessChanged(keyMonitor.current().state !== 'checking' && currentAvailability().usable) }
 async function requireOpenAI(): Promise<ApiAvailability> {
   const status = keyMonitor.current()
   let availability = currentAvailability()
@@ -327,8 +331,9 @@ async function bootstrap(): Promise<void> {
   })
   openStoreCatalog()
   const rebased = rebaseLegacyDataPaths(db, app.getPath('appData'), dataRoot()); if (rebased) console.info(`[library] Pointed ${rebased} stored paths at the moved data folder.`)
-  media = new MediaProcessor(db, join(dataRoot(), 'assets'), () => undefined); processor = new ProcessingJobManager(db, join(dataRoot(), 'assets'), join(dataRoot(), 'logs', 'jobs'), video => { log(`${video.title}: ${video.stage}${video.error ? ` — ${video.error}` : ''}`, video.id); sendToRenderer('library:progress', video); if (video.stage === 'ready' || video.stage === 'warning') { labels.schedule(); watchState.changed({ what: 'library' }, 'window') } }, event => sendToRenderer('processing:event', event)); labels = new LabelService(db, () => sendToRenderer('labels:changed')); folderImporter = new FolderImportManager(db, job => { labels.schedule(); const instructional = db.listInstructionals().find(item => item.id === job.instructionalId); if (instructional) queueCoverThumbnail(instructional); sendToRenderer('library:import', job) }, videoId => processor.enqueue(videoId)); processor.recover(); folderImporter.recover(); keyMonitor = new ApiKeyMonitor(apiKey, status => sendToRenderer('settings:key-status', status)); void keyMonitor.refresh(); credit = new RollaCredit({ url: CREDITS_URL, device: () => deviceHash(installId), loadToken: loadCreditToken, saveToken: saveCreditToken, onChange: status => sendToRenderer('credit:status', status) }); // Credit pays for whichever provider has no key saved; with both keys saved, the server is not asked.
+  media = new MediaProcessor(db, join(dataRoot(), 'assets'), () => undefined); processor = new ProcessingJobManager(db, join(dataRoot(), 'assets'), join(dataRoot(), 'logs', 'jobs'), video => { log(`${video.title}: ${video.stage}${video.error ? ` — ${video.error}` : ''}`, video.id); sendToRenderer('library:progress', video); if (video.stage === 'ready' || video.stage === 'warning') { labels.schedule(); watchState.changed({ what: 'library' }, 'window') } }, event => sendToRenderer('processing:event', event)); labels = new LabelService(db, () => sendToRenderer('labels:changed')); folderImporter = new FolderImportManager(db, job => { labels.schedule(); const instructional = db.listInstructionals().find(item => item.id === job.instructionalId); if (instructional) queueCoverThumbnail(instructional); sendToRenderer('library:import', job) }, videoId => processor.enqueue(videoId)); processor.recover(); folderImporter.recover(); keyMonitor = new ApiKeyMonitor(apiKey, status => { sendToRenderer('settings:key-status', status); quizAccessChanged() }); void keyMonitor.refresh(); credit = new RollaCredit({ url: CREDITS_URL, device: () => deviceHash(installId), loadToken: loadCreditToken, saveToken: saveCreditToken, onChange: status => { sendToRenderer('credit:status', status); quizAccessChanged() } }); // Credit pays for whichever provider has no key saved; with both keys saved, the server is not asked.
   if (!apiKey()) void credit.refresh(); openai = new OpenAIAccess(apiKey, error => { if (!apiKey()) credit.noteFailure(error); else keyMonitor.noteFailure(error) }, credit); analysis = new AnalysisService(db, openai, renderAnnotatedFrame, storeCatalog); diagrams = new DiagramService(db, openai); quizzes = new QuizGenerationService(db, openai)
+  watchQuiz = new WatchQuizService({ db, openai, state: watchState, model: async () => { let availability: ApiAvailability; try { availability = await requireOpenAI() } catch { throw new Error(quizPauseText(currentAvailability())) } return usableModel(WATCH_QUIZ_MODEL, availability) }, readSettings, writeSettings, log })
   // A video converted for playback from a position, for Rolla's player and for phones.
   // Phones pick a quality; Rolla's own player doesn't, and gets 720p.
   const qualities = new PlaybackQualities(runFfmpeg(ffmpegPath))
@@ -364,6 +369,7 @@ async function bootstrap(): Promise<void> {
   const viewer = new PhoneViewer({
     db,
     state: watchState,
+    quiz: () => watchQuiz,
     phoneUrl: PHONE_URL,
     playback: playbackResponse,
     playbackOptions: async videoId => {
@@ -581,6 +587,13 @@ async function bootstrap(): Promise<void> {
   ipcMain.handle('watch:import-places', (_, places: unknown) => watchState.importPlaces(places))
   ipcMain.handle('watch:preferences', () => watchState.preferences())
   ipcMain.handle('watch:set-preferences', (_, patch: unknown) => watchState.setPreferences(patch, 'window'))
+  // Quizzes while watching (src/main/watch-quiz-service.ts).
+  ipcMain.handle('watch-quiz:setting', (_, instructionalId: unknown) => watchQuiz.setting(instructionalId))
+  ipcMain.handle('watch-quiz:set-setting', (_, instructionalId: unknown, patch: unknown) => watchQuiz.setSetting(instructionalId, patch, 'window'))
+  ipcMain.handle('watch-quiz:video', (_, videoId: unknown) => watchQuiz.video(videoId))
+  ipcMain.handle('watch-quiz:answer', (_, questionId: unknown, choice: unknown) => watchQuiz.answer(questionId, choice ?? null, 'window'))
+  ipcMain.handle('watch-quiz:overview', () => watchQuiz.overview())
+  ipcMain.handle('watch-quiz:results', (_, instructionalId: unknown) => watchQuiz.results(instructionalId))
   ipcMain.handle('watch:import-preferences', (_, patch: unknown) => watchState.importPreferences(patch))
   ipcMain.handle('media:citation-cues', (_, id: string, start: number, end: number) => db.transcriptRange(id, start, end).map(segment => ({ startMs: segment.startMs, endMs: segment.endMs, text: segment.text })))
 }

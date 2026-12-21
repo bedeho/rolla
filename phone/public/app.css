@@ -143,3 +143,50 @@ mark { background: rgba(214, 255, 98, 0.25); color: inherit; border-radius: 2px;
 .sheet-label { flex: none; width: 66px; padding-top: 5px; color: var(--faint); font-size: 12px; }
 .sheet-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .sheet .chip { padding: 5px 10px; font-size: 12px; }
+
+/* Quizzes while watching: a question, or the results, over the whole page with the video paused. */
+.quiz-modal { position: fixed; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center; padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); background: rgba(6, 8, 6, 0.8); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
+.quiz-card { display: flex; flex-direction: column; gap: 10px; width: 100%; max-width: 540px; max-height: 100%; overflow: auto; padding: 16px; border: 1px solid var(--line); border-radius: 16px; background: var(--mat); box-shadow: 0 16px 50px rgba(0, 0, 0, 0.6); }
+.quiz-head { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.quiz-kicker { flex: none; color: var(--lime); font: 600 11px/1 ui-monospace, "SF Mono", monospace; letter-spacing: 0.08em; text-transform: uppercase; }
+.quiz-where { min-width: 0; overflow: hidden; color: var(--faint); font-size: 12px; white-space: nowrap; text-overflow: ellipsis; }
+.quiz-card h3 { margin: 0; font-size: 17px; line-height: 1.35; }
+.quiz-card h4 { margin: 8px 0 0; color: var(--faint); font: 600 11px/1 ui-monospace, "SF Mono", monospace; letter-spacing: 0.06em; text-transform: uppercase; }
+.quiz-choices { display: flex; flex-direction: column; gap: 8px; }
+.quiz-choice { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 8px 12px 8px 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--raised); line-height: 1.35; }
+.quiz-key { display: grid; flex: none; place-items: center; width: 28px; height: 28px; border: 1px solid var(--moss); border-radius: 8px; color: var(--soft); font: 600 12px/1 ui-monospace, "SF Mono", monospace; }
+.quiz-choice.correct { border-color: var(--lime); background: rgba(214, 255, 98, 0.1); }
+.quiz-choice.correct .quiz-key { border-color: var(--lime); background: var(--lime); color: var(--ink); }
+.quiz-choice.wrong { border-color: #b8604f; background: rgba(255, 182, 168, 0.08); }
+.quiz-choice.wrong .quiz-key { border-color: #ffb6a8; background: #ffb6a8; color: #2a0f09; }
+.quiz-choice.dim { opacity: 0.5; }
+.quiz-verdict { margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--raised); color: var(--soft); font-size: 14px; }
+.quiz-verdict.correct strong { color: var(--lime); }
+.quiz-verdict.wrong strong { color: #ffb6a8; }
+.quiz-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.quiz-action { min-height: 42px; padding: 0 16px; border: 1px solid var(--line); border-radius: 10px; color: var(--soft); font-weight: 600; }
+.quiz-action.main { border-color: var(--lime); background: var(--lime); color: var(--ink); }
+.quiz-score { margin: 0; color: var(--soft); }
+.quiz-score b { color: var(--lime); font: 700 30px/1 ui-monospace, "SF Mono", monospace; }
+.quiz-advice { margin: 0; color: var(--soft); font-size: 14px; }
+.quiz-row { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 4px 0; }
+.quiz-row-text { display: grid; flex: 1; min-width: 0; }
+.quiz-row-text strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.quiz-row-text small { color: var(--faint); font-size: 12px; }
+.quiz-mark { flex: none; width: 62px; padding: 4px 0; border-radius: 6px; font: 600 11px/1 ui-monospace, "SF Mono", monospace; text-align: center; }
+.quiz-mark.correct { background: rgba(214, 255, 98, 0.14); color: var(--lime); }
+.quiz-mark.wrong { background: rgba(255, 182, 168, 0.14); color: #ffb6a8; }
+.quiz-mark.skipped { background: rgba(255, 255, 255, 0.08); color: var(--soft); }
+.sheet-note { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; color: var(--faint); font-size: 12px; }
+/* Turned sideways there is little height: the choices go side by side. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .quiz-card { max-width: 760px; gap: 8px; padding: 12px 14px; }
+  .quiz-card h3 { font-size: 16px; }
+  .quiz-choices { display: grid; grid-template-columns: repeat(3, 1fr); }
+  .quiz-choice { align-items: flex-start; min-height: 0; font-size: 14px; }
+}
+
+/* Quizzes on, but none can be written (no credit, say): a quiet mark on the settings button, the reason in the sheet. */
+.ov-button.quiz-stuck { position: relative; }
+.ov-button.quiz-stuck::after { content: ""; position: absolute; top: 6px; right: 6px; width: 8px; height: 8px; border-radius: 50%; background: #f0b45a; }
+.sheet-note .quiz-stuck { color: #f0c98a; }

@@ -16,6 +16,7 @@
 
 import { isPlaybackQuality, type PlaybackOptions, type PlaybackQuality } from '../../shared/playback-quality'
 import { networkOf, sdpCandidates, type HostPlatform } from '../../shared/phone-outcome'
+import type { WatchQuizMode, WatchQuizResult, WatchQuizResults, WatchQuizSetting, WatchQuizVideo } from '../../shared/watch-quiz'
 
 /** STUN servers: they only tell each side its public address, and carry no video. */
 export const PHONE_ICE_SERVERS: RTCIceServer[] = [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] }]
@@ -231,13 +232,19 @@ export interface PhoneRpc {
   setPreferences: { params: Partial<PlayerPreferences>; result: PlayerPreferences }
   /** The qualities the host can send of a video. */
   playback: { params: { videoId: string }; result: PlaybackOptions }
+  /** Quizzes while watching (src/shared/watch-quiz.ts): an instructional's setting, a video's questions, an answer (choice null: skipped), the results. */
+  quizSetting: { params: { instructionalId: string }; result: WatchQuizSetting }
+  setQuizSetting: { params: { instructionalId: string; enabled?: boolean; mode?: WatchQuizMode }; result: WatchQuizSetting }
+  quiz: { params: { videoId: string }; result: WatchQuizVideo }
+  quizAnswer: { params: { questionId: string; choice: number | null }; result: { result: WatchQuizResult } }
+  quizResults: { params: { instructionalId: string }; result: WatchQuizResults }
 }
 /**
  * Sent by the host on the rpc channel without a request, when the shared state changed (on any
  * device, this phone included): { event: "changed", what, instructionalId? }. A phone reloads what
  * it shows of that.
  */
-export type PhoneEvent = { event: 'changed'; what: 'library' | 'watch' | 'favourites' | 'marks' | 'place' | 'preferences'; instructionalId?: string }
+export type PhoneEvent = { event: 'changed'; what: 'library' | 'watch' | 'favourites' | 'marks' | 'place' | 'preferences' | 'quiz'; instructionalId?: string }
 export type PhoneRpcMethod = keyof PhoneRpc
 export type PhoneRpcRequest = { [M in PhoneRpcMethod]: { id: number; method: M; params: PhoneRpc[M]['params'] } }[PhoneRpcMethod]
 export type PhoneRpcReply = { id: number; result: unknown } | { id: number; error: string }

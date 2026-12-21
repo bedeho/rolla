@@ -6,6 +6,7 @@ import type { LabelDefinition, LabelInput, LabelLibrary } from './labels'
 import type { PlaybackQuality } from './playback-quality'
 import type { FailureCause, HostPlatform } from './phone-outcome'
 import type { PlayerPreferences } from './player'
+import type { WatchQuizOverview, WatchQuizResult, WatchQuizResults, WatchQuizSetting, WatchQuizVideo } from './watch-quiz'
 export type { LabelAssignment, LabelDefinition, LabelInput, LabelKind, LabelLibrary, LabelStatus } from './labels'
 export type { StillAnnotation } from './still-annotations'
 export type { DiagramGraph, DiagramKind, DiagramNode, DiagramTransition } from './diagram'
@@ -33,10 +34,11 @@ export interface ChapterMark { videoId: string; startMs: number; favourite: bool
 export interface WatchPlace { videoId: string; positionMs: number; updatedAt: number }
 /**
  * Something in the shared watch state changed: what was watched, where an instructional was left
- * off, favourites, chapter marks or the player's settings ("library": instructionals came or went).
+ * off, favourites, chapter marks or the player's settings ("library": instructionals came or went;
+ * "quiz": a quiz setting, a video's questions or the answers to them).
  * Rolla's window and the phones reload what they show of it.
  */
-export interface WatchChange { what: 'library' | 'watch' | 'favourites' | 'marks' | 'place' | 'preferences'; instructionalId?: string }
+export interface WatchChange { what: 'library' | 'watch' | 'favourites' | 'marks' | 'place' | 'preferences' | 'quiz'; instructionalId?: string }
 export interface VideoChapter { id: string; videoId: string; ordinal: number; title: string; startMs: number; source: string; sourceUrl: string | null; volumeLabel: string | null }
 export interface VideoInspection {
   videoId: string; sourceSizeBytes: number; sourceModifiedAt: string; transcriptLanguage: string | null
@@ -166,6 +168,18 @@ export interface RollaApi {
     importPreferences(patch: Partial<PlayerPreferences>): Promise<PlayerPreferences>
     /** A phone changed the shared watch state. */
     onChanged(listener: (change: WatchChange) => void): () => void
+  }
+  /** Quizzes while watching (src/shared/watch-quiz.ts). Changes arrive through watch.onChanged, as "quiz". */
+  watchQuiz: {
+    setting(instructionalId: string): Promise<WatchQuizSetting>
+    setSetting(instructionalId: string, patch: Partial<WatchQuizSetting>): Promise<WatchQuizSetting>
+    /** A video's questions as they stand; the first call has them written in the background. */
+    video(videoId: string): Promise<WatchQuizVideo>
+    /** Saves an answer; choice null is a skipped question. */
+    answer(questionId: string, choice: number | null): Promise<{ result: WatchQuizResult }>
+    results(instructionalId: string): Promise<WatchQuizResults>
+    /** Every instructional with answers given while watching, the latest answered first. */
+    overview(): Promise<WatchQuizOverview[]>
   }
   /** Watching the library from a phone (src/main/phone-viewer.ts). */
   phone: {

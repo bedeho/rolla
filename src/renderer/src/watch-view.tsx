@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type Dispatch, type MouseEvent as ReactMouseEvent, type MutableRefObject, type ReactElement, type SetStateAction } from "react";
 import {
-  AlertTriangle, ArrowLeft, Captions, CaptionsOff, ChevronRight, ChevronsDownUp, ChevronsUpDown, Cloud, CloudDownload, Film, Keyboard, ListVideo, LoaderCircle,
+  AlertTriangle, ArrowLeft, Captions, CaptionsOff, ChevronRight, ChevronsDownUp, ChevronsUpDown, CirclePause, Cloud, CloudDownload, Film, GraduationCap, Keyboard, ListVideo, LoaderCircle,
   Maximize, Minimize, MonitorPlay, PanelRightOpen, Pause, PictureInPicture2, Play, RectangleHorizontal, RotateCcw, RotateCw, Search, Settings, SkipBack, SkipForward,
   SquarePlus, Star, Volume1, Volume2, VolumeX, X,
 } from "lucide-react";
@@ -18,6 +18,9 @@ import { notifyError, useDelayedFlag, useResource } from "./feedback";
 import { ErrorNotice, LoadingRegion, Skeleton } from "./feedback-ui";
 import { adoptSharedPlace, lastPlace, loadClips, loadSharedPlaces, onSharedPlace, savePlace, saveClips, sharedPlace } from "./watch-session";
 import { usePlayerPreference } from "./player-preferences";
+import { QuizScheduler, quizNeedsAttention, quizStatusText, quizStuckLabel, rewatchMs, shuffledChoices, WATCH_QUIZ_MODE_LABELS } from "../../shared/watch-quiz";
+import { QuizCard, QuizOptions, QuizResultsPanel } from "./watch-quiz";
+import { useQuizSetting, useQuizVideo, type AskedQuestion } from "./watch-quiz-store";
 import "./watch-view.css";
 
 const clock = (ms: number) => {
@@ -355,6 +358,7 @@ export function InstructionalWatch({ instructional, videos, active, request }: {
           {active && (
             <WatchPlayer
               key={frontPart.id}
+              instructionalId={instructional.id}
               videos={videos}
               byVideo={byVideo}
               initial={resume}
@@ -901,7 +905,8 @@ function DownloadingNotice({ video }: { video: Video }) {
   );
 }
 
-function WatchPlayer({ videos, byVideo, initial, fileStates, setFileStates, wide, onWide, control, autoPlay, onStarted, onPlace, onOpenPart }: {
+function WatchPlayer({ instructionalId, videos, byVideo, initial, fileStates, setFileStates, wide, onWide, control, autoPlay, onStarted, onPlace, onOpenPart }: {
+  instructionalId: string;
   videos: Video[];
   byVideo: Map<string, VideoChapter[]>;
   initial: Place;
@@ -949,6 +954,20 @@ function WatchPlayer({ videos, byVideo, initial, fileStates, setFileStates, wide
   const [subtitlesOn, setSubtitlesOn] = usePlayerPreference("subtitles");
   const [subtitleSize, setSubtitleSize] = usePlayerPreference("subtitleSize");
   const [remaining, setRemaining] = useSetting("remaining", false);
+  // Quizzes: on or off for this instructional, shared with phones. The video's questions are asked
+  // for (which has them written) only once this clip has played with quizzes on.
+  const [quizSetting, setQuizSetting] = useQuizSetting(instructionalId);
+  const quizOn = quizSetting?.enabled === true;
+  const [played, setPlayed] = useState(false);
+  const quizVideo = useQuizVideo(videoId, quizOn && played);
+  const [scheduler] = useState(() => new QuizScheduler());
+  // On, but no questions are coming for this video: out of credit, say. The button says so.
+  const quizStuck = quizOn && played && quizNeedsAttention(quizVideo);
+  const [asking, setAsking] = useState<AskedQuestion | null>(null);
+  const [quizMenu, setQuizMenu] = useState(false);
+  const [results, setResults] = useState(false);
+  // The video ended under a question: carrying on means the next video.
+  const endPending = useRef(false);
   const player = useRef<HTMLVideoElement | null>(null);
   const stage = useRef<HTMLDivElement | null>(null);
   const track = useRef<HTMLDivElement | null>(null);
@@ -1056,6 +1075,34 @@ function WatchPlayer({ videos, byVideo, initial, fileStates, setFileStates, wide
   const index = videos.findIndex((item) => item.id === videoId);
   const nextVideo = videos.slice(index + 1).find((item) => item.availability === "available");
   const fileState = videoId ? fileStates[videoId] : undefined;
+
+  // Another video starts a new stretch of watching, and leaves any question behind.
+  useEffect(() => { scheduler.reset(); setAsking(null); endPending.current = false; }, [scheduler, videoId]);
+  /** Playback reached `at`: puts a question when one is due, pausing the video. Not in picture in picture, where it couldn't be seen. */
+  const askAt = (at: number): boolean => {
+    if (!video || asking) return false;
+    const usable = quizOn && !results && !document.pictureInPictureElement;
+    const question = scheduler.progress(at, { mode: quizSetting?.mode ?? "chapter", questions: usable ? quizVideo?.questions ?? [] : [], durationMs: video.durationMs, now: Date.now() });
+    if (!question) return false;
+    player.current?.pause();
+    setMenu(false);
+    setQuizMenu(false);
+    setAsking({ question, choices: shuffledChoices(question) });
+    return true;
+  };
+  const closeQuestion = (then: "continue" | "rewatch") => {
+    const current = asking;
+    const ended = endPending.current;
+    endPending.current = false;
+    setAsking(null);
+    if (!current || !video) return;
+    if (then === "rewatch") seek(video, rewatchMs(current.question));
+    else if (ended) { if (nextVideo) seek(nextVideo, 0); }
+    else void player.current?.play().catch(() => undefined);
+  };
+  // Quizzes turned off (here or on a phone) under a question: it goes, and the video carries on.
+  useEffect(() => { if (!quizOn && asking) closeQuestion("continue"); });
+  const openResults = () => { setQuizMenu(false); player.current?.pause(); setResults(true); };
 
   // The playing volume: ask for it from cloud storage if needed, and check back until it has arrived.
   useEffect(() => {
@@ -1195,8 +1242,9 @@ function WatchPlayer({ videos, byVideo, initial, fileStates, setFileStates, wide
   // The latest handler, so the window listener below never sees stale state.
   const onKey = useRef<(event: KeyboardEvent) => void>(() => undefined);
   onKey.current = (event) => {
-    if (event.defaultPrevented || isTypingTarget(event.target)) return;
-    if (event.key === "Escape" && (help || menu)) { event.preventDefault(); setHelp(false); setMenu(false); return; }
+    // A question or the results are over the video: they take the keys.
+    if (event.defaultPrevented || asking || results || isTypingTarget(event.target)) return;
+    if (event.key === "Escape" && (help || menu || quizMenu)) { event.preventDefault(); setHelp(false); setMenu(false); setQuizMenu(false); return; }
     const command = playerCommand(event);
     if (!command || !video) return;
     event.preventDefault();
@@ -1226,7 +1274,7 @@ function WatchPlayer({ videos, byVideo, initial, fileStates, setFileStates, wide
     return () => window.removeEventListener("keydown", listener);
   }, []);
 
-  const controlsShown = paused || !idle || menu || help || scrubbing !== null || !video;
+  const controlsShown = paused || !idle || menu || quizMenu || help || scrubbing !== null || !video;
 
   // The timeline: where a pointer at `clientX` points in the video.
   const msAt = (clientX: number) => {
@@ -1297,7 +1345,7 @@ function WatchPlayer({ videos, byVideo, initial, fileStates, setFileStates, wide
                 onDoubleClick={() => { window.clearTimeout(clickTimer.current); toggleFullscreen(); }}
                 onLoadedMetadata={(event) => applySettings(event.currentTarget)}
                 onLoadedData={(event) => { markReady(); if (holdPaused.current) { holdPaused.current = false; event.currentTarget.pause(); setLoading(false); } }}
-                onPlay={() => { setPaused(false); holdFirst.current = false; onStarted(); wake(); }}
+                onPlay={() => { setPaused(false); setPlayed(true); holdFirst.current = false; onStarted(); wake(); }}
                 onPause={() => { setPaused(true); endStretch(); }}
                 onSeeking={endStretch}
                 onWaiting={() => setLoading(true)}
@@ -1305,8 +1353,13 @@ function WatchPlayer({ videos, byVideo, initial, fileStates, setFileStates, wide
                 onCanPlay={() => { markReady(); setLoading(false); }}
                 onSeeked={() => setLoading(false)}
                 onProgress={(event) => updateBuffered(event.currentTarget)}
-                onTimeUpdate={(event) => { const at = start + event.currentTarget.currentTime * 1000; setPosition(at); updateBuffered(event.currentTarget); extendStretch(event.currentTarget, at); }}
-                onEnded={() => { endStretch(); if (nextVideo) seek(nextVideo, 0); }}
+                onTimeUpdate={(event) => { const element = event.currentTarget; const at = start + element.currentTime * 1000; setPosition(at); updateBuffered(element); extendStretch(element, at); if (!element.paused && !element.seeking && !element.ended) askAt(at); }}
+                onEnded={() => {
+                  endStretch();
+                  // A file that ends a little before its stated length would pass its last question by.
+                  if (askAt(Math.max(position, duration))) { endPending.current = true; return; }
+                  if (nextVideo) seek(nextVideo, 0);
+                }}
                 onError={() => { setLoading(false); setError(true); }}
               />
             ) : (
@@ -1407,7 +1460,28 @@ function WatchPlayer({ videos, byVideo, initial, fileStates, setFileStates, wide
                     {subtitlesOn && hasSubtitles ? <Captions size={19} /> : <CaptionsOff size={19} />}
                   </button>
                   <div className="player-menu-anchor">
-                    <button className={`player-rate${menu ? " on" : ""}`} onClick={() => setMenu(!menu)} aria-expanded={menu} title="Speed and subtitle size" aria-label="Settings">
+                    <button
+                      className={`player-quiz-button${quizMenu ? " on" : ""}${quizOn ? "" : " off"}${quizStuck ? " stuck" : ""}`}
+                      onClick={() => { setMenu(false); setQuizMenu(!quizMenu); }}
+                      aria-expanded={quizMenu}
+                      aria-label="Quiz"
+                      title={quizStuck ? `Quiz: ${quizStuckLabel(quizVideo)}` : quizOn && quizSetting ? `Quiz: ${WATCH_QUIZ_MODE_LABELS[quizSetting.mode].toLowerCase()}` : "Quiz: off for this instructional"}
+                    >
+                      <GraduationCap size={19} />
+                    </button>
+                    {quizMenu && (
+                      <div className="player-menu player-quiz-menu" role="menu">
+                        <p>Quiz · this instructional</p>
+                        <QuizOptions setting={quizSetting} onChange={setQuizSetting} />
+                        {quizOn && (quizStuck
+                          ? <p className="wq-status stuck" title={quizStatusText(quizVideo)}><CirclePause size={14} aria-hidden="true" />{quizStuckLabel(quizVideo)}</p>
+                          : <p className="wq-status">{played ? quizStatusText(quizVideo) : "Questions come up as you watch."}</p>)}
+                        <button className="player-menu-link" onClick={openResults}><GraduationCap size={15} /> Results and what to review</button>
+                      </div>
+                    )}
+                  </div>
+                  <div className="player-menu-anchor">
+                    <button className={`player-rate${menu ? " on" : ""}`} onClick={() => { setQuizMenu(false); setMenu(!menu); }} aria-expanded={menu} title="Speed and subtitle size" aria-label="Settings">
                       <Settings size={18} />{rate !== 1 && <small>{rateLabel(rate)}</small>}
                     </button>
                     {menu && (
@@ -1439,6 +1513,14 @@ function WatchPlayer({ videos, byVideo, initial, fileStates, setFileStates, wide
                   </button>
                 </div>
               </div>
+            )}
+            {asking && <QuizCard key={asking.question.id} asked={asking} onContinue={() => closeQuestion("continue")} onRewatch={() => closeQuestion("rewatch")} />}
+            {results && (
+              <QuizResultsPanel
+                instructionalId={instructionalId}
+                onClose={() => setResults(false)}
+                onPlay={(id, positionMs) => { setResults(false); const target = videos.find((item) => item.id === id); if (target) seek(target, positionMs); }}
+              />
             )}
             {help && (
               <div className="player-help" role="dialog" aria-label="Keyboard shortcuts" onClick={() => setHelp(false)}>

@@ -1330,7 +1330,7 @@ export function App(): ReactElement {
             </section>
           </>
         ) : view === "quizzes" ? (
-          <Quizzes onOpenClip={setPlayingCitation} blocker={quizBlocker} onCount={setQuizCount} />
+          <Quizzes onOpenClip={setPlayingCitation} onWatchAt={watchOpener.open} blocker={quizBlocker} onCount={setQuizCount} />
         ) : (
           <Videos
             grouped={grouped}
