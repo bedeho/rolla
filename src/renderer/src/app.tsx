@@ -90,7 +90,7 @@ function NavCount({ count }: { count: number }): ReactElement | null {
 
 export function App(): ReactElement {
   useUnhandledRejectionToasts();
-  const [view, setView] = useState<"analyses" | "quizzes" | "videos">("analyses");
+  const [view, setView] = useState<"analyses" | "quizzes" | "videos">("videos");
   const labels = useLabels();
   // Labels the library is filtered by; the Labels tab sets it to show one label's instructionals.
   const [labelFilter, setLabelFilter] = useState<string[]>([]);
@@ -888,6 +888,22 @@ export function App(): ReactElement {
       <nav className="topbar" ref={topbarRef}>
         <div className="view-switcher">
           <button
+            className={!setupOpen && !watching && view === "videos" ? "nav selected" : "nav"}
+            onClick={() => showView("videos")}
+            title="Instructionals"
+          >
+            <Film /> <span className="nav-label">Instructionals</span>
+            <NavCount count={grouped.length} />
+          </button>
+          <button
+            className={!setupOpen && watching ? "nav selected" : "nav"}
+            onClick={showWatch}
+            title={watchTabs.tabs.length ? `Watching (${watchTabs.tabs.length} open)` : "Watching"}
+          >
+            <MonitorPlay /> <span className="nav-label">Watching</span>
+            <NavCount count={watchTabs.tabs.length} />
+          </button>
+          <button
             className={!setupOpen && !watching && view === "analyses" ? "nav selected" : "nav"}
             onClick={() => showView("analyses")}
             title="Analyses"
@@ -902,22 +918,6 @@ export function App(): ReactElement {
           >
             <CircleHelp /> <span className="nav-label">Quizzes</span>
             <NavCount count={quizCount} />
-          </button>
-          <button
-            className={!setupOpen && !watching && view === "videos" ? "nav selected" : "nav"}
-            onClick={() => showView("videos")}
-            title="Instructionals"
-          >
-            <Film /> <span className="nav-label">Instructionals</span>
-            <NavCount count={grouped.length} />
-          </button>
-          <button
-            className={!setupOpen && watching ? "nav selected" : "nav"}
-            onClick={showWatch}
-            title={watchTabs.tabs.length ? `Watch (${watchTabs.tabs.length} open)` : "Watch"}
-          >
-            <MonitorPlay /> <span className="nav-label">Watch</span>
-            <NavCount count={watchTabs.tabs.length} />
           </button>
         </div>
         <AppStatusPill />
