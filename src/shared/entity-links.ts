@@ -42,3 +42,26 @@ export function entityLink(href: string | undefined): { kind: 'instructional' | 
 export function storeKeysIn(text: string): string[] {
   return [...new Set([...text.matchAll(/\]\(store:([A-Za-z0-9_:-]+)\)/g)].map(match => match[1]))]
 }
+
+// Follow-up questions shown as buttons in chat.
+//
+// The analyst writes [ask:Button label|The whole question to ask] when the reader's choice
+// decides what comes next, such as which area of an instructional to chart. When the answer is
+// saved, each becomes a link, [Button label](ask:<encoded question>), which the chat renders as
+// a button that asks the question.
+
+export const ASK_SCHEME = 'ask:'
+const ASK_MARKER = /\[ask:([^\]|\n]{1,80})\|([^\]\n]{1,600})\]/g
+// Brackets end a link's address early, so they are encoded too.
+const encodeQuestion = (question: string) => encodeURIComponent(question).replace(/[()]/g, bracket => `%${bracket.charCodeAt(0).toString(16)}`)
+
+/** Turn the analyst's follow-up markers into links. One without a label or a question is dropped. */
+export function linkAskMarkers(text: string): string {
+  return text.replace(ASK_MARKER, (_, label: string, question: string) => label.trim() && question.trim() ? `[${linkText(label)}](${ASK_SCHEME}${encodeQuestion(question.trim())})` : '')
+}
+
+/** The question a follow-up link asks, if it is one. */
+export function askLink(href: string | undefined): string | null {
+  if (!href?.startsWith(ASK_SCHEME)) return null
+  try { return decodeURIComponent(href.slice(ASK_SCHEME.length)).trim() || null } catch { return null }
+}

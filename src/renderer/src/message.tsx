@@ -3,10 +3,11 @@ import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { MoreHorizontal } from "lucide-react";
 import type { ChatMessage, Citation, Instructional } from "../../shared/types";
-import { canonicalizeCitationLinks, consolidateCitations } from "../../shared/citations";
+import { canonicalizeCitationLinks, consolidateCitations, PENDING_CLIP, streamingAnswerText } from "../../shared/citations";
+import { Skeleton } from "./feedback-ui";
 import { LibraryInstructionalCard, StoreCard } from "./entity-cards";
 import { useStoreProducts } from "./store-products";
-import { entityLink, storeKeysIn } from "../../shared/entity-links";
+import { askLink, entityLink, storeKeysIn } from "../../shared/entity-links";
 import { MarkdownPre } from "./mermaid-diagram";
 import { CitationChip } from "./video-players";
 
@@ -117,6 +118,7 @@ export function Message({
   compactifyingDisabled,
   instructionals,
   onOpenInstructional,
+  onAsk,
 }: {
   message: ChatMessage;
   streaming?: boolean;
@@ -128,6 +130,8 @@ export function Message({
   /** The library, for instructional cards. */
   instructionals: Instructional[];
   onOpenInstructional: (instructionalId: string) => void;
+  /** Ask a follow-up question the answer offers as a button. Without it the buttons are shown but can't be used. */
+  onAsk?: (question: string) => void;
 }): ReactElement {
   const hasInlineCitations = /\]\(citation:[^)]+\)/.test(message.text);
   const consolidated = useMemo(
@@ -144,8 +148,8 @@ export function Message({
   // the paragraph with the strongest overlap with its saved transcript excerpt.
   const text = canonicalizeCitationLinks(
     addLegacyCitationLinks(
-      // While streaming, card markers are still raw: they become links when the answer is saved.
-      (streaming ? message.text.replace(/\[(?:instructional|store):[^\]\n]*\]/g, "") : message.text)
+      // While streaming, markers are still raw: they become links when the answer is saved.
+      (streaming ? streamingAnswerText(message.text) : message.text)
         .replace(/\[source:[^\]]+\]/g, ""),
       hasInlineCitations ? [] : consolidated.citations,
     ),
@@ -185,6 +189,27 @@ export function Message({
               onOpenInstructional={onOpenInstructional}
             />
           );
+        // A clip in an answer still being written: its card's shape, with the caption it will have.
+        if (href === PENDING_CLIP)
+          return (
+            <span className="clip-card clip-card-pending" aria-busy="true">
+              <span className="clip-card-frame">
+                <Skeleton className="clip-card-skeleton" width="100%" height="100%" radius={0} />
+              </span>
+              <span className="clip-card-pending-text">
+                <strong>{children}</strong>
+                <Skeleton width="70%" height={10} />
+                <Skeleton width="45%" height={10} />
+              </span>
+            </span>
+          );
+        const question = askLink(href);
+        if (question)
+          return (
+            <button type="button" className="ask-chip" disabled={!onAsk || compactifyingDisabled} title={question} onClick={() => onAsk?.(question)}>
+              {children}
+            </button>
+          );
         const citation = href?.startsWith("citation:")
           ? citationsById.get(href.slice("citation:".length))
           : undefined;
@@ -206,6 +231,7 @@ export function Message({
       instructionalsById,
       storeProducts,
       onOpenInstructional,
+      onAsk,
     ],
   );
   return (
@@ -224,7 +250,7 @@ export function Message({
               // one additional scheme and keep its normal URL sanitisation for
               // everything else.
               urlTransform={(url) =>
-                url.startsWith("citation:") || entityLink(url)
+                url.startsWith("citation:") || url === PENDING_CLIP || entityLink(url) || askLink(url) !== null
                   ? url
                   : defaultUrlTransform(url)
               }

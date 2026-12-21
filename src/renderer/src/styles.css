@@ -121,21 +121,6 @@ body,
   align-items: center;
   gap: 32px;
 }
-.brand {
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  font-weight: 800;
-}
-.mark {
-  display: block;
-  width: 32px;
-  height: 32px;
-}
-.wordmark {
-  display: block;
-  height: 22px;
-}
 .view-switcher {
   display: flex;
   gap: 6px;
@@ -169,24 +154,6 @@ body,
   background: #252d25;
   color: #f6f8f3;
 }
-.key-button {
-  margin-left: auto;
-}
-/* AI access not set up yet: the one place that asks for it, so it is filled and glows softly. */
-.key-button.needs-setup,
-.key-button.needs-setup:hover {
-  background: #d6ff62;
-  color: #141a10;
-  box-shadow: 0 0 0 1px #e4ff91, 0 0 18px rgba(214, 255, 98, 0.28);
-  animation: key-setup-glow 2.4s ease-in-out infinite;
-}
-.key-button.needs-setup:hover { background: #e4ff91; }
-@keyframes key-setup-glow {
-  50% { box-shadow: 0 0 0 1px #e4ff91, 0 0 26px rgba(214, 255, 98, 0.5); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .key-button.needs-setup { animation: none; }
-}
 /* How many items each page holds (open instructionals for Watch). */
 .nav-count {
   min-width: 20px;
@@ -213,16 +180,15 @@ body,
 .inset-title-bar :is(.modal-backdrop, .diagram-modal, .player-backdrop, .diagram-frame-backdrop, .floating-video-player) { -webkit-app-region: no-drag; }
 /* Compact layouts of the top bar, applied one step at a time until its contents fit (see
    topbar-fit.ts): first the Feedback and Discord labels go, then everything tightens and the setup
-   pill keeps only its count, then the page buttons and the key keep only their icons, which
-   carry their names as titles, and last the wordmark leaves only the mark. */
+   pill keeps only its count, and last the page buttons and the key keep only their icons, which
+   carry their names as titles. */
 .topbar[data-compact="1"] { gap: 24px; }
-.topbar:is([data-compact="2"], [data-compact="3"], [data-compact="4"]) { gap: 14px; padding-right: 18px; }
-.topbar:is([data-compact="2"], [data-compact="3"], [data-compact="4"]) .view-switcher { gap: 2px; }
-.topbar:is([data-compact="2"], [data-compact="3"], [data-compact="4"]) .nav { padding: 10px 11px; gap: 8px; font-size: 14px; }
-.topbar:is([data-compact="2"], [data-compact="3"], [data-compact="4"]) .setup-pill .nav-label { display: none; }
-.topbar:is([data-compact="2"], [data-compact="3"], [data-compact="4"]) .setup-pill .setup-count { margin-left: 0; }
-.topbar:is([data-compact="3"], [data-compact="4"]) :is(.view-switcher, .key-button) .nav-label { display: none; }
-.topbar[data-compact="4"] .wordmark { display: none; }
+.topbar:is([data-compact="2"], [data-compact="3"]) { gap: 14px; padding-right: 18px; }
+.topbar:is([data-compact="2"], [data-compact="3"]) .view-switcher { gap: 2px; }
+.topbar:is([data-compact="2"], [data-compact="3"]) .nav { padding: 10px 11px; gap: 8px; font-size: 14px; }
+.topbar:is([data-compact="2"], [data-compact="3"]) .setup-pill .nav-label { display: none; }
+.topbar:is([data-compact="2"], [data-compact="3"]) .setup-pill .setup-count { margin-left: 0; }
+.topbar[data-compact="3"] .view-switcher .nav-label { display: none; }
 .key-missing {
   margin-left: 6px;
   padding: 1px 7px;
@@ -492,11 +458,34 @@ body,
   }
   .progress-bar.indeterminate > span { animation: none; }
 }
-.chat-diagram-toggle {
+/* What can be done to the conversation shown, floating over its top corner. */
+.chat-tools {
   position: absolute;
   z-index: 4;
   top: 14px;
   right: 22px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.chat-clear {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid #2c372d;
+  border-radius: 8px;
+  background: #1b221c;
+  color: #8e9b8c;
+  cursor: pointer;
+  transition: color 120ms ease, border-color 120ms ease;
+}
+.chat-tools .chat-clear { width: 34px; height: 34px; border-color: #475445; background: #1d251d; }
+.chat-clear:hover:not(:disabled) { border-color: #475445; color: #f2f5ef; }
+.chat-tools .chat-clear:hover:not(:disabled) { border-color: #93a37f; }
+.chat-clear:disabled { cursor: default; opacity: 0.5; }
+.chat-diagram-toggle {
   display: inline-flex;
   align-items: center;
   gap: 7px;
@@ -739,6 +728,30 @@ body,
   font: 700 12px Manrope, sans-serif;
   cursor: pointer;
 }
+/* What pays for answers; opens AI access. */
+.composer button.composer-access {
+  width: auto;
+  height: auto;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #7f8c7c;
+  font: inherit;
+  text-align: left;
+}
+.composer button.composer-access:not(:disabled):hover {
+  border-color: #4a5849;
+  background: #252e26;
+  transform: none;
+}
+.composer-access strong {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #eff1ed;
+  font: 700 12px Manrope, sans-serif;
+  white-space: nowrap;
+}
+.composer-access strong svg { width: 13px; height: 13px; }
 .composer-setting-fixed {
   cursor: default;
 }
@@ -1303,9 +1316,6 @@ body,
   background: #2f3a1c;
   color: #e4ff91;
   font: 600 11px "DM Mono", monospace;
-}
-.setup-pill + .key-button {
-  margin-left: 8px;
 }
 .setup-skip {
   display: block;

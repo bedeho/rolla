@@ -69,3 +69,19 @@ export function canonicalizeCitationLinks(text: string, citationById: Map<string
     return ` ${[...new Set(ids)].map(id => `[▶](citation:${id})`).join(' ')}`
   })
 }
+
+/** The address of a clip that is still being written: its card shows a placeholder until the answer is saved. */
+export const PENDING_CLIP = 'pending-clip:'
+
+/**
+ * An answer as it should be shown while it is still being written. Its markers are raw until it
+ * is saved: a finished clip marker becomes a link the chat draws as a loading clip card, card and
+ * follow-up markers wait for the saved answer, and a marker cut off at the end of the text so far
+ * is held back until the rest of it arrives.
+ */
+export function streamingAnswerText(text: string): string {
+  return text
+    .replace(/\[(?:instructional|store|ask):[^\]\n]*\]/g, '')
+    .replace(/\[(?:clip|evidence):[A-Za-z0-9_-]+(?:\|([^\]\n]*))?\]/g, (_, caption?: string) => `[${(caption ?? '').replace(/[\\[\]]/g, ' ').trim() || 'Clip'}](${PENDING_CLIP})`)
+    .replace(/\[[^\]\n]*$/, '')
+}

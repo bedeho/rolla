@@ -36,13 +36,15 @@ Rolla labels every instructional with its instructor, academy or platform, and t
 
 Open instructionals in tabs, jump between chapters, and play any moment Rolla cites in the built-in player.
 
+As you watch, Rolla stops now and then with one short question on the main idea of what you just saw: after each chapter, or at random moments. You get three answers to pick from, or you can skip. The questions change from one viewing to the next. Your results show which parts to watch again and take you straight there. The **Quiz** button in the player sets this for each instructional, or turns it off. The **Quizzes** page keeps the results for every instructional under **From watching**. With no credit left your videos play as before: the quiz pauses, and the Quiz button says why.
+
 ## Your videos stay yours
 
 Rolla never copies, uploads or changes your videos. It reads them where they are: on your computer, on an external or network drive, or in a cloud folder such as iCloud Drive, Dropbox, Google Drive or OneDrive.
 
 Transcripts are made on your computer, from the video's subtitles or with local speech recognition ([whisper.cpp](https://github.com/ggml-org/whisper.cpp)). That costs nothing and needs no internet.
 
-Only when you ask a question, make a quiz or draw a diagram does Rolla send anything to an AI provider, OpenAI.
+Only when you ask a question, make a quiz, draw a diagram or play a video with its watch quiz on does Rolla send anything to an AI provider, OpenAI. The watch quiz is on until you turn it off in the player: the first time you play a video, Rolla sends that video's transcript and chapter titles once, to write its questions.
 
 | Stays on your computer | Sent to OpenAI (only for chat, quizzes and diagrams) |
 | --- | --- |

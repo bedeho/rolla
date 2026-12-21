@@ -1,12 +1,12 @@
 import type { Citation } from "../../shared/types";
 import { diagramActorFromText, type DiagramActor } from "../../shared/diagram-actors";
-import { addFlowchartStartMarker, namespaceCollidingMermaidSubgraphs } from "../../shared/mermaid";
+import { ACTOR_NAME, addFlowchartStartMarker, BAND_SPACER, namespaceCollidingMermaidSubgraphs } from "../../shared/mermaid";
 import { time } from "./ui-helpers";
 
 /** "screen" for the app's dark canvas; "print" for black on white paper. */
 export type DiagramPalette = "screen" | "print";
 
-const ACTOR_PALETTES: Record<DiagramPalette, Record<DiagramActor, string>> = {
+export const ACTOR_PALETTES: Record<DiagramPalette, Record<DiagramActor, string>> = {
   screen: {
     you: "#4DB8FF",
     opponent: "#FF9A4D",
@@ -20,6 +20,14 @@ const ACTOR_PALETTES: Record<DiagramPalette, Record<DiagramActor, string>> = {
     both: "#7340BD",
     result: "#555E6B",
   },
+};
+
+/** What sits on an actor's colour: the words in a transition's header band and in a junction. */
+export const ON_ACTOR: Record<DiagramPalette, string> = { screen: "#101410", print: "#ffffff" };
+// A transition's card under its header band: the same surface and words as a state.
+const BAND_CARD: Record<DiagramPalette, { surface: string; text: string }> = {
+  screen: { surface: "#151a16", text: "#eff1ed" },
+  print: { surface: "#ffffff", text: "#141a12" },
 };
 
 const LEGEND_TEXT: Record<DiagramPalette, string> = { screen: "#aeb7ad", print: "#3a4636" };
@@ -94,7 +102,79 @@ function colorArrowMarker(
   edge.setAttribute("marker-end", `url(#${coloredMarkerId})`);
 }
 
-function decorateActorTransitions(svg: string, colors: Record<DiagramActor, string>): string {
+
+// A transition says who moves in a header band above what happens, and a decision is a one-line
+// capsule. Both are written into the source before Mermaid lays the diagram out, so Mermaid makes
+// room for them and routes its own arrows around them.
+const BAND_LINE = new RegExp(`^\\s*(You|Opponent|Both|Result)\\s+${BAND_SPACER}\\s*$`);
+// Drawn in a 24-unit box with a 2-unit line: a person, a shield, two crossing arrows, a flag.
+const ACTOR_ICON: Record<DiagramActor, string> = {
+  you: "M8 7a4 4 0 1 0 8 0a4 4 0 0 0-8 0M6 21v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2",
+  opponent: "M12 3a12 12 0 0 0 8.5 3a12 12 0 0 1-8.5 15a12 12 0 0 1-8.5-15a12 12 0 0 0 8.5-3",
+  both: "M7 10h14l-4-4M17 14H3l4 4",
+  result: "M5 21V4M5 5h13l-3 4l3 4H5",
+};
+
+/** Who moves, read from the first line a transition label was split into; null for any other label. */
+function bandLine(label: Element): { actor: DiagramActor; paragraph: Element; name: Text; lineBreak: Element } | null {
+  const paragraph = label.querySelector("foreignObject p");
+  const name = paragraph?.firstChild;
+  const lineBreak = name?.nextSibling as Element | null | undefined;
+  if (!paragraph || !name || name.nodeType !== 3 || lineBreak?.localName !== "br") return null;
+  const who = (name as Text).data.match(BAND_LINE)?.[1];
+  const actor = who ? diagramActorFromText(`${who}:`) : null;
+  return actor ? { actor, paragraph, name: name as Text, lineBreak } : null;
+}
+
+// The label becomes a small card: a band in the actor's colour with an icon and the actor's name,
+// and under it what happens, in the diagram's ordinary text colour. The paddings here add up to the
+// padding the label was laid out with (see the edge label rules in mermaid-draw.ts).
+function buildActorBand(
+  svgDocument: Document,
+  label: Element,
+  line: NonNullable<ReturnType<typeof bandLine>>,
+  palette: DiagramPalette,
+): void {
+  const color = ACTOR_PALETTES[palette][line.actor];
+  const card = BAND_CARD[palette];
+  label.setAttribute("data-rolla-band", line.actor);
+  for (const wrapper of label.querySelectorAll<HTMLElement>("foreignObject div, foreignObject span"))
+    wrapper.style.setProperty("background-color", "transparent", "important");
+  // The label was laid out a little wider than its words when the band needed the room; the card
+  // takes that whole width, so it stays centred on its arrow.
+  label.querySelector<HTMLElement>("foreignObject > div")?.style.setProperty("display", "block");
+  const paragraph = line.paragraph as HTMLElement;
+  paragraph.setAttribute(
+    "style",
+    `padding: 9px 10px; background-color: ${card.surface} !important; color: ${card.text} !important; border-radius: 8px; box-shadow: inset 0 0 0 1px ${color}; overflow: hidden; text-align: left;`,
+  );
+  const band = svgDocument.createElementNS(XHTML_NS, "span");
+  band.setAttribute("class", "rolla-actor-band");
+  band.setAttribute(
+    "style",
+    `display: flex; align-items: center; gap: 5px; margin: -9px -10px 5px; padding: 2px 10px; background-color: ${color} !important; color: ${ON_ACTOR[palette]} !important; font-weight: 700; white-space: nowrap;`,
+  );
+  const icon = svgDocument.createElementNS(SVG_NS, "svg");
+  icon.setAttribute("viewBox", "0 0 24 24");
+  icon.setAttribute("width", "13");
+  icon.setAttribute("height", "13");
+  icon.setAttribute("aria-hidden", "true");
+  // The page centres every svg in a diagram with auto margins; this one stays at the band's start.
+  icon.setAttribute("style", "flex: none; margin: 0;");
+  const shape = svgDocument.createElementNS(SVG_NS, "path");
+  shape.setAttribute("d", ACTOR_ICON[line.actor]);
+  shape.setAttribute(
+    "style",
+    `fill: none !important; stroke: ${ON_ACTOR[palette]} !important; stroke-width: 2px !important; stroke-linecap: round; stroke-linejoin: round;`,
+  );
+  icon.append(shape);
+  band.append(icon, svgDocument.createTextNode(ACTOR_NAME[line.actor]));
+  line.lineBreak.remove();
+  paragraph.replaceChild(band, line.name);
+}
+
+function decorateActorTransitions(svg: string, palette: DiagramPalette): string {
+  const colors = ACTOR_PALETTES[palette];
   const parsed = parseDiagramSvg(svg);
   if (!parsed) return svg;
   const svgDocument = parsed.document;
@@ -110,16 +190,21 @@ function decorateActorTransitions(svg: string, colors: Record<DiagramActor, stri
     svgDocument.querySelectorAll<SVGElement>(".edgePath, .edgePaths > [id]"),
   );
   for (const [index, label] of labels.entries()) {
-    const actor = diagramActorFromText(label.textContent ?? "");
+    const band = bandLine(label);
+    const actor = band?.actor ?? diagramActorFromText(label.textContent ?? "");
     if (!actor) continue;
     decorated = true;
     label.setAttribute("data-rolla-actor", actor);
-    for (const text of label.querySelectorAll<SVGElement>(
-      "text, tspan, foreignObject, foreignObject *",
-    )) {
-      text.style.setProperty("color", colors[actor], "important");
-      text.style.setProperty("fill", colors[actor], "important");
-    }
+    if (band) buildActorBand(svgDocument, label, band, palette);
+    // A label that was not split (the plain-text renderer, or an arrow written another way) keeps
+    // its "Opponent: …" wording, coloured as a whole.
+    else
+      for (const text of label.querySelectorAll<SVGElement>(
+        "text, tspan, foreignObject, foreignObject *",
+      )) {
+        text.style.setProperty("color", colors[actor], "important");
+        text.style.setProperty("fill", colors[actor], "important");
+      }
     // Mermaid stores the link identifier on the edge-label group itself. Older
     // versions put it on a descendant, so retain that fallback for saved SVGs.
     const edgeId =
@@ -293,7 +378,7 @@ function decorateDiagramNodeCopyButtons(svg: string): string {
       node.querySelector(".label")?.textContent?.replace(/\s+/g, " ").trim() ??
       node.textContent?.replace(/\s+/g, " ").trim();
     const box = nodeContainerBox(node);
-    if (!text || !box || node.querySelector("[data-rolla-copy-node]")) continue;
+    if (!text || !box || node.classList.contains("rollaJunction") || node.querySelector("[data-rolla-copy-node]")) continue;
 
     const x = Number(box.getAttribute("x"));
     const y = Number(box.getAttribute("y"));
@@ -513,7 +598,7 @@ export function decorateMermaidSvg(
         decorateDiagramCitations(
           decorateActorTransitions(
             removeMermaidPreviewSpacers(svg),
-            ACTOR_PALETTES[palette],
+            palette,
           ),
         ),
       ),

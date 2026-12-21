@@ -5,6 +5,8 @@ import { join } from 'node:path'
 import { AppDatabase } from '../src/main/database'
 import { phoneRpc, type PhoneRpcContext } from '../src/main/phone-rpc'
 import { WatchState } from '../src/main/watch-state'
+import { WatchQuizService } from '../src/main/watch-quiz-service'
+import { OpenAIAccess } from '../src/main/openai-access'
 import type { PhoneInstructional, PhoneInstructionalDetail, PhoneRpc } from '../src/renderer/src/phone-link'
 import type { WatchChange } from '../src/shared/types'
 import { removeTemp } from './helpers/temp'
@@ -32,7 +34,8 @@ function setUp() {
     toWindow: change => toWindow.push(change), toPhones: change => toPhones.push(change),
   })
   states.push(state)
-  const context: PhoneRpcContext = { db, state, playbackOptions: async () => ({ qualities: [], original: true, sourceHeight: null, encoders: {} }), hostName: 'Studio', platform: 'mac' }
+  const quiz = new WatchQuizService({ db, openai: new OpenAIAccess(() => null), state, model: async () => { throw new Error('No AI access in this test.') }, readSettings: () => settings, writeSettings: patch => { settings = { ...settings, ...patch } } })
+  const context: PhoneRpcContext = { db, state, quiz, playbackOptions: async () => ({ qualities: [], original: true, sourceHeight: null, encoders: {} }), hostName: 'Studio', platform: 'mac' }
   const call = <M extends keyof PhoneRpc>(method: M, params: PhoneRpc[M]['params'] | unknown) => phoneRpc(context, method, params) as PhoneRpc[M]['result']
   return { db, course, one, two, empty, call, toWindow, toPhones }
 }

@@ -88,6 +88,12 @@ export class WatchState {
     if (from === 'phone') this.window.push(change)
   }
 
+  /** Tells both sides about a change neither of them made, such as a video's quiz questions being ready. */
+  announce(change: WatchChange): void {
+    this.phones.push(change)
+    this.window.push(change)
+  }
+
   stop(): void {
     this.window.stop()
     this.phones.stop()

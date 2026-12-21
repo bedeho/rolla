@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { normalizeMermaidStates, validateMermaidStateClips } from "../src/shared/mermaid-clips";
+import { mermaidStateCount, normalizeChoiceLabels, normalizeMermaidStates, validateMermaidStateClips } from "../src/shared/mermaid-clips";
 
 describe("Mermaid state clip validation", () => {
   const evidence = new Set(["E1", "E2"]);
@@ -93,3 +93,26 @@ flowchart TD
     expect(normalizeMermaidStates(text)).toBe(text);
   });
 });
+
+describe('chart checks made in code', () => {
+  const chart = (body: string) => '```mermaid\nflowchart TD\n' + body + '\n```'
+  it('rejects two states that share one clip', () => {
+    const shared = chart('  A["Hub [clip:E1|Hub]"] --> D{"Opponent response"}\n  D -->|"You: sweep"| B["Swept [clip:E1|Sweep]"]\n  D -->|"You: back"| C["Back [clip:E2|Back]"]')
+    const result = validateMermaidStateClips(shared, new Set(['E1', 'E2']))
+    expect(result.valid).toBe(false)
+    expect(result.errors.join(' ')).toContain('states A and B both use clip E1')
+    expect(validateMermaidStateClips(shared.replace('[clip:E1|Sweep]', '[clip:E3|Sweep]'), new Set(['E1', 'E2', 'E3'])).valid).toBe(true)
+  })
+  it('names a choice after who decides its branches', () => {
+    const yours = normalizeChoiceLabels(chart('  A["Hub [clip:E1|Hub]"] --> D{"Opponent response"}\n  D -->|"You: sweep"| B["Swept [clip:E2|x]"]\n  D -->|"You: back"| C["Back [clip:E3|y]"]'))
+    expect(yours).toContain('D{"Your options"}')
+    const mixed = normalizeChoiceLabels(chart('  D{Your choice}\n  D -->|"You: sweep"| B["Swept [clip:E2|x]"]\n  D -->|"Opponent: posts"| C["Back [clip:E3|y]"]'))
+    expect(mixed).toContain('D{"What happens next"}')
+    const theirs = normalizeChoiceLabels(chart('  D{"Your options"}\n  D -->|"Opponent: stacks"| B["Stacked [clip:E2|x]"]'))
+    expect(theirs).toContain('D{"Opponent response"}')
+    // A diamond named for its own question is left alone.
+    const own = chart('  D{"Is the far leg in reach?"}\n  D -->|"You: grab it"| B["Leg held [clip:E2|x]"]')
+    expect(normalizeChoiceLabels(own)).toBe(own)
+    expect(mermaidStateCount(yours)).toBe(3)
+  })
+})

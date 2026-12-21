@@ -24,11 +24,20 @@ export interface TokenUsage {
   cachedTokens: number
   /** Includes reasoning tokens, which OpenAI charges as output. */
   outputTokens: number
+  /** The part of outputTokens spent thinking, when OpenAI says. It changes no price. */
+  reasoningTokens?: number
+}
+
+/** The rate card a request is charged at: the long-prompt one when its input is long enough. */
+export function ratesFor(usage: TokenUsage, price: ModelPrice): Rates & { longPrompt: boolean } {
+  const long = price.long_prompt && usage.inputTokens > price.long_prompt.above_tokens ? price.long_prompt : null
+  const { input_micros_per_mtok, cached_input_micros_per_mtok, output_micros_per_mtok } = long ?? price
+  return { input_micros_per_mtok, cached_input_micros_per_mtok, output_micros_per_mtok, longPrompt: long !== null }
 }
 
 /** What the provider charges us for the request, in micro-dollars, rounded up. */
 export function costMicros(usage: TokenUsage, price: ModelPrice): number {
-  const rates = price.long_prompt && usage.inputTokens > price.long_prompt.above_tokens ? price.long_prompt : price
+  const rates = ratesFor(usage, price)
   const input = Math.max(usage.inputTokens, 0)
   const cached = Math.min(Math.max(usage.cachedTokens, 0), input)
   const fresh = input - cached
@@ -47,10 +56,11 @@ const count = (value: unknown): number | null => { const number = Number(value);
 /** Reads the token counts from the usage object of an OpenAI Responses API reply. */
 export function usageFromResponse(usage: unknown): TokenUsage | null {
   if (!usage || typeof usage !== 'object') return null
-  const value = usage as { input_tokens?: unknown; output_tokens?: unknown; input_tokens_details?: { cached_tokens?: unknown } }
+  const value = usage as { input_tokens?: unknown; output_tokens?: unknown; input_tokens_details?: { cached_tokens?: unknown }; output_tokens_details?: { reasoning_tokens?: unknown } }
   const inputTokens = count(value.input_tokens)
   const outputTokens = count(value.output_tokens)
   if (inputTokens === null || outputTokens === null) return null
-  return { inputTokens, outputTokens, cachedTokens: count(value.input_tokens_details?.cached_tokens) ?? 0 }
+  const reasoningTokens = count(value.output_tokens_details?.reasoning_tokens)
+  return { inputTokens, outputTokens, cachedTokens: count(value.input_tokens_details?.cached_tokens) ?? 0, ...(reasoningTokens === null ? {} : { reasoningTokens }) }
 }
 

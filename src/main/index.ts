@@ -14,6 +14,7 @@ import { AnalysisService } from './analysis'
 import { renderAnnotatedFrame } from './annotation-render'
 import { DiagramService } from './diagram-service'
 import { QuizGenerationService } from './quiz-service'
+import { WatchQuizService, quizPauseText } from './watch-quiz-service'
 import { createCoverThumbnail, MediaProcessor } from './media'
 import { inspectInstructionalFolder, inspectMediaPaths, instructionalFolders, instructionalTitle, type ImportedFile } from './library-import'
 import { ProcessingJobManager } from './job-manager'
@@ -21,10 +22,10 @@ import { FolderImportManager } from './folder-import-manager'
 import { migrateLegacyDataFolder, rebaseLegacyDataPaths } from './legacy-data'
 import { captureConsole, fileLog } from './main-log'
 import { crashReportsStatus, startCrashReports, stopCrashReports } from './crash-reports'
-import type { AnalysisEvent, AppStatus, AnalysisModel, Diagram, DiagramAnnotation, DiagramKind, FolderImportJob, FolderImportPreview, Instructional, ProcessingLogEntry, QuizGenerationInput, ReasoningEffort, Video } from '../shared/types'
+import type { AnalysisEvent, AppStatus, AnalysisModel, Diagram, DiagramAnnotation, DiagramKind, FolderImportJob, FolderImportPreview, Instructional, ProcessingLogEntry, QuizGenerationInput, ReasoningEffort, Video, WatchContext } from '../shared/types'
 import { mediaPathFromUrl, mediaUrl } from '../shared/media-url'
 import { diagramBoxes, mermaidPdfHtml } from '../shared/diagram-pdf'
-import { DEFAULT_ANALYSIS_MODEL, DEFAULT_REASONING_EFFORT, isAnalysisModel, isReasoningEffort, QUIZ_MODEL, TITLE_MODEL } from '../shared/models'
+import { DEFAULT_ANALYSIS_MODEL, DEFAULT_REASONING_EFFORT, isAnalysisModel, isReasoningEffort, QUIZ_MODEL, TITLE_MODEL, WATCH_QUIZ_MODEL } from '../shared/models'
 import { apiAvailability, usableModel, type ApiAvailability } from '../shared/api-key'
 import { ApiKeyMonitor } from './api-key-monitor'
 import { OpenAIAccess } from './openai-access'
@@ -57,6 +58,7 @@ let openai: OpenAIAccess
 let credit: RollaCredit
 let phone: PhoneViewer | undefined
 let watchState: WatchState
+let watchQuiz: WatchQuizService
 let db: AppDatabase; let processor: ProcessingJobManager; let folderImporter: FolderImportManager; let media: MediaProcessor; let analysis: AnalysisService; let diagrams: DiagramService; let quizzes: QuizGenerationService; let window: BrowserWindow | null = null
 const thumbnailJobs = new Set<string>()
 let sampleImport: Promise<FolderImportJob> | null = null
@@ -125,6 +127,8 @@ async function sessionTitle(firstPrompt: string): Promise<string> {
  * never blocks. An account seen without credit moments ago is not asked again: no one adds credit that fast.
  */
 function currentAvailability(): ApiAvailability { return apiAvailability(keyMonitor.current(), credit.current()) }
+// A key being checked counts as usable, but says nothing new yet: paused quizzes wait for the result.
+function quizAccessChanged(): void { if (watchQuiz && keyMonitor && credit) watchQuiz.accessChanged(keyMonitor.current().state !== 'checking' && currentAvailability().usable) }
 async function requireOpenAI(): Promise<ApiAvailability> {
   const status = keyMonitor.current()
   let availability = currentAvailability()
@@ -238,7 +242,12 @@ function sendToRenderer(channel: string, ...args: unknown[]): void {
   if (!window || window.isDestroyed() || window.webContents.isDestroyed()) return
   window.webContents.send(channel, ...args)
 }
-function send(event: AnalysisEvent): void { sendToRenderer('analysis:event', event) }
+function sendAnalysisEvent(event: AnalysisEvent): void { sendToRenderer('analysis:event', event) }
+/** Where the viewer is, as the renderer sent it: dropped unless it is a video id and a time. */
+function watchContext(value: unknown): WatchContext | undefined {
+  const context = value as Partial<WatchContext> | null | undefined
+  return context && typeof context.videoId === 'string' && typeof context.positionMs === 'number' && Number.isFinite(context.positionMs) ? { videoId: context.videoId, positionMs: Math.max(0, Math.round(context.positionMs)) } : undefined
+}
 function log(message: string, videoId?: string): void { const entry = { at: new Date().toLocaleTimeString(), videoId, message }; processingLog.unshift(entry); processingLog.splice(100); mkdirSync(join(dataRoot(), 'logs'), { recursive: true }); const path = processorLogPath(); if (existsSync(path) && statSync(path).size >= MAX_PROCESSOR_LOG_BYTES) writeFileSync(path, ''); appendFileSync(path, `${new Date().toISOString()}${videoId ? ` [${videoId}]` : ''} ${message}\n`); console.info(`[processor] ${message}`); sendToRenderer('library:log', entry) }
 function queueCoverThumbnail(instructional: Instructional): void {
   // A recorded cover image whose file is gone is made again.
@@ -327,8 +336,9 @@ async function bootstrap(): Promise<void> {
   })
   openStoreCatalog()
   const rebased = rebaseLegacyDataPaths(db, app.getPath('appData'), dataRoot()); if (rebased) console.info(`[library] Pointed ${rebased} stored paths at the moved data folder.`)
-  media = new MediaProcessor(db, join(dataRoot(), 'assets'), () => undefined); processor = new ProcessingJobManager(db, join(dataRoot(), 'assets'), join(dataRoot(), 'logs', 'jobs'), video => { log(`${video.title}: ${video.stage}${video.error ? ` — ${video.error}` : ''}`, video.id); sendToRenderer('library:progress', video); if (video.stage === 'ready' || video.stage === 'warning') { labels.schedule(); watchState.changed({ what: 'library' }, 'window') } }, event => sendToRenderer('processing:event', event)); labels = new LabelService(db, () => sendToRenderer('labels:changed')); folderImporter = new FolderImportManager(db, job => { labels.schedule(); const instructional = db.listInstructionals().find(item => item.id === job.instructionalId); if (instructional) queueCoverThumbnail(instructional); sendToRenderer('library:import', job) }, videoId => processor.enqueue(videoId)); processor.recover(); folderImporter.recover(); keyMonitor = new ApiKeyMonitor(apiKey, status => sendToRenderer('settings:key-status', status)); void keyMonitor.refresh(); credit = new RollaCredit({ url: CREDITS_URL, device: () => deviceHash(installId), loadToken: loadCreditToken, saveToken: saveCreditToken, onChange: status => sendToRenderer('credit:status', status) }); // Credit pays for whichever provider has no key saved; with both keys saved, the server is not asked.
+  media = new MediaProcessor(db, join(dataRoot(), 'assets'), () => undefined); processor = new ProcessingJobManager(db, join(dataRoot(), 'assets'), join(dataRoot(), 'logs', 'jobs'), video => { log(`${video.title}: ${video.stage}${video.error ? ` — ${video.error}` : ''}`, video.id); sendToRenderer('library:progress', video); if (video.stage === 'ready' || video.stage === 'warning') { labels.schedule(); watchState.changed({ what: 'library' }, 'window') } }, event => sendToRenderer('processing:event', event)); labels = new LabelService(db, () => sendToRenderer('labels:changed')); folderImporter = new FolderImportManager(db, job => { labels.schedule(); const instructional = db.listInstructionals().find(item => item.id === job.instructionalId); if (instructional) queueCoverThumbnail(instructional); sendToRenderer('library:import', job) }, videoId => processor.enqueue(videoId)); processor.recover(); folderImporter.recover(); keyMonitor = new ApiKeyMonitor(apiKey, status => { sendToRenderer('settings:key-status', status); quizAccessChanged() }); void keyMonitor.refresh(); credit = new RollaCredit({ url: CREDITS_URL, device: () => deviceHash(installId), loadToken: loadCreditToken, saveToken: saveCreditToken, onChange: status => { sendToRenderer('credit:status', status); quizAccessChanged() } }); // Credit pays for whichever provider has no key saved; with both keys saved, the server is not asked.
   if (!apiKey()) void credit.refresh(); openai = new OpenAIAccess(apiKey, error => { if (!apiKey()) credit.noteFailure(error); else keyMonitor.noteFailure(error) }, credit); analysis = new AnalysisService(db, openai, renderAnnotatedFrame, storeCatalog); diagrams = new DiagramService(db, openai); quizzes = new QuizGenerationService(db, openai)
+  watchQuiz = new WatchQuizService({ db, openai, state: watchState, model: async () => { let availability: ApiAvailability; try { availability = await requireOpenAI() } catch { throw new Error(quizPauseText(currentAvailability())) } return usableModel(WATCH_QUIZ_MODEL, availability) }, readSettings, writeSettings, log })
   // A video converted for playback from a position, for Rolla's player and for phones.
   // Phones pick a quality; Rolla's own player doesn't, and gets 720p.
   const qualities = new PlaybackQualities(runFfmpeg(ffmpegPath))
@@ -364,6 +374,7 @@ async function bootstrap(): Promise<void> {
   const viewer = new PhoneViewer({
     db,
     state: watchState,
+    quiz: () => watchQuiz,
     phoneUrl: PHONE_URL,
     playback: playbackResponse,
     playbackOptions: async videoId => {
@@ -447,9 +458,9 @@ async function bootstrap(): Promise<void> {
     db.updateInstructionalCoverThumbnail(instructionalId, thumbnailPath)
     return true
   })
-  ipcMain.handle('sessions:list', () => db.listSessions()); ipcMain.handle('sessions:create', (_, title?: string) => db.createSession(title)); ipcMain.handle('sessions:start', async (_, firstPrompt: string) => db.createSession(await sessionTitle(firstPrompt))); ipcMain.handle('sessions:delete', (_, id: string) => db.deleteSession(id)); ipcMain.handle('sessions:messages', (_, id: string) => db.messages(id)); ipcMain.handle('sessions:turns', (_, id: string) => db.turns(id)); ipcMain.handle('sessions:audit', (_, id: string) => db.audit(id))
+  ipcMain.handle('sessions:list', () => db.listSessions()); ipcMain.handle('sessions:create', (_, title?: string) => db.createSession(title)); ipcMain.handle('sessions:start', async (_, firstPrompt: string) => db.createSession(await sessionTitle(firstPrompt))); ipcMain.handle('sessions:for-instructional', (_, instructionalId: string) => { const instructional = db.listInstructionals().find(item => item.id === instructionalId); if (!instructional) throw new Error('This instructional is no longer in your library.'); const session = db.sessionForInstructional(instructional.id, instructional.title); const transcripts = db.transcriptFingerprint(instructional.id); return { ...session, mapDue: transcripts !== '' && db.instructionalMap(instructional.id)?.fingerprint !== transcripts } }); ipcMain.handle('sessions:delete', (_, id: string) => db.deleteSession(id)); ipcMain.handle('sessions:clear', (_, id: string) => db.clearSession(id)); ipcMain.handle('sessions:messages', (_, id: string) => db.messages(id)); ipcMain.handle('sessions:turns', (_, id: string) => db.turns(id)); ipcMain.handle('sessions:audit', (_, id: string) => db.audit(id))
   // retry: the question was sent before and got no answer, so it is saved only if it is not already the last message.
-  ipcMain.handle('sessions:send', async (_, sessionId: string, text: string, model: AnalysisModel = DEFAULT_ANALYSIS_MODEL, effort: ReasoningEffort = DEFAULT_REASONING_EFFORT, retry = false) => { if (!isAnalysisModel(model)) throw new Error('Unsupported analysis model.'); if (!isReasoningEffort(effort)) throw new Error('Unsupported reasoning effort.'); model = usableModel(model, await requireOpenAI()); const last = retry ? db.messages(sessionId).at(-1) : undefined; if (!(last?.role === 'user' && last.text === text)) db.addMessage(sessionId, 'user', text); try { send({ type: 'tool', text: 'Reviewing your instructional library' }); const result = await analysis.answer(sessionId, text, value => send({ type: 'delta', text: value }), value => send({ type: 'tool', text: value }), value => send({ type: 'replace', text: value }), model, effort); const message = db.addMessage(sessionId, 'assistant', result.text, result.citations); send({ type: 'complete', message }) } catch (error) { send({ type: 'error', text: openai.failed(error) }) } })
+  ipcMain.handle('sessions:send', async (_, sessionId: string, text: string, model: AnalysisModel = DEFAULT_ANALYSIS_MODEL, effort: ReasoningEffort = DEFAULT_REASONING_EFFORT, retry = false, context?: WatchContext | null) => { const send = (event: Omit<AnalysisEvent, 'sessionId'>) => sendAnalysisEvent({ ...event, sessionId }); if (!isAnalysisModel(model)) throw new Error('Unsupported analysis model.'); if (!isReasoningEffort(effort)) throw new Error('Unsupported reasoning effort.'); model = usableModel(model, await requireOpenAI()); const last = retry ? db.messages(sessionId).at(-1) : undefined; if (!(last?.role === 'user' && last.text === text)) db.addMessage(sessionId, 'user', text); try { const result = await analysis.answer(sessionId, text, value => send({ type: 'delta', text: value }), value => send({ type: 'tool', text: value }), value => send({ type: 'replace', text: value }), model, effort, watchContext(context)); const message = db.addMessage(sessionId, 'assistant', result.text, result.citations); send({ type: 'complete', message }) } catch (error) { send({ type: 'error', text: openai.failed(error) }) } })
   ipcMain.handle('quizzes:list', () => db.listQuizzes())
   ipcMain.handle('quizzes:get', (_, id: string) => db.getQuiz(id))
   ipcMain.handle('quizzes:generate', async (_, input: QuizGenerationInput) => { const model = usableModel(QUIZ_MODEL, await requireOpenAI()); try { return await quizzes.generate(input, status => sendToRenderer('quiz:generation-event', { status }), model) } catch (error) { throw new Error(openai.failed(error), { cause: error }) } })
@@ -581,6 +592,13 @@ async function bootstrap(): Promise<void> {
   ipcMain.handle('watch:import-places', (_, places: unknown) => watchState.importPlaces(places))
   ipcMain.handle('watch:preferences', () => watchState.preferences())
   ipcMain.handle('watch:set-preferences', (_, patch: unknown) => watchState.setPreferences(patch, 'window'))
+  // Quizzes while watching (src/main/watch-quiz-service.ts).
+  ipcMain.handle('watch-quiz:setting', (_, instructionalId: unknown) => watchQuiz.setting(instructionalId))
+  ipcMain.handle('watch-quiz:set-setting', (_, instructionalId: unknown, patch: unknown) => watchQuiz.setSetting(instructionalId, patch, 'window'))
+  ipcMain.handle('watch-quiz:video', (_, videoId: unknown) => watchQuiz.video(videoId))
+  ipcMain.handle('watch-quiz:answer', (_, questionId: unknown, choice: unknown) => watchQuiz.answer(questionId, choice ?? null, 'window'))
+  ipcMain.handle('watch-quiz:overview', () => watchQuiz.overview())
+  ipcMain.handle('watch-quiz:results', (_, instructionalId: unknown) => watchQuiz.results(instructionalId))
   ipcMain.handle('watch:import-preferences', (_, patch: unknown) => watchState.importPreferences(patch))
   ipcMain.handle('media:citation-cues', (_, id: string, start: number, end: number) => db.transcriptRange(id, start, end).map(segment => ({ startMs: segment.startMs, endMs: segment.endMs, text: segment.text })))
 }

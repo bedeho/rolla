@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
+import { WatchQuizOverviewSection } from "./watch-quiz";
 import { AlertTriangle, CircleCheck, CircleHelp, LoaderCircle, Plus } from "lucide-react";
 import type { Citation, QuizAnswerFeedback, QuizAttempt, QuizDetail } from "../../shared/types";
 import { date } from "./ui-helpers";
@@ -92,10 +93,13 @@ function Elapsed({ since }: { since: number }): ReactElement {
 
 export function Quizzes({
   onOpenClip,
+  onWatchAt,
   blocker,
   onCount,
 }: {
   onOpenClip: (citation: Citation) => void;
+  /** Plays a video from a position in Watch. */
+  onWatchAt: (videoId: string, positionMs: number) => void;
   /** Why quizzes cannot be created now, if they cannot. */
   blocker: ChatBlocker | null;
   /** Told how many quizzes there are each time they load. */
@@ -424,6 +428,7 @@ export function Quizzes({
     <section key="library" className="quiz-workspace view-enter">
       <header className="quiz-header"><div><p className="eyebrow">QUIZZES</p><h1>Practice what your instructionals teach</h1><p>Create focused, evidence-backed quizzes and track each attempt.</p></div><button className="new" type="button" disabled={Boolean(blocker)} title={blocker?.message} onClick={() => { setTopic(""); setLearningGoal(""); setQuestionCount(10); setError(""); setGenerateError(null); setSuggestions([]); setWizardStep(1); setPage("create"); }}><Plus /> Create quiz</button></header>
       {blocker && <QuizBlocker blocker={blocker} />}
+      <WatchQuizOverviewSection onPlay={onWatchAt} />
       {quizList.error && quizList.data ? (
         <div className="quiz-library-error"><ErrorNotice compact title="Your quizzes didn’t refresh" error={quizList.error} onRetry={refreshList} retrying={quizList.loading} /></div>
       ) : null}

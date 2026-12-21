@@ -1,7 +1,6 @@
 import {
   useCallback,
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -13,16 +12,13 @@ import {
   CircleHelp,
   Film,
   GitBranch,
-  KeyRound,
-  Sparkles,
   LoaderCircle,
   ListChecks,
   MessageSquare,
   MonitorPlay,
   Plus,
-  Check,
-  Send,
   Trash2,
+  Eraser,
 } from "lucide-react";
 import {
   ANALYSIS_MODELS,
@@ -31,7 +27,6 @@ import {
   type AnalysisModel,
 } from "../../shared/models";
 import type {
-  ChatMessage,
   ChatSession,
   Citation,
   Instructional,
@@ -49,11 +44,8 @@ import { InstructionalTabStrip, InstructionalWatch, type WatchRequest } from "./
 import { forgetClips, loadSharedPlaces, loadWatchTabs, saveWatchTabs } from "./watch-session";
 import { closeTab, keepTabs, openTab, type TabState } from "../../shared/watch-tabs";
 import { useLabels } from "./label-state";
-import rollaMark from "../../../resources/brand/rolla-mark.svg";
-import rollaWordmark from "../../../resources/brand/rolla-wordmark-bone.svg";
-import { OwnKeyCard } from "./own-key-card";
-import { CreditBadge, CreditPanel, LowCreditNotice, PlanCard } from "./ai-access";
-import { RollaAccount } from "./rolla-account";
+import { AccessDialog } from "./access-dialog";
+import { CreditBadge, LowCreditNotice } from "./ai-access";
 import { CommunityButtons } from "./community";
 import { AppStatusPill } from "./app-status";
 import { useFitTopbar } from "./topbar-fit";
@@ -61,13 +53,15 @@ import type { CreditStatus } from "../../shared/credit";
 import { ipcErrorMessage, reuseShallowEqualArray } from "./ui-helpers";
 import { SetupChecklist, type SetupState } from "./setup-checklist";
 import { type ChatBlocker, Quizzes } from "./quizzes";
-import { Message } from "./message";
+import type { WatchChatSettings } from "./watch-conversation";
+import { ChatMessages, Composer } from "./chat";
+import { COMPACTIFY_PROMPT, useChat } from "./use-chat";
 import { Videos } from "./videos";
 import { DiagramDrawer } from "./mermaid-diagram";
 import { VideoPlayerOverlay } from "./video-players";
 import { ClipSourceContext, WatchOpenerContext, type ClipSource, type WatchOpener } from "./watch-opener";
-import { ErrorBoundary, ErrorNotice, LoadingRegion, Skeleton, SkeletonText, Toaster } from "./feedback-ui";
-import { notifyError, useDelayedFlag, usePresence, useUnhandledRejectionToasts } from "./feedback";
+import { ErrorBoundary, ErrorNotice, LoadingRegion, Skeleton, Toaster } from "./feedback-ui";
+import { notifyError, usePresence, useUnhandledRejectionToasts } from "./feedback";
 
 const SESSION_LIST_MIN_WIDTH = 200;
 const SESSION_LIST_MAX_WIDTH = 480;
@@ -92,7 +86,7 @@ function NavCount({ count }: { count: number }): ReactElement | null {
 
 export function App(): ReactElement {
   useUnhandledRejectionToasts();
-  const [view, setView] = useState<"analyses" | "quizzes" | "videos">("analyses");
+  const [view, setView] = useState<"analyses" | "quizzes" | "videos">("videos");
   const labels = useLabels();
   // Labels the library is filtered by; the Labels tab sets it to show one label's instructionals.
   const [labelFilter, setLabelFilter] = useState<string[]>([]);
@@ -140,7 +134,6 @@ export function App(): ReactElement {
   const [videos, setVideos] = useState<Video[]>([]);
   const [sessions, setSessions] = useState<ChatSession[]>([]);
   const [active, setActive] = useState<string | null>(null);
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [prompt, setPrompt] = useState("");
   const [model, setModel] = useState<AnalysisModel>(DEFAULT_ANALYSIS_MODEL);
   const [effort, setEffort] = useState<ReasoningEffort>(
@@ -153,7 +146,6 @@ export function App(): ReactElement {
   // Free Rolla credit, which pays for answers while no key is saved; null until the main process has answered.
   const [creditStatus, setCreditStatus] = useState<CreditStatus | null>(null);
   const [lowCreditDismissed, setLowCreditDismissed] = useState(false);
-  const hasApiKey = keyStatus ? keyStatus.state !== "missing" : null;
   const availability: ApiAvailability | null = useMemo(
     () => (keyStatus && creditStatus ? apiAvailability(keyStatus, creditStatus) : null),
     [keyStatus, creditStatus],
@@ -213,32 +205,15 @@ export function App(): ReactElement {
     window.addEventListener("online", onOnline);
     return () => window.removeEventListener("online", onOnline);
   }, []);
-  const [busy, setBusy] = useState(false);
   // The analysis list, and why it or the library could not be read; null while all is well.
   const [sessionsLoaded, setSessionsLoaded] = useState(false);
   const [libraryError, setLibraryError] = useState<unknown>(null);
   const [retryingLibrary, setRetryingLibrary] = useState(false);
-  // The open analysis's messages: loading while they are read, or why they could not be.
-  const [messagesLoading, setMessagesLoading] = useState(false);
-  const [messagesError, setMessagesError] = useState<unknown>(null);
-  const [messagesAttempt, setMessagesAttempt] = useState(0);
-  // Messages that were already there when the analysis opened; newer ones animate in.
-  const historyIdsRef = useRef(new Set<string>());
   // An analysis being deleted, and then folding out of the list once it is gone.
   const [deletingSessionId, setDeletingSessionId] = useState<string | null>(null);
   const [removingSessionId, setRemovingSessionId] = useState<string | null>(null);
   const [startingAnalysis, setStartingAnalysis] = useState(false);
   const [enteringAnalysis, setEnteringAnalysis] = useState(false);
-  // What the analyst has done so far on the question in hand, newest last. Each step it reports
-  // is kept, so the wait shows a trail of the research rather than one changing line.
-  const [toolTrail, setToolTrail] = useState<string[]>([]);
-  const setToolStatus = useCallback(
-    (text: string) =>
-      setToolTrail((current) => (!text ? [] : current[current.length - 1] === text ? current : [...current, text])),
-    [],
-  );
-  const [draft, setDraft] = useState("");
-  const [pendingUserScroll, setPendingUserScroll] = useState(false);
   const [startError, setStartError] = useState("");
   const [copiedSessionId, setCopiedSessionId] = useState<string | null>(null);
   const [playingCitation, setPlayingCitation] = useState<Citation | null>(null);
@@ -252,13 +227,9 @@ export function App(): ReactElement {
       : 250;
   });
   const [resizingSessionList, setResizingSessionList] = useState(false);
-  const messagesRef = useRef<HTMLDivElement>(null);
   const topbarRef = useRef<HTMLElement>(null);
-  useFitTopbar(topbarRef, 4);
+  useFitTopbar(topbarRef, 3);
   const promptRef = useRef<HTMLTextAreaElement>(null);
-  const pinnedToBottomRef = useRef(true);
-  const messageScrollPositionsRef = useRef(new Map<string, number>());
-  const restoreScrollForSessionRef = useRef<string | null>(null);
   // Reads the library and the analysis list. Throws, so callers that add something can report
   // the failure where it happened; the initial load and the retry button use loadOrReport.
   const load = async () => {
@@ -287,6 +258,8 @@ export function App(): ReactElement {
       fullLoadRunningRef.current = false;
     }
   };
+  const chat = useChat(active, { model, effort, onAnswered: () => void loadOrReport() });
+  const busy = chat.busy;
   const retryLibrary = async () => {
     setRetryingLibrary(true);
     await loadOrReport();
@@ -331,35 +304,6 @@ export function App(): ReactElement {
     return () => clearInterval(timer);
   }, []);
   useEffect(() => {
-    if (!active) {
-      setMessages([]);
-      return;
-    }
-    let cancelled = false;
-    setMessages([]);
-    setMessagesError(null);
-    setMessagesLoading(true);
-    window.rolla.sessions.messages(active).then(
-      (loadedMessages) => {
-        if (cancelled) return;
-        historyIdsRef.current = new Set(loadedMessages.map((message) => message.id));
-        restoreScrollForSessionRef.current = active;
-        setMessages(loadedMessages);
-        setMessagesLoading(false);
-      },
-      (error) => {
-        if (cancelled) return;
-        setMessagesError(error);
-        setMessagesLoading(false);
-      },
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [active, messagesAttempt]);
-  // Placeholders only for a read that takes a moment, so switching between short chats stays calm.
-  const showMessagesSkeleton = useDelayedFlag(messagesLoading, 120);
-  useEffect(() => {
     if (active || startingAnalysis) return;
     const frame = window.requestAnimationFrame(() =>
       promptRef.current?.focus(),
@@ -394,129 +338,6 @@ export function App(): ReactElement {
       current = false;
     };
   }, [active]);
-  useEffect(
-    () =>
-      window.rolla.sessions.onEvent((event) => {
-        if (event.type === "tool") {
-          setBusy(true);
-          setToolStatus(
-            event.text || "Researching your instructional library…",
-          );
-        }
-        if (event.type === "delta")
-          setDraft((current) => current + (event.text || ""));
-        if (event.type === "replace") setDraft(event.text || "");
-        if (event.type === "complete" && event.message) {
-          setMessages((current) => [...current, event.message!]);
-          setDraft("");
-          setBusy(false);
-          setToolStatus("");
-          void loadOrReport();
-        }
-        if (event.type === "error") {
-          setDraft("");
-          setMessages((current) => [
-            ...current,
-            {
-              id: crypto.randomUUID(),
-              sessionId: active || "",
-              role: "system",
-              text: event.text || "Analysis failed",
-              citations: [],
-              createdAt: new Date().toISOString(),
-            },
-          ]);
-          setBusy(false);
-          setToolStatus("");
-        }
-      }),
-    [active],
-  );
-  useEffect(() => {
-    const textarea =
-      document.querySelector<HTMLTextAreaElement>(".composer textarea");
-    if (!textarea) return;
-    textarea.style.height = "auto";
-    textarea.style.height = `${textarea.scrollHeight}px`;
-  }, [view, prompt]);
-  useEffect(() => {
-    const textarea =
-      document.querySelector<HTMLTextAreaElement>(".composer textarea");
-    if (!textarea) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
-        event.preventDefault();
-        textarea.form?.requestSubmit();
-      }
-    };
-    textarea.addEventListener("keydown", onKeyDown);
-    return () => textarea.removeEventListener("keydown", onKeyDown);
-  }, [view]);
-  useEffect(() => {
-    const messagesElement = messagesRef.current;
-    if (!messagesElement) return;
-    const updatePinnedState = () => {
-      const remaining =
-        messagesElement.scrollHeight -
-        messagesElement.scrollTop -
-        messagesElement.clientHeight;
-      pinnedToBottomRef.current = remaining < 24;
-      if (active)
-        messageScrollPositionsRef.current.set(
-          active,
-          messagesElement.scrollTop,
-        );
-    };
-    updatePinnedState();
-    messagesElement.addEventListener("scroll", updatePinnedState, {
-      passive: true,
-    });
-    return () => {
-      if (active)
-        messageScrollPositionsRef.current.set(
-          active,
-          messagesElement.scrollTop,
-        );
-      messagesElement.removeEventListener("scroll", updatePinnedState);
-    };
-  }, [active, view]);
-  useLayoutEffect(() => {
-    if (active && restoreScrollForSessionRef.current === active) {
-      const messagesElement = messagesRef.current;
-      if (messagesElement) {
-        const savedPosition = messageScrollPositionsRef.current.get(active);
-        messagesElement.scrollTop =
-          savedPosition ?? messagesElement.scrollHeight;
-        pinnedToBottomRef.current =
-          messagesElement.scrollHeight -
-            messagesElement.scrollTop -
-            messagesElement.clientHeight <
-          24;
-      }
-      restoreScrollForSessionRef.current = null;
-      return;
-    }
-    if (!pinnedToBottomRef.current) return;
-    const messagesElement = messagesRef.current;
-    if (messagesElement)
-      messagesElement.scrollTop = messagesElement.scrollHeight;
-  }, [messages, draft, busy]);
-  useEffect(() => {
-    if (!pendingUserScroll) return;
-    const messagesElement = messagesRef.current;
-    const userMessages =
-      messagesElement?.querySelectorAll<HTMLElement>(".message.user");
-    const message = userMessages?.[userMessages.length - 1];
-    if (messagesElement && message)
-      messagesElement.scrollTo({
-        top:
-          messagesElement.scrollTop +
-          message.getBoundingClientRect().top -
-          messagesElement.getBoundingClientRect().top,
-        behavior: "smooth",
-      });
-    setPendingUserScroll(false);
-  }, [messages, pendingUserScroll]);
   const grouped = useMemo(() => {
     const videosByInstructional = new Map<string, Video[]>();
     for (const video of videos) {
@@ -585,6 +406,7 @@ export function App(): ReactElement {
     };
   }, [videos, libraryLoaded, availability]);
   const openKeyDialog = () => setKeyOpen(true);
+  const closeKeyDialog = useCallback(() => setKeyOpen(false), []);
   const openImport = () => {
     showView("videos");
     setImportRequested(true);
@@ -649,8 +471,8 @@ export function App(): ReactElement {
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
   }, [keyFix]);
-  // AI access was never set up (not a key that stopped working). The top bar's button asks for
-  // it, so the pages lock their controls without each adding a bar that says the same.
+  // AI access was never set up (not a key that stopped working). Finish setup in the top bar asks
+  // for it, so the pages lock their controls without each adding a bar that says the same.
   const needsAiSetup = setup.known && !setup.hasKey && setup.keyProblem === null;
   // Why the chat can't be used yet, in the order a new user meets the steps.
   // Null while the library and key status are still loading, so nothing flashes.
@@ -684,13 +506,14 @@ export function App(): ReactElement {
               }
           : null;
   const chatLocked = chatBlocker !== null;
+  // What each instructional's own conversation on the Watch page shares with this one.
+  const watchChat = useMemo(
+    (): WatchChatSettings => ({ model, effort, blocker: chatBlocker, instructionals, onOpenInstructional: openWatch }),
+    [model, effort, chatBlocker?.message, chatBlocker?.action, chatBlocker?.quiet, instructionals],
+  );
   // A question with no answer after it: the request failed, or the app closed while it ran.
   // Error notes are shown as system messages and are not answers.
-  const lastExchange = messages.findLast((message) => message.role !== "system");
-  const unanswered =
-    !busy && lastExchange?.role === "user" && lastExchange.sessionId === active
-      ? lastExchange
-      : null;
+  const unanswered = chat.unanswered;
   // Quizzes need a working key too; they check for ready transcripts themselves.
   const quizBlocker: ChatBlocker | null =
     setup.known && !availability?.usable
@@ -730,9 +553,7 @@ export function App(): ReactElement {
   }, [instructionals, videos]);
   const newAnalysis = () => {
     setActive(null);
-    setMessages([]);
     setPrompt("");
-    setDraft("");
     setStartError("");
     setStartingAnalysis(false);
     setEnteringAnalysis(false);
@@ -756,7 +577,6 @@ export function App(): ReactElement {
         setSessions((current) => current.filter((item) => item.id !== id));
         if (active === id) {
           setActive(sessions.find((item) => item.id !== id)?.id ?? null);
-          setMessages([]);
           setDiagramDrawerOpen(false);
         }
       } else notifyError(`Couldn’t delete “${session.title}”`, "It may already have been removed.");
@@ -773,89 +593,44 @@ export function App(): ReactElement {
     return instructional;
   };
   // retry: the question is already in the chat and got no answer; ask it again without adding it.
+  const { ask, prepare, abandon } = chat;
   const send = useCallback(
     async (textOverride?: string, retry = false) => {
       const text = (textOverride ?? prompt).trim();
       if (!text || busy || chatLocked) return;
-      let sentTo: string | null = null;
-      const isNewAnalysis = !active;
-      const splashExitStartedAt = isNewAnalysis ? performance.now() : 0;
+      if (!textOverride) setPrompt("");
+      setStartError("");
+      if (active) {
+        await ask(active, text, { retry });
+        return;
+      }
       // Naming a session involves a model call. Begin the transition before that
       // call; the intermediate loader remains visible until the chat can enter.
-      if (isNewAnalysis) setStartingAnalysis(true);
-      if (!textOverride) setPrompt("");
-      setDraft("");
-      setStartError("");
-      setBusy(true);
-      setToolStatus("Researching your instructional library…");
+      const splashExitStartedAt = performance.now();
+      setStartingAnalysis(true);
+      prepare();
+      let session: ChatSession;
       try {
-        let sessionId = active;
-        if (!sessionId) {
-          const session = await window.rolla.sessions.start(text);
-          sessionId = session.id;
-          setSessions((current) => [session, ...current]);
-          const remainingExitTime = Math.max(
-            0,
-            ANALYSIS_SPLASH_EXIT_MS - (performance.now() - splashExitStartedAt),
-          );
-          if (remainingExitTime)
-            await new Promise<void>((resolve) =>
-              window.setTimeout(resolve, remainingExitTime),
-            );
-          setActive(session.id);
-          setStartingAnalysis(false);
-          setEnteringAnalysis(true);
-        }
-        if (!retry)
-          setMessages((current) => [
-            ...current,
-            {
-              id: crypto.randomUUID(),
-              sessionId: sessionId!,
-              role: "user",
-              text,
-              citations: [],
-              createdAt: new Date().toISOString(),
-            },
-          ]);
-        setPendingUserScroll(true);
-        sentTo = sessionId;
-        await window.rolla.sessions.send(sessionId, text, model, effort, retry);
+        session = await window.rolla.sessions.start(text);
       } catch (error) {
-        const message = ipcErrorMessage(error);
-        // In an open chat the reason goes under the question, which stays there to ask again.
-        if (sentTo)
-          setMessages((current) => [
-            ...current,
-            {
-              id: crypto.randomUUID(),
-              sessionId: sentTo!,
-              role: "system",
-              text: message,
-              citations: [],
-              createdAt: new Date().toISOString(),
-            },
-          ]);
-        else {
-          setStartError(message);
-          if (!textOverride) setPrompt(text);
-        }
+        setStartError(ipcErrorMessage(error));
+        if (!textOverride) setPrompt(text);
         setStartingAnalysis(false);
         setEnteringAnalysis(false);
-        setBusy(false);
-        setToolStatus("");
+        abandon();
+        return;
       }
+      setSessions((current) => [session, ...current]);
+      const remainingExitTime = Math.max(0, ANALYSIS_SPLASH_EXIT_MS - (performance.now() - splashExitStartedAt));
+      if (remainingExitTime) await new Promise<void>((resolve) => window.setTimeout(resolve, remainingExitTime));
+      setActive(session.id);
+      setStartingAnalysis(false);
+      setEnteringAnalysis(true);
+      await ask(session.id, text, { fresh: true });
     },
-    [active, busy, chatLocked, effort, model, prompt],
+    [abandon, active, ask, busy, chatLocked, prepare, prompt],
   );
-  const compactifyDiagram = useCallback(
-    (source: string) => {
-      void send(
-        `Compactify the Mermaid diagram below into a more hierarchical model. Return a replacement Mermaid diagram, not an explanation. Preserve its perspective, evidence markers, supported claims, and meaningful branches. Use 2–5 labelled subgraphs for the major tactical phases or control systems, nest only when it clarifies a genuine internal sequence, and keep the top-level overview easy to read.\n\n\`\`\`mermaid\n${source}\n\`\`\``,
-      );
-    },
-    [send],
-  );
+  const compactifyDiagram = useCallback((source: string) => void send(COMPACTIFY_PROMPT(source)), [send]);
   const copySessionId = async () => {
     if (!active) return;
     try {
@@ -867,15 +642,6 @@ export function App(): ReactElement {
     }
   };
   const accessModal = usePresence(keyOpen, 180);
-  // Escape closes the AI access dialog, like the close button.
-  useEffect(() => {
-    if (!keyOpen) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setKeyOpen(false);
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [keyOpen]);
   // Each page fades up as it opens; staying on a page never replays it.
   const pageKey = setupOpen ? "setup" : view;
   return (
@@ -888,27 +654,7 @@ export function App(): ReactElement {
       }
     >
       <nav className="topbar" ref={topbarRef}>
-        <div className="brand">
-          <img className="mark" src={rollaMark} alt="" />
-          <img className="wordmark" src={rollaWordmark} alt="Rolla" />
-        </div>
         <div className="view-switcher">
-          <button
-            className={!setupOpen && !watching && view === "analyses" ? "nav selected" : "nav"}
-            onClick={() => showView("analyses")}
-            title="Analyses"
-          >
-            <MessageSquare /> <span className="nav-label">Analyses</span>
-            <NavCount count={sessions.length} />
-          </button>
-          <button
-            className={!setupOpen && !watching && view === "quizzes" ? "nav selected" : "nav"}
-            onClick={() => showView("quizzes")}
-            title="Quizzes"
-          >
-            <CircleHelp /> <span className="nav-label">Quizzes</span>
-            <NavCount count={quizCount} />
-          </button>
           <button
             className={!setupOpen && !watching && view === "videos" ? "nav selected" : "nav"}
             onClick={() => showView("videos")}
@@ -920,10 +666,26 @@ export function App(): ReactElement {
           <button
             className={!setupOpen && watching ? "nav selected" : "nav"}
             onClick={showWatch}
-            title={watchTabs.tabs.length ? `Watch (${watchTabs.tabs.length} open)` : "Watch"}
+            title={watchTabs.tabs.length ? `Watching (${watchTabs.tabs.length} open)` : "Watching"}
           >
-            <MonitorPlay /> <span className="nav-label">Watch</span>
+            <MonitorPlay /> <span className="nav-label">Watching</span>
             <NavCount count={watchTabs.tabs.length} />
+          </button>
+          <button
+            className={!setupOpen && !watching && view === "analyses" ? "nav selected" : "nav"}
+            onClick={() => showView("analyses")}
+            title="Conversations"
+          >
+            <MessageSquare /> <span className="nav-label">Conversations</span>
+            <NavCount count={sessions.length} />
+          </button>
+          <button
+            className={!setupOpen && !watching && view === "quizzes" ? "nav selected" : "nav"}
+            onClick={() => showView("quizzes")}
+            title="Quizzes"
+          >
+            <CircleHelp /> <span className="nav-label">Quizzes</span>
+            <NavCount count={quizCount} />
           </button>
         </div>
         <AppStatusPill />
@@ -943,30 +705,6 @@ export function App(): ReactElement {
             <span className="setup-count">{setupStepsDone}/3</span>
           </button>
         )}
-        <button
-          className={`nav key-button${needsAiSetup && !hasApiKey ? " needs-setup" : ""}`}
-          onClick={openKeyDialog}
-          title="AI access"
-        >
-          {availability?.source === "credit" && creditStatus ? (
-            <CreditBadge status={creditStatus} />
-          ) : hasApiKey ? (
-            <>
-              <KeyRound /> <span className="nav-label">Your key</span>
-            </>
-          ) : (
-            // Until the key and credit are both known, the button only names itself, so nothing flashes.
-            <>
-              <Sparkles />{" "}
-              <span className="nav-label">{availability ? "Set up AI" : "AI access"}</span>
-            </>
-          )}
-          {availability?.source === "credit" || !hasApiKey ? null : availability && !availability.usable ? (
-            <span className="key-missing">
-              {availability.fix === "add-credit" ? "no credit" : "not working"}
-            </span>
-          ) : null}
-        </button>
         <CommunityButtons />
       </nav>
       {libraryError !== null && (
@@ -993,6 +731,7 @@ export function App(): ReactElement {
               sampleError={sampleError}
               onShowLibrary={showLibrary}
               keyAction={keyAction}
+              onManageAccess={openKeyDialog}
               onFinish={() => {
                 newAnalysis();
                 showView("analyses");
@@ -1004,11 +743,11 @@ export function App(): ReactElement {
           <>
             <aside className="session-list">
               <button className="new" onClick={newAnalysis}>
-                <Plus /> New analysis
+                <Plus /> Start Conversation
               </button>
-              <p className="eyebrow">YOUR ANALYSES</p>
+              <p className="eyebrow">YOUR CONVERSATIONS</p>
               {!sessionsLoaded && libraryError === null && (
-                <LoadingRegion label="Loading your analyses…" className="session-skeletons">
+                <LoadingRegion label="Loading your conversations…" className="session-skeletons">
                   {[78, 64, 86, 58, 72].map((width, index) => (
                     <div key={index} className="session-skeleton">
                       <Skeleton width={`${width}%`} height={13} />
@@ -1030,7 +769,7 @@ export function App(): ReactElement {
                     className="session"
                   >
                     <span className="session-title">{s.title}</span>
-                    <small>Entire library</small>
+                    <small>{s.instructionalId ? "One instructional" : "Entire library"}</small>
                   </button>
                   <button
                     className="delete-session"
@@ -1069,17 +808,43 @@ export function App(): ReactElement {
             <section
               className={`chat${active ? "" : " new-analysis"}${startingAnalysis ? " starting-analysis" : ""}${enteringAnalysis ? " entering-analysis" : ""}`}
             >
-              {active && diagramCount > 0 && (
-                <button
-                  type="button"
-                  className="chat-diagram-toggle fade-in"
-                  onClick={() => setDiagramDrawerOpen((open) => !open)}
-                  aria-expanded={diagramDrawerOpen}
-                >
-                  <GitBranch size={16} /> Diagrams <span>{diagramCount}</span>
-                </button>
+              {active && (chat.messages.length > 0 || diagramCount > 0) && (
+                <div className="chat-tools">
+                  {chat.messages.length > 0 && (
+                    <button
+                      type="button"
+                      className="chat-clear fade-in"
+                      onClick={() => void chat.clear(`“${sessions.find((item) => item.id === active)?.title ?? "this conversation"}”`)}
+                      disabled={chat.busy || chat.clearing}
+                      aria-label="Clear this conversation"
+                      title={chat.busy ? "Wait for the answer before clearing" : "Clear this conversation"}
+                    >
+                      <Eraser size={15} />
+                    </button>
+                  )}
+                  {diagramCount > 0 && (
+                    <button
+                      type="button"
+                      className="chat-diagram-toggle fade-in"
+                      onClick={() => setDiagramDrawerOpen((open) => !open)}
+                      aria-expanded={diagramDrawerOpen}
+                    >
+                      <GitBranch size={16} /> Diagrams <span>{diagramCount}</span>
+                    </button>
+                  )}
+                </div>
               )}
-              <div className="messages" ref={messagesRef}>
+              <ChatMessages
+                chat={chat}
+                sessionId={active}
+                waitingLabel={active ? undefined : "Creating your analysis…"}
+                onOpenEvidence={setPlayingCitation}
+                onCompactifyDiagram={compactifyDiagram}
+                onAsk={(question) => void send(question)}
+                locked={chatLocked}
+                instructionals={instructionals}
+                onOpenInstructional={openWatch}
+              >
                 {!active && chatBlocker && (
                   <div className="empty" aria-hidden={startingAnalysis}>
                     <Bot size={42} />
@@ -1127,77 +892,7 @@ export function App(): ReactElement {
                     )}
                   </div>
                 )}
-                {active && showMessagesSkeleton && (
-                  <LoadingRegion label="Loading this analysis…" className="message-skeletons" delay={0}>
-                    <div className="message-skeleton user">
-                      <Skeleton width="min(420px, 70%)" height={44} radius="14px 4px 14px 14px" />
-                    </div>
-                    <div className="message-skeleton assistant">
-                      <SkeletonText lines={4} lineHeight={12} gap={10} />
-                    </div>
-                    <div className="message-skeleton user">
-                      <Skeleton width="min(320px, 55%)" height={44} radius="14px 4px 14px 14px" />
-                    </div>
-                    <div className="message-skeleton assistant">
-                      <SkeletonText lines={3} lineHeight={12} gap={10} />
-                    </div>
-                  </LoadingRegion>
-                )}
-                {active && messagesError !== null && (
-                  <ErrorNotice
-                    className="messages-error"
-                    title="Couldn’t open this analysis"
-                    error={messagesError}
-                    onRetry={() => setMessagesAttempt((attempt) => attempt + 1)}
-                  />
-                )}
-                {messages.map((m) => (
-                  <Message
-                    key={m.id}
-                    entering={m.role !== "assistant" && !historyIdsRef.current.has(m.id)}
-                    message={m}
-                    onOpenEvidence={setPlayingCitation}
-                    onCompactifyDiagram={compactifyDiagram}
-                    compactifyingDisabled={busy || chatLocked}
-                    instructionals={instructionals}
-                    onOpenInstructional={openWatch}
-                  />
-                ))}
-                {draft && (
-                  <Message
-                    streaming
-                    message={{
-                      id: "draft",
-                      sessionId: active || "",
-                      role: "assistant",
-                      text: draft,
-                      citations: [],
-                      createdAt: "",
-                    }}
-                    onOpenEvidence={setPlayingCitation}
-                    onCompactifyDiagram={compactifyDiagram}
-                    compactifyingDisabled
-                    instructionals={instructionals}
-                    onOpenInstructional={openWatch}
-                  />
-                )}{" "}
-                {busy && (
-                  <div className="research-trail fade-in" role="status">
-                    {toolTrail.slice(-5, -1).map((step, index) => (
-                      <span key={`${index}:${step}`} className="research-step done">
-                        <Check size={12} /> {step.replace(/…$/, "")}
-                      </span>
-                    ))}
-                    <span className="research-step current">
-                      <LoaderCircle className="spin" size={12} />{" "}
-                      {toolTrail[toolTrail.length - 1] ||
-                        (active
-                          ? "Researching your instructional library…"
-                          : "Creating your analysis…")}
-                    </span>
-                  </div>
-                )}
-              </div>
+              </ChatMessages>
               {startingAnalysis && (
                 <div
                   className="analysis-start-loader"
@@ -1235,26 +930,20 @@ export function App(): ReactElement {
                   </button>
                 </div>
               )}
-              <form
-                className="composer"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  void send();
-                }}
+              <Composer
+                value={prompt}
+                onChange={setPrompt}
+                onSend={() => void send()}
+                placeholder={
+                  chatBlocker
+                    ? chatBlocker.message
+                    : active
+                      ? "Ask about your instructional library…"
+                      : "Ask a question to start a new analysis"
+                }
+                disabled={busy || chatLocked}
+                inputRef={promptRef}
               >
-                <textarea
-                  ref={promptRef}
-                  value={prompt}
-                  onChange={(e) => setPrompt(e.target.value)}
-                  placeholder={
-                    chatBlocker
-                      ? chatBlocker.message
-                      : active
-                        ? "Ask about your instructional library…"
-                        : "Ask a question to start a new analysis"
-                  }
-                  disabled={busy || chatLocked}
-                />
                 <div
                   className="composer-settings"
                   aria-label="Analysis settings"
@@ -1311,15 +1000,22 @@ export function App(): ReactElement {
                       </select>
                     </label>
                   )}
+                  {/* What pays for answers, and the way into AI access once setup is done. */}
+                  {availability?.usable && (
+                    <button
+                      type="button"
+                      className="composer-setting composer-access"
+                      onClick={openKeyDialog}
+                      title="AI access: what pays for answers"
+                    >
+                      <span>Paid by</span>
+                      <strong>
+                        {availability.source === "credit" && creditStatus ? <CreditBadge status={creditStatus} /> : "Your key"}
+                      </strong>
+                    </button>
+                  )}
                 </div>
-                <button
-                  type="submit"
-                  disabled={busy || chatLocked || !prompt.trim()}
-                  aria-label="Send"
-                >
-                  <Send />
-                </button>
-              </form>
+              </Composer>
               {active && (
                 <button
                   type="button"
@@ -1336,7 +1032,7 @@ export function App(): ReactElement {
             </section>
           </>
         ) : view === "quizzes" ? (
-          <Quizzes onOpenClip={setPlayingCitation} blocker={quizBlocker} onCount={setQuizCount} />
+          <Quizzes onOpenClip={setPlayingCitation} onWatchAt={watchOpener.open} blocker={quizBlocker} onCount={setQuizCount} />
         ) : (
           <Videos
             grouped={grouped}
@@ -1376,6 +1072,7 @@ export function App(): ReactElement {
                 videos={item.videos}
                 active={watching && !setupOpen && id === watchTabs.active}
                 request={watchRequest?.instructionalId === id ? watchRequest.request : null}
+                chat={watchChat}
               />
             </ErrorBoundary>
           ) : null;
@@ -1394,40 +1091,7 @@ export function App(): ReactElement {
         />
       )}
       {accessModal.mounted && (
-        <div
-          className="modal-backdrop"
-          data-presence={accessModal.state}
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget) setKeyOpen(false);
-          }}
-        >
-          <div className="modal access-modal" role="dialog" aria-modal="true" aria-labelledby="access-title">
-            <button className="close" aria-label="Close" onClick={() => setKeyOpen(false)}>
-              ×
-            </button>
-            <h2 id="access-title">AI access</h2>
-            <p>
-              Questions, quizzes and diagrams use an AI model, and each answer
-              costs a little. Choose how that is paid for.
-            </p>
-            {!hasApiKey && creditStatus && <CreditPanel status={creditStatus} />}
-            {creditStatus && <RollaAccount status={creditStatus} />}
-            <div className="access-options">
-              <PlanCard />
-              <OwnKeyCard
-                status={keyStatus}
-                onSaved={() => setKeyOpen(false)}
-              />
-            </div>
-            <p className="access-privacy">
-              Only transcript excerpts and the video stills Rolla asks for are
-              sent to OpenAI. Your videos and audio never leave this computer. Keys you add are
-              encrypted with your system&apos;s secure storage and stay on this
-              device. With free credit, requests go through the Rolla server,
-              which keeps only what each request cost.
-            </p>
-          </div>
-        </div>
+        <AccessDialog presence={accessModal.state} keyStatus={keyStatus} creditStatus={creditStatus} onClose={closeKeyDialog} />
       )}
       <VideoPlayerOverlay
         citation={playingCitation}

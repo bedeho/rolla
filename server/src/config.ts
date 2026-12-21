@@ -54,6 +54,10 @@ export interface Config {
   emailCodesPerIpPerHour: number
   /** A session's "last used" time is written at most this often. */
   sessionTouchMs: number
+  /** Days the request log keeps what people asked and what was answered. 0 keeps no text at all. */
+  requestContentDays: number
+  /** The longest text the request log keeps in one field, in characters. */
+  requestContentMaxChars: number
   /** What the provider charges for each model the server may call. */
   prices: ModelPrice[]
   /**
@@ -76,7 +80,7 @@ export const CONFIG_VARIABLES = [
   'ESTIMATE_BYTES_PER_TOKEN', 'STARTS_PER_IP_PER_HOUR', 'PLAN_INTEREST_PER_IP_PER_DAY', 'FEEDBACK_PER_IP_PER_DAY', 'FEEDBACK_MAX_CHARS',
   'EMAIL_CODE_MINUTES', 'EMAIL_CODE_ATTEMPTS', 'EMAIL_CODES_PER_ADDRESS_PER_HOUR', 'EMAIL_CODES_PER_IP_PER_HOUR', 'SESSION_TOUCH_SECONDS',
   'MAX_FORM_BYTES', 'FEEDBACK_PER_DAY', 'EMAIL_CODES_PER_DAY', 'SESSION_IDLE_DAYS', 'MODEL_PRICES_USD_PER_MTOK',
-  'CREDIT_MODEL'
+  'CREDIT_MODEL', 'REQUEST_CONTENT_DAYS', 'REQUEST_CONTENT_MAX_CHARS'
 ] as const
 
 export type ConfigEnv = Partial<Record<(typeof CONFIG_VARIABLES)[number], unknown>>
@@ -123,6 +127,8 @@ export function loadConfig(env: ConfigEnv): Config {
     emailCodesPerDay: number('EMAIL_CODES_PER_DAY', { min: 1, whole: true }),
     sessionIdleMs: number('SESSION_IDLE_DAYS', { min: 1 }) * 86_400_000,
     sessionTouchMs: number('SESSION_TOUCH_SECONDS', { min: 1 }) * 1000,
+    requestContentDays: number('REQUEST_CONTENT_DAYS', { min: 0 }),
+    requestContentMaxChars: number('REQUEST_CONTENT_MAX_CHARS', { min: 1, whole: true }),
     prices: priced,
     creditModel: creditModel(env.CREDIT_MODEL, priced, problems)
   }

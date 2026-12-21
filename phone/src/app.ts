@@ -15,6 +15,10 @@ import {
   type ConvertedQuality, type PlaybackOptions, type PlaybackQuality,
 } from '../../src/shared/playback-quality'
 import { diagnoseFailure, failureAdvice, sdpCandidates, type FailureCause, type HostPlatform, type OutcomeReport } from '../../src/shared/phone-outcome'
+import {
+  quizClock, quizNeedsAttention, quizResult, QuizScheduler, quizStatusText, quizStuckLabel, rewatchMs, shuffledChoices, withAnswer,
+  type QuizSegmentResult, type WatchQuizMode, type WatchQuizQuestion, type WatchQuizSetting, type WatchQuizVideo,
+} from '../../src/shared/watch-quiz'
 
 // ---------- Small DOM helpers ----------
 
@@ -30,6 +34,10 @@ function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<Record<
   }
   for (const child of children) if (child !== null && child !== undefined && child !== false) element.append(child)
   return element
+}
+/** Replaces an element's children, leaving out the ones that are absent. */
+function fill(element: HTMLElement, ...children: Child[]): void {
+  element.replaceChildren(...children.filter((child): child is Node | string => child !== null && child !== undefined && child !== false))
 }
 const app = document.getElementById('app')!
 function show(...nodes: Node[]): void { app.replaceChildren(...nodes) }
@@ -515,7 +523,7 @@ function header(title: string, back?: () => void): HTMLElement {
   const badge = h('span', { class: `route route-${route?.route ?? 'unknown'}` }, routeLabel())
   stageListeners.add(() => { badge.textContent = routeLabel(); badge.className = `route route-${route?.route ?? 'unknown'}` })
   return h('header', { class: 'bar' },
-    back ? h('button', { class: 'back', onclick: back, 'aria-label': 'Back' }, '‹') : h('img', { class: 'mark', src: 'icon.svg', alt: '' }),
+    back && h('button', { class: 'back', onclick: back, 'aria-label': 'Back' }, '‹'),
     h('h1', {}, title),
     !back && installButton(),
     badge,
@@ -1159,10 +1167,132 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
         if (wanted() !== current.requested) current.switchTo(wanted(), 'soon')
       }),
       chips<PlayerPreferences['subtitleSize']>('Subtitles', [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']], preferences.subtitleSize, size => setPreference({ subtitleSize: size })),
+      // Questions while watching, for this instructional: off, or one of the two modes.
+      chips<'off' | WatchQuizMode>('Quiz', [['off', 'Off'], ['chapter', 'After each chapter'], ['random', 'At random moments']], !quizSetting ? null as never : quizSetting.enabled ? quizSetting.mode : 'off', setQuiz),
+      h('div', { class: 'sheet-row' }, h('span', { class: 'sheet-label' }),
+        h('div', { class: 'sheet-note' },
+          quizSetting?.enabled && h('span', { class: quizAsked && quizNeedsAttention(quizVideo) ? 'quiz-stuck' : '' }, !quizAsked ? 'Questions come up as you watch.' : quizStuckLabel(quizVideo) ?? quizStatusText(quizVideo)),
+          h('button', { class: 'chip', onclick: (event: Event) => { event.stopPropagation(); showResults() } }, 'Results and what to review'))),
     )
   }
   settingsButton.addEventListener('click', event => { event.stopPropagation(); sheet.hidden = !sheet.hidden; if (!sheet.hidden) drawSheet(); showControls() })
   sheet.addEventListener('click', event => event.stopPropagation())
+
+  // ----- Quizzes: a question about the part just watched, over the paused video (src/shared/watch-quiz.ts) -----
+  // The setting is this instructional's, shared with Rolla on the computer. The video's questions
+  // are asked for (which has the computer write them) only once it plays with quizzes on.
+  let quizSetting: WatchQuizSetting | null = null
+  let quizVideo: WatchQuizVideo | null = null
+  let quizAsked = false
+  let modal: HTMLElement | null = null
+  // The video ended under a question: carrying on means the next video.
+  let endPending = false
+  const scheduler = new QuizScheduler()
+  const loadQuiz = () => {
+    if (!quizSetting?.enabled) return
+    quizAsked = true
+    void rpc('quiz', { videoId: info.id }).then(result => { if (player === current) { quizVideo = result; settingsButton.classList.toggle('quiz-stuck', Boolean(quizSetting?.enabled) && quizNeedsAttention(quizVideo)); if (!sheet.hidden) drawSheet() } }, () => undefined)
+  }
+  const loadQuizSetting = () => rpc('quizSetting', { instructionalId: detail!.id }).then(saved => {
+    if (player !== current) return
+    quizSetting = saved
+    if (!sheet.hidden) drawSheet()
+    if (saved.enabled && (quizAsked || !video.paused)) loadQuiz()
+  }, () => undefined)
+  void loadQuizSetting()
+  changeListeners.add(event => { if (event.what === 'quiz' && (!event.instructionalId || event.instructionalId === detail!.id)) void loadQuizSetting() })
+  const setQuiz = (value: 'off' | WatchQuizMode) => {
+    const patch = value === 'off' ? { enabled: false } : { enabled: true, mode: value }
+    if (quizSetting) quizSetting = { ...quizSetting, ...patch }
+    void rpc('setQuizSetting', { instructionalId: detail!.id, ...patch }).then(saved => { quizSetting = saved; if (saved.enabled && !video.paused) loadQuiz() }, () => void loadQuizSetting())
+  }
+  // Over the whole page, not the picture: upright, the picture is too short for a question.
+  const openModal = (content: HTMLElement) => {
+    modal?.remove()
+    modal = h('div', { class: 'quiz-modal', role: 'dialog', 'aria-modal': 'true' }, content)
+    app.append(modal)
+  }
+  const closeModal = () => { modal?.remove(); modal = null }
+  const goTo = (videoId: string, positionMs: number) => {
+    if (videoId === info.id) { video.currentTime = positionMs / 1000; void video.play().catch(() => undefined) }
+    else go({ name: 'player', instructionalId: detail!.id, videoId, startMs: positionMs }, true)
+  }
+  const ask = (question: WatchQuizQuestion) => {
+    const choices = shuffledChoices(question)
+    let chosen: number | null = null
+    const card = h('div', { class: 'quiz-card' })
+    const answer = (choice: number | null) => {
+      const result = quizResult(question, choice)
+      if (quizVideo) quizVideo = { ...quizVideo, questions: withAnswer(quizVideo.questions, question.id, result, Date.now()) }
+      void rpc('quizAnswer', { questionId: question.id, choice }).catch(() => undefined)
+    }
+    const close = (then: 'continue' | 'rewatch') => {
+      const ended = endPending
+      endPending = false
+      closeModal()
+      if (then === 'rewatch') goTo(info.id, rewatchMs(question))
+      else if (ended) { const after = sections[section.index + 1]; if (after) go({ name: 'player', instructionalId: detail!.id, videoId: after.video.id, startMs: 0 }, true) }
+      else void video.play().catch(() => undefined)
+    }
+    const draw = () => {
+      const answered = chosen !== null
+      const correct = chosen === question.correctIndex
+      fill(card,
+        h('div', { class: 'quiz-head' }, h('span', { class: 'quiz-kicker' }, 'Quick check'), h('span', { class: 'quiz-where' }, question.segmentTitle)),
+        h('h3', {}, question.prompt),
+        h('div', { class: 'quiz-choices' }, ...choices.map((choice, position) => {
+          const state = !answered ? '' : choice.index === question.correctIndex ? ' correct' : choice.index === chosen ? ' wrong' : ' dim'
+          const mark = answered && choice.index === question.correctIndex ? '✓' : answered && choice.index === chosen ? '✕' : String(position + 1)
+          return h('button', { class: `quiz-choice${state}`, disabled: answered, onclick: () => { if (chosen !== null) return; chosen = choice.index; answer(choice.index); draw() } },
+            h('span', { class: 'quiz-key' }, mark), h('span', {}, choice.text))
+        })),
+        answered && h('p', { class: `quiz-verdict ${correct ? 'correct' : 'wrong'}` }, h('strong', {}, correct ? 'That’s it. ' : 'Not quite. '), question.explanation),
+        answered
+          ? h('div', { class: 'quiz-actions' },
+            h('button', { class: `quiz-action${correct ? '' : ' main'}`, onclick: () => close('rewatch') }, '↺ Watch that part again'),
+            h('button', { class: `quiz-action${correct ? ' main' : ''}`, onclick: () => close('continue') }, 'Continue'))
+          : h('div', { class: 'quiz-actions' }, h('button', { class: 'quiz-action', onclick: () => { answer(null); close('continue') } }, 'Skip')),
+      )
+    }
+    draw()
+    openModal(card)
+  }
+  /** Playback reached `atMs`: puts a question when one is due, pausing the video. Not in the phone's own full-screen player or picture in picture, where the page can't show it. */
+  const askAt = (atMs: number): boolean => {
+    if (modal) return false
+    const usable = quizSetting?.enabled === true && !nativeView
+    const question = scheduler.progress(atMs, { mode: quizSetting?.mode ?? 'chapter', questions: usable ? quizVideo?.questions ?? [] : [], durationMs: info.durationMs, now: Date.now() })
+    if (!question) return false
+    video.pause()
+    sheet.hidden = true
+    ask(question)
+    return true
+  }
+  const showResults = () => {
+    sheet.hidden = true
+    video.pause()
+    const card = h('div', { class: 'quiz-card' }, h('p', { class: 'muted' }, 'Loading…'))
+    const head = h('div', { class: 'quiz-head' }, h('strong', {}, 'Quiz results'), h('span', { class: 'ov-spacer' }), h('button', { class: 'chip', onclick: closeModal }, 'Done'))
+    openModal(card)
+    const labels = { correct: 'Right', wrong: 'Missed', skipped: 'Skipped' }
+    const row = (entry: QuizSegmentResult, review: boolean) =>
+      h('button', { class: 'quiz-row', onclick: () => { closeModal(); goTo(entry.videoId, review ? entry.rewatchMs : entry.startMs) } },
+        h('span', { class: `quiz-mark ${entry.last}` }, labels[entry.last]),
+        h('span', { class: 'quiz-row-text' },
+          h('strong', {}, entry.title),
+          h('small', {}, [entry.videoLabel, review ? `${entry.concept} · from ${quizClock(entry.rewatchMs)}` : `${entry.correct} of ${entry.asked} right`].filter(Boolean).join(' · '))))
+    void rpc('quizResults', { instructionalId: detail!.id }).then(results => {
+      fill(card,
+        head,
+        results.asked > 0 && h('p', { class: 'quiz-score' }, h('b', {}, String(results.correct)), ` of ${results.correct + results.wrong} right${results.skipped ? ` · ${results.skipped} skipped` : ''}`),
+        h('p', { class: 'quiz-advice' }, results.advice),
+        results.review.length > 0 && h('h4', {}, 'Watch again'),
+        ...results.review.map(entry => row(entry, true)),
+        results.segments.length > 0 && h('h4', {}, 'Every part you were asked about'),
+        ...results.segments.map(entry => row(entry, false)),
+      )
+    }, (error: Error) => card.replaceChildren(head, h('p', { class: 'error' }, error.message)))
+  }
 
   let lastSwitch = performance.now()
   /** Auto moves one step down, or up; the next video starts where it settled. */
@@ -1203,7 +1333,7 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
   const onPreferences = () => { applyRate(); applySubtitles(); if (!sheet.hidden) drawSheet() }
   preferenceListeners.add(onPreferences)
   void rpc('playback', { videoId: info.id }).then(result => { options = result; if (!sheet.hidden) drawSheet() }).catch(() => undefined)
-  video.addEventListener('play', () => { playButton.textContent = '❚❚'; playButton.setAttribute('aria-label', 'Pause'); showControls() })
+  video.addEventListener('play', () => { playButton.textContent = '❚❚'; playButton.setAttribute('aria-label', 'Pause'); showControls(); if (!quizAsked) loadQuiz() })
   video.addEventListener('pause', () => { playButton.textContent = '▶'; playButton.setAttribute('aria-label', 'Play'); overlay.classList.add('shown'); clearTimeout(hideTimer) })
   // A new stream after a seek or a quality switch resets the speed in some browsers.
   video.addEventListener('ratechange', () => { if (Math.abs(video.playbackRate - preferences.rate) > 0.001 && video.playbackRate === 1) applyRate() })
@@ -1232,6 +1362,7 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
       last = time
       if (time - rangeStart > 30) { flush(); rangeStart = time }
       if (performance.now() - lastPlaceSaved > 5000) savePlace()
+      if (!video.ended) askAt(time * 1000)
     }
     drawTime()
     outlineView.markCurrent()
@@ -1243,6 +1374,8 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
   video.addEventListener('ended', () => {
     flush()
     savePlace(durationS || video.currentTime)
+    // A stream that ends a little before the video's stated length would pass its last question by.
+    if (askAt(Math.max(video.currentTime, durationS) * 1000)) { endPending = true; return }
     const after = sections[section.index + 1]
     if (after && player === current) go({ name: 'player', instructionalId: detail!.id, videoId: after.video.id, startMs: 0 }, true)
   })

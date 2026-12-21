@@ -31,10 +31,13 @@ Android, at home or away, with nothing from an app store and nothing set up on t
    offers a quality only if something there can make it in time (`src/main/playback-quality.ts`).
    Auto starts where it last settled, steps down when the video is about to run out, and steps up,
    where the buffered video ends, once the connection has plenty to spare.
-7. The player has what Rolla's own player has, short of chat, quizzes and diagrams: chapters on the
+7. The player has what Rolla's own player has, short of chat, the Quizzes page and diagrams: chapters on the
    timeline and in an outline across every volume, previous and next chapter, the chapter and volume
    over the picture, subtitles from the transcript, speeds from 0.25× to 2×, the next volume playing
-   on its own, and a star and a viewed mark on each chapter. Turned sideways, or in full screen, it
+   on its own, a star and a viewed mark on each chapter, and the questions asked while watching
+   (after each chapter or at random moments, set for each instructional in the player's settings,
+   with the results and what to watch again). The computer writes and keeps the questions and
+   answers, so the phone and Rolla's window share them. Turned sideways, or in full screen, it
    is the whole screen.
 8. There is one watch state, kept on the computer, and Rolla's window and every phone share it:
    what was watched, where each instructional was left off (so **Continue watching** carries on
@@ -90,8 +93,9 @@ cd phone && npx wrangler secret put STATS_TOKEN
 curl -H "Authorization: Bearer $STATS_TOKEN" "https://<worker address>/stats?days=30"
 ```
 
-Without `STATS_TOKEN`, `/stats` is not served. For `wrangler dev`, put `STATS_TOKEN=...` in
-`phone/.dev.vars` (git-ignored).
+Without `STATS_TOKEN`, `/stats` is not served. For `wrangler dev`, copy `phone/.dev.vars.example` to
+`phone/.dev.vars` (git-ignored) and fill it in. The viewer's settings are listed in
+[docs/CONFIGURATION.md](../docs/CONFIGURATION.md#phone-viewer).
 
 ## Keeping the computer reachable
 

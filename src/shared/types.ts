@@ -6,6 +6,7 @@ import type { LabelDefinition, LabelInput, LabelLibrary } from './labels'
 import type { PlaybackQuality } from './playback-quality'
 import type { FailureCause, HostPlatform } from './phone-outcome'
 import type { PlayerPreferences } from './player'
+import type { WatchQuizOverview, WatchQuizResult, WatchQuizResults, WatchQuizSetting, WatchQuizVideo } from './watch-quiz'
 export type { LabelAssignment, LabelDefinition, LabelInput, LabelKind, LabelLibrary, LabelStatus } from './labels'
 export type { StillAnnotation } from './still-annotations'
 export type { DiagramGraph, DiagramKind, DiagramNode, DiagramTransition } from './diagram'
@@ -33,10 +34,11 @@ export interface ChapterMark { videoId: string; startMs: number; favourite: bool
 export interface WatchPlace { videoId: string; positionMs: number; updatedAt: number }
 /**
  * Something in the shared watch state changed: what was watched, where an instructional was left
- * off, favourites, chapter marks or the player's settings ("library": instructionals came or went).
+ * off, favourites, chapter marks or the player's settings ("library": instructionals came or went;
+ * "quiz": a quiz setting, a video's questions or the answers to them).
  * Rolla's window and the phones reload what they show of it.
  */
-export interface WatchChange { what: 'library' | 'watch' | 'favourites' | 'marks' | 'place' | 'preferences'; instructionalId?: string }
+export interface WatchChange { what: 'library' | 'watch' | 'favourites' | 'marks' | 'place' | 'preferences' | 'quiz'; instructionalId?: string }
 export interface VideoChapter { id: string; videoId: string; ordinal: number; title: string; startMs: number; source: string; sourceUrl: string | null; volumeLabel: string | null }
 export interface VideoInspection {
   videoId: string; sourceSizeBytes: number; sourceModifiedAt: string; transcriptLanguage: string | null
@@ -62,8 +64,13 @@ import type { ApiKeyCheck, ApiKeyStatus } from './api-key'
 import type { CreditStatus } from './credit'
 export type { ApiKeyCheck, ApiKeyStatus } from './api-key'
 export interface ChatMessage { id: string; sessionId: string; role: 'user' | 'assistant' | 'system'; text: string; citations: Citation[]; legacyUnverified?: boolean; createdAt: string }
-export interface ChatSession { id: string; title: string; createdAt: string; updatedAt: string }
-export interface AnalysisEvent { type: 'delta' | 'replace' | 'tool' | 'complete' | 'error'; text?: string; message?: ChatMessage }
+/** `instructionalId` is set for a conversation kept beside one instructional on the Watch page; null for one about the whole library. */
+export interface ChatSession { id: string; title: string; instructionalId: string | null; createdAt: string; updatedAt: string }
+/** An instructional's own conversation. `mapDue`: it has transcripts that its last map did not cover, or it has never been mapped. */
+export type InstructionalSession = ChatSession & { mapDue: boolean }
+/** Where the viewer is in an instructional when they ask about it. */
+export interface WatchContext { videoId: string; positionMs: number }
+export interface AnalysisEvent { sessionId: string; type: 'delta' | 'replace' | 'tool' | 'complete' | 'error'; text?: string; message?: ChatMessage }
 export interface AnalysisTurn { id: string; sessionId: string; ordinal: number; status: 'running'|'completed'|'failed'; model: string; promptVersion: string; responseId: string | null; inputTokens: number | null; outputTokens: number | null; totalTokens: number | null; retainedTokens: number; latencyMs: number | null; error: string | null; createdAt: string; completedAt: string | null }
 export interface AnalysisToolCall { id: string; turnId: string; sequence: number; name: string; arguments: string; resultSummary: string; evidenceIds: string[]; status: 'completed'|'failed'; latencyMs: number | null; error: string | null; createdAt: string }
 export interface VisualFrame { id: string; videoId: string; timestampMs: number; path: string; width: number; height: number; fingerprint: string; version: number; sceneScore: number | null; createdAt: string }
@@ -131,7 +138,7 @@ export interface RollaApi {
   app: { status(): Promise<AppStatus>; onStatus(listener: (status: AppStatus) => void): () => void; installUpdate(): Promise<void>; openUpdatePage(): Promise<void> }
   library: { list(): Promise<LibraryStatus>; inspections(videoIds?: string[]): Promise<VideoInspection[]>; createInstructional(title: string, coverPath?: string | null): Promise<Instructional>; deleteInstructional(id: string): Promise<boolean>; addVideos(instructionalId: string): Promise<Video[]>; chooseImportItems(): Promise<string[]>; importFiles(instructionalId: string, paths: string[]): Promise<Video[]>; inspectFiles(paths: string[]): Promise<MediaSelection>; previewFolders(paths: string[]): Promise<FolderImportPreview[]>; queueFolders(folders: Array<{ folder: string; title: string }>): Promise<FolderImportJob[]>; importSample(): Promise<FolderImportJob>; imports(): Promise<FolderImportJob[]>; queueHealth(): Promise<ImportQueueHealth>; resumeImports(): Promise<ImportQueueHealth>; retry(videoId: string): Promise<void>; cancel(videoId: string): Promise<void>; refreshTerminology(instructionalId?: string): Promise<number>; setCover(instructionalId: string): Promise<boolean>; jobs(videoId?: string): Promise<ProcessingJob[]>; jobEvents(jobId: string): Promise<ProcessingEvent[]>; logs(): Promise<ProcessingLogEntry[]>; logPath(): Promise<string>; terminologyReview(videoId: string): Promise<TerminologyReviewItem[]>; reviewTerminology(id: string, status: 'accepted'|'rejected', termId?: string): Promise<boolean>; onProgress(listener: (video: Video) => void): () => void; onJobEvent(listener: (event: ProcessingEvent) => void): () => void; onImport(listener: (job: FolderImportJob) => void): () => void }
   files: { path(file: File): string }
-  sessions: { list(): Promise<ChatSession[]>; create(title?: string): Promise<ChatSession>; start(firstPrompt: string): Promise<ChatSession>; delete(id: string): Promise<boolean>; messages(sessionId: string): Promise<ChatMessage[]>; turns(sessionId: string): Promise<AnalysisTurn[]>; audit(turnId: string): Promise<AnalysisToolCall[]>; send(sessionId: string, text: string, model?: AnalysisModel, effort?: ReasoningEffort, retry?: boolean): Promise<void>; onEvent(listener: (event: AnalysisEvent) => void): () => void }
+  sessions: { list(): Promise<ChatSession[]>; create(title?: string): Promise<ChatSession>; start(firstPrompt: string): Promise<ChatSession>; forInstructional(instructionalId: string): Promise<InstructionalSession>; delete(id: string): Promise<boolean>; clear(id: string): Promise<void>; messages(sessionId: string): Promise<ChatMessage[]>; turns(sessionId: string): Promise<AnalysisTurn[]>; audit(turnId: string): Promise<AnalysisToolCall[]>; send(sessionId: string, text: string, model?: AnalysisModel, effort?: ReasoningEffort, retry?: boolean, context?: WatchContext | null): Promise<void>; onEvent(listener: (event: AnalysisEvent) => void): () => void }
   quizzes: { list(): Promise<QuizSummary[]>; get(id: string): Promise<QuizDetail | null>; generate(input: QuizGenerationInput): Promise<QuizGenerationResult>; startAttempt(quizId: string): Promise<QuizAttempt>; submitAnswer(attemptId: string, questionId: string, optionId: string): Promise<QuizAnswerFeedback>; attempts(quizId: string): Promise<QuizAttempt[]>; getAttempt(id: string): Promise<QuizAttempt | null>; onGenerationEvent(listener: (event: QuizGenerationEvent) => void): () => void }
   diagrams: { list(sessionId?: string): Promise<Diagram[]>; get(id: string): Promise<{ diagram: Diagram; annotations: DiagramAnnotation[] } | null>; create(input: { sessionId: string; title: string; kind: DiagramKind; instructionalIds: string[]; prompt: string; model?: AnalysisModel; effort?: ReasoningEffort }): Promise<Diagram>; revise(id: string, prompt: string, model?: AnalysisModel, effort?: ReasoningEffort): Promise<Diagram>; delete(id: string): Promise<boolean>; saveAnnotation(input: Omit<DiagramAnnotation, 'id'|'createdAt'|'updatedAt'> & { id?: string }): Promise<DiagramAnnotation>; deleteAnnotation(id: string): Promise<boolean>; exportPdf(id: string): Promise<string | null>; exportMermaidPdf(title: string, svg: string, boxes: Array<{ x: number; y: number; width: number; height: number }>): Promise<string | null> }
   /** The disclaimer people agree to before first use; onOpen is the Help menu's Licence and Disclaimer. */
@@ -166,6 +173,18 @@ export interface RollaApi {
     importPreferences(patch: Partial<PlayerPreferences>): Promise<PlayerPreferences>
     /** A phone changed the shared watch state. */
     onChanged(listener: (change: WatchChange) => void): () => void
+  }
+  /** Quizzes while watching (src/shared/watch-quiz.ts). Changes arrive through watch.onChanged, as "quiz". */
+  watchQuiz: {
+    setting(instructionalId: string): Promise<WatchQuizSetting>
+    setSetting(instructionalId: string, patch: Partial<WatchQuizSetting>): Promise<WatchQuizSetting>
+    /** A video's questions as they stand; the first call has them written in the background. */
+    video(videoId: string): Promise<WatchQuizVideo>
+    /** Saves an answer; choice null is a skipped question. */
+    answer(questionId: string, choice: number | null): Promise<{ result: WatchQuizResult }>
+    results(instructionalId: string): Promise<WatchQuizResults>
+    /** Every instructional with answers given while watching, the latest answered first. */
+    overview(): Promise<WatchQuizOverview[]>
   }
   /** Watching the library from a phone (src/main/phone-viewer.ts). */
   phone: {

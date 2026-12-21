@@ -31,6 +31,9 @@ You can also write the sample instructional to a folder with `npm run demo` (it 
 
 ## Configuration
 
+The common settings are below. Every environment variable, with what is required and which values
+are valid, is in [CONFIGURATION.md](CONFIGURATION.md).
+
 | Setting | How |
 | --- | --- |
 | OpenAI models | Edit [`src/shared/models.ts`](../src/shared/models.ts). It is the only place model ids appear. **AI access → Test key** (the AI access button at the right of the top bar) reports any model your account can't use. |

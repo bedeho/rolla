@@ -10,7 +10,8 @@ name: Server
 # To reach Cloudflare (Settings > Secrets and variables > Actions):
 #   CLOUDFLARE_API_TOKEN   a token that may edit Workers Scripts and D1 on the account
 #   CLOUDFLARE_ACCOUNT_ID  the account's id
-# The Worker's own, all required (see server/README.md for what each is):
+# The Worker's own, all required for a deploy (see docs/CONFIGURATION.md for what each is; the
+# three email ones are optional only for `wrangler dev`):
 #   OPENAI_API_KEY, IP_HASH_SECRET, RESEND_API_KEY, EMAIL_FROM, ALERT_EMAIL
 # To change one, edit it on GitHub and run this workflow from the Actions tab.
 #

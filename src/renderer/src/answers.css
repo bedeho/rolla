@@ -481,6 +481,17 @@
   -webkit-user-select: none;
   user-select: none;
 }
+/* Zoomed in, the diagram is dragged around inside its card. */
+.diagram-pan {
+  transform-origin: center;
+}
+.diagram[data-zoomed] {
+  cursor: grab;
+  touch-action: none;
+}
+.diagram[data-dragging] {
+  cursor: grabbing;
+}
 .diagram svg {
   display: block;
   max-width: 100%;
@@ -573,15 +584,16 @@
   stroke: #93a37f;
 }
 
-/* Who moves on each arrow. These four are data colours, the only ones outside the palette. */
-:is(.diagram, .diagram-modal-svg) svg .edgeLabel[data-rolla-actor="you"] .label,
-:is(.diagram, .diagram-modal-svg) svg .edgeLabel[data-rolla-actor="you"] .label * { color: #4db8ff; fill: #4db8ff; }
-:is(.diagram, .diagram-modal-svg) svg .edgeLabel[data-rolla-actor="opponent"] .label,
-:is(.diagram, .diagram-modal-svg) svg .edgeLabel[data-rolla-actor="opponent"] .label * { color: #ff9a4d; fill: #ff9a4d; }
-:is(.diagram, .diagram-modal-svg) svg .edgeLabel[data-rolla-actor="both"] .label,
-:is(.diagram, .diagram-modal-svg) svg .edgeLabel[data-rolla-actor="both"] .label * { color: #c69bff; fill: #c69bff; }
-:is(.diagram, .diagram-modal-svg) svg .edgeLabel[data-rolla-actor="result"] .label,
-:is(.diagram, .diagram-modal-svg) svg .edgeLabel[data-rolla-actor="result"] .label * { color: #b8c0cc; fill: #b8c0cc; }
+/* Who moves on each arrow. These four are data colours, the only ones outside the palette.
+   A label with a header band is coloured where it is built (mermaid-svg.ts). */
+:is(.diagram, .diagram-modal-svg) svg .edgeLabel:not([data-rolla-band])[data-rolla-actor="you"] .label,
+:is(.diagram, .diagram-modal-svg) svg .edgeLabel:not([data-rolla-band])[data-rolla-actor="you"] .label * { color: #4db8ff; fill: #4db8ff; }
+:is(.diagram, .diagram-modal-svg) svg .edgeLabel:not([data-rolla-band])[data-rolla-actor="opponent"] .label,
+:is(.diagram, .diagram-modal-svg) svg .edgeLabel:not([data-rolla-band])[data-rolla-actor="opponent"] .label * { color: #ff9a4d; fill: #ff9a4d; }
+:is(.diagram, .diagram-modal-svg) svg .edgeLabel:not([data-rolla-band])[data-rolla-actor="both"] .label,
+:is(.diagram, .diagram-modal-svg) svg .edgeLabel:not([data-rolla-band])[data-rolla-actor="both"] .label * { color: #c69bff; fill: #c69bff; }
+:is(.diagram, .diagram-modal-svg) svg .edgeLabel:not([data-rolla-band])[data-rolla-actor="result"] .label,
+:is(.diagram, .diagram-modal-svg) svg .edgeLabel:not([data-rolla-band])[data-rolla-actor="result"] .label * { color: #b8c0cc; fill: #b8c0cc; }
 
 /* A diagram that could not be drawn. */
 .diagram-error {
@@ -826,3 +838,33 @@
 @keyframes player-overlay-in { from { opacity: 0; transform: translateY(10px) scale(.98); } to { opacity: 1; transform: translateY(0) scale(1); } }
 @keyframes player-backdrop-out { from { opacity: 1; } to { opacity: 0; } }
 @keyframes player-overlay-out { from { opacity: 1; transform: translateY(0) scale(1); } to { opacity: 0; transform: translateY(7px) scale(.985); } }
+
+/* ---------- Follow-up questions ----------
+   A question the answer offers to ask next, such as which area to chart: a pill that asks it. */
+.ask-chip { display: inline-flex; align-items: center; max-width: 100%; margin: 3px 6px 3px 0; padding: 7px 13px; border: 1px solid #4a5733; border-radius: 999px; background: #1f2a17; color: #e6f5bd; font: 600 13px Manrope, sans-serif; line-height: 1.3; text-align: left; cursor: pointer; transition: border-color 120ms ease, background 120ms ease, color 120ms ease; }
+.ask-chip:not(:disabled):hover, .ask-chip:focus-visible { border-color: #d6ff62; background: #2a3a1c; color: #fff; outline: none; }
+.ask-chip:disabled { opacity: 0.5; cursor: default; }
+
+/* ---------- A minimised diagram ----------
+   A short strip with a small picture of the whole diagram; a click opens the full-screen view. */
+.diagram.minimised { display: flex; justify-content: center; max-height: 132px; padding: 10px 16px; }
+.diagram.minimised svg { width: auto !important; max-width: 100% !important; height: 112px !important; pointer-events: none; }
+
+/* ---------- A clip still being written ----------
+   The card's shape with its caption, while the answer streams; the real card takes its place. */
+.clip-card-pending { cursor: default; }
+.clip-card-pending:hover { border-color: #293129; background: #151a16; }
+.clip-card-pending .clip-card-frame .skeleton { position: absolute; inset: 0; }
+.clip-card-pending-text { display: flex; flex: 1; min-width: 0; flex-direction: column; justify-content: center; gap: 9px; padding: 12px 16px; }
+.clip-card-pending-text strong { color: #eff1ed; font-size: 14px; line-height: 1.35; }
+
+/* ---------- A diagram's toolbar in a narrow column ----------
+   Beside a player there is no room for six labelled buttons: they keep their icons and tooltips,
+   and the bar stays one row. */
+.diagram-shell { container-type: inline-size; }
+@container (max-width: 640px) {
+  .diagram-bar { padding-left: 12px; }
+  .diagram-hint { flex: 1; white-space: nowrap; text-overflow: ellipsis; }
+  .diagram-actions { flex: none; flex-wrap: nowrap; }
+  .diagram-actions button { gap: 0; padding: 7px; font-size: 0; }
+}

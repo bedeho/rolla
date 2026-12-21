@@ -1,0 +1,17 @@
+# The credits server's secrets for `npx wrangler dev`. Copy this file to `.dev.vars` (git-ignored)
+# and fill it in. The deployed server takes them from GitHub secrets. See docs/CONFIGURATION.md.
+
+# Required. The OpenAI key that pays for requests.
+OPENAI_API_KEY=""
+
+# Required. Any long random text, such as the output of `openssl rand -hex 32`.
+IP_HASH_SECRET=""
+
+# Optional locally. Without RESEND_API_KEY and EMAIL_FROM, sign-in codes are printed in the terminal.
+# Without any one of the three, alerts and feedback are printed there too.
+# A Resend API key (starts with re_).
+RESEND_API_KEY=""
+# The sender, on a domain verified in Resend: "Rolla <hello@yourdomain.com>".
+EMAIL_FROM=""
+# Where alerts and feedback go: your own address.
+ALERT_EMAIL=""

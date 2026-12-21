@@ -62,6 +62,12 @@ EMAIL_CODES_PER_DAY = "60"
 SESSION_IDLE_DAYS = "90"
 # A session's "last used" time is written at most this often, in seconds.
 SESSION_TOUCH_SECONDS = "3600"
+# Days the request log keeps what people asked and what was answered (the `requests` and `prompts`
+# tables). Token counts, costs, timings and outcomes are kept for good. 0 keeps no text at all.
+REQUEST_CONTENT_DAYS = "30"
+# The longest text the request log keeps in one field, in characters. Longer text is cut. A row of
+# the database holds 2,000,000 bytes at most, and a row has two such fields.
+REQUEST_CONTENT_MAX_CHARS = "200000"
 # What each model free credit may use costs, at OpenAI's standard prices in US dollars per million
 # tokens, as published in December 2026. Check them against https://developers.openai.com/api/docs/pricing
 # before going live. Only the model in CREDIT_MODEL below is ever called. Optional field:
@@ -83,6 +89,16 @@ database_name = "rolla-credits"
 # The id `npx wrangler d1 create rolla-credits` printed for the live database.
 database_id = "c5e47bd5-7b83-4995-8959-dda0ae1bfd41"
 migrations_dir = "migrations"
+
+# Once a day, at 06:00 UTC: emails the owner the last day's spend and failures, and empties request
+# text older than REQUEST_CONTENT_DAYS. See src/report.ts.
+[triggers]
+crons = ["0 6 * * *"]
+
+# Keeps what the server prints (errors, and one line per request without its text), so it can be
+# searched in the Cloudflare dashboard under the Worker's Logs.
+[observability]
+enabled = true
 
 # Secrets are not kept in this file. They are GitHub secrets, and each deploy sets them on the
 # Worker (.github/workflows/server.yml):

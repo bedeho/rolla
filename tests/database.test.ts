@@ -140,6 +140,20 @@ describe('local transcript library', () => {
     expect(db.deleteSession(session.id)).toBe(false)
   })
 
+  it('clears a conversation and keeps it', () => {
+    const root = mkdtempSync(join(tmpdir(), 'rolla-db-')); roots.push(root); const db = new AppDatabase(join(root, 'library.sqlite'))
+    const session = db.createSession('Passing choices'); const other = db.createSession('Guard')
+    db.addMessage(session.id, 'user', 'How do I start passing?'); db.addMessage(other.id, 'user', 'Which guard?')
+    const turn = db.createTurn(session.id, 'gpt-5.6-terra', 10); db.addToolCall(turn.id, 1, 'search_transcript', { query: 'pass' }, { hits: 3 }, ['E1']); db.setResponseId(session.id, 'resp_1')
+    db.clearSession(session.id)
+    expect(db.messages(session.id)).toEqual([])
+    expect(db.turns(session.id)).toEqual([])
+    expect(db.audit(turn.id)).toEqual([])
+    expect(db.responseId(session.id)).toBeNull()
+    expect(db.listSessions().map(item => item.id).sort()).toEqual([session.id, other.id].sort())
+    expect(db.messages(other.id)).toHaveLength(1)
+  })
+
   it('stores transcript totals for the catalogue and backfills older libraries', () => {
     const root = mkdtempSync(join(tmpdir(), 'rolla-db-')); roots.push(root); const file = join(root, 'library.sqlite')
     let db = new AppDatabase(file)

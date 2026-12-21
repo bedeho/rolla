@@ -34,6 +34,10 @@ export async function admit(db: Database, accountId: string, limits: { minBalanc
       SELECT 'led_' || lower(hex(randomblob(16))), h.account_id, ?, 'usage', -h.reserve_micros, 'unsettled:' || h.id, 'A request that never reported its usage'
       FROM holds h WHERE h.account_id = ? AND h.expires_at <= ? AND h.reserve_micros > 0`).bind(now, accountId, now),
     db.prepare('UPDATE accounts SET credit_micros = credit_micros - (SELECT COALESCE(SUM(reserve_micros), 0) FROM holds WHERE account_id = ? AND expires_at <= ?) WHERE id = ?').bind(accountId, now, accountId),
+    // The request log says so too: such a request stays charged its reserve, whatever arrives later.
+    db.prepare(`UPDATE requests SET unsettled = 1, outcome = CASE WHEN outcome = 'running' THEN 'unsettled' ELSE outcome END,
+      charged_micros = (SELECT h.reserve_micros FROM holds h WHERE h.id = requests.hold_id)
+      WHERE hold_id IN (SELECT id FROM holds WHERE account_id = ? AND expires_at <= ? AND reserve_micros > 0)`).bind(accountId, now),
     db.prepare('DELETE FROM holds WHERE account_id = ? AND expires_at <= ?').bind(accountId, now)
   ])
   const holdId = newId('hold')
@@ -61,6 +65,8 @@ export interface Charge {
   chargedMicros: number
   responseId: string | null
   estimated: boolean
+  /** The row of the request log this charge belongs to. */
+  requestId?: string
 }
 
 /**
@@ -76,8 +82,8 @@ export async function charge(db: Database, accountId: string, input: Charge, now
     db.prepare(`INSERT INTO ledger (id, account_id, created_at, kind, delta_micros, ref, note) SELECT ?, ?, ?, 'usage', ?, ?, ? WHERE ${held}`)
       .bind(newId('led'), accountId, now, -amount, `usage:${usageId}`, input.model, input.holdId),
     db.prepare(`UPDATE accounts SET credit_micros = credit_micros - ? WHERE id = ? AND ${held}`).bind(amount, accountId, input.holdId),
-    db.prepare(`INSERT INTO usage (id, account_id, created_at, model, input_tokens, cached_tokens, output_tokens, cost_micros, charged_micros, response_id, estimated) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${held}`)
-      .bind(usageId, accountId, now, input.model, input.usage.inputTokens, input.usage.cachedTokens, input.usage.outputTokens, input.costMicros, amount, input.responseId, input.estimated ? 1 : 0, input.holdId),
+    db.prepare(`INSERT INTO usage (id, account_id, created_at, model, input_tokens, cached_tokens, output_tokens, cost_micros, charged_micros, response_id, estimated, request_id) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${held}`)
+      .bind(usageId, accountId, now, input.model, input.usage.inputTokens, input.usage.cachedTokens, input.usage.outputTokens, input.costMicros, amount, input.responseId, input.estimated ? 1 : 0, input.requestId ?? null, input.holdId),
     db.prepare('DELETE FROM holds WHERE id = ?').bind(input.holdId)
   ])
 }

@@ -174,7 +174,28 @@
 .player-help dd { margin: 0; color: #dce5d8; }
 
 /* The outline: a filter, then each volume, which opens and closes its chapter list. */
-.watch-outline { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: #171e17; }
+.watch-side { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: #171e17; }
+.watch-side[hidden] { display: none; }
+/* The outline and the conversation share the panel beside the player; these pick which one shows. */
+.watch-side-tabs { flex: none; display: flex; gap: 2px; padding: 8px 10px 0 12px; border-bottom: 1px solid #263027; }
+.watch-side-tabs button { display: inline-flex; align-items: center; gap: 6px; height: 32px; margin-bottom: -1px; padding: 0 12px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: #8e9b8c; font: 600 11.5px "DM Mono", monospace; letter-spacing: .08em; text-transform: uppercase; cursor: pointer; transition: color 120ms ease, border-color 120ms ease; }
+.watch-side-tabs button:hover { color: #dce5d8; }
+.watch-side-tabs button.selected { border-bottom-color: #d6ff62; color: #f2f5ef; }
+.watch-side-tabs button:focus-visible { outline: 1px solid #8e9b8c; outline-offset: -3px; border-radius: 6px; }
+/* The same chat as the Conversations page, fitted to the panel. */
+.watch-chat { min-width: 0; background: #151a16; }
+.watch-chat[hidden] { display: none; }
+/* Room at the top for the clear button, which floats over the corner. */
+.watch-chat .messages { --chat-gutter: 18px; padding-top: 44px; padding-bottom: 20px; }
+.watch-chat .composer, .watch-chat .composer-blocker { width: calc(100% - 28px); }
+.watch-chat .composer { margin-bottom: 14px; }
+.watch-chat .message.user { max-width: 92%; }
+.watch-chat .empty { max-width: 340px; margin: 8vh auto 0; }
+.watch-chat .empty h2 { font-size: 18px; }
+.watch-chat > .chat-clear { position: absolute; top: 8px; right: 16px; z-index: 2; }
+.watch-chat-map { display: inline-flex; align-items: center; gap: 6px; margin-top: 12px; padding: 8px 13px; border: 1px solid #475445; border-radius: 8px; background: #1b221c; color: #dce5d8; font: inherit; font-size: 13px; cursor: pointer; }
+.watch-chat-map:hover { border-color: #b6dd66; }
+.watch-outline { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: #171e17; }
 .watch-outline[hidden] { display: none; }
 .watch-outline ol { margin: 0; padding: 0; list-style: none; }
 .watch-outline-head { flex: none; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 10px 12px 12px 14px; border-bottom: 1px solid #263027; }
@@ -260,7 +281,7 @@
 @media (max-width: 900px) {
   .watch-body:not(.wide) { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(260px, 1fr) minmax(200px, 40%); }
   .watch-splitter { display: none; }
-  .watch-outline { border-top: 1px solid #263027; }
+  .watch-side { border-top: 1px solid #263027; }
   .player-buttons > button:is([aria-label="Back 10 seconds"], [aria-label="Forward 10 seconds"]) { display: none; }
 }
 

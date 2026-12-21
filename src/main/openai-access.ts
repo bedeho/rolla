@@ -75,7 +75,7 @@ export class OpenAIAccess {
       }
       return { source: { kind: 'credit' }, apiKey: session.token, baseURL: session.baseURL }
     }
-    throw new Error('Set up AI access first: click Set up AI in the top bar.')
+    throw new Error('Set up AI access first: click Finish setup in the top bar.')
   }
 
   /** Points the Agents SDK at the user's key, or at the Rolla server. Throws when neither can be used. */
