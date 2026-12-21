@@ -2,14 +2,14 @@
 // kept for this instructional and reaching it alone. Its clips open as clip tabs in the player
 // beside it instead of in players of their own.
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
-import { Bot } from "lucide-react";
+import { Bot, Eraser, Map as MapIcon } from "lucide-react";
 import type { AnalysisModel } from "../../shared/models";
 import type { Citation, Instructional, ReasoningEffort, Video, WatchContext } from "../../shared/types";
 import { ChatMessages, Composer } from "./chat";
 import { COMPACTIFY_PROMPT, useChat } from "./use-chat";
 import { INSTRUCTIONAL_MAP_PROMPT } from "../../shared/instructional-map";
 import type { ChatBlocker } from "./quizzes";
-import { useResource } from "./feedback";
+import { notifyError, useResource } from "./feedback";
 import { ErrorNotice } from "./feedback-ui";
 import { ClipTabContext, WatchOpenerContext, type WatchOpener } from "./watch-opener";
 
@@ -76,6 +76,22 @@ export function WatchConversation({ instructional, videos, hidden, settings, pla
   const shown = useMemo(() => ({ ...chat, messages: chat.messages.filter((message) => !(message.role === "user" && message.text === INSTRUCTIONAL_MAP_PROMPT)) }), [chat]);
   const mapping = chat.answering && chat.messages.findLast((message) => message.role === "user")?.text === INSTRUCTIONAL_MAP_PROMPT;
   const compactify = useCallback((source: string) => send(COMPACTIFY_PROMPT(source)), [send]);
+  // Clearing empties the conversation and keeps the instructional's map, so nothing is asked again
+  // unless the reader asks for it.
+  const [clearing, setClearing] = useState(false);
+  const { reload } = chat;
+  const clear = useCallback(async () => {
+    if (!sessionId || busy || !window.confirm(`Clear the conversation about “${instructional.title}”? This permanently removes its history.`)) return;
+    setClearing(true);
+    try {
+      await window.rolla.sessions.clear(sessionId);
+      reload();
+    } catch (error) {
+      notifyError("Couldn’t clear this conversation", error);
+    } finally {
+      setClearing(false);
+    }
+  }, [busy, instructional.title, reload, sessionId]);
 
   // Clips of this instructional open as clip tabs; anything else goes where it would from any chat.
   const outer = useContext(WatchOpenerContext);
@@ -91,10 +107,17 @@ export function WatchConversation({ instructional, videos, hidden, settings, pla
   }, [opener]);
 
   const empty = !!sessionId && !chat.loading && chat.error === null && !chat.messages.length && !busy;
+  // An emptied conversation offers the chart it began with: drawn from the map already recorded.
+  const canMapAgain = empty && !locked && !!transcribed && settled && !session.loading && session.data?.mapDue === false;
   return (
     <WatchOpenerContext.Provider value={opener}>
       <ClipTabContext.Provider value={openCitation}>
         <section className="chat watch-chat" aria-label={`Conversation about ${instructional.title}`} hidden={hidden}>
+          {chat.messages.length > 0 && (
+            <button type="button" className="watch-chat-clear" onClick={() => void clear()} disabled={busy || clearing} aria-label="Clear this conversation" title={busy ? "Wait for the answer before clearing" : "Clear this conversation"}>
+              <Eraser size={14} />
+            </button>
+          )}
           {session.error !== null && !sessionId ? (
             <div className="messages">
               <ErrorNotice className="messages-error" title="Couldn’t open this instructional’s conversation" error={session.error} onRetry={() => void session.reload()} />
@@ -120,6 +143,11 @@ export function WatchConversation({ instructional, videos, hidden, settings, pla
                     this conversation is kept for next time. It starts with a map of the instructional’s positions and the
                     options from each, once a video has a transcript.
                   </p>
+                  {canMapAgain && (
+                    <button type="button" className="watch-chat-map" onClick={() => send(INSTRUCTIONAL_MAP_PROMPT)}>
+                      <MapIcon size={14} /> Draw its map
+                    </button>
+                  )}
                 </div>
               )}
             </ChatMessages>
