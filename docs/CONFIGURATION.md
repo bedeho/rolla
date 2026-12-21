@@ -55,6 +55,7 @@ Set in the environment of `npm run dev` or of the app itself. All are optional.
 | `ROLLA_PHONE_URL` | The address of a phone viewer | Uses that viewer. Wins over `MAIN_VITE_ROLLA_PHONE_URL` | The built-in address, if any |
 | `ROLLA_USER_DATA_DIR` | A folder path | Keeps the library database, settings and saved keys there, to try something without touching your own library | The operating system's folder for Rolla |
 | `ROLLA_CRASH_REPORTS_IN_DEV` | `1` | Sends crash reports from an app run from source. Needs a DSN built in | Off: only packaged apps send reports |
+| `ROLLA_CRASH_REPORTS_OFF` | `1` | Sends no crash reports, whatever the setting in the Feedback dialog. The release workflow sets it for the apps it launches to test them | Reports follow the setting |
 | `ROLLA_DISABLE_UPDATES` | Any non-empty value | The app never checks for updates | Updates are on |
 | `ROLLA_UPDATE_URL` | The address of a folder of update files | The app looks for updates there instead of on GitHub. For testing updates ([scripts/update-test.mjs](../scripts/update-test.mjs)) | GitHub releases |
 | `ROLLA_STORE_CATALOG` | The path of a store catalogue `.sqlite` file | Uses that catalogue | The one shipped in the app |
@@ -264,13 +265,17 @@ variables > Actions. A workflow that runs in the `server` environment reads both
 | `SENTRY_DSN` | Secret | Repository or `server` environment | Server and phone deploys: where both Workers send error reports | No. Without it, the Workers send none |
 | `ROLLA_CREDITS_URL` | Variable | Repository | Release: becomes `MAIN_VITE_ROLLA_CREDITS_URL` | No. Without it, released apps offer no Rolla credit |
 | `ROLLA_PHONE_URL` | Variable | Repository | Release: becomes `MAIN_VITE_ROLLA_PHONE_URL` | No. Without it, released apps have no Phone button |
+| `ROLLA_SENTRY_DSN` | Variable | Repository | Release: becomes `MAIN_VITE_SENTRY_DSN`. The DSN of the Sentry project for the app (platform: Electron) | No. Without it, released apps send no crash reports |
+| `SENTRY_AUTH_TOKEN` | Secret | Repository | Release: uploads source maps, with `SENTRY_ORG` and `SENTRY_PROJECT` | No. Without it, stack traces in crash reports point into minified code |
+| `SENTRY_ORG`, `SENTRY_PROJECT` | Variables | Repository | Release: which Sentry project gets the source maps | Yes, when `SENTRY_AUTH_TOKEN` is set |
 | `MAC_CERTIFICATE_P12`, `MAC_CERTIFICATE_PASSWORD` | Secrets | Repository | Release: become `CSC_LINK` and `CSC_KEY_PASSWORD` | No. Without them, the Mac app is ad-hoc signed |
 | `MAC_INSTALLER_CERTIFICATE_P12`, `MAC_INSTALLER_CERTIFICATE_PASSWORD` | Secrets | Repository | Release: become `CSC_INSTALLER_LINK` and `CSC_INSTALLER_KEY_PASSWORD` | Yes, when `MAC_CERTIFICATE_P12` is set |
 | `APPLE_API_KEY_P8`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER` | Secrets | Repository | Release: notarize the Mac app. `APPLE_API_KEY_P8` is the text of the `.p8` file | No. Without them, the Mac app is not notarized |
 | `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`, `ROLLA_AZURE_ENDPOINT`, `ROLLA_AZURE_ACCOUNT`, `ROLLA_AZURE_PROFILE`, `ROLLA_AZURE_PUBLISHER` | Secrets | Repository | Release: sign the Windows app | No. Without all seven, the Windows app is unsigned |
 
-The release workflow passes no Sentry settings, so released apps send no crash reports until
-`MAIN_VITE_SENTRY_DSN` is added to its Package step.
+Released apps send crash reports to the Sentry project in `ROLLA_SENTRY_DSN`. To create the
+token for source maps, use an organization token in Sentry (Settings > Developer Settings >
+Organization Tokens), then save it with `gh secret set SENTRY_AUTH_TOKEN`.
 
 To set a secret without it reaching your shell history, let `gh` ask for the value:
 

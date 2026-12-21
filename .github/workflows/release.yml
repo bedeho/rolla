@@ -15,6 +15,11 @@
 #             ROLLA_AZURE_ACCOUNT, ROLLA_AZURE_PROFILE, ROLLA_AZURE_PUBLISHER (Azure Artifact Signing)
 # Without them the builds are unsigned: they work, but show a warning on first launch, and unsigned
 # Mac builds can only tell people about updates rather than install them.
+#
+# Crash reports (src/main/crash-reports.ts) are switched on by repository variables: ROLLA_SENTRY_DSN,
+# the Sentry project's DSN, built into the app. With the secret SENTRY_AUTH_TOKEN and the variables
+# SENTRY_ORG and SENTRY_PROJECT as well, each build uploads its source maps to Sentry. Dry runs, and
+# the apps this workflow launches to test them, send nothing.
 name: Release
 
 on:
@@ -68,6 +73,8 @@ concurrency:
 env:
   TAG: ${{ github.event.inputs.tag || github.ref_name }}
   DRY_RUN: ${{ github.event_name == 'pull_request' }}
+  # The apps launched here to test them send no crash reports: those would be the tests' own errors.
+  ROLLA_CRASH_REPORTS_OFF: '1'
 
 jobs:
   build:
@@ -190,6 +197,12 @@ jobs:
           MAIN_VITE_ROLLA_CREDITS_URL: ${{ vars.ROLLA_CREDITS_URL }}
           # The deployed phone viewer (phone/, deployed by phone.yml). Unset, the app offers no Phone button.
           MAIN_VITE_ROLLA_PHONE_URL: ${{ vars.ROLLA_PHONE_URL }}
+          # Where crash reports go, and the source maps that make them readable. Unset, the app sends
+          # no reports and the build uploads nothing.
+          MAIN_VITE_SENTRY_DSN: ${{ vars.ROLLA_SENTRY_DSN }}
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: ${{ vars.SENTRY_ORG }}
+          SENTRY_PROJECT: ${{ vars.SENTRY_PROJECT }}
           AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
           AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
           AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
@@ -198,14 +211,15 @@ jobs:
           ROLLA_AZURE_PROFILE: ${{ secrets.ROLLA_AZURE_PROFILE }}
           ROLLA_AZURE_PUBLISHER: ${{ secrets.ROLLA_AZURE_PUBLISHER }}
         run: |
-          if [ "$DRY_RUN" = true ]; then unset AZURE_TENANT_ID AZURE_CLIENT_ID AZURE_CLIENT_SECRET ROLLA_AZURE_ENDPOINT ROLLA_AZURE_ACCOUNT ROLLA_AZURE_PROFILE ROLLA_AZURE_PUBLISHER; fi
+          if [ "$DRY_RUN" = true ]; then unset AZURE_TENANT_ID AZURE_CLIENT_ID AZURE_CLIENT_SECRET ROLLA_AZURE_ENDPOINT ROLLA_AZURE_ACCOUNT ROLLA_AZURE_PROFILE ROLLA_AZURE_PUBLISHER MAIN_VITE_SENTRY_DSN SENTRY_AUTH_TOKEN; fi
           # Rendering the app icons runs Electron, which needs a display on Linux.
           ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}npm run dist
           # The same app under a higher version, for the installed app to update to (scripts/update-test.mjs).
           # Signed the same way: Windows refuses an update signed differently from the installed app.
-          # An unsigned Mac only announces updates, so it needs none.
+          # An unsigned Mac only announces updates, so it needs none. It is never released, so it has no
+          # crash reports and uploads no source maps.
           if [ "$RUNNER_OS" != macOS ]; then
-            ROLLA_VERSION=99.0.0 ROLLA_DIST_DIR=dist-update ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}npm run dist
+            MAIN_VITE_SENTRY_DSN= SENTRY_AUTH_TOKEN= ROLLA_VERSION=99.0.0 ROLLA_DIST_DIR=dist-update ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}npm run dist
           fi
 
       # Linux menus and launchers look the icon up by size, so check the common sizes are installed.

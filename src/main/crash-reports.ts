@@ -21,6 +21,8 @@ let active = false
  */
 export function startCrashReports(enabled: () => boolean): boolean {
   if (!DSN || !enabled()) return false
+  // Set where packaged apps are launched only to test them (.github/workflows/release.yml).
+  if (process.env.ROLLA_CRASH_REPORTS_OFF === '1') return false
   if (!app.isPackaged && process.env.ROLLA_CRASH_REPORTS_IN_DEV !== '1') return false
   const home = homedir()
   let user = ''
