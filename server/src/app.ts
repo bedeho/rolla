@@ -23,6 +23,8 @@ export interface Deps {
   fetch: (url: string, init: RequestInit) => Promise<Response>
   waitUntil: (work: Promise<unknown>) => void
   now: () => number
+  /** Receives one line of JSON per finished model request, for the server's own log. */
+  log?: (line: string) => void
 }
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -146,7 +148,7 @@ async function route(request: Request, deps: Deps): Promise<Response> {
     await noteInterest(db, account, { email: input.email, ipHash: await ipHash(request, deps.ipHashSecret) }, config, deps.sendAlert, now)
     return json({ noted: true })
   }
-  const proxy: ProxyDeps = { db, config, openaiKey: deps.openaiKey, openaiBaseUrl: deps.openaiBaseUrl, fetch: deps.fetch, waitUntil: deps.waitUntil, now: deps.now }
+  const proxy: ProxyDeps = { db, config, openaiKey: deps.openaiKey, openaiBaseUrl: deps.openaiBaseUrl, fetch: deps.fetch, waitUntil: deps.waitUntil, now: deps.now, log: deps.log }
   if (at === 'GET /v1/models') return listModels(proxy)
   return proxyResponses(request, account, proxy)
 }

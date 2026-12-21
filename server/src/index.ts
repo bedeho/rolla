@@ -2,6 +2,7 @@
 import { handle } from './app'
 import { loadConfig, type Config, type ConfigEnv } from './config'
 import type { Database } from './db'
+import { runDaily } from './report'
 
 interface Env extends ConfigEnv {
   DB: Database
@@ -69,7 +70,15 @@ export default {
       sendEmail: (to, subject, text) => sendEmail(env, to, subject, text),
       fetch: (url, init) => fetch(url, init),
       waitUntil: work => context.waitUntil(work),
-      now: () => Date.now()
+      now: () => Date.now(),
+      log: line => console.log(line)
     })
+  },
+
+  /** The cron trigger in wrangler.toml: the daily report, and removing old request text. */
+  async scheduled(_event: unknown, env: Env, context: { waitUntil(work: Promise<unknown>): void }): Promise<void> {
+    let config: Config
+    try { config = configFor(env) } catch (error) { console.error('[server]', error instanceof Error ? error.message : error); return }
+    context.waitUntil(runDaily(env.DB, config, (subject, text, options) => sendAlert(env, subject, text, options), Date.now()))
   }
 }

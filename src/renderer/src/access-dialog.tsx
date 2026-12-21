@@ -57,7 +57,8 @@ export function AccessDialog({
           <p>
             Only transcript excerpts and the video stills Rolla asks for are sent to OpenAI. Keys you
             add are encrypted with your system&apos;s secure storage and stay on this device. With
-            free credit, requests go through the Rolla server, which keeps only what each request cost.
+            free credit, requests go through the Rolla server, which keeps what each request cost
+            and, for 30 days, what was asked and answered, to find and fix problems.
           </p>
         </details>
       </div>

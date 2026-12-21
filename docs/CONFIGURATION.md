@@ -183,6 +183,13 @@ Requests:
 | `DISCONNECT_WAIT_SECONDS` | Seconds, 0 or more. Stay below 30: Cloudflare stops a server 30 seconds after its client has gone |
 | `ESTIMATE_BYTES_PER_TOKEN` | A number, 1 or more |
 
+The request log:
+
+| Setting | Valid values |
+| --- | --- |
+| `REQUEST_CONTENT_DAYS` | Days, 0 or more. How long the text of requests and replies is kept. 0 keeps no text, only counts, costs and timings. The app's AI access dialog says 30 days: change both together |
+| `REQUEST_CONTENT_MAX_CHARS` | A whole number of characters, 1 or more. Stay at or below 400,000: a database row holds 2,000,000 bytes |
+
 Limits per network address, and in total:
 
 | Setting | Valid values |

@@ -70,8 +70,60 @@ A plan request from a signed-in account uses its verified address when the perso
 - When less than `MIN_BALANCE_USD` is left, requests are refused with HTTP 402
   (`credits_exhausted`). The last request before that may take the balance slightly below zero.
 - The app shows a meter of the credit left and warns at `LOW_CREDIT_PERCENT`.
-- Every change to a balance is a row in `ledger`, and every request a row in `usage`, which records
-  both the real cost and what was charged.
+- Every change to a balance is a row in `ledger`, and every charged request a row in `usage`, which
+  records both the real cost and what was charged.
+
+## The request log
+
+Every `POST /v1/responses` from a signed-in account leaves one row in `requests`, whether it was
+answered, refused here, refused by OpenAI or cut off. A row says, without looking anywhere else,
+what the request cost and why:
+
+- **How it ended:** `outcome` (the values are listed in `migrations/0005_request_log.sql`), the
+  HTTP status the app got, OpenAI's error code and message, why a reply was incomplete, and
+  whether the app hung up early.
+- **What ran:** the model and effort the app asked for and the ones the server used, the output
+  limit, the other request fields as sent to OpenAI (`params_json`), the request's size, and how
+  many input items, tools and images it had.
+- **Which prompt:** `prompt_hash` and `tools_hash` name the system prompt and the tool definitions
+  in the `prompts` table, where each distinct text is kept once with a count of its uses.
+- **What it cost:** input, cached, output and thinking tokens, whether they were OpenAI's count or
+  an estimate, the cost, what the account was charged, and the prices and markup used
+  (`price_json`, `markup_percent`). `usage.request_id` points back at the row.
+- **How long it took:** until OpenAI began to answer (`upstream_ms`), until the first piece of a
+  streamed reply (`first_output_ms`), and until it was settled (`total_ms`).
+- **What was said:** the input without the system prompt and without image data (`request_text`)
+  and the reply's output (`response_text`), each cut at `REQUEST_CONTENT_MAX_CHARS`. Both are
+  emptied after `REQUEST_CONTENT_DAYS`, and prompts no request has used since are removed. Set
+  `REQUEST_CONTENT_DAYS` to 0 to keep no text at all. The app's AI access dialog tells people how
+  long this text is kept: change the two together.
+
+A request that never reported back (the server was stopped) is marked `unsettled = 1` and stays
+charged its `reserve_micros`. A row left at `running` with no hold was lost before it could be
+charged.
+
+Once a day, at 06:00 UTC, a cron trigger emails the owner the last 24 hours: spend, requests by
+outcome, failures by error code, latency, cost by system prompt, the accounts and requests that
+cost the most, and the free credit given and still unused. No email is sent on a day without
+requests. The same job removes old request text.
+
+The server also prints one line of JSON per finished request, without its text, and Cloudflare
+keeps what the server prints (`[observability]` in `wrangler.toml`): search it in the dashboard
+under the Worker's Logs.
+
+To look things up, run SQL against the live database:
+
+```bash
+npx wrangler d1 execute rolla-credits --remote --command "SELECT date(created_at / 1000, 'unixepoch') AS day, outcome, COUNT(*) AS requests, SUM(cost_micros) / 1e6 AS usd FROM requests GROUP BY day, outcome ORDER BY day DESC"
+```
+
+```bash
+npx wrangler d1 execute rolla-credits --remote --command "SELECT id, account_id, outcome, error_code, input_tokens, output_tokens, cost_micros, total_ms, request_text, response_text FROM requests ORDER BY cost_micros DESC LIMIT 10"
+```
+
+```bash
+npx wrangler d1 execute rolla-credits --remote --command "SELECT p.hash, p.uses, COUNT(*) AS requests, SUM(r.cost_micros) / 1e6 AS usd, substr(p.text, 1, 200) AS prompt FROM requests r JOIN prompts p ON p.hash = r.prompt_hash GROUP BY p.hash ORDER BY usd DESC"
+```
 
 ### What limits the cost of free credit
 
@@ -180,3 +232,6 @@ npm test -- tests/server
 - **Built-in OpenAI tools and background requests are refused**, because they are not billed by
   tokens alone. Rolla uses only function tools.
 - **Nothing checks what people ask the models.**
+- **The request log knows the app only by its `User-Agent`.** The app sends no version or feature
+  name with a request, so which feature asked is read from the system prompt's hash.
+- **Requests refused before sign-in are not in the request log** (a missing or revoked session).
