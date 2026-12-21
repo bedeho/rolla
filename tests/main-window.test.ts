@@ -1,4 +1,5 @@
 import { EventEmitter } from 'node:events'
+import { pathToFileURL } from 'node:url'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const open: FakeWindow[] = []
@@ -100,7 +101,8 @@ describe('main window', () => {
   it('keeps the window on Rolla\'s own page', () => {
     create()
     const navigate = (url: string) => { const event = { preventDefault: vi.fn() }; current!.webContents.emit('will-navigate', event, url); return event.preventDefault.mock.calls.length > 0 }
-    expect(navigate('file:///app/out/renderer/index.html')).toBe(false)
+    // Built the way the app builds it: on Windows a path with no drive gets the current one.
+    expect(navigate(pathToFileURL('/app/out/renderer/index.html').href)).toBe(false)
     expect(navigate('file:///Users/me/Downloads/page.html')).toBe(true)
     expect(navigate('rolla-media://local/%2Fetc%2Fpasswd')).toBe(true)
     expect(openExternal).not.toHaveBeenCalled()
