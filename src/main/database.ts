@@ -10,6 +10,7 @@ import type { Diagram, DiagramAnnotation, DiagramGraph, DiagramKind, DiagramStat
 import { validateDiagramGraph } from '../shared/diagram'
 import { BJJ_TERMS, findTermMatches, TERMINOLOGY_VERSION, expandBjjQuery } from '../shared/terminology'
 import { VIDEO_CHAPTERS_SQL } from './chapters'
+import type { InstructionalMap } from '../shared/instructional-map'
 import type { LabelAssignment, LabelDefinition, LabelInput, LabelKind } from '../shared/labels'
 import { SHORT_REF } from './source-ids'
 import { addWatchRange, parseWatchRanges, watchedTotal, type WatchRange } from '../shared/watch-ranges'
@@ -131,6 +132,8 @@ export class AppDatabase {
     try { this.db.exec('ALTER TABLE instructionals ADD COLUMN cover_path TEXT') } catch { /* existing database already has the column */ }
     try { this.db.exec('ALTER TABLE instructionals ADD COLUMN cover_thumbnail_path TEXT') } catch { /* existing database already has the column */ }
     try { this.db.exec('ALTER TABLE sessions ADD COLUMN conversation_id TEXT') } catch { /* existing database already has the column */ }
+    // An instructional's map: its areas with their anchors, entries and options (src/shared/instructional-map.ts).
+    this.db.exec('CREATE TABLE IF NOT EXISTS instructional_maps (instructional_id TEXT PRIMARY KEY, map TEXT NOT NULL, fingerprint TEXT NOT NULL, created_at TEXT NOT NULL)')
     try { this.db.exec('ALTER TABLE sessions ADD COLUMN response_id TEXT') } catch { /* existing database already has the column */ }
     try { this.db.exec('ALTER TABLE messages ADD COLUMN legacy_unverified INTEGER NOT NULL DEFAULT 0') } catch { /* existing database already has the column */ }
     try { this.db.exec('ALTER TABLE diagrams ADD COLUMN session_id TEXT') } catch { /* existing database already has the column */ }
@@ -801,9 +804,20 @@ export class AppDatabase {
     transaction()
     return this.answerFeedback(attemptId, questionId)
   }
-  createSession(title = 'New analysis'): ChatSession { const item = { id: randomUUID(), title, createdAt: now(), updatedAt: now() }; this.db.prepare('INSERT INTO sessions (id,title,instructional_ids,created_at,updated_at) VALUES (@id,@title,\'[]\',@createdAt,@updatedAt)').run(item); return item }
+  createSession(title = 'New analysis', instructionalId: string | null = null): ChatSession { const item = { id: randomUUID(), title, instructionalId, createdAt: now(), updatedAt: now() }; this.db.prepare('INSERT INTO sessions (id,title,instructional_ids,created_at,updated_at) VALUES (@id,@title,@scope,@createdAt,@updatedAt)').run({ ...item, scope: JSON.stringify(instructionalId ? [instructionalId] : []) }); return item }
+  /** Which transcripts an instructional has: changes when one is added, removed or made again. Empty when it has none. */
+  transcriptFingerprint(instructionalId: string): string { return (this.db.prepare('SELECT t.video_id as videoId, t.created_at as createdAt FROM transcripts t JOIN videos v ON v.id=t.video_id WHERE v.instructional_id=? ORDER BY t.video_id').all(instructionalId) as Array<{ videoId: string; createdAt: string }>).map(row => `${row.videoId}@${row.createdAt}`).join('|') }
+  /** The recorded map of an instructional, with the transcripts it was made from (as transcriptFingerprint gave them). */
+  instructionalMap(instructionalId: string): { map: InstructionalMap; fingerprint: string } | null {
+    const row = this.db.prepare('SELECT map, fingerprint FROM instructional_maps WHERE instructional_id=?').get(instructionalId) as { map: string; fingerprint: string } | undefined
+    if (!row) return null
+    try { return { map: JSON.parse(row.map) as InstructionalMap, fingerprint: row.fingerprint } } catch { return null }
+  }
+  saveInstructionalMap(instructionalId: string, map: InstructionalMap, fingerprint: string): void { this.db.prepare('INSERT INTO instructional_maps (instructional_id, map, fingerprint, created_at) VALUES (?,?,?,?) ON CONFLICT(instructional_id) DO UPDATE SET map=excluded.map, fingerprint=excluded.fingerprint, created_at=excluded.created_at').run(instructionalId, JSON.stringify(map), fingerprint, now()) }
+  /** The conversation kept beside an instructional on the Watch page: the one it already has, or a new one. */
+  sessionForInstructional(instructionalId: string, title: string): ChatSession { const row = this.db.prepare('SELECT id FROM sessions WHERE instructional_ids=? ORDER BY updated_at DESC LIMIT 1').get(JSON.stringify([instructionalId])) as { id: string } | undefined; return (row && this.listSessions().find(session => session.id === row.id)) || this.createSession(title, instructionalId) }
   deleteSession(id: string): boolean { const tx = this.db.transaction(() => { const ids = this.db.prepare('SELECT id FROM analysis_turns WHERE session_id=?').all(id) as Array<{ id: string }>; for (const turn of ids) this.db.prepare('DELETE FROM analysis_tool_calls WHERE turn_id=?').run(turn.id); this.db.prepare('DELETE FROM analysis_turns WHERE session_id=?').run(id); this.db.prepare('DELETE FROM messages WHERE session_id=?').run(id); const diagramIds = this.db.prepare('SELECT id FROM diagrams WHERE session_id=?').all(id) as Array<{ id: string }>; for (const diagram of diagramIds) this.db.prepare('DELETE FROM diagram_annotations WHERE diagram_id=?').run(diagram.id); this.db.prepare('DELETE FROM diagrams WHERE session_id=?').run(id); return this.db.prepare('DELETE FROM sessions WHERE id=?').run(id).changes > 0 }); return tx() }
-  listSessions(): ChatSession[] { return this.db.prepare('SELECT id,title,created_at as createdAt,updated_at as updatedAt FROM sessions ORDER BY updated_at DESC').all() as ChatSession[] }
+  listSessions(): ChatSession[] { return (this.db.prepare('SELECT id,title,instructional_ids as scope,created_at as createdAt,updated_at as updatedAt FROM sessions ORDER BY updated_at DESC').all() as Array<Omit<ChatSession, 'instructionalId'> & { scope: string }>).map(({ scope, ...session }) => ({ ...session, instructionalId: (JSON.parse(scope) as string[])[0] ?? null })) }
   conversationId(sessionId: string): string | null { const row = this.db.prepare('SELECT conversation_id FROM sessions WHERE id=?').get(sessionId) as { conversation_id: string | null } | undefined; return row?.conversation_id ?? null }
   setConversationId(sessionId: string, conversationId: string): void { this.db.prepare('UPDATE sessions SET conversation_id=? WHERE id=?').run(conversationId, sessionId) }
   responseId(sessionId: string): string | null { const row = this.db.prepare('SELECT response_id FROM sessions WHERE id=?').get(sessionId) as { response_id: string | null } | undefined; return row?.response_id ?? null }

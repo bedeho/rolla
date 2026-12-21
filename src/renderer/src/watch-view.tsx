@@ -3,13 +3,15 @@ import {
   AlertTriangle, ArrowLeft, Captions, CaptionsOff, ChevronRight, ChevronsDownUp, ChevronsUpDown, CirclePause, Cloud, CloudDownload, Film, GraduationCap, Keyboard, ListVideo, LoaderCircle,
   Maximize, Minimize, MonitorPlay, PanelRightOpen, Pause, PictureInPicture2, Play, RectangleHorizontal, RotateCcw, RotateCw, Search, Settings, SkipBack, SkipForward,
   SquarePlus, Star, Volume1, Volume2, VolumeX, X,
+  MessageSquare,
 } from "lucide-react";
-import type { ChapterMark, Instructional, Video, VideoChapter, VideoFileState, WatchPlace } from "../../shared/types";
+import type { ChapterMark, Instructional, Video, VideoChapter, VideoFileState, WatchContext, WatchPlace } from "../../shared/types";
 import { chapterEnds, rangeCoverage, VIEWED_SHARE, type WatchRange } from "../../shared/watch-ranges";
 import { mediaUrl, playbackUrl } from "../../shared/media-url";
 import { cloudService, GENERIC_CLOUD } from "../../shared/cloud-storage";
 import { displayTitle } from "../../shared/instructional-title";
 import { closeTab, openTab, type TabState } from "../../shared/watch-tabs";
+import { WatchConversation, type WatchChatSettings } from "./watch-conversation";
 import { cueAt, PLAYBACK_RATES, PLAYER_SHORTCUTS, playerCommand, rateLabel, stepRate, type Cue, type SubtitleSize } from "../../shared/player";
 import { filterTerms, highlightParts, matchesTerms } from "../../shared/chapter-filter";
 import { newerSharedPlace, resumePlace, samePlace } from "../../shared/watch-session";
@@ -173,7 +175,9 @@ export function InstructionalTabStrip({ items, active, onSelect, onClose, onBrow
 }
 
 /** What the outline can ask of the player in front. */
-type PlayerControl = { play: (videoId: string, positionMs: number) => void };
+type PlayerControl = { play: (videoId: string, positionMs: number) => void; pause: () => void };
+/** The panel beside the player shows the outline or the instructional's conversation. */
+type Side = "outline" | "conversation";
 
 // The outline's width: dragged on the line between it and the player, and kept between sessions.
 const OUTLINE_WIDTH = 440;
@@ -186,7 +190,7 @@ const OUTLINE_MAX_SHARE = 0.6;
  * the clips open in it, each a player at its own place in the instructional. Only the clip in
  * front plays; the others remember where they were and pick up there when brought back.
  */
-export function InstructionalWatch({ instructional, videos, active, request }: { instructional: Instructional; videos: Video[]; active: boolean; request?: WatchRequest | null }): ReactElement {
+export function InstructionalWatch({ instructional, videos, active, request, chat }: { instructional: Instructional; videos: Video[]; active: boolean; request?: WatchRequest | null; chat: WatchChatSettings }): ReactElement {
   const outline = useResource(() => window.rolla.chapters.forInstructional(instructional.id), [instructional.id]);
   // Null while the chapters are on their way. When they can't be read, the outline lists the videos alone.
   const chapters = outline.data ?? (outline.error ? [] : null);
@@ -201,6 +205,17 @@ export function InstructionalWatch({ instructional, videos, active, request }: {
   const places = useRef(new Map<string, Place>());
   const control = useRef<PlayerControl | null>(null);
   const body = useRef<HTMLDivElement | null>(null);
+  // The conversation is made the first time its tab is opened, and then stays as it is behind the outline.
+  const [side, setSide] = useState<Side>("outline");
+  const [conversationOpened, setConversationOpened] = useState(false);
+  const showSide = (next: Side) => {
+    if (next === "conversation") {
+      setConversationOpened(true);
+      // Reading and typing with the video running on beside it would lose the place.
+      if (side !== "conversation") control.current?.pause();
+    }
+    setSide(next);
+  };
 
   // Learn which volumes are still in cloud storage, so the outline can say so. A failure here only
   // costs the outline its cloud marks: the player checks its own volume and reports a failure there.
@@ -254,6 +269,23 @@ export function InstructionalWatch({ instructional, videos, active, request }: {
     });
   }, [byVideo]);
   const resume = places.current.get(frontPart.id) ?? frontPart;
+  // A clip asked for from the conversation opens as a tab of its own. Asked for again, the tab it
+  // already has comes back to the front, wherever it has been played to since.
+  const clipTabs = useRef(new Map<string, string>());
+  const openClip = useCallback((videoId: string, positionMs: number) => {
+    const key = `${videoId}:${Math.round(positionMs)}`;
+    const open = clipTabs.current.get(key);
+    if (open && latest.current.parts.some((part) => part.id === open)) { setTabs((current) => openTab(current, open)); return; }
+    const part = newPart({ videoId, positionMs: Math.max(0, Math.round(positionMs)) });
+    clipTabs.current.set(key, part.id);
+    setParts((current) => [...current, part]);
+    setTabs((current) => openTab(current, part.id));
+  }, []);
+  const frontId = frontPart.id;
+  const watchPlace = useCallback((): WatchContext | null => {
+    const place = places.current.get(frontId) ?? latest.current.parts.find((part) => part.id === frontId);
+    return place?.videoId ? { videoId: place.videoId, positionMs: Math.round(place.positionMs) } : null;
+  }, [frontId]);
   // Clips that have played this session start playing when brought back; restored ones wait.
   const started = useRef(new Set<string>());
   // A place asked for from elsewhere opens in a clip of its own, so the clips already open keep
@@ -375,9 +407,18 @@ export function InstructionalWatch({ instructional, videos, active, request }: {
           )}
         </div>
         {!wide && <OutlineSplitter body={body} width={outlineWidth} onResize={setOutlineWidth} />}
+        <div className="watch-side" hidden={wide}>
+          <div className="watch-side-tabs" role="tablist" aria-label="Beside the player">
+            <button role="tab" aria-selected={side === "outline"} className={side === "outline" ? "selected" : ""} onClick={() => showSide("outline")}>
+              <ListVideo size={14} /> Outline
+            </button>
+            <button role="tab" aria-selected={side === "conversation"} className={side === "conversation" ? "selected" : ""} onClick={() => showSide("conversation")} title="Ask about this instructional. Pauses the video.">
+              <MessageSquare size={14} /> Conversation
+            </button>
+          </div>
         <WatchOutline
           instructionalId={instructional.id}
-          hidden={wide}
+          hidden={wide || side !== "outline"}
           active={active}
           videos={videos}
           chapters={chapters}
@@ -389,6 +430,17 @@ export function InstructionalWatch({ instructional, videos, active, request }: {
           onPlay={(videoId, positionMs) => control.current?.play(videoId, positionMs)}
           onOpenPart={openPart}
         />
+          {conversationOpened && (
+            <WatchConversation
+              instructional={instructional}
+              videos={videos}
+              hidden={side !== "conversation"}
+              settings={chat}
+              place={watchPlace}
+              onOpenClip={openClip}
+            />
+          )}
+        </div>
       </div>
     </div>
   );
@@ -1068,6 +1120,7 @@ function WatchPlayer({ instructionalId, videos, byVideo, initial, fileStates, se
         const target = videos.find((item) => item.id === id);
         if (target) seek(target, positionMs);
       },
+      pause: () => player.current?.pause(),
     };
   });
   useEffect(() => () => { control.current = null; }, [control]);

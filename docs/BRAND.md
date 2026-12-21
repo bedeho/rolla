@@ -99,7 +99,7 @@ The app is dark only (`color-scheme: dark`). Light variants exist for the logo, 
 **In place.** Two families, bundled with the app through `@fontsource` (no requests to Google Fonts), imported at the top of [src/renderer/src/styles.css](../src/renderer/src/styles.css):
 
 - **Manrope** (400, 500, 600, 700, 800): everything people read: headings, body, buttons, answers.
-- **DM Mono** (400, 500): metadata. Section labels (small, uppercase, letter-spaced 0.08em, like **YOUR ANALYSES**), timestamps, counts, IDs, progress figures. Use `font-variant-numeric: tabular-nums` for numbers that change.
+- **DM Mono** (400, 500): metadata. Section labels (small, uppercase, letter-spaced 0.08em, like **YOUR CONVERSATIONS**), timestamps, counts, IDs, progress figures. Use `font-variant-numeric: tabular-nums` for numbers that change.
 
 **Rules.**
 

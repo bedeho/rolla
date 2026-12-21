@@ -96,10 +96,63 @@ export function validateMermaidStateClips(text: string, availableCitationIds: Re
         errors.push(`${block}: state ${id} refers to unavailable clip ${markers[0][1]}.`);
       }
     }
+    // Each state shows its own moment: one clip under two states means one of them has the wrong one.
+    const stateByClip = new Map<string, string>();
+    for (const [id, label] of declaredStates) {
+      const clip = /\[clip:([A-Za-z0-9_-]+)/i.exec(label)?.[1];
+      if (!clip) continue;
+      const other = stateByClip.get(clip);
+      if (other) errors.push(`${block}: states ${other} and ${id} both use clip ${clip}; retrieve a clip that shows state ${id} itself.`);
+      else stateByClip.set(clip, id);
+    }
     const outsideStateSource = source.replace(QUOTED_STATE, '');
     for (const marker of outsideStateSource.match(CLIP_MARKER) ?? []) {
       errors.push(`${block}: ${marker} must be inside a rectangular state label.`);
     }
   }
   return { valid: errors.length === 0, errors };
+}
+
+const GENERIC_CHOICE = /^(?:opponent(?:'s|’s)? (?:response|reaction)|your (?:choice|options?)|what happens next)\??$/i;
+
+/**
+ * Names a choice diamond after who decides its branches, read from the actor each branch label
+ * starts with: all "You:" is your options, all "Opponent:" is the opponent's response, a mix is
+ * what happens next. Only a diamond that already carries one of those generic names is renamed; a
+ * diamond the analyst named for its own question is left as written.
+ */
+export function normalizeChoiceLabels(text: string): string {
+  return text.replace(MERMAID_BLOCK, (_block, open: string, source: string, close: string) => {
+    const actors = new Map<string, Set<string>>();
+    for (const edge of source.matchAll(/(?:^|[\s;])([A-Za-z][\w-]*)(?:\{[^}\n]*\})?\s*[-=.]+>\s*\|\s*"?\s*(You|Opponent|Both|Result)\s*:/gm)) {
+      actors.set(edge[1], (actors.get(edge[1]) ?? new Set()).add(edge[2]));
+    }
+    const renamed = source.replace(/\b([A-Za-z][\w-]*)\{\s*"?([^"}\n]*?)"?\s*\}/g, (declaration, id: string, label: string) => {
+      const who = actors.get(id);
+      if (!who || !GENERIC_CHOICE.test(label.trim())) return declaration;
+      const name = who.size === 1 && who.has('You') ? 'Your options' : who.size === 1 && who.has('Opponent') ? 'Opponent response' : 'What happens next';
+      return `${id}{"${name}"}`;
+    });
+    return `${open}${renamed}${close}`;
+  });
+}
+
+/** How many rectangular states a diagram declares, counted across the answer's Mermaid blocks. */
+export function mermaidStateCount(text: string): number {
+  const ids = new Set<string>();
+  for (const source of mermaidBlocks(text)) for (const state of source.matchAll(/\b([A-Za-z][\w-]*)\s*\[\s*"[^"\r\n]*"\s*\]/g)) ids.add(state[1]);
+  return ids.size;
+}
+
+/**
+ * An answer that was asked for a chart, cut down to the chart: the one short paragraph right before
+ * the diagram (its perspective and scope) is kept, and anything written ahead of that is dropped.
+ */
+export function chartOnly(text: string): string {
+  const at = text.search(/```mermaid/i);
+  if (at < 0) return text;
+  const lead = text.slice(0, at).trim().split(/\n\s*\n/).at(-1)?.trim() ?? '';
+  const keep = lead.length <= 320 && !CLIP_MARKER.test(lead) && !/^#{1,6}\s/.test(lead) ? lead : '';
+  CLIP_MARKER.lastIndex = 0;
+  return `${keep ? `${keep}\n\n` : ''}${text.slice(at)}`;
 }

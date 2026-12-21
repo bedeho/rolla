@@ -2,6 +2,7 @@ import {
   Children,
   isValidElement,
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -10,10 +11,11 @@ import {
   type ReactElement,
   type ReactNode,
 } from "react";
-import { AlertTriangle, Copy, FileDown, GitBranch, Image as ImageIcon, ImageOff, LoaderCircle, Maximize2, X, Play } from "lucide-react";
+import { AlertTriangle, ChevronsDownUp, ChevronsUpDown, Copy, FileDown, GitBranch, Image as ImageIcon, ImageOff, LoaderCircle, Maximize2, X, Play } from "lucide-react";
 import type { AnalysisModel, ChatSession, Citation, Instructional, ReasoningEffort } from "../../shared/types";
 import { diagramActorsInSource } from "../../shared/diagram-actors";
 import { DiagramSkeleton, DiagramWorkspace } from "./diagram-workspace";
+import { ClipTabContext } from "./watch-opener";
 import { usePresence } from "./feedback";
 import { ErrorBoundary, ErrorNotice } from "./feedback-ui";
 import { type FloatingPlayer, FloatingVideoPlayers, type PlayerConnector } from "./video-players";
@@ -81,6 +83,18 @@ function storedShowImages(): boolean {
   }
 }
 
+// Whether diagrams start minimised: a short strip with a small picture of the whole diagram, for
+// conversations where full-size diagrams push the words apart. Each diagram opens and closes by
+// itself; the last choice is what the next diagrams start as.
+const MINIMISED_KEY = "rolla.diagramsMinimised";
+function storedMinimised(): boolean {
+  try {
+    return window.localStorage.getItem(MINIMISED_KEY) === "on";
+  } catch {
+    return false;
+  }
+}
+
 // A Mermaid `title:` names the PDF; otherwise it is just "Diagram".
 function diagramTitle(source: string): string {
   return source.match(/^\s*title:\s*(.+?)\s*$/m)?.[1]?.replace(/^["']|["']$/g, "") || "Diagram";
@@ -114,6 +128,16 @@ function MermaidDiagram({
   // made for them, even while a toggle is still redrawing.
   const [baseHasImageSpace, setBaseHasImageSpace] = useState(false);
   const [showImages, setShowImages] = useState(storedShowImages);
+  const [minimised, setMinimised] = useState(storedMinimised);
+  const toggleMinimised = () => {
+    const next = !minimised;
+    setMinimised(next);
+    try {
+      window.localStorage.setItem(MINIMISED_KEY, next ? "on" : "off");
+    } catch {
+      /* Remembering the choice is a convenience. */
+    }
+  };
   const [framesLoading, setFramesLoading] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [exportStatus, setExportStatus] = useState("");
@@ -180,7 +204,10 @@ function MermaidDiagram({
   // A player opens beside the state it was started from, on the side with more room, so the
   // line between them is short and the rest of the diagram stays in view. It stays inside the
   // conversation (the whole window in the full-screen view), never over the list of analyses.
+  const openClipTab = useContext(ClipTabContext);
   const openFloatingPlayer = (citation: Citation, node?: Element | null) => {
+    // Beside a player, the clip opens there. The full-screen view covers it, so it keeps its own players.
+    if (!viewing && openClipTab?.(citation)) return;
     const card = node?.querySelector(":scope > rect")?.getBoundingClientRect();
     const stateId = node?.id || undefined;
     const origin =
@@ -719,7 +746,9 @@ function MermaidDiagram({
       <div className="diagram-shell">
         <div className="diagram-bar">
           <span className="diagram-hint">
-            {hasClips && showImages ? (
+            {minimised ? (
+              `${diagramTitle(normalizedSource)} · ${stateReferences.length} ${stateReferences.length === 1 ? "state" : "states"}`
+            ) : hasClips && showImages ? (
               <>
                 <Play aria-hidden="true" /> Click a state to play its clip
               </>
@@ -728,8 +757,17 @@ function MermaidDiagram({
             )}
           </span>
           <div className="diagram-actions">
-            {imagesButton}
             <button
+              type="button"
+              onClick={toggleMinimised}
+              aria-pressed={minimised}
+              aria-label={minimised ? "Show the diagram at full size" : "Minimise the diagram"}
+              title={minimised ? "Show the diagram at full size here" : "Shrink the diagram to a small strip"}
+            >
+              {minimised ? <ChevronsUpDown /> : <ChevronsDownUp />} {minimised ? "Show" : "Minimise"}
+            </button>
+            {!minimised && imagesButton}
+            {!minimised && <button
               type="button"
               onClick={() => onCompactify(normalizedSource)}
               disabled={compactifyingDisabled}
@@ -737,16 +775,16 @@ function MermaidDiagram({
               title="Redraw as a smaller, layered diagram"
             >
               <GitBranch /> Compactify
-            </button>
-            <button
+            </button>}
+            {!minimised && <button
               type="button"
               onClick={() => void copySource()}
               aria-label="Copy Mermaid source"
               title="Copy the diagram's source"
             >
               <Copy /> {copied ? "Copied" : "Copy"}
-            </button>
-            {exportButton}
+            </button>}
+            {!minimised && exportButton}
             <button
               type="button"
               onClick={() => setViewing(true)}
@@ -760,18 +798,20 @@ function MermaidDiagram({
         </div>
         <div
           key={drawing}
-          className="diagram diagram-drawn"
+          className={`diagram diagram-drawn${minimised ? " minimised" : ""}`}
           ref={diagramElement}
           aria-label="Diagram. Click it to view it full screen."
           role="button"
           tabIndex={svg ? 0 : -1}
           onClick={(event) => {
+            // Minimised, the states are too small to pick out: any click opens the full view.
+            if (minimised) { if (svg) setViewing(true); return; }
             if (copyDiagramNode(event)) return;
             openDiagramCitation(event);
             if (!event.defaultPrevented && svg) setViewing(true);
           }}
           onKeyDown={(event) => {
-            if (openDiagramCitationWithKey(event)) return;
+            if (!minimised && openDiagramCitationWithKey(event)) return;
             if (svg && (event.key === "Enter" || event.key === " ")) {
               event.preventDefault();
               setViewing(true);
