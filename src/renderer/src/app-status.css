@@ -1,4 +1,4 @@
-/* The packaged app's update notices in the top bar (app-status.tsx). They sit just left of the key button. */
+/* The packaged app's update notices in the top bar (app-status.tsx). They sit just left of Finish setup. */
 .app-status {
   margin-left: auto;
   border: 1px solid #3a4636;
@@ -9,6 +9,6 @@
   border-color: #4f5f3a;
   color: #d6ff62;
 }
-.app-status + :is(.setup-pill, .key-button) {
+.app-status + .setup-pill {
   margin-left: 8px;
 }

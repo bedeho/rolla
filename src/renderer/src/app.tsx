@@ -13,8 +13,6 @@ import {
   CircleHelp,
   Film,
   GitBranch,
-  KeyRound,
-  Sparkles,
   LoaderCircle,
   ListChecks,
   MessageSquare,
@@ -49,9 +47,8 @@ import { InstructionalTabStrip, InstructionalWatch, type WatchRequest } from "./
 import { forgetClips, loadSharedPlaces, loadWatchTabs, saveWatchTabs } from "./watch-session";
 import { closeTab, keepTabs, openTab, type TabState } from "../../shared/watch-tabs";
 import { useLabels } from "./label-state";
-import { OwnKeyCard } from "./own-key-card";
-import { CreditBadge, CreditPanel, LowCreditNotice, PlanCard } from "./ai-access";
-import { RollaAccount } from "./rolla-account";
+import { AccessDialog } from "./access-dialog";
+import { CreditBadge, LowCreditNotice } from "./ai-access";
 import { CommunityButtons } from "./community";
 import { AppStatusPill } from "./app-status";
 import { useFitTopbar } from "./topbar-fit";
@@ -151,7 +148,6 @@ export function App(): ReactElement {
   // Free Rolla credit, which pays for answers while no key is saved; null until the main process has answered.
   const [creditStatus, setCreditStatus] = useState<CreditStatus | null>(null);
   const [lowCreditDismissed, setLowCreditDismissed] = useState(false);
-  const hasApiKey = keyStatus ? keyStatus.state !== "missing" : null;
   const availability: ApiAvailability | null = useMemo(
     () => (keyStatus && creditStatus ? apiAvailability(keyStatus, creditStatus) : null),
     [keyStatus, creditStatus],
@@ -583,6 +579,7 @@ export function App(): ReactElement {
     };
   }, [videos, libraryLoaded, availability]);
   const openKeyDialog = () => setKeyOpen(true);
+  const closeKeyDialog = useCallback(() => setKeyOpen(false), []);
   const openImport = () => {
     showView("videos");
     setImportRequested(true);
@@ -647,8 +644,8 @@ export function App(): ReactElement {
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
   }, [keyFix]);
-  // AI access was never set up (not a key that stopped working). The top bar's button asks for
-  // it, so the pages lock their controls without each adding a bar that says the same.
+  // AI access was never set up (not a key that stopped working). Finish setup in the top bar asks
+  // for it, so the pages lock their controls without each adding a bar that says the same.
   const needsAiSetup = setup.known && !setup.hasKey && setup.keyProblem === null;
   // Why the chat can't be used yet, in the order a new user meets the steps.
   // Null while the library and key status are still loading, so nothing flashes.
@@ -865,15 +862,6 @@ export function App(): ReactElement {
     }
   };
   const accessModal = usePresence(keyOpen, 180);
-  // Escape closes the AI access dialog, like the close button.
-  useEffect(() => {
-    if (!keyOpen) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setKeyOpen(false);
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [keyOpen]);
   // Each page fades up as it opens; staying on a page never replays it.
   const pageKey = setupOpen ? "setup" : view;
   return (
@@ -937,30 +925,6 @@ export function App(): ReactElement {
             <span className="setup-count">{setupStepsDone}/3</span>
           </button>
         )}
-        <button
-          className={`nav key-button${needsAiSetup && !hasApiKey ? " needs-setup" : ""}`}
-          onClick={openKeyDialog}
-          title="AI access"
-        >
-          {availability?.source === "credit" && creditStatus ? (
-            <CreditBadge status={creditStatus} />
-          ) : hasApiKey ? (
-            <>
-              <KeyRound /> <span className="nav-label">Your key</span>
-            </>
-          ) : (
-            // Until the key and credit are both known, the button only names itself, so nothing flashes.
-            <>
-              <Sparkles />{" "}
-              <span className="nav-label">{availability ? "Set up AI" : "AI access"}</span>
-            </>
-          )}
-          {availability?.source === "credit" || !hasApiKey ? null : availability && !availability.usable ? (
-            <span className="key-missing">
-              {availability.fix === "add-credit" ? "no credit" : "not working"}
-            </span>
-          ) : null}
-        </button>
         <CommunityButtons />
       </nav>
       {libraryError !== null && (
@@ -987,6 +951,7 @@ export function App(): ReactElement {
               sampleError={sampleError}
               onShowLibrary={showLibrary}
               keyAction={keyAction}
+              onManageAccess={openKeyDialog}
               onFinish={() => {
                 newAnalysis();
                 showView("analyses");
@@ -1305,6 +1270,20 @@ export function App(): ReactElement {
                       </select>
                     </label>
                   )}
+                  {/* What pays for answers, and the way into AI access once setup is done. */}
+                  {availability?.usable && (
+                    <button
+                      type="button"
+                      className="composer-setting composer-access"
+                      onClick={openKeyDialog}
+                      title="AI access: what pays for answers"
+                    >
+                      <span>Paid by</span>
+                      <strong>
+                        {availability.source === "credit" && creditStatus ? <CreditBadge status={creditStatus} /> : "Your key"}
+                      </strong>
+                    </button>
+                  )}
                 </div>
                 <button
                   type="submit"
@@ -1388,40 +1367,7 @@ export function App(): ReactElement {
         />
       )}
       {accessModal.mounted && (
-        <div
-          className="modal-backdrop"
-          data-presence={accessModal.state}
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget) setKeyOpen(false);
-          }}
-        >
-          <div className="modal access-modal" role="dialog" aria-modal="true" aria-labelledby="access-title">
-            <button className="close" aria-label="Close" onClick={() => setKeyOpen(false)}>
-              ×
-            </button>
-            <h2 id="access-title">AI access</h2>
-            <p>
-              Questions, quizzes and diagrams use an AI model, and each answer
-              costs a little. Choose how that is paid for.
-            </p>
-            {!hasApiKey && creditStatus && <CreditPanel status={creditStatus} />}
-            {creditStatus && <RollaAccount status={creditStatus} />}
-            <div className="access-options">
-              <PlanCard />
-              <OwnKeyCard
-                status={keyStatus}
-                onSaved={() => setKeyOpen(false)}
-              />
-            </div>
-            <p className="access-privacy">
-              Only transcript excerpts and the video stills Rolla asks for are
-              sent to OpenAI. Your videos and audio never leave this computer. Keys you add are
-              encrypted with your system&apos;s secure storage and stay on this
-              device. With free credit, requests go through the Rolla server,
-              which keeps only what each request cost.
-            </p>
-          </div>
-        </div>
+        <AccessDialog presence={accessModal.state} keyStatus={keyStatus} creditStatus={creditStatus} onClose={closeKeyDialog} />
       )}
       <VideoPlayerOverlay
         citation={playingCitation}

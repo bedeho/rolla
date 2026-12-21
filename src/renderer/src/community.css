@@ -3,6 +3,8 @@
 /* A crowded top bar keeps only the icons (see topbar-fit.ts); the title says what each does. */
 .topbar:not([data-compact="0"]) .community-buttons { margin-left: -8px; }
 .topbar:not([data-compact="0"]) .community-buttons .community-label { display: none; }
+/* With nothing between the tabs and these (no update notice, setup finished), they still sit at the right. */
+.topbar .view-switcher + .community-buttons { margin-left: auto; }
 
 .feedback-backdrop { z-index: 900; }
 .modal.feedback-modal { width: min(460px, calc(100vw - 36px)); align-items: stretch; }

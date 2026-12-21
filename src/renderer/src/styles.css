@@ -154,24 +154,6 @@ body,
   background: #252d25;
   color: #f6f8f3;
 }
-.key-button {
-  margin-left: auto;
-}
-/* AI access not set up yet: the one place that asks for it, so it is filled and glows softly. */
-.key-button.needs-setup,
-.key-button.needs-setup:hover {
-  background: #d6ff62;
-  color: #141a10;
-  box-shadow: 0 0 0 1px #e4ff91, 0 0 18px rgba(214, 255, 98, 0.28);
-  animation: key-setup-glow 2.4s ease-in-out infinite;
-}
-.key-button.needs-setup:hover { background: #e4ff91; }
-@keyframes key-setup-glow {
-  50% { box-shadow: 0 0 0 1px #e4ff91, 0 0 26px rgba(214, 255, 98, 0.5); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .key-button.needs-setup { animation: none; }
-}
 /* How many items each page holds (open instructionals for Watch). */
 .nav-count {
   min-width: 20px;
@@ -206,7 +188,7 @@ body,
 .topbar:is([data-compact="2"], [data-compact="3"]) .nav { padding: 10px 11px; gap: 8px; font-size: 14px; }
 .topbar:is([data-compact="2"], [data-compact="3"]) .setup-pill .nav-label { display: none; }
 .topbar:is([data-compact="2"], [data-compact="3"]) .setup-pill .setup-count { margin-left: 0; }
-.topbar[data-compact="3"] :is(.view-switcher, .key-button) .nav-label { display: none; }
+.topbar[data-compact="3"] .view-switcher .nav-label { display: none; }
 .key-missing {
   margin-left: 6px;
   padding: 1px 7px;
@@ -723,6 +705,30 @@ body,
   font: 700 12px Manrope, sans-serif;
   cursor: pointer;
 }
+/* What pays for answers; opens AI access. */
+.composer button.composer-access {
+  width: auto;
+  height: auto;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #7f8c7c;
+  font: inherit;
+  text-align: left;
+}
+.composer button.composer-access:not(:disabled):hover {
+  border-color: #4a5849;
+  background: #252e26;
+  transform: none;
+}
+.composer-access strong {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #eff1ed;
+  font: 700 12px Manrope, sans-serif;
+  white-space: nowrap;
+}
+.composer-access strong svg { width: 13px; height: 13px; }
 .composer-setting-fixed {
   cursor: default;
 }
@@ -1287,9 +1293,6 @@ body,
   background: #2f3a1c;
   color: #e4ff91;
   font: 600 11px "DM Mono", monospace;
-}
-.setup-pill + .key-button {
-  margin-left: 8px;
 }
 .setup-skip {
   display: block;

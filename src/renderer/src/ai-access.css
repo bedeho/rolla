@@ -1,4 +1,4 @@
-/* AI access: the free-credit meter, the low-credit notice, and the dialog with its two options. */
+/* AI access: the free-credit meter, the low-credit notice, and the dialog (access-dialog.tsx). */
 .credit-bar {
   position: relative;
   display: inline-block;
@@ -33,59 +33,60 @@
   border: 1px solid #5b4a26;
 }
 
-.credit-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  width: 100%;
-  padding: 14px;
-  border: 1px solid #3a4637;
-  border-radius: 10px;
-  background: #1a201a;
-}
-.credit-panel h3 {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0;
-  font-size: 15px;
-}
-.credit-panel h3 svg { width: 16px; height: 16px; }
-.credit-panel p { margin: 0; }
+/* The dialog: one column of sections parted by hairlines. Three sizes of text only: the title,
+   a section's name (15px), and its body (13px); hints under a field are the body in a dimmer tone. */
 .modal.access-modal {
-  width: min(720px, calc(100vw - 36px));
+  width: min(520px, calc(100vw - 36px));
   max-height: calc(100vh - 36px);
   overflow: auto;
   align-items: stretch;
+  gap: 0;
+  padding: 26px 28px 20px;
 }
-.modal.access-modal > p { margin: 0; }
-/* The two ways to pay, side by side, or one above the other in a narrow window. */
-.access-options {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-  gap: 12px;
-}
-.access-option {
+.access-head { padding-bottom: 18px; }
+.access-head h2 { margin: 0 0 4px; font-size: 22px; }
+.modal .access-head p { margin: 0; font-size: 14px; }
+.access-section {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
+  align-items: stretch;
   gap: 10px;
   min-width: 0;
-  padding: 16px;
-  border: 1px solid #3a4637;
-  border-radius: 10px;
-  background: #1a201a;
+  padding: 18px 0;
+  border-top: 1px solid #323c31;
 }
-.access-option h3 {
+.modal .access-section p { margin: 0; }
+/* A section's name, with its state or its one action at the right. */
+.access-row {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 28px;
+}
+.access-row h3 {
+  display: flex;
+  align-items: center;
   gap: 8px;
   margin: 0;
   font-size: 15px;
+  color: #f2f5ef;
 }
-.access-option h3 svg { width: 16px; height: 16px; }
-.access-option p { margin: 0; }
+.access-row h3 svg { width: 16px; height: 16px; color: #9aa697; }
+.access-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  color: #adb7aa;
+}
+.access-state.ok { color: #b8f07a; }
+.access-state.warn { color: #ffd79a; }
+.access-state.error { color: #ff9d8a; }
+.access-state svg { width: 14px; height: 14px; }
+.access-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
 .access-tag {
   padding: 1px 7px;
   border-radius: 999px;
@@ -95,40 +96,43 @@
   font-weight: 700;
 }
 .access-tag.soon { background: #2a3140; color: #b9cdf5; }
-.modal .access-option .plan-sent { color: #b8f07a; }
-.modal .access-privacy { font-size: 12px; color: #889285; }
-/* The saved key, and what the key being typed looks like. */
-.saved-keys {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  width: 100%;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  font-size: 12px;
-  color: #889285;
-}
-.saved-keys li {
-  display: flex;
-  flex-wrap: wrap;
+/* Buttons in the dialog: one size, outlined; the one that matters now is filled. */
+.access-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.access-button {
+  display: inline-flex;
   align-items: center;
-  gap: 4px 10px;
-  padding: 8px 10px;
-  border: 1px solid #3a4637;
+  justify-content: center;
+  gap: 7px;
+  padding: 8px 13px;
+  border: 1px solid #4a5747;
   border-radius: 8px;
+  background: transparent;
+  color: #dfe7dc;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
 }
-.saved-keys .key-remove-confirm { flex: 1; }
-.saved-key-name { color: #dfe7dc; font-weight: 700; }
-.saved-key-state.ok { color: #b8f07a; }
-.saved-key-state.error { color: #ff9d8a; flex-basis: 100%; order: 3; }
-.saved-key-actions { display: flex; gap: 10px; margin-left: auto; }
-.saved-key-actions .key-remove { font-size: 12px; color: #adb7aa; }
-.modal .access-option .key-format {
+.access-button:hover:not(:disabled) { background: #2a332a; }
+.access-button.primary { border-color: #d6ff62; background: #d6ff62; color: #172008; }
+.access-button.primary:hover:not(:disabled) { background: #e4ff91; }
+.access-button.danger { margin-left: auto; border-color: transparent; color: #c9a29a; }
+.access-button:disabled { opacity: 0.5; cursor: default; }
+.access-button svg { width: 14px; height: 14px; }
+/* A field with its button beside it, and one line under them. */
+.key-form { display: flex; flex-direction: column; gap: 8px; }
+.key-form-row { display: flex; gap: 8px; }
+.modal .key-form-row input { flex: 1; width: auto; min-width: 0; padding: 9px 11px; }
+.modal .access-section .access-hint { font-size: 12px; color: #889285; }
+.modal .access-section .plan-sent { color: #b8f07a; }
+.modal .access-section .key-status.note { color: #ffd79a; }
+.access-section .key-remove-confirm .access-actions { margin-top: 2px; }
+.access-section .key-remove-confirm-button { padding: 8px 13px; border-radius: 8px; font-size: 13px; }
+.modal .access-section .key-format {
   display: flex;
   align-items: flex-start;
   gap: 6px;
-  margin-top: -4px;
   font-size: 12px;
   line-height: 1.4;
 }
@@ -136,7 +140,12 @@
 .modal .key-format.valid { color: #b8f07a; }
 .modal .key-format.unrecognized { color: #ffd79a; }
 .modal .key-format.invalid { color: #ff9d8a; }
-.provider-page { white-space: nowrap; color: #adb7aa; }
+.provider-page { white-space: nowrap; color: #c8d3c6; }
+/* What leaves the computer: one line, with the rest behind it. */
+.access-privacy { padding-top: 14px; border-top: 1px solid #323c31; font-size: 12px; color: #889285; }
+.access-privacy summary { cursor: pointer; }
+.access-privacy summary:hover { color: #adb7aa; }
+.modal .access-privacy p { margin: 8px 0 0; font-size: 12px; color: #889285; }
 
 /* ---------- Loading and motion ---------- */
 /* The large meter fills from empty when it first shows; later changes slide (see .credit-bar > span). */
@@ -152,21 +161,11 @@
 .composer-blocker.credit-low-notice { animation: ui-rise-in var(--motion) var(--ease-out) backwards; }
 .composer-blocker.credit-low-notice.leaving { animation: ui-sink-out 180ms var(--ease-in) forwards; pointer-events: none; }
 
-/* Saved keys: rows and their state fade in, the remove question opens downward. */
-.saved-keys li { animation: ui-rise-in var(--motion) var(--ease-out) backwards; }
-.saved-key-state { animation: ui-fade-in var(--motion) var(--ease-out) backwards; }
-.saved-keys .key-remove-confirm { animation: ui-expand-in var(--motion) var(--ease-out) backwards; }
+/* The key's state fades in when it changes; the remove question opens downward. */
+.access-state { animation: ui-fade-in var(--motion) var(--ease-out) backwards; }
+.access-section .key-remove-confirm { animation: ui-expand-in var(--motion) var(--ease-out) backwards; }
 .key-remove-confirm-button:disabled { cursor: default; opacity: 0.7; }
-.saved-key-skeleton {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 10px;
-  border: 1px solid #3a4637;
-  border-radius: 8px;
-}
-.modal .access-option .key-format { animation: ui-fade-in var(--motion-fast) var(--ease-out) backwards; }
+.modal .access-section .key-format { animation: ui-fade-in var(--motion-fast) var(--ease-out) backwards; }
 /* A new save or test result rises in, so a repeat of the same check still reads as an answer. */
-.modal .access-option .key-status,
+.modal .access-section .key-status,
 .modal .rolla-account .key-status { animation: ui-rise-in var(--motion) var(--ease-out) backwards; }

@@ -1,6 +1,6 @@
-// AI access: how answers are paid for. Free Rolla credit (the meter in the top bar and the notice
-// when it runs low), the Rolla plan, which is not available yet: asking for it only tells the Rolla
-// team, and the user's own API key, whose form lives with the rest of the key handling in main.tsx.
+// AI access: how answers are paid for. Free Rolla credit (its meter and the notice when it runs
+// low) and the Rolla plan, which is not available yet: asking for it only tells the Rolla team.
+// The dialog that holds them is in access-dialog.tsx, the user's own key in own-key-card.tsx.
 import { useEffect, useRef, useState, type ReactElement } from "react";
 import { Sparkles } from "lucide-react";
 import { creditPercent, type CreditAccount, type CreditStatus } from "../../shared/credit";
@@ -29,7 +29,7 @@ export function CreditBar({ account, size = "small" }: { account: CreditAccount;
   );
 }
 
-/** What the AI access button in the top bar shows while free credit pays for answers. */
+/** Free credit at a glance, on the button under the chat box that opens AI access. */
 export function CreditBadge({ status }: { status: CreditStatus }): ReactElement {
   if (status.state !== "ready")
     return (
@@ -77,22 +77,29 @@ export function LowCreditNotice({ account, onShowOptions, onDismiss }: { account
   );
 }
 
-/** The top of the AI access dialog while free credit pays for answers: what is left. */
+/** Free credit in the AI access dialog, while it pays for answers: how much is left. */
 export function CreditPanel({ status }: { status: CreditStatus }): ReactElement | null {
   if (status.state === "off") return null;
   const account = status.state === "ready" ? status.account : null;
   return (
-    <section className="credit-panel" aria-labelledby="credit-panel-title">
-      <h3 id="credit-panel-title"><Sparkles /> Free credit</h3>
+    <section className="access-section" aria-labelledby="credit-panel-title">
+      <div className="access-row">
+        <h3 id="credit-panel-title"><Sparkles /> Free credit</h3>
+        {account && (
+          <span className={`access-state ${!account.usable ? "error" : account.low ? "warn" : "ok"}`}>
+            {!account.usable ? (account.grantedMicros > 0 ? "Used up" : "Not available") : `${creditPercent(account)}% left`}
+          </span>
+        )}
+      </div>
       {account ? (
         <>
           <CreditBar account={account} size="large" />
           <p className="fade-in">
             {!account.usable
               ? account.grantedMicros > 0
-                ? "Your free credit is used up. Choose one of the options below to keep asking questions."
-                : "Free credit is not available on this Mac right now. Choose one of the options below."
-              : `${creditPercent(account)}% left. Rolla gives you free credit to try it out, on a model Rolla chooses. When it runs out, choose one of the options below.`}
+                ? "Add your own OpenAI key below to keep asking questions."
+                : "Free credit is not available on this Mac right now. Add your own OpenAI key below."
+              : "Rolla pays for your first answers, on a model it chooses. When this runs out, add your own key."}
           </p>
         </>
       ) : status.state === "unreachable" || status.state === "sign-in-required" ? (
@@ -100,15 +107,16 @@ export function CreditPanel({ status }: { status: CreditStatus }): ReactElement 
       ) : (
         <LoadingRegion label="Checking your free credit…" className="credit-panel-skeleton">
           <Skeleton height={8} radius={99} />
-          <SkeletonText lines={2} lineHeight={11} lastWidth="55%" />
+          <SkeletonText lines={1} lineHeight={11} lastWidth="55%" />
         </LoadingRegion>
       )}
     </section>
   );
 }
 
-/** The Rolla plan option in the AI access dialog. It is not available yet: asking for it tells the Rolla team. */
+/** The Rolla plan in the AI access dialog. It is not available yet: asking for it tells the Rolla team. */
 export function PlanCard(): ReactElement {
+  const [open, setOpen] = useState(false);
   const [email, setEmail] = useState("");
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(false);
@@ -126,31 +134,47 @@ export function PlanCard(): ReactElement {
     }
   };
   return (
-    <section className="access-option" aria-labelledby="plan-card-title">
-      <h3 id="plan-card-title">
-        <Sparkles /> Rolla plan <span className="access-tag soon">Coming soon</span>
-      </h3>
-      <p>
-        Rolla takes care of the AI for a monthly fee. You won&apos;t need an account with an AI company or a key to manage.
-      </p>
+    <section className="access-section" aria-labelledby="plan-card-title">
+      <div className="access-row">
+        <h3 id="plan-card-title">
+          <Sparkles /> Rolla plan <span className="access-tag soon">Coming soon</span>
+        </h3>
+        {!open && !sent && (
+          <button type="button" className="access-button" onClick={() => setOpen(true)}>
+            Notify me
+          </button>
+        )}
+      </div>
+      <p>A monthly fee, and no key to manage.</p>
       {sent ? (
         <p className="plan-sent rise-in" role="status">
           Thanks. We&apos;ll let you know when it&apos;s ready{email.trim() ? ` at ${email.trim()}` : ""}.
         </p>
       ) : (
-        <>
-          <input
-            type="email"
-            value={email}
-            onChange={(event) => setEmail(event.target.value)}
-            placeholder="you@example.com (optional)"
-            aria-label="Your email (optional)"
-          />
-          <button type="button" className="key-test" disabled={sending} onClick={() => void ask()}>
-            {sending ? "Sending…" : "Tell me when it's ready"}
-          </button>
-          {error && <p key={error} className="key-status error" role="alert">{error}</p>}
-        </>
+        open && (
+          <form
+            className="key-form rise-in"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void ask();
+            }}
+          >
+            <div className="key-form-row">
+              <input
+                type="email"
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+                placeholder="you@example.com (optional)"
+                aria-label="Your email (optional)"
+                autoFocus
+              />
+              <button type="submit" className="access-button" disabled={sending}>
+                {sending ? "Sending…" : "Tell me when it’s ready"}
+              </button>
+            </div>
+            {error && <p key={error} className="key-status error" role="alert">{error}</p>}
+          </form>
+        )
       )}
     </section>
   );

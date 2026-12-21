@@ -58,6 +58,7 @@ export function SetupChecklist({
   sampleError,
   onShowLibrary,
   keyAction,
+  onManageAccess,
   onFinish,
   onSkip,
 }: {
@@ -68,6 +69,8 @@ export function SetupChecklist({
   sampleError: string;
   onShowLibrary: () => void;
   keyAction: { label: string; fix: ApiKeyFix; onAction: () => void };
+  /** Opens the AI access dialog. */
+  onManageAccess: () => void;
   onFinish: () => void;
   onSkip: () => void;
 }): ReactElement {
@@ -146,8 +149,9 @@ export function SetupChecklist({
             ? "Your API key is saved and working."
             : "Questions, quizzes and diagrams use an AI model, and each answer costs a little. Use your own API key, and the AI company bills you for what you use. A Rolla plan with no key to manage is coming soon.",
       error: setup.keyProblem ?? undefined,
+      // Once it works, the same dialog is where the key or the credit is looked after.
       action: setup.hasKey
-        ? undefined
+        ? { label: "Manage", onClick: onManageAccess }
         : {
             label: keyAction.label,
             icon: keyAction.fix === "set-up-access" ? <Sparkles /> : <KeyRound />,
