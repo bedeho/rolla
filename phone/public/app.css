@@ -190,3 +190,9 @@ mark { background: rgba(214, 255, 98, 0.25); color: inherit; border-radius: 2px;
 .ov-button.quiz-stuck { position: relative; }
 .ov-button.quiz-stuck::after { content: ""; position: absolute; top: 6px; right: 6px; width: 8px; height: 8px; border-radius: 50%; background: #f0b45a; }
 .sheet-note .quiz-stuck { color: #f0c98a; }
+
+/* The player's drawn icons. */
+.icon { display: block; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.icon .fill { fill: currentColor; stroke: none; }
+.ov-play .icon { width: 26px; height: 26px; }
+.ov-skip .icon { width: 18px; height: 18px; }

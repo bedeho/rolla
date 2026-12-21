@@ -5,7 +5,7 @@ import {
   connectionRoute, iceGatheringDone, isPairingSecret, mediaLabel, PHONE_ICE_SERVERS, PLAYBACK_MIME, roomForSecret, RPC_CHANNEL,
   signalUrl, signDescription, verifyDescription,
   type MediaRequest, type PhoneEvent, type PhoneInstructional, type PhoneInstructionalDetail, type PhoneMark, type PhoneRoute, type PhoneRpc, type PhoneRpcMethod, type PhoneRpcReply, type PhoneVideo,
-  type PlayerPreferences, type SignalMessage, type StreamStart,
+  type PhoneSubtitle, type PlayerPreferences, type SignalMessage, type StreamStart,
 } from '../../src/renderer/src/phone-link'
 import { PLAYBACK_RATES, rateLabel } from '../../src/shared/player'
 import { chapterEnds, rangeCoverage, VIEWED_SHARE, watchedTotal } from '../../src/shared/watch-ranges'
@@ -769,6 +769,9 @@ class StreamPlayer {
     this.buffer.mode = 'segments'
     this.buffer.addEventListener('updateend', () => this.pump())
     await this.streamFrom(startMs)
+    // Safari drops a position set before the video's first data has loaded, and starts at 0.
+    if (this.video.readyState === HTMLMediaElement.HAVE_NOTHING) await new Promise(resolve => this.video.addEventListener('loadedmetadata', resolve, { once: true }))
+    if (this.stopped) return
     this.video.currentTime = startMs / 1000
   }
 
@@ -951,6 +954,34 @@ class StreamPlayer {
   }
 }
 
+/** A transcript as a WebVTT file. */
+function webVtt(cues: PhoneSubtitle[]): string {
+  const stamp = (ms: number) => {
+    const total = Math.max(0, Math.round(ms))
+    const pad = (value: number, size = 2) => String(value).padStart(size, '0')
+    return `${pad(Math.floor(total / 3_600_000))}:${pad(Math.floor(total / 60_000) % 60)}:${pad(Math.floor(total / 1000) % 60)}.${pad(total % 1000, 3)}`
+  }
+  // A blank line would end the cue, and & < are markup in WebVTT.
+  const text = (value: string) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/-->/g, '→').replace(/\n\s*\n/g, '\n').trim()
+  const blocks = cues.filter(cue => cue.text.trim() && cue.endMs > cue.startMs).map(cue => `${stamp(cue.startMs)} --> ${stamp(cue.endMs)}\n${text(cue.text)}`)
+  return ['WEBVTT', ...blocks].join('\n\n') + '\n'
+}
+
+/** The player's icons, drawn: iPhone shows symbols such as ⏮ ⚙ ▶ as coloured emoji. */
+const ICONS = {
+  play: '<path d="M8 5v14l11-7z" class="fill"/>',
+  pause: '<path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" class="fill"/>',
+  previous: '<path d="M6 5v14"/><path d="M18 5 9 12l9 7z" class="fill"/>',
+  next: '<path d="M18 5v14"/><path d="M6 5l9 7-9 7z" class="fill"/>',
+  settings: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
+  fullscreen: '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>',
+} as const
+function icon(name: keyof typeof ICONS): Element {
+  const holder = document.createElement('span')
+  holder.innerHTML = `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`
+  return holder.firstElementChild!
+}
+
 async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promise<void> {
   let detail = details.get(target.instructionalId)
   // Carrying on where it was left off needs the place as it is now: it may have moved on another device.
@@ -988,7 +1019,11 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
   // ----- The video and the controls over it -----
   const video = h('video', { class: 'video', playsInline: true, autoplay: true, preload: 'auto' })
   video.setAttribute('playsinline', '')
-  const track = video.addTextTrack('subtitles', 'Transcript', 'en')
+  // A <track> element with a WebVTT file rather than addTextTrack: the iPhone's own full-screen
+  // player shows only those.
+  const trackElement = h('track', { kind: 'subtitles', label: 'Transcript', srclang: 'en' })
+  video.append(trackElement)
+  const track = trackElement.track
   // The page draws the subtitles itself, so they wrap and size as in Rolla's own player. The
   // track shows them only where the page can't: the iPhone's own full-screen player, and picture in picture.
   const subtitle = h('div', { class: `subtitle subs-${preferences.subtitleSize}`, 'aria-live': 'off' })
@@ -1007,23 +1042,23 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
   const chapterTitle = h('div', { class: 'ov-chapter' })
   const volumeTitle = h('div', { class: 'ov-volume' })
   const flashText = h('div', { class: 'flash', hidden: true })
-  const playButton = h('button', { class: 'ov-play', 'aria-label': 'Play' }, '▶')
+  const playButton = h('button', { class: 'ov-play', 'aria-label': 'Play' }, icon('play'))
   const seek = h('input', { class: 'seek', type: 'range', min: '0', max: String(durationS || 1), step: '0.1', value: String(startMs / 1000), 'aria-label': 'Position' })
   const ticks = h('div', { class: 'ticks' }, ...(durationS ? section.parts.filter(part => part.chapter && part.startMs > 0).map(part => h('span', { style: `left:${(part.startMs / 1000 / durationS) * 100}%` })) : []))
   const bufferedBar = h('div', { class: 'buffered' })
   const timeText = h('span', { class: 'ov-time' })
   const ccButton = h('button', { class: 'ov-button cc', 'aria-label': 'Subtitles', disabled: true, title: 'Loading subtitles…' }, 'CC')
-  const settingsButton = h('button', { class: 'ov-button', 'aria-label': 'Settings' }, '⚙')
-  const fullscreenButton = h('button', { class: 'ov-button', 'aria-label': 'Full screen' }, '⛶')
+  const settingsButton = h('button', { class: 'ov-button', 'aria-label': 'Settings' }, icon('settings'))
+  const fullscreenButton = h('button', { class: 'ov-button', 'aria-label': 'Full screen' }, icon('fullscreen'))
   const sheet = h('div', { class: 'sheet', hidden: true })
   const overlay = h('div', { class: 'overlay shown' },
     h('div', { class: 'ov-top' }, chapterTitle, volumeTitle),
     h('div', { class: 'ov-middle' },
-      h('button', { class: 'ov-skip', 'aria-label': 'Previous chapter', onclick: (event: Event) => { event.stopPropagation(); previousChapter() } }, '⏮'),
+      h('button', { class: 'ov-skip', 'aria-label': 'Previous chapter', onclick: (event: Event) => { event.stopPropagation(); previousChapter() } }, icon('previous')),
       h('button', { class: 'ov-skip', 'aria-label': 'Back 10 seconds', onclick: (event: Event) => { event.stopPropagation(); skip(-10) } }, '−10'),
       playButton,
       h('button', { class: 'ov-skip', 'aria-label': 'Forward 10 seconds', onclick: (event: Event) => { event.stopPropagation(); skip(10) } }, '+10'),
-      h('button', { class: 'ov-skip', 'aria-label': 'Next chapter', onclick: (event: Event) => { event.stopPropagation(); nextChapter() } }, '⏭'),
+      h('button', { class: 'ov-skip', 'aria-label': 'Next chapter', onclick: (event: Event) => { event.stopPropagation(); nextChapter() } }, icon('next')),
     ),
     flashText,
     h('div', { class: 'ov-bottom' },
@@ -1062,13 +1097,13 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
   const previousChapter = () => {
     const now = currentPart()
     const at = parts.indexOf(now)
-    if (video.currentTime - now.startMs / 1000 > 3 || at <= 0) playAt(now)
-    else playAt(parts[at - 1])
-    flash(at > 0 ? '⏮' : '⏮ Start')
+    const goal = video.currentTime - now.startMs / 1000 > 3 || at <= 0 ? now : parts[at - 1]
+    playAt(goal)
+    flash(goal.title)
   }
   const nextChapter = () => {
     const after = parts[parts.indexOf(currentPart()) + 1]
-    if (after) { playAt(after); flash('⏭') }
+    if (after) { playAt(after); flash(after.title) }
   }
   playButton.addEventListener('click', event => { event.stopPropagation(); togglePlay() })
   // Tap: show or hide the controls. Double tap on either side: back or forward 10 s.
@@ -1109,8 +1144,11 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
     subtitle.className = `subtitle subs-${preferences.subtitleSize}`
     drawSubtitle()
   }
+  let subtitlesUrl = ''
   void rpc('subtitles', { videoId: info.id }).then(cues => {
-    for (const cue of cues) if (cue.text.trim() && cue.endMs > cue.startMs) track.addCue(new VTTCue(cue.startMs / 1000, cue.endMs / 1000, cue.text))
+    if (player !== current) return
+    subtitlesUrl = URL.createObjectURL(new Blob([webVtt(cues)], { type: 'text/vtt' }))
+    trackElement.src = subtitlesUrl
     hasSubtitles = cues.length > 0
     ccButton.disabled = !hasSubtitles
     ccButton.title = hasSubtitles ? 'Subtitles' : 'This video has no transcript yet'
@@ -1129,12 +1167,12 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
   fullscreenButton.addEventListener('click', event => {
     event.stopPropagation()
     if (document.fullscreenElement) { void document.exitFullscreen().catch(() => undefined); return }
-    if (fullscreenTarget.requestFullscreen) {
+    if (document.fullscreenEnabled && fullscreenTarget.requestFullscreen) {
       // Turn the picture sideways where the browser allows it (Android does, in full screen).
       void fullscreenTarget.requestFullscreen().then(() => (window.screen.orientation as unknown as { lock?: (kind: string) => Promise<void> }).lock?.('landscape')).catch(() => undefined)
     } else webkitVideo.webkitEnterFullscreen?.()
   })
-  fullscreenButton.hidden = !fullscreenTarget.requestFullscreen && !webkitVideo.webkitEnterFullscreen
+  fullscreenButton.hidden = !(document.fullscreenEnabled && fullscreenTarget.requestFullscreen) && !webkitVideo.webkitEnterFullscreen
 
   // ----- Settings: speed, quality and subtitle size, in a sheet over the video -----
   let choice = savedChoice()
@@ -1333,8 +1371,8 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
   const onPreferences = () => { applyRate(); applySubtitles(); if (!sheet.hidden) drawSheet() }
   preferenceListeners.add(onPreferences)
   void rpc('playback', { videoId: info.id }).then(result => { options = result; if (!sheet.hidden) drawSheet() }).catch(() => undefined)
-  video.addEventListener('play', () => { playButton.textContent = '❚❚'; playButton.setAttribute('aria-label', 'Pause'); showControls(); if (!quizAsked) loadQuiz() })
-  video.addEventListener('pause', () => { playButton.textContent = '▶'; playButton.setAttribute('aria-label', 'Play'); overlay.classList.add('shown'); clearTimeout(hideTimer) })
+  video.addEventListener('play', () => { playButton.replaceChildren(icon('pause')); playButton.setAttribute('aria-label', 'Pause'); showControls(); if (!quizAsked) loadQuiz() })
+  video.addEventListener('pause', () => { playButton.replaceChildren(icon('play')); playButton.setAttribute('aria-label', 'Play'); overlay.classList.add('shown'); clearTimeout(hideTimer) })
   // A new stream after a seek or a quality switch resets the speed in some browsers.
   video.addEventListener('ratechange', () => { if (Math.abs(video.playbackRate - preferences.rate) > 0.001 && video.playbackRate === 1) applyRate() })
   drawTime()
@@ -1351,7 +1389,11 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
     rangeStart = null
   }
   let lastPlaceSaved = 0
+  // Once the player or the page is closing, the browser resets the video to the start and fires a
+  // last "pause": saving then would put the place back to 0.
+  let closing = false
   const savePlace = (positionS = video.currentTime) => {
+    if (closing || player !== current || video.readyState === HTMLMediaElement.HAVE_NOTHING) return
     lastPlaceSaved = performance.now()
     void rpc('place', { instructionalId: detail!.id, videoId: info.id, positionMs: Math.round(positionS * 1000) }).catch(() => undefined)
   }
@@ -1379,7 +1421,9 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
     const after = sections[section.index + 1]
     if (after && player === current) go({ name: 'player', instructionalId: detail!.id, videoId: after.video.id, startMs: 0 }, true)
   })
-  window.addEventListener('pagehide', () => { flush(); savePlace() }, { once: true })
+  window.addEventListener('pagehide', () => { flush(); savePlace(); closing = true }, { once: true })
+  // Back from the browser's page cache: carry on saving.
+  window.addEventListener('pageshow', event => { if (event.persisted) closing = false })
 
   // Marks and stars changed on another device: show them under the player.
   const reload = throttled(() => {
@@ -1394,7 +1438,7 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
   changeListeners.add(event => { if ((event.what === 'marks' || event.what === 'favourites') && (!event.instructionalId || event.instructionalId === detail!.id)) reload() })
 
   const tick = setInterval(() => {
-    if (player !== current) { clearInterval(tick); preferenceListeners.delete(onPreferences); flush(); return }
+    if (player !== current) { clearInterval(tick); preferenceListeners.delete(onPreferences); flush(); if (subtitlesUrl) URL.revokeObjectURL(subtitlesUrl); return }
     current.sample()
     // Auto: step down before the video runs out if the connection is slower than this quality
     // needs; step up, where the buffered video ends, once the buffer is full and the connection has
