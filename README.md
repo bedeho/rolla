@@ -1,70 +1,63 @@
 # Rolla
 
-**Turn the BJJ instructionals you own into a training partner you can question.**
+**Stop scrubbing through 8-hour instructionals. Get more out of the ones you own.**
 
-Rolla is a desktop app for Mac, Windows and Linux that watches your instructionals with you. Point it at your videos and ask things like *"How do I finish the kimura if they straighten their arm?"*. Rolla answers from what your instructors actually teach and links every answer to the exact moment in the video, so you can watch it straight away.
+You bought the instructionals. Rolla helps you learn them. Ask a question and it answers from what your instructors teach, then takes you to the exact moment in the video. It runs on your computer, on Mac, Windows and Linux, and it is free and open source.
 
-[**Download**](https://github.com/bedeho/rolla/releases) · [**Join the Discord**](https://discord.gg/mEstyPm8h6)
+[**Download Rolla**](https://github.com/bedeho/rolla/releases/latest) · [**Join the Discord**](https://discord.gg/mEstyPm8h6) · [rolla.one](https://rolla.one)
 
-![A Rolla answer about the closed-guard kimura, with a playable clip from the instructional](docs/chat.png)
+![Part of an answer about The Double Guard Pull System: the position, a clip you can play, and the options taught from it](docs/screens/answer.webp)
 
-> **Early access.** Rolla is young and moving fast. It runs on Macs (Apple Silicon and Intel), Windows and Linux. Come say hi, share what you're studying and tell us what breaks on [Discord](https://discord.gg/mEstyPm8h6).
+> **Early access.** Rolla is young and moving fast. Come say hi, share what you're studying and tell us what breaks on [Discord](https://discord.gg/mEstyPm8h6).
 
-## What you can do with it
+## What you get
 
-### Ask anything about your library
+### An answer, and the moment it's taught
 
-Ask about a technique, a position, a whole game plan or a mistake you keep making. Rolla searches the transcripts of every instructional you own, looks at the video when it needs to, and writes an answer with clips you can play on the spot. Follow-up questions keep the context, and every conversation is saved so you can come back to it.
+Ask about a technique, a position, a whole game plan or a mistake you keep making. Rolla reads every instructional you own, looks at the video when words aren't enough, and answers with clips you can play on the spot. You hear it from the instructors you chose to learn from, not from random videos online.
 
-### Quiz yourself on what you watched
+Follow-up questions keep the context, and every conversation is saved so you can come back to it.
 
-![A Rolla quiz question about switching from the hip bump sweep to the kimura, with feedback and the clip that teaches it](docs/quiz.png)
+### The whole system on one page
 
-Pick a topic and a learning goal and Rolla writes a quiz from your instructionals. Every answer comes with a short explanation and the clip where it's taught, so a wrong answer sends you straight back to the right moment.
+![A flow chart of the De La Riva double guard attacks in The Double Guard Pull System: each position with its clip, and arrows marked with who moves](docs/screens/flowchart.webp)
 
-### See how positions connect
+An instructional is hours of video, but the system inside it fits on a page. Ask Rolla to map one and it draws the positions, what your opponent does from each, and what you do next. Every arrow says who moves. Click a position to play the clip that teaches it, or save the chart as a PDF to take to training.
 
-Ask Rolla to draw how techniques flow into each other (*"how do the hip bump sweep, kimura and guillotine connect?"*) and it maps them as a diagram. Each step links to the video that shows it.
+### Questions while you watch
 
-### Find anything in a big library
+![The player showing The Double Guard Pull System with subtitles and chapter marks on the timeline](docs/screens/player.webp)
 
-![The Labels page: every instructor, academy and technique Rolla knows](docs/labels.png)
+<p>
+  <img src="docs/screens/outline.webp" alt="The chapter outline of The Double Guard Pull System, with the chapter being played marked" width="49%">
+  <img src="docs/screens/watch-conversation.webp" alt="A conversation beside the same instructional, with an answer and a clip" width="49%">
+</p>
 
-Rolla labels every instructional with its instructor, academy or platform, and the techniques it covers. It knows about 150 instructors, 30 academies and platforms (AOJ, Atos, Submeta, BJJ Fanatics…) and 200 techniques. Browse your library by technique area, filter by label, or add your own labels.
+Open instructionals in tabs and jump straight to any chapter. Rolla remembers what you've watched and where you stopped. Each instructional has its own conversation beside the player, so you can ask about what you're watching without leaving it.
 
-### Watch like a student
+### It sticks before you roll
 
-Open instructionals in tabs, jump between chapters, and play any moment Rolla cites in the built-in player.
+![A quiz question on the De La Riva double guard, answered correctly, with the explanation and the clip that teaches it](docs/screens/quiz.webp)
 
-As you watch, Rolla stops now and then with one short question on the main idea of what you just saw: after each chapter, or at random moments. You get three answers to pick from, or you can skip. The questions change from one viewing to the next. Your results show which parts to watch again and take you straight there. The **Quiz** button in the player sets this for each instructional, or turns it off. The **Quizzes** page keeps the results for every instructional under **From watching**. With no credit left your videos play as before: the quiz pauses, and the Quiz button says why.
+Pick a topic and a learning goal, and Rolla writes a quiz from your instructionals. Every answer comes with a short explanation and the clip where it's taught, so a wrong answer sends you straight back to the right moment.
 
-## Your videos stay yours
+Rolla can also stop now and then as you watch, with one short question on what you just saw. Your results show which parts to watch again. The **Quiz** button in the player sets this for each instructional, or turns it off.
 
-Rolla never copies, uploads or changes your videos. It reads them where they are: on your computer, on an external or network drive, or in a cloud folder such as iCloud Drive, Dropbox, Google Drive or OneDrive.
+### A big library you can find things in
 
-Transcripts are made on your computer, from the video's subtitles or with local speech recognition ([whisper.cpp](https://github.com/ggml-org/whisper.cpp)). That costs nothing and needs no internet.
+Rolla labels every instructional with its instructor, its academy or platform, and the techniques it covers. It knows about 150 instructors, 30 academies and platforms and 200 techniques. Browse by technique area, filter by label, or add labels of your own.
 
-Only when you ask a question, make a quiz, draw a diagram or play a video with its watch quiz on does Rolla send anything to an AI provider, OpenAI. The watch quiz is on until you turn it off in the player: the first time you play a video, Rolla sends that video's transcript and chapter titles once, to write its questions.
+Bought it on BJJ Fanatics? Sign in to your account from Rolla and it lists everything you bought. Pick one and Rolla downloads it and adds it to your library, with every chapter in place. You sign in on BJJ Fanatics' own page, so your password goes only to them. Rolla isn't affiliated with BJJ Fanatics.
 
-| Stays on your computer | Sent to OpenAI (only for chat, quizzes and diagrams) |
-| --- | --- |
-| Your video and audio files | Your question and the conversation so far |
-| Transcripts and your library | Transcript excerpts relevant to the question |
-| Your API key (encrypted with your system's keychain) | Up to 3 still frames per request and 12 per answer, when Rolla needs to see the video |
+### Your library on your phone
 
-**Your own key:** with your own OpenAI key, OpenAI bills your account for each answer, quiz and diagram at [their API prices](https://openai.com/api/pricing/). Requests with your own key go straight to OpenAI. Longer conversations and higher effort cost more.
+Turn on **Phone** in Rolla and scan the code. Your phone plays straight from your computer, with the same chapters, subtitles and speeds, and it picks up where you stopped. There is nothing to install from an app store, on iPhone or Android. Your computer has to be on with Rolla open.
 
-**Free credit:** builds of Rolla connected to a Rolla credits server give each new computer some free credit, so you can try chat, quizzes and diagrams without a key. On credit the server chooses the model and effort (now the cheapest model, Luna), so the app offers no model or effort choice until you add your own key. Requests then go through that server to OpenAI, which sees the same content as above. Once you save a key, your key is used instead and requests skip the server. Rolla works without the server too: with it down, your own key keeps working. The server keeps a hash that identifies the computer and what each request cost, never your questions or answers. A meter in the top bar shows what's left.
+### Free to use
 
-**Rolla account:** in **AI access** you can sign in with your email and a code we send you. Your credit then goes with you to any computer you sign in on, and the Rolla team can reach you about your account. The server keeps your address, and uses it only for that.
+Rolla is free, and you don't need an account. New installs get some free credit for answers, quizzes and flow charts. After that you use your own OpenAI key, and OpenAI bills you for what you use. Watching, browsing and transcribing never cost anything.
 
-**Feedback:** the Feedback button sends what you write, the email you give (if any), and the app's version and platform to the Rolla team. Nothing else is attached.
-
-**Crash reports:** when something in Rolla breaks, it sends a report to the Rolla team through [Sentry](https://sentry.io), so the bug can be found and fixed. A report holds the error, where in Rolla's code it happened, the last few things the app did before it, and your app version, macOS version and type of Mac. Before it leaves your Mac, Rolla removes your home folder, user name, drive names, email addresses and API keys from it. Reports never include your videos, questions, answers or transcripts, and no IP address is kept. To turn them off, open **Feedback** and untick **Send crash reports automatically**.
-
-## Install
-
-![Rolla's Get started page: add an instructional, let Rolla transcribe it, turn on AI answers](docs/get-started.png)
+## Get Rolla
 
 Download Rolla for your computer from the [Releases page](https://github.com/bedeho/rolla/releases):
 
@@ -90,19 +83,45 @@ Rolla's **Get started** page walks you through it:
 
 1. **Add an instructional.** Choose a folder of videos, or a folder of such folders, one per instructional. No videos to hand? Click **Try with a sample**: a tiny made-up instructional with two short videos (the picture is a test pattern, so ask about what's said, not what's shown).
 2. **Let Rolla transcribe it.** Videos with subtitles are ready in seconds; others are transcribed on your computer, which can take a few minutes per video.
-3. **Turn on AI answers** (unless you have free credit). Click **Set up AI access**, paste your own API key under **Your own API key** and click **Save key**. Rolla works with OpenAI keys, from [platform.openai.com/api-keys](https://platform.openai.com/api-keys), which cover chat, quizzes and diagrams. Rolla checks that your account can use the models it needs. A Rolla plan, with no key to manage, is coming soon.
+3. **Turn on AI answers** (unless you have free credit). Click **Set up AI access**, paste your own API key under **Your own API key** and click **Save key**. Rolla works with OpenAI keys, from [platform.openai.com/api-keys](https://platform.openai.com/api-keys), which cover chat, quizzes and flow charts. Rolla checks that your account can use the models it needs. A Rolla plan, with no key to manage, is coming soon.
 
 Then ask your first question, for example *"How do I set up the kimura from closed guard?"*, and click a clip in the answer to watch that moment.
 
-## Community
+## Join the community
 
 Rolla is built in the open with the people who use it. On [Discord](https://discord.gg/mEstyPm8h6) you can ask for help, suggest features, share what you're studying and hear about new releases first. You can also use the **Discord** and **Feedback** buttons in the app's top bar.
 
-## For developers
+[**Download Rolla**](https://github.com/bedeho/rolla/releases/latest) · [**Join the Discord**](https://discord.gg/mEstyPm8h6)
 
-Running from source, configuration, troubleshooting, building and releasing the app, and licenses are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md). Contributions are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md).
+## Your videos stay yours
 
-Rolla is released under the [MIT License](LICENSE).
+Rolla never copies, uploads or changes your videos. It reads them where they are: on your computer, on an external or network drive, or in a cloud folder such as iCloud Drive, Dropbox, Google Drive or OneDrive.
+
+Transcripts are made on your computer, from the video's subtitles or with local speech recognition ([whisper.cpp](https://github.com/ggml-org/whisper.cpp)). That costs nothing and needs no internet.
+
+Only when you ask a question, make a quiz, draw a flow chart or play a video with its watch quiz on does Rolla send anything to an AI provider, OpenAI. The watch quiz is on until you turn it off in the player: the first time you play a video, Rolla sends that video's transcript and chapter titles once, to write its questions.
+
+| Stays on your computer | Sent to OpenAI (only for chat, quizzes and flow charts) |
+| --- | --- |
+| Your video and audio files | Your question and the conversation so far |
+| Transcripts and your library | Transcript excerpts relevant to the question |
+| Your API key (encrypted with your system's keychain) | Up to 3 still frames per request and 12 per answer, when Rolla needs to see the video |
+
+**Your own key:** with your own OpenAI key, OpenAI bills your account for each answer, quiz and flow chart at [their API prices](https://openai.com/api/pricing/). Requests with your own key go straight to OpenAI. Longer conversations and higher effort cost more.
+
+**Free credit:** builds of Rolla connected to a Rolla credits server give each new computer some free credit, so you can try chat, quizzes and flow charts without a key. On credit the server chooses the model and effort (now the cheapest model, Luna), so the app offers no model or effort choice until you add your own key. Requests then go through that server to OpenAI, which sees the same content as above. Once you save a key, your key is used instead and requests skip the server. Rolla works without the server too: with it down, your own key keeps working. The server keeps a hash that identifies the computer and what each request cost, never your questions or answers. A meter in the top bar shows what's left.
+
+**Rolla account:** in **AI access** you can sign in with your email and a code we send you. Your credit then goes with you to any computer you sign in on, and the Rolla team can reach you about your account. The server keeps your address, and uses it only for that.
+
+**Feedback:** the Feedback button sends what you write, the email you give (if any), and the app's version and platform to the Rolla team. Nothing else is attached.
+
+**Crash reports:** when something in Rolla breaks, it sends a report to the Rolla team through [Sentry](https://sentry.io), so the bug can be found and fixed. A report holds the error, where in Rolla's code it happened, the last few things the app did before it, and your app version, macOS version and type of Mac. Before it leaves your Mac, Rolla removes your home folder, user name, drive names, email addresses and API keys from it. Reports never include your videos, questions, answers or transcripts, and no IP address is kept. To turn them off, open **Feedback** and untick **Send crash reports automatically**.
+
+**Phone:** when you watch on your phone, video goes from your computer straight to the phone, encrypted. Rolla's server only introduces the two and never sees the video.
+
+## For developers and contributors
+
+Rolla is open source under the [MIT License](LICENSE). Running from source, configuration, troubleshooting, building and releasing the app, and licenses are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md). Contributions are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md). Notices for the third-party software Rolla uses are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## No warranty
 
