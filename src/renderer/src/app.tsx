@@ -49,8 +49,6 @@ import { InstructionalTabStrip, InstructionalWatch, type WatchRequest } from "./
 import { forgetClips, loadSharedPlaces, loadWatchTabs, saveWatchTabs } from "./watch-session";
 import { closeTab, keepTabs, openTab, type TabState } from "../../shared/watch-tabs";
 import { useLabels } from "./label-state";
-import rollaMark from "../../../resources/brand/rolla-mark.svg";
-import rollaWordmark from "../../../resources/brand/rolla-wordmark-bone.svg";
 import { OwnKeyCard } from "./own-key-card";
 import { CreditBadge, CreditPanel, LowCreditNotice, PlanCard } from "./ai-access";
 import { RollaAccount } from "./rolla-account";
@@ -254,7 +252,7 @@ export function App(): ReactElement {
   const [resizingSessionList, setResizingSessionList] = useState(false);
   const messagesRef = useRef<HTMLDivElement>(null);
   const topbarRef = useRef<HTMLElement>(null);
-  useFitTopbar(topbarRef, 4);
+  useFitTopbar(topbarRef, 3);
   const promptRef = useRef<HTMLTextAreaElement>(null);
   const pinnedToBottomRef = useRef(true);
   const messageScrollPositionsRef = useRef(new Map<string, number>());
@@ -888,10 +886,6 @@ export function App(): ReactElement {
       }
     >
       <nav className="topbar" ref={topbarRef}>
-        <div className="brand">
-          <img className="mark" src={rollaMark} alt="" />
-          <img className="wordmark" src={rollaWordmark} alt="Rolla" />
-        </div>
         <div className="view-switcher">
           <button
             className={!setupOpen && !watching && view === "analyses" ? "nav selected" : "nav"}

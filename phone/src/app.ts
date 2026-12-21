@@ -515,7 +515,7 @@ function header(title: string, back?: () => void): HTMLElement {
   const badge = h('span', { class: `route route-${route?.route ?? 'unknown'}` }, routeLabel())
   stageListeners.add(() => { badge.textContent = routeLabel(); badge.className = `route route-${route?.route ?? 'unknown'}` })
   return h('header', { class: 'bar' },
-    back ? h('button', { class: 'back', onclick: back, 'aria-label': 'Back' }, '‹') : h('img', { class: 'mark', src: 'icon.svg', alt: '' }),
+    back && h('button', { class: 'back', onclick: back, 'aria-label': 'Back' }, '‹'),
     h('h1', {}, title),
     !back && installButton(),
     badge,

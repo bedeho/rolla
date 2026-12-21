@@ -121,21 +121,6 @@ body,
   align-items: center;
   gap: 32px;
 }
-.brand {
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  font-weight: 800;
-}
-.mark {
-  display: block;
-  width: 32px;
-  height: 32px;
-}
-.wordmark {
-  display: block;
-  height: 22px;
-}
 .view-switcher {
   display: flex;
   gap: 6px;
@@ -213,16 +198,15 @@ body,
 .inset-title-bar :is(.modal-backdrop, .diagram-modal, .player-backdrop, .diagram-frame-backdrop, .floating-video-player) { -webkit-app-region: no-drag; }
 /* Compact layouts of the top bar, applied one step at a time until its contents fit (see
    topbar-fit.ts): first the Feedback and Discord labels go, then everything tightens and the setup
-   pill keeps only its count, then the page buttons and the key keep only their icons, which
-   carry their names as titles, and last the wordmark leaves only the mark. */
+   pill keeps only its count, and last the page buttons and the key keep only their icons, which
+   carry their names as titles. */
 .topbar[data-compact="1"] { gap: 24px; }
-.topbar:is([data-compact="2"], [data-compact="3"], [data-compact="4"]) { gap: 14px; padding-right: 18px; }
-.topbar:is([data-compact="2"], [data-compact="3"], [data-compact="4"]) .view-switcher { gap: 2px; }
-.topbar:is([data-compact="2"], [data-compact="3"], [data-compact="4"]) .nav { padding: 10px 11px; gap: 8px; font-size: 14px; }
-.topbar:is([data-compact="2"], [data-compact="3"], [data-compact="4"]) .setup-pill .nav-label { display: none; }
-.topbar:is([data-compact="2"], [data-compact="3"], [data-compact="4"]) .setup-pill .setup-count { margin-left: 0; }
-.topbar:is([data-compact="3"], [data-compact="4"]) :is(.view-switcher, .key-button) .nav-label { display: none; }
-.topbar[data-compact="4"] .wordmark { display: none; }
+.topbar:is([data-compact="2"], [data-compact="3"]) { gap: 14px; padding-right: 18px; }
+.topbar:is([data-compact="2"], [data-compact="3"]) .view-switcher { gap: 2px; }
+.topbar:is([data-compact="2"], [data-compact="3"]) .nav { padding: 10px 11px; gap: 8px; font-size: 14px; }
+.topbar:is([data-compact="2"], [data-compact="3"]) .setup-pill .nav-label { display: none; }
+.topbar:is([data-compact="2"], [data-compact="3"]) .setup-pill .setup-count { margin-left: 0; }
+.topbar[data-compact="3"] :is(.view-switcher, .key-button) .nav-label { display: none; }
 .key-missing {
   margin-left: 6px;
   padding: 1px 7px;

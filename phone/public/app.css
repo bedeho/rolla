@@ -9,7 +9,6 @@ button { background: none; border: 0; padding: 0; cursor: pointer; text-align: l
 
 .bar { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 10px; padding: calc(env(safe-area-inset-top) + 10px) 16px 10px; background: rgba(17, 21, 18, 0.92); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-bottom: 1px solid var(--line); }
 .bar h1 { flex: 1; margin: 0; font-size: 17px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.bar .mark { width: 26px; height: 26px; }
 .bar .back { font-size: 32px; line-height: 1; width: 28px; color: var(--lime); margin-top: -4px; }
 .bar .install { font-weight: 600; font-size: 13px; line-height: 1; color: var(--ink); background: var(--lime); border-radius: 999px; padding: 6px 12px; }
 .bar .install[hidden] { display: none; }
