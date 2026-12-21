@@ -162,6 +162,10 @@ em { font-style: normal; color: var(--bone); }
   line-height: 1.55;
   color: var(--text-3);
 }
+.hero-pill { display: inline-flex; align-items: center; gap: 8px; margin-bottom: 22px; padding: 6px 14px; border: 1px solid rgba(214, 255, 98, 0.4); border-radius: 999px; background: rgba(214, 255, 98, 0.1); font-size: 14px; font-weight: 700; color: var(--lime); }
+.hero-pill-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--lime); }
+.hero-free { margin-top: 16px; font-size: 15px; color: var(--text-3); }
+.hero-free strong { color: var(--bone); }
 .cta-row { margin-top: 36px; display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
 
 .hero-shot { position: relative; margin-top: clamp(40px, 5vw, 64px); padding-bottom: 0; }
@@ -186,6 +190,18 @@ em { font-style: normal; color: var(--bone); }
   -webkit-mask-image: linear-gradient(to bottom, #000 72%, transparent);
   mask-image: linear-gradient(to bottom, #000 72%, transparent);
 }
+
+/* The phone stands in front of the app window's right edge, sitting lower than it and hanging
+   a little past its side. It takes no room of its own, so the hero ends where the window does
+   and cuts the phone's foot off. The phone is drawn at a fixed size, so narrower screens scale
+   it with zoom. */
+.hero-shot { --phone-zoom: 1; }
+.hero-shot .frame { margin-right: calc(96px * var(--phone-zoom)); }
+.hero-phone-slot { position: absolute; z-index: 2; top: 20%; right: var(--gutter); }
+.hero-phone.phone-tall { position: relative; inset: auto; transform: none; zoom: var(--phone-zoom); width: 304px; height: 640px; box-shadow: 0 40px 90px rgba(0, 0, 0, 0.75), -24px 20px 60px rgba(0, 0, 0, 0.55), inset 0 0 0 2px #1c231c; }
+@media (max-width: 1100px) { .hero-shot { --phone-zoom: 0.78; } }
+@media (max-width: 860px) { .hero-shot { --phone-zoom: 0.6; } }
+@media (max-width: 640px) { .hero-shot { --phone-zoom: 0.4; padding-bottom: 40px; } }
 
 /* Screenshot frame: the app window, lifted off the page */
 .frame {
