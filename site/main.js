@@ -284,8 +284,6 @@
       }
       applyDetection();
       document.querySelectorAll("[data-version]").forEach((el) => (el.textContent = `Version ${version}`));
-      const meta = document.querySelector("[data-download-meta]");
-      if (meta) meta.firstChild.textContent = `Version ${version} · Mac, Windows and Linux · `;
     })
     .catch(() => {});
 })();
