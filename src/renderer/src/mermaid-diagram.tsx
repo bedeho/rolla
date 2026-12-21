@@ -11,7 +11,7 @@ import {
   type ReactElement,
   type ReactNode,
 } from "react";
-import { AlertTriangle, ChevronsDownUp, ChevronsUpDown, Copy, FileDown, GitBranch, Image as ImageIcon, ImageOff, LoaderCircle, Maximize2, X, Play } from "lucide-react";
+import { AlertTriangle, ChevronsDownUp, ChevronsUpDown, Copy, FileDown, GitBranch, Image as ImageIcon, ImageOff, LoaderCircle, Maximize2, RotateCcw, X, Play } from "lucide-react";
 import type { AnalysisModel, ChatSession, Citation, Instructional, ReasoningEffort } from "../../shared/types";
 import { diagramActorsInSource } from "../../shared/diagram-actors";
 import { DiagramSkeleton, DiagramWorkspace } from "./diagram-workspace";
@@ -108,6 +108,96 @@ const PREVIEW_PLACEHOLDER = `data:image/svg+xml,${encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 9" preserveAspectRatio="none"><rect width="16" height="9" fill="#1a201b"><animate attributeName="fill" values="#1a201b;#263027;#1a201b" dur="1.5s" repeatCount="indefinite"/></rect></svg>',
 )}`;
 
+// Which diagram, if any, the wheel movement under way belongs to. A scroll that began on the
+// conversation keeps scrolling it as diagrams pass under the pointer; only a movement that starts
+// on a diagram zooms it.
+const WHEEL_PAUSE_MS = 200;
+const wheelMovement: { at: number; owner: Element | null } = { at: 0, owner: null };
+let watchingWheel = false;
+function watchWheelMovements(): void {
+  if (watchingWheel) return;
+  watchingWheel = true;
+  window.addEventListener(
+    "wheel",
+    (event) => {
+      const now = performance.now();
+      if (now - wheelMovement.at > WHEEL_PAUSE_MS) {
+        const diagram = event.target instanceof Element ? event.target.closest(".diagram-drawn") : null;
+        // A diagram at its own size has nothing to zoom out to, so scrolling down from it moves the page.
+        const zoomed = diagram?.hasAttribute("data-zoomed") ?? false;
+        wheelMovement.owner = diagram && (zoomed || event.deltaY < 0 || event.ctrlKey) ? diagram : null;
+      }
+      wheelMovement.at = now;
+    },
+    { capture: true, passive: true },
+  );
+}
+
+const INLINE_MAX_ZOOM = 4;
+type InlineView = { zoom: number; x: number; y: number };
+const INLINE_HOME: InlineView = { zoom: 1, x: 0, y: 0 };
+
+// Where each zoomed diagram was left, kept between pages and launches. A diagram is known by its
+// source (and whether it is drawn with clips, which changes its layout), so a rewritten diagram
+// starts at its own size. The position is a share of the card's size, so it points at the same
+// place when the window is another width. Only the most recently touched diagrams are kept.
+const VIEWS_KEY = "rolla.diagramViews";
+const VIEWS_KEPT = 200;
+type StoredView = { zoom: number; fx: number; fy: number; at: number };
+let storedViews: Record<string, StoredView> | null = null;
+let viewsWrite: number | undefined;
+function diagramViews(): Record<string, StoredView> {
+  if (storedViews) return storedViews;
+  storedViews = {};
+  try {
+    const parsed: unknown = JSON.parse(window.localStorage.getItem(VIEWS_KEY) ?? "{}");
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      for (const [key, value] of Object.entries(parsed as Record<string, Partial<StoredView> | null>)) {
+        if (value && [value.zoom, value.fx, value.fy, value.at].every((n) => typeof n === "number" && Number.isFinite(n)))
+          storedViews[key] = value as StoredView;
+      }
+    }
+  } catch {
+    /* Nothing remembered; every diagram starts at its own size. */
+  }
+  return storedViews;
+}
+function writeDiagramViews(): void {
+  window.clearTimeout(viewsWrite);
+  viewsWrite = undefined;
+  if (!storedViews) return;
+  const kept = Object.entries(storedViews).sort((a, b) => b[1].at - a[1].at).slice(0, VIEWS_KEPT);
+  storedViews = Object.fromEntries(kept);
+  try {
+    window.localStorage.setItem(VIEWS_KEY, JSON.stringify(storedViews));
+  } catch {
+    /* Remembering the place is a convenience. */
+  }
+}
+let flushingViewsOnLeave = false;
+function rememberDiagramView(key: string, view: StoredView | null): void {
+  const views = diagramViews();
+  if (view) views[key] = view;
+  else if (key in views) delete views[key];
+  else return;
+  // Zooming and dragging change it many times a second; write once they pause.
+  window.clearTimeout(viewsWrite);
+  viewsWrite = window.setTimeout(writeDiagramViews, 300);
+  if (!flushingViewsOnLeave) {
+    flushingViewsOnLeave = true;
+    window.addEventListener("pagehide", () => { if (viewsWrite !== undefined) writeDiagramViews(); });
+  }
+}
+function diagramViewKey(source: string, withClips: boolean): string {
+  // FNV-1a, enough to tell diagrams apart.
+  let hash = 0x811c9dc5;
+  for (let index = 0; index < source.length; index++) {
+    hash ^= source.charCodeAt(index);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return `${(hash >>> 0).toString(36)}-${source.length.toString(36)}${withClips ? "-clips" : ""}`;
+}
+
 function MermaidDiagram({
   source,
   streaming,
@@ -169,6 +259,42 @@ function MermaidDiagram({
   const canvas = useRef<HTMLDivElement>(null);
   const diagramElement = useRef<HTMLDivElement>(null);
   const [dragging, setDragging] = useState(false);
+  // The diagram in the conversation zooms and pans inside its own card, apart from the
+  // full-screen view. It never shrinks below its own size or leaves the card.
+  const [inlineView, setInlineView] = useState<InlineView>(INLINE_HOME);
+  const inlineViewRef = useRef<InlineView>(INLINE_HOME);
+  const inlineDrag = useRef<{ x: number; y: number; panX: number; panY: number; moved: boolean } | null>(null);
+  // A drag ends with a click on whatever is under the pointer; that click is not a press.
+  const inlineDragged = useRef(false);
+  const [inlineDragging, setInlineDragging] = useState(false);
+  // The drawing on screen, as the remembered views know it; null while there is nothing to remember for.
+  const inlineViewKey = useRef<string | null>(null);
+  const applyInlineView = (next: InlineView): InlineView => {
+    const element = diagramElement.current;
+    const zoom = Math.min(INLINE_MAX_ZOOM, Math.max(1, next.zoom));
+    const reachX = ((element?.clientWidth ?? 0) * (zoom - 1)) / 2;
+    const reachY = ((element?.clientHeight ?? 0) * (zoom - 1)) / 2;
+    const view = {
+      zoom,
+      x: Math.max(-reachX, Math.min(next.x, reachX)),
+      y: Math.max(-reachY, Math.min(next.y, reachY)),
+    };
+    inlineViewRef.current = view;
+    setInlineView(view);
+    return view;
+  };
+  // A change made by hand is remembered; putting a remembered view back is not written again.
+  const updateInlineView = (next: InlineView) => {
+    const view = applyInlineView(next);
+    const element = diagramElement.current;
+    if (!inlineViewKey.current || !element?.clientWidth || !element.clientHeight) return;
+    rememberDiagramView(
+      inlineViewKey.current,
+      view.zoom > 1
+        ? { zoom: view.zoom, fx: view.x / element.clientWidth, fy: view.y / element.clientHeight, at: Date.now() }
+        : null,
+    );
+  };
   const normalizedSource = useMemo(
     () => normalizeMermaidSource(source),
     [source],
@@ -359,7 +485,7 @@ function MermaidDiagram({
     // The state node's client rect changes when the full-screen diagram is
     // transformed. Recompute after every zoom/pan commit so the connector uses
     // the same screen coordinates as the rendered SVG.
-  }, [floatingPlayers, svg, viewing, zoom, pan, refreshConnectors]);
+  }, [floatingPlayers, svg, viewing, zoom, pan, inlineView, refreshConnectors]);
 
   // The same object for as long as the drawing is the same. React puts the drawing into the page
   // again whenever it is handed a new object here, even one holding the same drawing, which would
@@ -544,6 +670,53 @@ function MermaidDiagram({
     // The full-screen view mounts a render after `viewing` turns on, so wait for it: until then
     // there is no canvas to listen on.
   }, [viewing, fullScreen.mounted]);
+
+  // A drawing opens where it was last left, or at its own size. The strip is never zoomed, and
+  // leaves what is remembered alone.
+  useLayoutEffect(() => {
+    const element = diagramElement.current;
+    if (minimised || !drawing || !element) {
+      inlineViewKey.current = null;
+      applyInlineView(INLINE_HOME);
+      return;
+    }
+    inlineViewKey.current = diagramViewKey(normalizedSource, baseHasImageSpace);
+    const stored = diagramViews()[inlineViewKey.current];
+    applyInlineView(
+      stored
+        ? { zoom: stored.zoom, x: stored.fx * element.clientWidth, y: stored.fy * element.clientHeight }
+        : INLINE_HOME,
+    );
+  }, [drawing, minimised]);
+
+  const drawn = Boolean(svg);
+  useEffect(() => {
+    const element = diagramElement.current;
+    if (!element || minimised || !drawn) return;
+    watchWheelMovements();
+    const zoomWithWheel = (event: WheelEvent) => {
+      if (wheelMovement.owner !== element) return;
+      event.preventDefault();
+      const current = inlineViewRef.current;
+      const nextZoom = Math.min(INLINE_MAX_ZOOM, Math.max(1, current.zoom + (event.deltaY < 0 ? 0.1 : -0.1)));
+      if (nextZoom === current.zoom) return;
+      // As in the full-screen view: the point under the pointer stays where it is.
+      const bounds = element.getBoundingClientRect();
+      const cursor = {
+        x: event.clientX - bounds.left - bounds.width / 2,
+        y: event.clientY - bounds.top - bounds.height / 2,
+      };
+      const ratio = nextZoom / current.zoom;
+      updateInlineView({
+        zoom: nextZoom,
+        x: current.x + (cursor.x - current.x) * (1 - ratio),
+        y: current.y + (cursor.y - current.y) * (1 - ratio),
+      });
+    };
+    element.addEventListener("wheel", zoomWithWheel, { passive: false });
+    return () => element.removeEventListener("wheel", zoomWithWheel);
+    // The card is put in the page afresh for each drawing.
+  }, [drawing, minimised, drawn]);
 
   const toggleImages = () => {
     const next = !showImages;
@@ -766,6 +939,14 @@ function MermaidDiagram({
             >
               {minimised ? <ChevronsUpDown /> : <ChevronsDownUp />} {minimised ? "Show" : "Minimise"}
             </button>
+            {!minimised && inlineView.zoom > 1 && <button
+              type="button"
+              onClick={() => updateInlineView(INLINE_HOME)}
+              aria-label="Show the whole diagram again"
+              title="Back to the whole diagram"
+            >
+              <RotateCcw /> Reset
+            </button>}
             {!minimised && imagesButton}
             {!minimised && <button
               type="button"
@@ -800,10 +981,47 @@ function MermaidDiagram({
           key={drawing}
           className={`diagram diagram-drawn${minimised ? " minimised" : ""}`}
           ref={diagramElement}
-          aria-label="Diagram. Click it to view it full screen."
+          aria-label="Diagram. Scroll to zoom, drag to move, click to view it full screen."
           role="button"
           tabIndex={svg ? 0 : -1}
+          data-zoomed={inlineView.zoom > 1 || undefined}
+          data-dragging={inlineDragging || undefined}
+          onPointerDown={(event) => {
+            inlineDragged.current = false;
+            if (minimised || event.button !== 0 || inlineViewRef.current.zoom <= 1) return;
+            inlineDrag.current = {
+              x: event.clientX,
+              y: event.clientY,
+              panX: inlineViewRef.current.x,
+              panY: inlineViewRef.current.y,
+              moved: false,
+            };
+          }}
+          onPointerMove={(event) => {
+            const drag = inlineDrag.current;
+            if (!drag) return;
+            const dx = event.clientX - drag.x;
+            const dy = event.clientY - drag.y;
+            if (!drag.moved) {
+              // A press that barely moves is still a click on a state or on the diagram.
+              if (Math.hypot(dx, dy) < 4) return;
+              drag.moved = true;
+              inlineDragged.current = true;
+              event.currentTarget.setPointerCapture(event.pointerId);
+              setInlineDragging(true);
+            }
+            updateInlineView({ zoom: inlineViewRef.current.zoom, x: drag.panX + dx, y: drag.panY + dy });
+          }}
+          onPointerUp={() => {
+            inlineDrag.current = null;
+            setInlineDragging(false);
+          }}
+          onPointerCancel={() => {
+            inlineDrag.current = null;
+            setInlineDragging(false);
+          }}
           onClick={(event) => {
+            if (inlineDragged.current) { inlineDragged.current = false; return; }
             // Minimised, the states are too small to pick out: any click opens the full view.
             if (minimised) { if (svg) setViewing(true); return; }
             if (copyDiagramNode(event)) return;
@@ -817,8 +1035,17 @@ function MermaidDiagram({
               setViewing(true);
             }
           }}
-          dangerouslySetInnerHTML={svg ? svgHtml : undefined}
-        />
+        >
+          <div
+            className="diagram-pan"
+            style={
+              inlineView.zoom > 1
+                ? { transform: `translate(${inlineView.x}px, ${inlineView.y}px) scale(${inlineView.zoom})` }
+                : undefined
+            }
+            dangerouslySetInnerHTML={svg ? svgHtml : undefined}
+          />
+        </div>
         {!viewing && exportFeedback}
       </div>
       {fullScreen.mounted && (

@@ -481,6 +481,17 @@
   -webkit-user-select: none;
   user-select: none;
 }
+/* Zoomed in, the diagram is dragged around inside its card. */
+.diagram-pan {
+  transform-origin: center;
+}
+.diagram[data-zoomed] {
+  cursor: grab;
+  touch-action: none;
+}
+.diagram[data-dragging] {
+  cursor: grabbing;
+}
 .diagram svg {
   display: block;
   max-width: 100%;
