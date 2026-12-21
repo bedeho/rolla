@@ -1,0 +1,5 @@
+# The phone viewer's secret for `npx wrangler dev`. Copy this file to `.dev.vars` (git-ignored).
+# See docs/CONFIGURATION.md.
+
+# Optional. The bearer token GET /stats asks for: any long random text. Without it, /stats is not served.
+STATS_TOKEN=""

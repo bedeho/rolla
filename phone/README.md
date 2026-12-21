@@ -90,8 +90,9 @@ cd phone && npx wrangler secret put STATS_TOKEN
 curl -H "Authorization: Bearer $STATS_TOKEN" "https://<worker address>/stats?days=30"
 ```
 
-Without `STATS_TOKEN`, `/stats` is not served. For `wrangler dev`, put `STATS_TOKEN=...` in
-`phone/.dev.vars` (git-ignored).
+Without `STATS_TOKEN`, `/stats` is not served. For `wrangler dev`, copy `phone/.dev.vars.example` to
+`phone/.dev.vars` (git-ignored) and fill it in. The viewer's settings are listed in
+[docs/CONFIGURATION.md](../docs/CONFIGURATION.md#phone-viewer).
 
 ## Keeping the computer reachable
 

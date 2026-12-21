@@ -115,7 +115,7 @@ account to email sign-in codes and alerts. Run the commands in this folder.
 
 3. Add the secrets on GitHub (Settings > Environments > server > Environment secrets). GitHub is
    the only place they are kept: each deploy sets them on the Worker, so never use
-   `wrangler secret put`.
+   `wrangler secret put`. All seven are required: a deploy stops if one is missing.
 
    | Name | Value |
    |---|---|
@@ -137,8 +137,10 @@ account to email sign-in codes and alerts. Run the commands in this folder.
 
 ## Run it locally
 
-Put the secrets in `server/.dev.vars` (git-ignored), one `NAME="value"` per line. Without the
-Resend settings, sign-in codes and alerts are printed in the terminal.
+Copy `server/.dev.vars.example` to `server/.dev.vars` (git-ignored) and fill in the secrets. Only
+`OPENAI_API_KEY` and `IP_HASH_SECRET` are needed locally: without the Resend settings, sign-in codes
+and alerts are printed in the terminal. Every secret and setting, with its valid values, is in
+[docs/CONFIGURATION.md](../docs/CONFIGURATION.md#credits-server).
 
 ```bash
 npx wrangler d1 migrations apply rolla-credits --local
