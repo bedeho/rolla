@@ -45,6 +45,8 @@ Rolla can also stop now and then as you watch, with one short question on what y
 
 ### A big library you can find things in
 
+![The library searched for "double guard": one of 147 instructionals found, with its instructor, academy and technique areas beside it](docs/screens/library.webp)
+
 Rolla labels every instructional with its instructor, its academy or platform, and the techniques it covers. It knows about 150 instructors, 30 academies and platforms and 200 techniques. Browse by technique area, filter by label, or add labels of your own.
 
 Bought it on BJJ Fanatics? Sign in to your account from Rolla and it lists everything you bought. Pick one and Rolla downloads it and adds it to your library, with every chapter in place. You sign in on BJJ Fanatics' own page, so your password goes only to them. Rolla isn't affiliated with BJJ Fanatics.
