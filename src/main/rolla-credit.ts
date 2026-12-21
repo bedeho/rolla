@@ -250,6 +250,16 @@ export class RollaCredit {
 }
 
 /**
+ * The credits server the app uses: ROLLA_CREDITS_URL when set, else the address built into the app.
+ * "off" means none, even when one is built in: the release workflow sets it, so the copies it
+ * launches to test them make no accounts on the live server.
+ */
+export function creditsServerUrl(override: string | undefined, builtIn: string | undefined): string | null {
+  if (override?.trim().toLowerCase() === 'off') return null
+  return override || builtIn || null
+}
+
+/**
  * A hash that names this Mac: its hardware UUID on macOS, else an id saved on first run. Only the
  * hash leaves the Mac, mixed with Rolla's name so it matches no other app's.
  */
