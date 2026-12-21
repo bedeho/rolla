@@ -29,7 +29,7 @@ import { DEFAULT_ANALYSIS_MODEL, DEFAULT_REASONING_EFFORT, isAnalysisModel, isRe
 import { apiAvailability, usableModel, type ApiAvailability } from '../shared/api-key'
 import { ApiKeyMonitor } from './api-key-monitor'
 import { OpenAIAccess } from './openai-access'
-import { deviceHash, RollaCredit } from './rolla-credit'
+import { creditsServerUrl, deviceHash, RollaCredit } from './rolla-credit'
 import { randomUUID } from 'node:crypto'
 import { OPENAI_BILLING_URL } from '../shared/openai-failure'
 import { CRASH_REPORTS_ARG, DISCORD_INVITE_URL } from '../shared/community'
@@ -188,8 +188,8 @@ function installId(): string {
   writeFileSync(settingsPath(), JSON.stringify({ ...settings, installId: id }), { mode: 0o600 })
   return id
 }
-// The Rolla credits server: set at build time, or with ROLLA_CREDITS_URL when running from source.
-const CREDITS_URL = process.env.ROLLA_CREDITS_URL || import.meta.env.MAIN_VITE_ROLLA_CREDITS_URL || null
+// The Rolla credits server: set at build time, or with ROLLA_CREDITS_URL ("off" for none).
+const CREDITS_URL = creditsServerUrl(process.env.ROLLA_CREDITS_URL, import.meta.env.MAIN_VITE_ROLLA_CREDITS_URL)
 // The phone viewer's page and signaling server (phone/): set at build time, or with ROLLA_PHONE_URL when running from source.
 const PHONE_URL = process.env.ROLLA_PHONE_URL || import.meta.env.MAIN_VITE_ROLLA_PHONE_URL || null
 // What the About box says under the version, on every platform.

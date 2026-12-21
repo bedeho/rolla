@@ -51,7 +51,7 @@ Set in the environment of `npm run dev` or of the app itself. All are optional.
 
 | Variable | Valid values | Effect | Default |
 | --- | --- | --- | --- |
-| `ROLLA_CREDITS_URL` | The address of a credits server, such as `http://127.0.0.1:8787` | Uses that server. Wins over `MAIN_VITE_ROLLA_CREDITS_URL` | The built-in address, if any |
+| `ROLLA_CREDITS_URL` | The address of a credits server, such as `http://127.0.0.1:8787`, or `off` | Uses that server. Wins over `MAIN_VITE_ROLLA_CREDITS_URL`. `off` uses none, even when one is built in: the release workflow sets it for the apps it launches to test them, so they make no accounts on the live server | The built-in address, if any |
 | `ROLLA_PHONE_URL` | The address of a phone viewer | Uses that viewer. Wins over `MAIN_VITE_ROLLA_PHONE_URL` | The built-in address, if any |
 | `ROLLA_USER_DATA_DIR` | A folder path | Keeps the library database, settings and saved keys there, to try something without touching your own library | The operating system's folder for Rolla |
 | `ROLLA_CRASH_REPORTS_IN_DEV` | `1` | Sends crash reports from an app run from source. Needs a DSN built in | Off: only packaged apps send reports |

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { RollaCredit } from '../src/main/rolla-credit'
+import { creditsServerUrl, RollaCredit } from '../src/main/rolla-credit'
 import type { CreditStatus } from '../src/shared/credit'
 import { apiAvailability, usableModel } from '../src/shared/api-key'
 import { creditPercent, creditReturn, creditWaitText, type FreeCreditWait } from '../src/shared/credit'
@@ -190,5 +190,20 @@ describe('free credit in what the app offers', () => {
     expect(creditPercent(account(99_999))).toBe(19)
     expect(creditPercent(account(-10))).toBe(0)
     expect(creditPercent(account(0, { grantedMicros: 0 }))).toBe(0)
+  })
+})
+
+describe('creditsServerUrl', () => {
+  it('uses ROLLA_CREDITS_URL over the built-in address, and the built-in one otherwise', () => {
+    expect(creditsServerUrl('http://127.0.0.1:8787', 'https://credits.example')).toBe('http://127.0.0.1:8787')
+    expect(creditsServerUrl(undefined, 'https://credits.example')).toBe('https://credits.example')
+    expect(creditsServerUrl('', 'https://credits.example')).toBe('https://credits.example')
+    expect(creditsServerUrl(undefined, undefined)).toBeNull()
+  })
+
+  it('turns credit off with "off", even when an address is built in', () => {
+    expect(creditsServerUrl('off', 'https://credits.example')).toBeNull()
+    expect(creditsServerUrl(' OFF ', 'https://credits.example')).toBeNull()
+    expect(new RollaCredit({ url: creditsServerUrl('off', 'https://credits.example'), device: async () => 'd', loadToken: async () => null, saveToken: async () => {}, onChange: () => {} }).enabled()).toBe(false)
   })
 })

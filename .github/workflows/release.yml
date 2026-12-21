@@ -75,6 +75,11 @@ env:
   DRY_RUN: ${{ github.event_name == 'pull_request' }}
   # The apps launched here to test them send no crash reports: those would be the tests' own errors.
   ROLLA_CRASH_REPORTS_OFF: '1'
+  # They make no accounts on the live credits server either: each launch on Linux and Windows starts
+  # with an empty data folder, so it would count as a new device and take a share of the day's free
+  # credit. The address stays built into the app; only these launches leave it unused. An older
+  # release that predates "off" takes it for an address it cannot reach, which comes to the same.
+  ROLLA_CREDITS_URL: 'off'
 
 jobs:
   build:
