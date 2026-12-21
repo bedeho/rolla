@@ -162,8 +162,6 @@ em { font-style: normal; color: var(--bone); }
   line-height: 1.55;
   color: var(--text-3);
 }
-.hero-pill { display: inline-flex; align-items: center; gap: 8px; margin-bottom: 22px; padding: 6px 14px; border: 1px solid rgba(214, 255, 98, 0.4); border-radius: 999px; background: rgba(214, 255, 98, 0.1); font-size: 14px; font-weight: 700; color: var(--lime); }
-.hero-pill-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--lime); }
 .hero-free { margin-top: 16px; font-size: 15px; color: var(--text-3); }
 .hero-free strong { color: var(--bone); }
 .cta-row { margin-top: 36px; display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
