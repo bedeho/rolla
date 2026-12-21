@@ -5,10 +5,12 @@
 //
 //   node scripts/check-signatures.mjs [--report] <file>...
 //
-//   .pkg  Gatekeeper must accept it as notarized (spctl), with the ticket stapled to it, so it
-//         also opens offline. A .pkg that isn't is refused with "Apple could not verify…".
-//   .app  The same for the app (a .zip is unpacked and the app inside checked: it is what the
-//   .zip  auto-updater installs).
+//   .dmg  Gatekeeper must accept it as notarized (spctl), with the ticket stapled to it, so it
+//         also opens offline, and the same for the Rolla.app inside. An app that isn't is refused
+//         with "Apple could not verify…" the first time it is opened.
+//   .app  The same for an app or a .pkg on its own.
+//   .pkg
+//   .zip  The app inside is checked: it is what the auto-updater installs.
 //   .exe  Windows must find a valid Authenticode signature. An unsigned installer gets SmartScreen's
 //         "Windows protected your PC".
 //
@@ -17,7 +19,7 @@
 // as warnings and exits 0 (.github/workflows/release.yml uses that for dry runs, which are never
 // signed, and for releases when the repository variable ROLLA_ALLOW_UNSIGNED is "true").
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import { mkdtempSync, readdirSync, rmSync, rmdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -51,7 +53,8 @@ const run = (command, args) => {
 
 function macProblems(path, type) {
   const problems = []
-  const assessment = run('spctl', ['--assess', '--type', type, '-vv', path])
+  // A disk image's own signature is assessed as a document to open.
+  const assessment = run('spctl', ['--assess', '--type', type, ...(type === 'open' ? ['--context', 'context:primary-signature'] : []), '-vv', path])
   // spctl says only "rejected" for an ad-hoc signed app; codesign says why.
   const signature = type === 'execute' && !/^source=/m.test(assessment.output) ? run('codesign', ['-dv', path]).output : ''
   const problem = gatekeeperProblem(assessment.status, `${assessment.output}${signature}`)
@@ -73,6 +76,20 @@ export function problemsWith(path) {
   if (path.endsWith('.pkg')) return macProblems(path, 'install')
   if (path.endsWith('.app')) return macProblems(path, 'execute')
   if (path.endsWith('.exe')) return windowsProblems(path)
+  if (path.endsWith('.dmg')) {
+    const mountPoint = mkdtempSync(join(tmpdir(), 'rolla-signatures-'))
+    const attached = run('hdiutil', ['attach', path, '-nobrowse', '-readonly', '-noautoopen', '-mountpoint', mountPoint])
+    if (attached.status !== 0) { rmSync(mountPoint, { recursive: true, force: true }); return [`it could not be opened: ${attached.output.trim()}`] }
+    try {
+      const app = readdirSync(mountPoint).find(name => name.endsWith('.app'))
+      const inside = app ? macProblems(join(mountPoint, app), 'execute').map(problem => `the app inside: ${problem}`) : ['it holds no .app']
+      return [...macProblems(path, 'open'), ...inside]
+    } finally {
+      // Only an empty folder is removed: if the image would not detach, its files are left alone.
+      run('hdiutil', ['detach', mountPoint, '-force'])
+      try { rmdirSync(mountPoint) } catch { /* still attached */ }
+    }
+  }
   if (path.endsWith('.zip')) {
     const dir = mkdtempSync(join(tmpdir(), 'rolla-signatures-'))
     try {
@@ -82,7 +99,7 @@ export function problemsWith(path) {
       return app ? macProblems(join(dir, app), 'execute').map(problem => `the app inside: ${problem}`) : ['it holds no .app']
     } finally { rmSync(dir, { recursive: true, force: true }) }
   }
-  throw new Error(`Don't know how to check ${path}: give a .pkg, .app, .zip or .exe.`)
+  throw new Error(`Don't know how to check ${path}: give a .dmg, .pkg, .app, .zip or .exe.`)
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {

@@ -5,7 +5,9 @@
 //
 // Writes resources/brand/*.svg (logomark, wordmark, lockups, app icon artwork) and the
 // app icons resources/icon.png, resources/icon.icns (macOS), resources/icon.ico (Windows) and
-// resources/icons/<size>x<size>.png (Linux). The PNGs are rendered with Electron, the icns is packed with macOS iconutil.
+// resources/icons/<size>x<size>.png (Linux), and the window of the macOS .dmg,
+// resources/dmg/background.png and background@2x.png. The PNGs are rendered with Electron, the icns
+// is packed with macOS iconutil.
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
@@ -88,6 +90,26 @@ export function discordIconSvg() {
 <g transform="translate(91 91) scale(3.3)">${markBody()}</g></svg>\n`
 }
 
+/**
+ * The window people see when they open the .dmg (600x400 points; electron-builder.yml puts Rolla at
+ * 160,212 and the Applications folder at 440,212). Finder draws the icons' names in the system's text
+ * colour, black in light mode and white in dark mode, so the background is a mid-tone moss that both
+ * read on.
+ */
+export function dmgBackgroundSvg() {
+  const { ink, lime, bone } = COLORS
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 400"><defs>
+<linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7a8a74"/><stop offset="1" stop-color="#65745f"/></linearGradient>
+<radialGradient id="glow" cx="0.5" cy="0.5" r="0.6"><stop offset="0" stop-color="${bone}" stop-opacity="0.16"/><stop offset="1" stop-color="${bone}" stop-opacity="0"/></radialGradient>
+<filter id="grain" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="2" seed="7"/><feColorMatrix values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 0.05 0"/><feComposite in2="SourceGraphic" operator="in"/></filter></defs>
+<rect width="600" height="400" fill="url(#bg)"/>
+<rect width="600" height="400" fill="url(#glow)"/>
+<rect width="600" height="400" fill="#fff" filter="url(#grain)"/>
+<g transform="translate(234 40) scale(0.44)">${markBody(lime, ink)}<g transform="translate(118 4) scale(1.05)">${wordBody(ink, lime)}</g></g>
+<g fill="none" stroke="${bone}" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" opacity="0.9"><path d="M246 212H334" stroke-dasharray="0 14"/><path d="M340 198L356 212L340 226"/></g>
+<text x="300" y="348" text-anchor="middle" font-family="-apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="600" fill="${ink}">Drag Rolla into Applications</text></svg>\n`
+}
+
 function files() {
   const { lime, deepLime, bone, ink, moss } = COLORS
   return {
@@ -102,7 +124,8 @@ function files() {
     'rolla-lockup-light.svg': lockup(deepLime, ink, ink),
     'rolla-lockup-mono.svg': lockup(moss, moss, moss),
     'rolla-app-icon.svg': appIconSvg(),
-    'rolla-discord-icon.svg': discordIconSvg()
+    'rolla-discord-icon.svg': discordIconSvg(),
+    'rolla-dmg-background.svg': dmgBackgroundSvg()
   }
 }
 
@@ -165,6 +188,13 @@ try {
   rmSync(linuxIcons, { recursive: true, force: true }); mkdirSync(linuxIcons)
   for (const size of [16, 24, 32, 48, 64, 128, 256, 512]) writeFileSync(join(linuxIcons, `${size}x${size}.png`), readFileSync(sized(size)))
   console.log('Wrote resources/icon.png, resources/icon.icns, resources/icon.ico and resources/icons/ (Linux)')
+
+  // The .dmg's window, at 1x and for Retina screens.
+  const dmg = join(ROOT, 'resources', 'dmg')
+  mkdirSync(dmg, { recursive: true })
+  render('rolla-dmg-background.svg', join(dmg, 'background.png'), '600x400')
+  render('rolla-dmg-background.svg', join(dmg, 'background@2x.png'), '1200x800')
+  console.log('Wrote resources/dmg/background.png and background@2x.png (the macOS .dmg window)')
   // The Discord icon is uploaded by hand, so its PNG goes outside the repository.
   const discordOut = process.env.ROLLA_DISCORD_ICON_OUT
   if (discordOut) {

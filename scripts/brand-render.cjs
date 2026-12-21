@@ -1,5 +1,5 @@
-// Renders an SVG to a square, transparent PNG with Electron. Used by scripts/brand.mjs:
-//   ROLLA_RENDER_PROFILE=<empty folder> electron scripts/brand-render.cjs <input.svg> <output.png> <size>
+// Renders an SVG to a transparent PNG with Electron. Used by scripts/brand.mjs:
+//   ROLLA_RENDER_PROFILE=<empty folder> electron scripts/brand-render.cjs <input.svg> <output.png> <size or WxH>
 // The SVG is drawn onto a canvas rather than screenshotted, which keeps real transparency
 // and avoids the tile seams a page capture can leave in smooth gradients.
 const { app, BrowserWindow } = require('electron')
@@ -23,7 +23,7 @@ if (!profile) fail(new Error('ROLLA_RENDER_PROFILE is not set; run `npm run bran
 else app.setPath('userData', profile)
 
 const [input, output, sizeArg] = process.argv.slice(-3)
-const size = Number(sizeArg)
+const [width, height = width] = sizeArg.split('x').map(Number)
 app.whenReady().then(async () => {
   const window = new BrowserWindow({ show: false, webPreferences: { offscreen: true } })
   await window.loadURL('data:text/html,<!doctype html><title>render</title>')
@@ -31,8 +31,8 @@ app.whenReady().then(async () => {
   const dataUrl = await window.webContents.executeJavaScript(`(async () => {
     const image = new Image(); image.src = 'data:image/svg+xml;base64,' + ${JSON.stringify(Buffer.from(svg).toString('base64'))}
     await image.decode()
-    const canvas = document.createElement('canvas'); canvas.width = canvas.height = ${size}
-    canvas.getContext('2d', { colorSpace: 'srgb' }).drawImage(image, 0, 0, ${size}, ${size})
+    const canvas = document.createElement('canvas'); canvas.width = ${width}; canvas.height = ${height}
+    canvas.getContext('2d', { colorSpace: 'srgb' }).drawImage(image, 0, 0, ${width}, ${height})
     return canvas.toDataURL('image/png')
   })()`)
   writeFileSync(output, Buffer.from(dataUrl.split(',')[1], 'base64'))

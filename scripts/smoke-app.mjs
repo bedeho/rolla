@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // End-to-end check of the packaged app, the way someone who downloads it would run it.
 //
-//   npm run smoke:app -- dist/Rolla-0.1.0-mac-arm64.pkg           launch, render the UI, quit
-//   npm run smoke:app -- dist/Rolla-0.1.0-mac-arm64.pkg --library local-data/demo-library
+//   npm run smoke:app -- dist/Rolla-0.1.0-mac-arm64.dmg           launch, render the UI, quit
+//   npm run smoke:app -- dist/Rolla-0.1.0-mac-arm64.dmg --library local-data/demo-library
 //                                     also import that library (`npm run demo` makes one), wait
 //                                     for every transcript, and stream a video, which exercises
 //                                     the bundled ffmpeg and Whisper
@@ -10,10 +10,10 @@
 //   npm run smoke:app -- dist/linux-unpacked           Linux: the files the .deb contains
 //   npm run smoke:app -- /Applications/Rolla.app --installed
 //                                     an installed Rolla, with the speech model its installer
-//                                     downloaded (CI installs the .pkg, the .deb and the Windows
-//                                     installer, then runs this)
+//                                     downloaded or, on a Mac, the one it carries (CI installs the
+//                                     .dmg, the .deb and the Windows installer, then runs this)
 //
-// Accepts a .pkg (its app is unpacked without installing anything), a Rolla.app, or an unpacked
+// Accepts a .dmg (its app is run from the opened disk image, without installing anything), a Rolla.app, or an unpacked
 // app folder such as those electron-builder leaves next to the Windows and Linux packages. Uses a
 // throwaway data folder, so it never touches your own library, and fails on renderer errors. It
 // drives the app through the Chrome DevTools Protocol. Without --installed, when the installer's
@@ -34,12 +34,14 @@ const libraryIndex = argv.indexOf('--library')
 const library = libraryIndex >= 0 ? resolve(argv[libraryIndex + 1]) : null
 const installed = argv.includes('--installed')
 const target = argv.find((value, index) => !value.startsWith('--') && (libraryIndex < 0 || index !== libraryIndex + 1))
-if (!target) { fail('Pass the path to a Rolla .pkg, Rolla.app or unpacked app folder.'); process.exit(1) }
+if (!target) { fail('Pass the path to a Rolla .dmg, Rolla.app or unpacked app folder.'); process.exit(1) }
 
 const work = mkdtempSync(join(tmpdir(), 'rolla-smoke-app-'))
 let child = null
+let mounted = null
 const cleanup = () => {
   if (child && child.exitCode === null) child.kill()
+  if (mounted) spawnSync('hdiutil', ['detach', mounted, '-force'], { stdio: 'ignore' })
   // The app may still be writing its data as it exits.
   try { rmSync(work, { recursive: true, force: true, maxRetries: 5 }) } catch (error) { console.warn(`Could not remove ${work}: ${error.message}`) }
 }
@@ -49,17 +51,18 @@ const timeoutMs = library ? 10 * 60_000 : 90_000
 setTimeout(() => finish(1, `Timed out after ${timeoutMs / 1000}s.`), timeoutMs).unref()
 
 let app = resolve(target)
-if (app.endsWith('.pkg')) {
-  // The app as the .pkg would install it, without installing it (or running its postinstall).
-  info(`Unpacking ${app}…`)
-  const expanded = join(work, 'pkg')
-  const unpacked = spawnSync('pkgutil', ['--expand-full', app, expanded], { encoding: 'utf8' })
-  if (unpacked.status !== 0) finish(1, `Could not unpack ${app}: ${unpacked.stderr}`)
-  const component = readdirSync(expanded).find(name => name.endsWith('.pkg') && existsSync(join(expanded, name, 'Payload', 'Rolla.app')))
-  if (!component) finish(1, 'The .pkg has no Rolla.app in it.')
-  const scripts = join(expanded, component, 'Scripts')
-  for (const name of ['rolla-postinstall', 'install-whisper-model.sh', 'whisper-model.conf']) if (!existsSync(join(scripts, name))) finish(1, `The .pkg is missing its ${name} script.`)
-  app = join(expanded, component, 'Payload', 'Rolla.app')
+if (app.endsWith('.dmg')) {
+  // The window people see when they open the .dmg: Rolla, the Applications folder to drag it to,
+  // Rolla's icon on the volume and the background (electron-builder.yml).
+  info(`Opening ${app}…`)
+  const mountPoint = join(work, 'dmg')
+  const attached = spawnSync('hdiutil', ['attach', app, '-nobrowse', '-readonly', '-noautoopen', '-mountpoint', mountPoint], { encoding: 'utf8' })
+  if (attached.status !== 0) finish(1, `Could not open ${app}: ${attached.stderr}`)
+  mounted = mountPoint
+  // The window's layout is in .DS_Store; the background is .background.tiff (both sizes in one file).
+  const missing = ['Rolla.app', 'Applications', '.VolumeIcon.icns', '.background.tiff', '.DS_Store'].filter(name => !existsSync(join(mountPoint, name)))
+  if (missing.length) finish(1, `The .dmg is missing ${missing.join(', ')}.`)
+  app = join(mountPoint, 'Rolla.app')
 }
 const executable = appExecutable(app)
 if (!executable) finish(1, `No Rolla executable in ${app}.`)

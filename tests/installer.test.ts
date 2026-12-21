@@ -1,5 +1,7 @@
-// The installers' speech model step: the macOS and Linux download script run against a local
-// server, and every installer kept in step with the one model definition and with where the app looks.
+// The installers' speech model step: the Linux download script run against a local server, and
+// every installer kept in step with the one model definition and with where the app looks. The Mac
+// app carries the model instead (electron-builder.yml).
+import yaml from 'js-yaml'
 import { createHash } from 'node:crypto'
 import { execFile, execFileSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
@@ -8,7 +10,7 @@ import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { ROOT, WHISPER, WHISPER_MODEL as SCRIPTS_MODEL } from '../scripts/lib/common.mjs'
+import { ROOT, WHISPER, WHISPER_MODEL as SCRIPTS_MODEL, whisperPaths as scriptsWhisperPaths } from '../scripts/lib/common.mjs'
 import { debScripts, installedModelDir as scriptsInstalledModelDir } from '../scripts/lib/installer.mjs'
 import { WHISPER_MODEL, installedModelDir } from '../src/main/whisper'
 import { removeTemp } from './helpers/temp'
@@ -41,7 +43,6 @@ describe('the speech model definition', () => {
 describe("the installers' model folders", () => {
   it('match where the app looks', () => {
     for (const platform of ['darwin', 'win32', 'linux'] as const) expect(scriptsInstalledModelDir(platform, { LOCALAPPDATA: 'C:\\L' })).toBe(installedModelDir(platform, { LOCALAPPDATA: 'C:\\L' }))
-    expect(read('rolla-postinstall')).toContain(`'${installedModelDir('darwin')}'`)
     expect(read('whisper-model.nsh')).toContain('ReadEnvStr $rollaModelDir LOCALAPPDATA')
     expect(read('whisper-model.nsh')).toContain('StrCpy $rollaModelDir "$rollaModelDir\\Rolla\\whisper"')
     expect(installedModelDir('win32', { LOCALAPPDATA: 'C:\\L' })).toBe('C:\\L\\Rolla\\whisper')
@@ -60,7 +61,16 @@ describe("the installers' model folders", () => {
 
   it('are executable where the installer runs them', () => {
     if (process.platform === 'win32') return
-    for (const name of ['rolla-postinstall', 'install-whisper-model.sh']) expect(statSync(join(installer, name)).mode & 0o111).not.toBe(0)
+    expect(statSync(join(installer, 'install-whisper-model.sh')).mode & 0o111).not.toBe(0)
+  })
+})
+
+describe('the Mac app', () => {
+  it('carries the model `npm run setup` downloads, where the app looks for it', () => {
+    const config = yaml.load(readFileSync(join(ROOT, 'electron-builder.yml'), 'utf8')) as { mac: { target: string[]; extraResources: { from: string; to: string }[] } }
+    expect(config.mac.target).toEqual(['dmg', 'zip'])
+    expect(config.mac.extraResources).toContainEqual({ from: `resources/whisper/models/${WHISPER_MODEL.file}`, to: `whisper/models/${WHISPER_MODEL.file}` })
+    expect(join(ROOT, `resources/whisper/models/${WHISPER_MODEL.file}`)).toBe(scriptsWhisperPaths({}).model)
   })
 })
 
@@ -136,21 +146,6 @@ describe.skipIf(process.platform === 'win32')('install-whisper-model.sh', () => 
     expect(result.code).toBe(1)
     expect(result.stderr).toContain(`stopped at 1000 of ${model.length} bytes`)
     expect(existsSync(join(target, 'ggml-small.bin'))).toBe(false)
-  })
-
-  // rolla-postinstall itself, with its /Library folder swapped for a temporary one.
-  it.skipIf(process.platform !== 'darwin')("the .pkg's postinstall passes the result on, with the reason", async () => {
-    for (const body of [model, null]) {
-      const { dir, target } = await setup(body)
-      const script = read('rolla-postinstall').replace(`'${installedModelDir('darwin')}'`, `'${target}'`)
-      expect(script).toContain(target)
-      writeFileSync(join(dir, 'scripts', 'rolla-postinstall'), script)
-      const result = await new Promise<{ code: number; stderr: string }>(resolve =>
-        execFile('/bin/sh', [join(dir, 'scripts', 'rolla-postinstall')], { env: { ...process.env, COMMAND_LINE_INSTALL: '1' } }, (error, _stdout, stderr) => resolve({ code: error ? Number(error.code) : 0, stderr })))
-      if (body) expect(result.code).toBe(0)
-      else expect(result).toMatchObject({ code: 1, stderr: expect.stringContaining('Rolla: Could not download the speech model') })
-      expect(existsSync(join(target, 'ggml-small.bin'))).toBe(Boolean(body))
-    }
   })
 
   // Some Linux desktops have wget but not curl.

@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import yaml from 'js-yaml'
 import { afterEach, describe, expect, it } from 'vitest'
 import { checkRelease, folderSource } from '../scripts/check-release.mjs'
-import { compareVersions, installerSuffix, previousRelease } from '../scripts/previous-release.mjs'
+import { compareVersions, installerSuffixes, previousRelease } from '../scripts/previous-release.mjs'
 import { removeTemp } from './helpers/temp'
 
 const temporary: string[] = []
@@ -77,8 +77,9 @@ describe('the previous release', () => {
   })
 
   it('names each platform\'s installer', () => {
-    expect(installerSuffix('pkg', 'arm64')).toBe('-mac-arm64.pkg')
-    expect(installerSuffix('exe')).toBe('-windows-x64-setup.exe')
-    expect(() => installerSuffix('msi')).toThrow(/Unknown/)
+    // A .dmg, or the .pkg of Rolla 0.3.1 and older.
+    expect(installerSuffixes('mac', 'arm64')).toEqual(['-mac-arm64.dmg', '-mac-arm64.pkg'])
+    expect(installerSuffixes('exe')).toEqual(['-windows-x64-setup.exe'])
+    expect(() => installerSuffixes('msi')).toThrow(/Unknown/)
   })
 })

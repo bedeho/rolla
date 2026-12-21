@@ -237,7 +237,7 @@
     if (/Win/i.test(platform) || /Windows/i.test(ua)) return { key: "windows-x64-setup.exe", label: "Download for Windows" };
     if (/Mac/i.test(platform) || /Macintosh/i.test(ua)) {
       if (/iPhone|iPad/i.test(ua) || navigator.maxTouchPoints > 1) return null;
-      return { key: "mac-arm64.pkg", label: "Download for Mac" };
+      return { key: "mac-arm64", label: "Download for Mac" };
     }
     if (/Android|CrOS/i.test(ua)) return null;
     if (/Linux/i.test(platform) || /Linux/i.test(ua)) {
@@ -260,7 +260,9 @@
       primaryLabel.textContent = "Download Rolla";
       return;
     }
-    const card = cards.find((c) => c.dataset.asset === mine.key);
+    // A card's data-asset lists the file endings it accepts, the preferred first (Macs get a .dmg;
+    // releases up to 0.3.1 had a .pkg).
+    const card = cards.find((c) => c.dataset.asset.split(" ")[0].startsWith(mine.key));
     card?.classList.add("is-recommended");
     if (card) primary.href = card.href;
     primaryLabel.textContent = mine.label;
@@ -276,11 +278,16 @@
       const version = String(release.tag_name || "").replace(/^v/, "");
       if (!version) return;
       for (const card of cards) {
-        const asset = release.assets.find((a) => a.name.endsWith(`-${card.dataset.asset}`) && !a.name.endsWith(".blockmap"));
+        const asset = card.dataset.asset
+          .split(" ")
+          .map((ending) => release.assets.find((a) => a.name.endsWith(`-${ending}`)))
+          .find(Boolean);
         if (!asset) continue;
         card.href = asset.browser_download_url;
         const size = card.querySelector("[data-size]");
         if (size) size.textContent = formatSize(asset.size);
+        const ext = card.querySelector("[data-ext]");
+        if (ext) ext.textContent = asset.name.slice(asset.name.lastIndexOf("."));
       }
       applyDetection();
       document.querySelectorAll("[data-version]").forEach((el) => (el.textContent = `Version ${version}`));

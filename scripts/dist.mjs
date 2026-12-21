@@ -6,25 +6,22 @@
 //   ROLLA_VERSION=99.0.0 npm run dist package under another version than package.json's, for
 //                                     the update test (scripts/update-test.mjs)
 //
-//   macOS    Rolla-<version>-mac-<arch>.pkg, plus a .zip and latest-mac.yml for the auto-updater
+//   macOS    Rolla-<version>-mac-<arch>.dmg, plus a .zip and latest-mac.yml for the auto-updater
 //   Windows  Rolla-<version>-windows-x64-setup.exe, plus latest.yml
 //   Linux    Rolla-<version>-linux-x64.AppImage and .deb, plus latest-linux.yml
 //
-// Needs `npm run setup` first (it builds Whisper, which the app bundles). The Whisper model is not
-// in the app: the .pkg, the Windows installer and the .deb download it when they install
-// (resources/installer/), and the AppImage, which has no install step, carries the one
-// `npm run setup` downloaded. Builds the app's own ffmpeg the first time (about 5 minutes, longer
+// Needs `npm run setup` first (it builds Whisper, which the app bundles, and downloads the model).
+// The Windows installer and the .deb download the model when they install (resources/installer/);
+// the Mac app and the AppImage, which have no install step, carry the one `npm run setup` downloaded. Builds the app's own ffmpeg the first time (about 5 minutes, longer
 // on Windows), renders the icons if they are missing, builds the app and packages it. CI does
 // this on each platform for every release (.github/workflows/release.yml).
 //
 // Signing is optional. Without it everything still works, but people see a warning on first launch
 // and, on macOS, the app can only tell them about updates rather than install them.
-//   macOS    set CSC_NAME to your certificates' name, with a "Developer ID Application" (the app)
-//            and a "Developer ID Installer" (the .pkg) certificate in your keychain; or CSC_LINK +
-//            CSC_KEY_PASSWORD for the application certificate's .p12 and CSC_INSTALLER_LINK +
-//            CSC_INSTALLER_KEY_PASSWORD for the installer certificate's. Add APPLE_API_KEY,
+//   macOS    set CSC_NAME to your "Developer ID Application" certificate's name, with it in your
+//            keychain; or CSC_LINK + CSC_KEY_PASSWORD for its .p12. Add APPLE_API_KEY,
 //            APPLE_API_KEY_ID and APPLE_API_ISSUER (or APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD and
-//            APPLE_TEAM_ID) to notarize the app and the .pkg.
+//            APPLE_TEAM_ID) to notarize the app and the .dmg.
 //   Windows  set AZURE_TENANT_ID, AZURE_CLIENT_ID, AZURE_CLIENT_SECRET and ROLLA_AZURE_ENDPOINT,
 //            ROLLA_AZURE_ACCOUNT, ROLLA_AZURE_PROFILE and ROLLA_AZURE_PUBLISHER to sign with Azure
 //            Artifact Signing; or CSC_LINK + CSC_KEY_PASSWORD for a certificate file.
@@ -64,8 +61,9 @@ const whisper = whisperPaths({})
 const stamp = existsSync(whisper.stamp) ? readFileSync(whisper.stamp, 'utf8').trim() : null
 if (!whisperRuns(whisper.binary) || stamp !== WHISPER_STAMP) die('Whisper is not built, or was built by an older setup.', 'Run `npm run setup`, then try again.')
 ok('Whisper is built')
-// The AppImage carries the model `npm run setup` downloaded (checked against its SHA-256 then).
-if (LINUX && !(existsSync(whisper.model) && statSync(whisper.model).size === WHISPER_MODEL.bytes)) die('The Whisper model, which the AppImage carries, is not downloaded.', 'Run `npm run setup`, then try again.')
+// The Mac app and the AppImage carry the model `npm run setup` downloaded (checked against its
+// SHA-256 then); electron-builder.yml names the same file for the Mac app.
+if ((MAC || LINUX) && !(existsSync(whisper.model) && statSync(whisper.model).size === WHISPER_MODEL.bytes)) die(`The Whisper model, which the ${MAC ? 'Mac app' : 'AppImage'} carries, is not downloaded.`, 'Run `npm run setup`, then try again.')
 
 // The store catalogue the chat suggests instructionals from: compiled by us, committed to the
 // repository and shipped in the app.
@@ -76,7 +74,8 @@ ok(`Store catalogue (${formatBytes(statSync(catalog).size)})`)
 const ffmpeg = await buildFfmpeg()
 
 // icon.png is also the window icon inside the app; Linux packages use the set in resources/icons.
-const icons = [join(ROOT, 'resources', 'icon.png'), join(ROOT, 'resources', MAC ? 'icon.icns' : WINDOWS ? 'icon.ico' : join('icons', '256x256.png'))]
+// The .dmg's window background is rendered with them.
+const icons = [join(ROOT, 'resources', 'icon.png'), join(ROOT, 'resources', MAC ? 'icon.icns' : WINDOWS ? 'icon.ico' : join('icons', '256x256.png')), ...(MAC ? [join(ROOT, 'resources', 'dmg', 'background.png'), join(ROOT, 'resources', 'dmg', 'background@2x.png')] : [])]
 if (!icons.every(existsSync)) { info('Rendering the app icons…'); run('npm', ['run', 'brand']) }
 const missingIcon = icons.find(icon => !existsSync(icon))
 if (missingIcon) die(`Rendering the icons did not produce ${missingIcon}.`)
@@ -98,14 +97,11 @@ if (version !== pkg.version) builderArgs.push(`-c.extraMetadata.version=${versio
 let signed = false
 if (MAC) {
   signed = Boolean(process.env.CSC_NAME || process.env.CSC_LINK)
-  // The .pkg is signed with a separate "Developer ID Installer" certificate. Without it the .pkg
-  // would be unsigned around a signed app, and notarizing it would fail after the whole build.
-  if (process.env.CSC_LINK && !process.env.CSC_INSTALLER_LINK) die('CSC_LINK is set but CSC_INSTALLER_LINK is not: a signed Mac build needs the "Developer ID Installer" certificate too, to sign the .pkg.', 'Set CSC_INSTALLER_LINK and CSC_INSTALLER_KEY_PASSWORD to its .p12 (base64 or a path), or build unsigned without CSC_LINK.')
-  // Signed builds need the hardened runtime for notarization. Unsigned builds get an ad-hoc
-  // signature, and electron-builder must not pick some other certificate from the keychain.
-  // An ad-hoc signature uses no secrets, so it is safe in a pull request's CI run, where
-  // electron-builder would otherwise skip signing and leave an app macOS refuses to open.
-  if (signed) { builderArgs.push('-c.mac.hardenedRuntime=true'); delete env.CSC_IDENTITY_AUTO_DISCOVERY } else { builderArgs.push('-c.mac.identity=-'); env.CSC_FOR_PULL_REQUEST = 'true' }
+  // Signed builds need the hardened runtime for notarization, and the .dmg is signed too. Unsigned
+  // builds get an ad-hoc signature, and electron-builder must not pick some other certificate from
+  // the keychain. An ad-hoc signature uses no secrets, so it is safe in a pull request's CI run,
+  // where electron-builder would otherwise skip signing and leave an app macOS refuses to open.
+  if (signed) { builderArgs.push('-c.mac.hardenedRuntime=true', '-c.dmg.sign=true'); delete env.CSC_IDENTITY_AUTO_DISCOVERY } else { builderArgs.push('-c.mac.identity=-'); env.CSC_FOR_PULL_REQUEST = 'true' }
 } else if (WINDOWS) {
   const azure = ['ROLLA_AZURE_ENDPOINT', 'ROLLA_AZURE_ACCOUNT', 'ROLLA_AZURE_PROFILE', 'ROLLA_AZURE_PUBLISHER'].map(name => process.env[name])
   if (azure.every(Boolean)) {
@@ -144,23 +140,36 @@ if (MAC) {
   const app = join(out, process.arch === 'arm64' ? 'mac-arm64' : 'mac', 'Rolla.app')
   run('codesign', ['--verify', '--deep', '--strict', app])
   ok('The app\'s code signature is valid')
-  const installer = join(out, `Rolla-${version}-mac-${process.arch}.pkg`)
-  const installerSigned = spawnSync('pkgutil', ['--check-signature', installer], { stdio: 'ignore' }).status === 0
-  if (signed && !installerSigned) die('The app is signed but the .pkg is not: no "Developer ID Installer" certificate was found.', 'Add it to your keychain (CSC_NAME), or set CSC_INSTALLER_LINK and CSC_INSTALLER_KEY_PASSWORD.')
-  ok(installerSigned ? 'The .pkg is signed' : 'The .pkg is unsigned')
+  const model = join(app, 'Contents', 'Resources', 'whisper', 'models', WHISPER_MODEL.file)
+  if (!existsSync(model) || statSync(model).size !== WHISPER_MODEL.bytes) die(`The app does not carry the speech model: no ${model} of ${WHISPER_MODEL.bytes} bytes.`, 'electron-builder.yml (mac.extraResources) must name resources/whisper/models/' + WHISPER_MODEL.file + '.')
+  ok('The app carries the speech model')
+  // electron-builder notarizes the app inside the .dmg, but not the .dmg: macOS checks that too
+  // when it is downloaded, so it is notarized here, and the ticket stapled to it so it opens offline.
+  const dmg = join(out, `Rolla-${version}-mac-${process.arch}.dmg`)
+  const { APPLE_API_KEY, APPLE_API_KEY_ID, APPLE_API_ISSUER, APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD, APPLE_TEAM_ID } = process.env
+  const credentials = APPLE_API_KEY && APPLE_API_KEY_ID && APPLE_API_ISSUER ? ['--key', APPLE_API_KEY, '--key-id', APPLE_API_KEY_ID, '--issuer', APPLE_API_ISSUER]
+    : APPLE_ID && APPLE_APP_SPECIFIC_PASSWORD && APPLE_TEAM_ID ? ['--apple-id', APPLE_ID, '--password', APPLE_APP_SPECIFIC_PASSWORD, '--team-id', APPLE_TEAM_ID] : null
+  if (signed && credentials) {
+    info('Notarizing the .dmg…')
+    // Not run(): its error message would repeat the arguments, password included.
+    const submitted = spawnSync('xcrun', ['notarytool', 'submit', dmg, ...credentials, '--wait'], { stdio: 'inherit' })
+    if (submitted.status !== 0) die('Apple did not notarize the .dmg (xcrun notarytool submit failed; its output is above).')
+    run('xcrun', ['stapler', 'staple', dmg])
+    ok('The .dmg is notarized')
+  } else if (signed) info('The .dmg is signed but not notarized: set APPLE_API_KEY, APPLE_API_KEY_ID and APPLE_API_ISSUER to notarize it.')
 }
 
 // Everything to upload: the installers, the auto-updater's files and, for the GPL, the exact
 // ffmpeg and x264 sources (and zlib's, and the NVENC and AMF headers, where the build uses them).
 const prefix = `Rolla-${version}-`
 const published = readdirSync(out).filter(name => (name.startsWith(prefix) && !name.endsWith('.yaml')) || /^latest.*\.yml$/.test(name))
-if (!published.some(name => /\.(pkg|exe|AppImage)$/.test(name))) die(`electron-builder finished, but no installer is in ${out}.`)
+if (!published.some(name => /\.(dmg|exe|AppImage)$/.test(name))) die(`electron-builder finished, but no installer is in ${out}.`)
 for (const name of readdirSync(ffmpeg.sources)) { copyFileSync(join(ffmpeg.sources, name), join(out, name)); published.push(name) }
 const sums = []
 for (const name of published) sums.push(`${await sha256(join(out, name))}  ${name}`)
 writeFileSync(join(out, `SHA256SUMS-${TARGET}.txt`), `${sums.join('\n')}\n`)
 
-for (const name of published.filter(name => /\.(pkg|exe|AppImage|deb)$/.test(name))) ok(`Built ${join(out, name)} (${formatBytes(statSync(join(out, name)).size)})`)
+for (const name of published.filter(name => /\.(dmg|exe|AppImage|deb)$/.test(name))) ok(`Built ${join(out, name)} (${formatBytes(statSync(join(out, name)).size)})`)
 hint(`Files to publish: ${[...published, `SHA256SUMS-${TARGET}.txt`].join(', ')}`)
-if (!signed && MAC) hint('The .pkg is unsigned and the app ad-hoc signed: to install, people allow the .pkg in System Settings → Privacy & Security (Open Anyway), and the app can only tell them about updates.')
+if (!signed && MAC) hint('The app is ad-hoc signed: the first time people open it, macOS says it can\'t verify it, and they allow it in System Settings → Privacy & Security (Open Anyway). The app can only tell them about updates.')
 if (!signed && WINDOWS) hint('The installer is not signed: Windows SmartScreen warns on first launch (More info → Run anyway).')

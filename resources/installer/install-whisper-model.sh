@@ -2,8 +2,8 @@
 # Installs Rolla's Whisper speech model into a folder: downloads it from the address in
 # whisper-model.conf (next to this script), checks its size and SHA-256, and only then moves it
 # into place, so the app never sees a half-written or wrong file. A model that is already there
-# and correct is kept. Run as root by the macOS .pkg (rolla-postinstall) and the Linux .deb (postinst);
-# the Windows installer does the same in whisper-model.nsh.
+# and correct is kept. Run as root by the Linux .deb (postinst); the Windows installer does the same
+# in whisper-model.nsh. The Mac app carries the model instead.
 #
 #   install-whisper-model.sh <folder>
 #
