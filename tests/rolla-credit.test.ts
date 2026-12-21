@@ -1,10 +1,10 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { RollaCredit } from '../src/main/rolla-credit'
 import type { CreditStatus } from '../src/shared/credit'
 import { apiAvailability, usableModel } from '../src/shared/api-key'
-import { creditPercent } from '../src/shared/credit'
+import { creditPercent, creditReturn, creditWaitText, type FreeCreditWait } from '../src/shared/credit'
 
-const account = (remaining: number, extra: Partial<{ usable: boolean; low: boolean; grantedMicros: number; email: string | null }> = {}) => ({ remainingMicros: remaining, grantedMicros: 500_000, usable: remaining > 0, low: remaining <= 100_000, email: null, ...extra })
+const account = (remaining: number, extra: Partial<{ usable: boolean; low: boolean; grantedMicros: number; email: string | null; freeCreditWait: FreeCreditWait | null }> = {}) => ({ remainingMicros: remaining, grantedMicros: 500_000, usable: remaining > 0, low: remaining <= 100_000, email: null, ...extra })
 const json = (status: number, body: unknown) => ({ ok: status >= 200 && status < 300, status, json: async () => body })
 
 /** A fake Rolla server: answers each path from a list, and records what it was sent. */
@@ -78,6 +78,51 @@ describe('RollaCredit', () => {
     expect(instance.current()).toMatchObject({ state: 'ready', account: { remainingMicros: 0, usable: false } })
   })
 
+  describe('while free credit is on its way', () => {
+    afterEach(() => { vi.useRealTimers() })
+    const NOW = Date.parse('2026-12-21T15:00:00Z')
+    const HOUR = 3_600_000
+    const waiting = (at: number) => account(0, { grantedMicros: 0, usable: false, freeCreditWait: { reason: 'daily-budget', at } })
+
+    it('asks again when the wait is over, and says the credit has arrived', async () => {
+      vi.useFakeTimers({ now: NOW })
+      const { instance, sent } = credit({ '/account': [json(200, waiting(NOW + 30 * 60_000)), json(200, { ...account(500_000), freeCreditWait: null, freeCreditGiven: true }), json(200, account(480_000))] }, 'rolla_saved')
+      await instance.refresh()
+      expect(instance.current()).toMatchObject({ state: 'ready', account: { grantedMicros: 0 } })
+      await vi.advanceTimersByTimeAsync(29 * 60_000)
+      expect(sent).toHaveLength(1)
+      await vi.advanceTimersByTimeAsync(2 * 60_000)
+      expect(sent).toHaveLength(2)
+      expect(instance.current()).toMatchObject({ state: 'ready', arrived: true, account: { remainingMicros: 500_000 } })
+      expect(instance.current()).not.toHaveProperty('account.freeCreditGiven')
+      // Said once: after the next answer, and with nothing left to wait for, it stops asking.
+      await instance.refresh()
+      expect(instance.current()).not.toHaveProperty('arrived')
+      await vi.advanceTimersByTimeAsync(5 * HOUR)
+      expect(sent).toHaveLength(3)
+    })
+
+    it('asks at least hourly during a long wait, and again a while after a check that failed', async () => {
+      vi.useFakeTimers({ now: NOW })
+      const { instance, sent } = credit({ '/account': [json(200, waiting(NOW + 20 * HOUR)), json(500, { error: { message: 'Down.' } }), json(200, waiting(NOW + 20 * HOUR))] }, 'rolla_saved')
+      await instance.refresh()
+      await vi.advanceTimersByTimeAsync(HOUR)
+      expect(sent).toHaveLength(2)
+      expect(instance.current()).toMatchObject({ state: 'unreachable' })
+      await vi.advanceTimersByTimeAsync(10 * 60_000)
+      expect(sent).toHaveLength(3)
+      expect(instance.current()).toMatchObject({ state: 'ready', account: { freeCreditWait: { at: NOW + 20 * HOUR } } })
+    })
+
+    it('counts credit found on an account seen waiting as arrived, though the server did not say', async () => {
+      vi.useFakeTimers({ now: NOW })
+      const { instance } = credit({ '/account': [json(200, waiting(NOW + HOUR)), json(200, account(500_000))] }, 'rolla_saved')
+      await instance.refresh()
+      await instance.refresh()
+      expect(instance.current()).toMatchObject({ arrived: true })
+    })
+  })
+
   it('sends a request for the paid plan with the email given', async () => {
     const { instance, sent } = credit({ '/plan/interest': [json(200, { noted: true })] }, 'rolla_saved')
     await instance.askForPlan(' ada@example.com ')
@@ -111,6 +156,21 @@ describe('free credit in what the app offers', () => {
   it('asks how to pay when the credit is used up, or was never given', () => {
     expect(apiAvailability(noKey, ready(0))).toMatchObject({ usable: false, fix: 'set-up-access', message: expect.stringContaining('free credit is used up') })
     expect(apiAvailability(noKey, ready(0, { grantedMicros: 0 }))).toMatchObject({ usable: false, fix: 'set-up-access', message: expect.stringContaining('not available on this Mac') })
+  })
+
+  it('says when free credit that is on its way arrives, and offers the own key meanwhile', () => {
+    const now = new Date(2026, 11, 21, 15, 0).getTime()
+    const wait = (reason: FreeCreditWait['reason'], at: number) => ready(0, { grantedMicros: 0, usable: false, freeCreditWait: { reason, at } })
+    const tomorrow = new Date(2026, 11, 22, 14, 17).getTime()
+    expect(apiAvailability(noKey, wait('daily-budget', tomorrow))).toMatchObject({ usable: false, source: 'credit', fix: 'wait-for-credit', message: expect.stringContaining('Today’s free credit has all been given out. Yours arrives by itself after') })
+    expect(creditWaitText({ reason: 'network-limit', at: tomorrow }, now)).toMatch(/^Free credit has already gone to several new computers on your network today\. Yours arrives by itself after .+ tomorrow\.$/)
+    // Rounded up to five minutes, and named by day.
+    expect(creditReturn(new Date(2026, 11, 21, 18, 1).getTime(), now).short).toBe('later today')
+    expect(creditReturn(tomorrow, now)).toEqual({ short: 'tomorrow', long: `after ${new Date(2026, 11, 22, 14, 20).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} tomorrow` })
+    expect(creditReturn(new Date(2026, 11, 23, 9, 0).getTime(), now)).toMatchObject({ short: 'Wednesday' })
+    expect(creditReturn(now + 60_000, now)).toEqual({ short: 'soon', long: 'in a few minutes' })
+    // A server older than the wait, or credit that is off, still reads as before.
+    expect(apiAvailability(noKey, ready(0, { grantedMicros: 0, freeCreditWait: null })).fix).toBe('set-up-access')
   })
 
   it('offers to check again when the server cannot be reached', () => {

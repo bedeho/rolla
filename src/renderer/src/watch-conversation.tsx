@@ -136,7 +136,7 @@ export function WatchConversation({ instructional, videos, hidden, settings, pla
             </ChatMessages>
           )}
           {blocker && !blocker.quiet && (
-            <div className="composer-blocker rise-in" role="status">
+            <div className={`composer-blocker rise-in${blocker.tone === "wait" ? " credit-wait" : ""}`} role="status">
               <span>{blocker.message}</span>
               <button type="button" onClick={blocker.onAction}>{blocker.action}</button>
             </div>
@@ -151,7 +151,7 @@ export function WatchConversation({ instructional, videos, hidden, settings, pla
             value={prompt}
             onChange={setPrompt}
             onSend={() => send(prompt)}
-            placeholder={blocker ? blocker.message : "Ask about this instructional…"}
+            placeholder={blocker ? (blocker.hint ?? blocker.message) : "Ask about this instructional…"}
             disabled={busy || locked}
             inputRef={field}
           />

@@ -18,7 +18,7 @@ not packaged with it.
 | Address | What it does |
 |---|---|
 | `POST /start` | Starts a session for a Mac, creating its account and free credit the first time. |
-| `GET /account` | The credit left, for the app's meter, and the email the account is linked to. |
+| `GET /account` | The credit left, for the app's meter, and the email the account is linked to. Gives free credit a Mac missed to a daily limit, once there is room. |
 | `POST /sign-in/code` | Emails a 6-digit sign-in code to an address. Works with or without a session. |
 | `POST /sign-in/verify` | Checks the code and signs the Mac in (see below). Returns a new session token. |
 | `POST /sign-out` | Ends the session. |
@@ -64,7 +64,10 @@ A plan request from a signed-in account uses its verified address when the perso
 ## How credit works
 
 - A new Mac gets `FREE_CREDIT_USD` of model cost, unless one of the limits below was reached that
-  day. In that case it gets the credit the next time it starts once the limit allows.
+  day. Then the account's `freeCreditWait` says why (`daily-budget` or `network-limit`) and when
+  there will be room (`at`, ms since the epoch: when enough of the last 24 hours' grants are older
+  than that). The app shows the person when to expect it and asks `GET /account` again then, which
+  gives the credit and answers `freeCreditGiven: true` that once.
 - Each request is charged what OpenAI's token count costs at `MODEL_PRICES_USD_PER_MTOK`, plus
   `MARKUP_PERCENT`.
 - When less than `MIN_BALANCE_USD` is left, requests are refused with HTTP 402

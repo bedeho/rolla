@@ -80,6 +80,7 @@ export function quizBatches(segments: QuizSegment[], lines: Line[]): Array<Array
 export function quizPauseText(availability: Pick<ApiAvailability, 'source' | 'fix' | 'message'>): string {
   if (availability.fix === 'add-credit') return QUIZ_PAUSED.ownCredit
   if (availability.source === 'credit' && /used up/.test(availability.message ?? '')) return QUIZ_PAUSED.freeCredit
+  if (availability.fix === 'wait-for-credit' && availability.message) return `Quiz paused: ${availability.message} Your videos play as usual.`
   if (availability.fix === 'check-again' && availability.message) return `Quiz paused: ${availability.message} Your videos play as usual.`
   return QUIZ_PAUSED.access
 }

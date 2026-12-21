@@ -1,6 +1,6 @@
 // The server's routes. Everything it needs from outside (database, settings, secrets, clock,
 // network) comes in through Deps, so the same code runs on Cloudflare and in tests.
-import { authenticate, requestTokenHash, start } from './accounts'
+import { authenticate, offerFreeCredit, requestTokenHash, start, type FreeCredit, type FreeCreditWait } from './accounts'
 import { alertOnce, noteInterest, type SendAlert } from './alerts'
 import type { Config } from './config'
 import { noteFeedback } from './feedback'
@@ -40,7 +40,7 @@ async function body(request: Request, maxBytes: number): Promise<Record<string, 
 }
 
 /** What the app shows about an account. Amounts are micro-dollars of model cost. */
-export function accountView(account: Account, config: Config) {
+export function accountView(account: Account, config: Config, wait: FreeCreditWait | null = null) {
   const remaining = Math.max(account.credit_micros, 0)
   return {
     /** Free credit left, never below zero. */
@@ -52,7 +52,12 @@ export function accountView(account: Account, config: Config) {
     /** True when the app should warn that the credit is running low. */
     low: account.granted_micros > 0 && remaining * 100 <= account.granted_micros * config.lowCreditPercent,
     /** The verified email address the account is linked to; null until the person signs in. */
-    email: account.email
+    email: account.email,
+    /**
+     * For an account that has had no free credit yet because a daily limit was reached: why, and
+     * from when (ms since the epoch) it can be given. The app asks again then. Null otherwise.
+     */
+    freeCreditWait: wait
   }
 }
 
@@ -77,6 +82,21 @@ async function newAccountAlert(deps: Deps, account: Account, now: number): Promi
   ].join('\n'), now)
 }
 
+/** Tells the owner, after the reply, about free credit just given, or the day's budget running out. */
+function noteOffer(deps: Deps, account: Account, freeCredit: FreeCredit, now: number): void {
+  if (freeCredit === 'budget-reached') {
+    // Sent once a day: the owner may want to raise the budget, or look for abuse.
+    const day = new Date(now).toISOString().slice(0, 10)
+    deps.waitUntil(alertOnce(deps.db, `free-credit-budget:${day}`, deps.sendAlert, 'Rolla: today\'s free credit is used up',
+      `The free credit budget for a day (FREE_CREDIT_DAILY_BUDGET_USD) has been handed out. New devices get no free credit until older grants are more than 24 hours old. They are told when to expect it, and get it then.`, now))
+  }
+  if (freeCredit === 'granted') {
+    // Once per account. The day's budget bounds how many of these there can be.
+    deps.waitUntil(newAccountAlert(deps, account, now)
+      .catch(error => console.error('[alert] The new account email failed:', error instanceof Error ? error.message : error)))
+  }
+}
+
 /** Errors use OpenAI's shape, so the app reads ours and OpenAI's the same way. */
 export async function handle(request: Request, deps: Deps): Promise<Response> {
   try {
@@ -99,18 +119,8 @@ async function route(request: Request, deps: Deps): Promise<Response> {
   if (at === 'POST /start') {
     const input = await body(request, config.maxFormBytes)
     const result = await start(db, { device: input.device, ipHash: await ipHash(request, deps.ipHashSecret) }, config, now)
-    if (result.freeCredit === 'budget-reached') {
-      // Sent once a day, after the reply: the owner may want to raise the budget, or look for abuse.
-      const day = new Date(now).toISOString().slice(0, 10)
-      deps.waitUntil(alertOnce(db, `free-credit-budget:${day}`, deps.sendAlert, 'Rolla: today\'s free credit is used up',
-        `The free credit budget for a day (FREE_CREDIT_DAILY_BUDGET_USD) has been handed out. New devices get no free credit until older grants are more than 24 hours old.`, now))
-    }
-    if (result.freeCredit === 'granted') {
-      // Sent after the reply, once per account. The day's budget bounds how many of these there can be.
-      deps.waitUntil(newAccountAlert(deps, result.account, now)
-        .catch(error => console.error('[alert] The new account email failed:', error instanceof Error ? error.message : error)))
-    }
-    return json({ token: result.token, freeCredit: result.freeCredit, account: accountView(result.account, config) })
+    noteOffer(deps, result.account, result.freeCredit, now)
+    return json({ token: result.token, freeCredit: result.freeCredit, account: accountView(result.account, config, result.wait) })
   }
 
   if (at === 'POST /feedback') {
@@ -138,7 +148,14 @@ async function route(request: Request, deps: Deps): Promise<Response> {
   if (!known.includes(at)) throw new HttpError(404, 'not_found', 'There is nothing at this address.')
   const account = await authenticate(db, request, config, now)
 
-  if (at === 'GET /account') return json(accountView((await accountById(db, account.id)) ?? account, config))
+  if (at === 'GET /account') {
+    // An account that missed its free credit to a daily limit gets it here once there is room: the
+    // app asks again when the wait is over. freeCreditGiven tells it the credit has just arrived.
+    const offer = await offerFreeCredit(db, account.id, await ipHash(request, deps.ipHashSecret), config, now)
+    const latest = (await accountById(db, account.id)) ?? account
+    noteOffer(deps, latest, offer.freeCredit, now)
+    return json({ ...accountView(latest, config, offer.wait), ...(offer.freeCredit === 'granted' ? { freeCreditGiven: true } : {}) })
+  }
   if (at === 'POST /sign-out') {
     await signOut(db, (await requestTokenHash(request))!, now)
     return json({ signedOut: true })

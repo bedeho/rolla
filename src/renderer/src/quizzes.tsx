@@ -8,7 +8,11 @@ import { useResource } from "./feedback";
 import { ErrorNotice, LoadingRegion, Skeleton, SkeletonText } from "./feedback-ui";
 
 /** Why a feature is locked. `quiet` locks it without a bar, when the top bar already asks for the fix. */
-export type ChatBlocker = { message: string; action: string; onAction: () => void; quiet?: boolean };
+/**
+ * Why a chat can't be used yet, shown above its box. wait: nothing is wrong, something is on its
+ * way (free credit), shown in a calmer color. hint: a shorter text for the box itself.
+ */
+export type ChatBlocker = { message: string; action: string; onAction: () => void; quiet?: boolean; tone?: "wait"; hint?: string };
 type QuizPage = "library" | "create" | "detail" | "take" | "review";
 /** A step that failed on the page it was started from, with a way to try it again. */
 type StepError = { title: string; error: unknown; retry: () => void };

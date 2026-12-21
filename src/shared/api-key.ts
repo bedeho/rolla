@@ -2,7 +2,7 @@
 // The main process checks the saved key at startup, after it is saved and after a request fails
 // in a way a bad key would explain; the renderer turns features on and off from the result.
 import { ANALYSIS_MODELS, CREDIT_MODEL, type AnalysisModel } from './models'
-import type { CreditStatus } from './credit'
+import { creditWait, creditWaitText, type CreditStatus } from './credit'
 import { classifyOpenAIError } from './openai-failure'
 
 /**
@@ -25,7 +25,8 @@ export type ApiKeyStatus =
  * up or missing, and no key is saved). The others are about a key already chosen: give a new key,
  * add credit to the account, or check the same key again.
  */
-export type ApiKeyFix = 'set-up-access' | 'replace-key' | 'add-credit' | 'check-again'
+// wait-for-credit: free credit is on its way (see creditWait); meanwhile the user's own key works.
+export type ApiKeyFix = 'set-up-access' | 'replace-key' | 'add-credit' | 'check-again' | 'wait-for-credit'
 export interface ApiAvailability {
   /** True when questions, quizzes and diagrams can be offered. */
   usable: boolean
@@ -80,6 +81,7 @@ function creditAvailability(credit: CreditStatus): ApiAvailability {
     case 'sign-in-required': return { source: 'credit', usable: false, models: [], message: `${credit.message} Or choose another way to ask questions.`, fix: 'set-up-access' }
     case 'ready':
       if (credit.account.usable) return { source: 'credit', usable: true, models: [model], message: null, fix: null }
+      if (creditWait(credit.account)) return { source: 'credit', usable: false, models: [], message: creditWaitText(creditWait(credit.account)!), fix: 'wait-for-credit' }
       return credit.account.grantedMicros > 0
         ? { source: 'credit', usable: false, models: [], message: 'Your free credit is used up. Choose how to keep asking questions.', fix: 'set-up-access' }
         : { source: 'credit', usable: false, models: [], message: 'Free credit is not available on this Mac right now. Choose another way to ask questions.', fix: 'set-up-access' }

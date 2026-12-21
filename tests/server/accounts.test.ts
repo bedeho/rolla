@@ -4,7 +4,9 @@ import { networkOf, type Database, type Statement } from '../../server/src/db'
 import { device, shippedEnv, testServer } from './harness'
 
 const error = async (response: Response) => (await response.json() as { error: { code: string } }).error.code
-type Started = { token: string; freeCredit: string; account: { remainingMicros: number; grantedMicros: number; usable: boolean; low: boolean } }
+type Wait = { reason: string; at: number } | null
+type Started = { token: string; freeCredit: string; account: { remainingMicros: number; grantedMicros: number; usable: boolean; low: boolean; freeCreditWait: Wait } }
+type AccountReply = Started['account'] & { freeCreditGiven?: boolean }
 const startAs = async (server: ReturnType<typeof testServer>, name: string, ip?: string) => (await server.call('POST', '/start', { body: { device: device(name) }, ip })).json() as Promise<Started>
 
 describe('settings', () => {
@@ -88,6 +90,51 @@ describe('starting on a device', () => {
     await server.settle()
     expect(results).toEqual(['granted', 'granted', 'budget-reached', 'budget-reached'])
     expect(server.alerts.map(alert => alert.subject)).toEqual(["Rolla: today's free credit is used up"])
+  })
+
+  it('says when a device that missed the day\'s budget gets its credit, and gives it when the app asks then', async () => {
+    const HOUR = 3_600_000
+    const server = testServer({}, { FREE_CREDIT_DAILY_BUDGET_USD: '1', FREE_CREDIT_PER_IP_PER_DAY: '100' })
+    const firstGrant = server.now()
+    await startAs(server, 'a')
+    server.advance(2 * HOUR)
+    await startAs(server, 'b')
+    server.advance(HOUR)
+    const late = await startAs(server, 'c')
+    // Room for one more grant opens when the oldest of the day's grants is 24 hours old.
+    expect(late).toMatchObject({ freeCredit: 'budget-reached', account: { grantedMicros: 0, usable: false, freeCreditWait: { reason: 'daily-budget', at: firstGrant + 24 * HOUR } } })
+    const account = async () => (await server.call('GET', '/account', { token: late.token })).json() as Promise<AccountReply>
+    server.advance(20 * HOUR)
+    expect(await account()).toMatchObject({ grantedMicros: 0, freeCreditWait: { reason: 'daily-budget', at: firstGrant + 24 * HOUR } })
+    server.advance(1 * HOUR)
+    expect(await account()).toMatchObject({ remainingMicros: 500_000, grantedMicros: 500_000, usable: true, freeCreditWait: null, freeCreditGiven: true })
+    // Said once: the next answer is an ordinary one.
+    expect(await account()).not.toHaveProperty('freeCreditGiven')
+    expect(server.ledger(server.account('c').id)).toHaveLength(1)
+  })
+
+  it('says when a device that missed its network\'s daily limit gets its credit', async () => {
+    const HOUR = 3_600_000
+    const server = testServer({}, { FREE_CREDIT_PER_IP_PER_DAY: '2' })
+    const firstGrant = server.now()
+    await startAs(server, 'a')
+    server.advance(HOUR)
+    await startAs(server, 'b')
+    server.advance(HOUR)
+    const late = await startAs(server, 'c')
+    expect(late).toMatchObject({ freeCredit: 'unavailable', account: { grantedMicros: 0, freeCreditWait: { reason: 'network-limit', at: firstGrant + 24 * HOUR } } })
+    // Another network has room today.
+    expect((await startAs(server, 'd', '198.51.100.7')).account.freeCreditWait).toBeNull()
+  })
+
+  it('names no time when free credit is turned off, or could never fit in the day\'s budget', async () => {
+    expect((await startAs(testServer({}, { FREE_CREDIT_USD: '0' }), 'a')).account.freeCreditWait).toBeNull()
+    expect((await startAs(testServer({}, { FREE_CREDIT_USD: '2', FREE_CREDIT_DAILY_BUDGET_USD: '1' }), 'a')).account.freeCreditWait).toBeNull()
+    // And none for a device that has its credit.
+    const server = testServer()
+    const started = await startAs(server, 'a')
+    expect(started.account.freeCreditWait).toBeNull()
+    expect(await (await server.call('GET', '/account', { token: started.token })).json()).toMatchObject({ freeCreditWait: null })
   })
 
   it('limits how often one network address starts sessions', async () => {
