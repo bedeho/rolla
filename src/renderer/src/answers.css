@@ -846,3 +846,14 @@
 .clip-card-pending .clip-card-frame .skeleton { position: absolute; inset: 0; }
 .clip-card-pending-text { display: flex; flex: 1; min-width: 0; flex-direction: column; justify-content: center; gap: 9px; padding: 12px 16px; }
 .clip-card-pending-text strong { color: #eff1ed; font-size: 14px; line-height: 1.35; }
+
+/* ---------- A diagram's toolbar in a narrow column ----------
+   Beside a player there is no room for six labelled buttons: they keep their icons and tooltips,
+   and the bar stays one row. */
+.diagram-shell { container-type: inline-size; }
+@container (max-width: 640px) {
+  .diagram-bar { padding-left: 12px; }
+  .diagram-hint { flex: 1; white-space: nowrap; text-overflow: ellipsis; }
+  .diagram-actions { flex: none; flex-wrap: nowrap; }
+  .diagram-actions button { gap: 0; padding: 7px; font-size: 0; }
+}
