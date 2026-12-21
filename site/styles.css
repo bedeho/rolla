@@ -145,6 +145,8 @@ em { font-style: normal; color: var(--bone); }
 .nav-logo { display: flex; flex: none; }
 .nav-logo img { height: 30px; width: auto; }
 .nav-actions { display: flex; gap: 8px; margin-left: auto; }
+/* Secondary links in the top bar are their icon alone; only Download carries a word. */
+.nav-icon { width: 38px; padding: 0; }
 
 /* ---------- Hero ---------- */
 .hero { padding: clamp(48px, 7vw, 88px) 0 0; overflow: hidden; }
@@ -883,7 +885,6 @@ em { font-style: normal; color: var(--bone); }
 }
 
 @media (max-width: 640px) {
-  .nav-actions .btn-ghost { display: none; }
   .facts-grid { grid-template-columns: 1fr; }
   .fact, .fact:nth-child(odd) { border-left: 0; padding-left: 0; }
   .fact + .fact { border-top: 1px solid var(--border); }
