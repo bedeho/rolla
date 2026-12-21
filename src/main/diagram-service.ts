@@ -5,7 +5,7 @@ import type { AnalysisModel, ReasoningEffort } from '../shared/types'
 import { researchDiagramSources } from './diagram-research'
 import type { OpenAIAccess } from './openai-access'
 
-const instructions = `You create evidence-backed BJJ diagrams as JSON only: no Markdown, no code fence, no commentary.
+export const instructions = `You create evidence-backed BJJ diagrams as JSON only: no Markdown, no code fence, no commentary.
 Return an object with kind, perspective, scope, note, nodes, and transitions. Each node has id, kind, label, description, parentId, ports, evidence, actor. Each transition has id, source, target, label, guard, effect, actor, evidence.
 Valid kinds: state_machine, instructional_flow, decision_tree. States must be durable observable positional/control relationships; actions belong on transitions. Use choice nodes for conditional attack options. A subsystem is a node with kind subsystem; child nodes set parentId to it; only subsystems have ports. Give each subsystem named in/out ports.
 

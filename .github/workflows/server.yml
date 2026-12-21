@@ -27,6 +27,9 @@ on:
       - server/**
       - tests/server/**
       - src/shared/worker-sentry.ts
+      # What credit pays for: a prompt or tool added here is accepted once the server redeploys.
+      - src/shared/credit-requests.ts
+      - tests/credit-requests.test.ts
       - .github/workflows/server.yml
   workflow_dispatch:
 
@@ -59,7 +62,7 @@ jobs:
         run: npm ci
 
       - name: Server tests
-        run: npm test -- tests/server
+        run: npm test -- tests/server tests/credit-requests.test.ts
 
   deploy:
     name: Deploy to Cloudflare

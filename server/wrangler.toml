@@ -86,6 +86,11 @@ MODEL_PRICES_USD_PER_MTOK = '{"gpt-5.6-luna": {"input": 0.20, "cachedInput": 0.0
 # price above. Effort is OpenAI's reasoning.effort (none, minimal, low, medium, high, xhigh). Higher
 # effort means more output tokens, so each answer costs more and the credit covers fewer questions.
 CREDIT_MODEL = '{"model": "gpt-5.6-luna", "effort": "medium"}'
+# "true": credit pays only for requests the app makes, recognised by how its system prompts begin,
+# its tool names and the kinds of input it sends (src/shared/credit-requests.ts). Anything else is
+# refused, so the server is not a free OpenAI endpoint for any script pointed at it. "false" turns
+# the check off: only for when a released app is refused by mistake.
+ONLY_APP_REQUESTS = "true"
 # Where OpenAI is reached.
 OPENAI_BASE_URL = "https://api.openai.com"
 

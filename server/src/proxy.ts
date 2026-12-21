@@ -3,6 +3,7 @@
 // format, so the app's SDKs talk to this server as if it were OpenAI. The reply is passed on as it
 // arrives, so streaming works unchanged. The model and effort are the server's choice, not the
 // app's: see CREDIT_MODEL.
+import { notAnAppRequest } from './app-requests'
 import type { Config, CreditModel } from './config'
 import { HttpError, readText, type Account, type Database } from './db'
 import { admit, charge, release } from './ledger'
@@ -174,6 +175,11 @@ async function admitAndForward(request: Request, account: Account, deps: ProxyDe
     if (body[field] !== undefined && body[field] !== null) throw new HttpError(400, 'invalid_request_error', `${field} is not available with Rolla credit.`)
   }
   refuseOutsideContent(body.input)
+  // Credit pays for the app's questions, not for whatever anyone who read its address sends.
+  if (config.onlyAppRequests) {
+    const reason = notAnAppRequest(body)
+    if (reason) throw new HttpError(400, 'not_a_rolla_request', `Rolla credit pays only for Rolla's own requests: ${reason}.`)
+  }
   // OpenAI charges more for its faster tiers than the prices the account is charged at.
   delete body.service_tier
   const maxOutputTokens = cap(body.max_output_tokens, config.maxOutputTokens)
@@ -183,6 +189,9 @@ async function admitAndForward(request: Request, account: Account, deps: ProxyDe
   const { model, effort, price } = creditModel(deps)
   body.model = model
   body.reasoning = { ...object(body.reasoning), effort }
+  // Names the account to OpenAI, so that abuse it detects is held against that account rather than
+  // against the server's whole OpenAI organization. The id is random and says nothing about the person.
+  body.safety_identifier = account.id
   log.set({ model, effort, max_output_tokens: maxOutputTokens, markup_percent: config.markupPercent })
   log.params(body)
 

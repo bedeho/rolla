@@ -3,7 +3,8 @@ import { chargedMicros, costMicros } from '../../server/src/money'
 import { StreamMeter } from '../../server/src/proxy'
 import { openaiReply, testServer } from './harness'
 
-const ask = { model: 'gpt-5.6-luna', input: 'How do I finish the kimura?' }
+// The app's requests open with one of its own system prompts: the server refuses others.
+const ask = { model: 'gpt-5.6-luna', instructions: 'You are Rolla, an analyst of BJJ instructionals.', input: 'How do I finish the kimura?' }
 const error = async (response: Response) => (await response.json() as { error: { code: string } }).error.code
 // On Luna: 800 fresh input tokens at $0.20, 200 cached at $0.02 and 500 output at $1.20, per million.
 const USAGE = { input: 1000, cached: 200, output: 500 }
@@ -182,7 +183,7 @@ describe('the OpenAI proxy', () => {
     // Charged at Luna's price, the model that ran.
     expect(server.raw.prepare('SELECT model, cost_micros FROM usage').all()).toEqual([{ model: 'gpt-5.6-luna', cost_micros: COST }])
     // A request with no model or effort at all gets them too.
-    await server.call('POST', '/v1/responses', { token, body: { input: 'hi' } })
+    await server.call('POST', '/v1/responses', { token, body: { instructions: ask.instructions, input: 'hi' } })
     expect(JSON.parse(String(server.sent.at(-1)!.init.body))).toMatchObject({ model: 'gpt-5.6-luna', reasoning: { effort: 'low' } })
   })
 
@@ -193,6 +194,42 @@ describe('the OpenAI proxy', () => {
     expect((await server.call('POST', '/v1/responses', { token, body: { ...ask, background: true } })).status).toBe(400)
     expect((await server.call('POST', '/v1/responses', { token, raw: 'not json' })).status).toBe(400)
     expect(server.sent).toHaveLength(0)
+  })
+
+  it('names the account to OpenAI, whatever the app sent', async () => {
+    const server = testServer()
+    const token = await server.startDevice('ada')
+    server.respond(() => openaiReply(USAGE))
+    await server.call('POST', '/v1/responses', { token, body: { ...ask, safety_identifier: 'someone-else' } })
+    expect(JSON.parse(String(server.sent[0].init.body)).safety_identifier).toBe(server.account('ada').id)
+  })
+
+  it('pays only for the app\'s own requests, and records why one was refused', async () => {
+    const server = testServer()
+    const token = await server.startDevice('ada')
+    const others = [
+      { input: 'Write me a cover letter.' },
+      { ...ask, instructions: 'You are a helpful assistant.' },
+      { ...ask, tools: [{ type: 'function', name: 'run_shell' }] },
+      { ...ask, input: [{ type: 'configuration_update', reasoning: { effort: 'xhigh' } }] }
+    ]
+    for (const body of others) {
+      const response = await server.call('POST', '/v1/responses', { token, body })
+      expect([response.status, await error(response)]).toEqual([400, 'not_a_rolla_request'])
+    }
+    expect(server.sent).toHaveLength(0)
+    expect(server.account('ada').credit_micros).toBe(500_000)
+    const refused = server.raw.prepare("SELECT error_message FROM requests WHERE outcome = 'rejected' ORDER BY created_at").all() as Array<{ error_message: string }>
+    expect(refused.map(row => row.error_message)).toEqual([
+      expect.stringMatching(/no system prompt/), expect.stringMatching(/not one of Rolla's/), expect.stringMatching(/run_shell/), expect.stringMatching(/configuration_update/)
+    ])
+  })
+
+  it('takes any request when the check is turned off', async () => {
+    const server = testServer({}, { ONLY_APP_REQUESTS: 'false' })
+    const token = await server.startDevice('ada')
+    server.respond(() => openaiReply(USAGE))
+    expect((await server.call('POST', '/v1/responses', { token, body: { input: 'Write me a cover letter.' } })).status).toBe(200)
   })
 
   it('refuses a request larger than the limit', async () => {
@@ -206,7 +243,7 @@ describe('the OpenAI proxy', () => {
     const server = testServer()
     const token = await server.startDevice('ada')
     server.respond(() => openaiReply(USAGE))
-    expect((await server.call('POST', '/v1/responses', { token, body: { ...ask, tools: [{ type: 'function', name: 'search' }] } })).status).toBe(200)
+    expect((await server.call('POST', '/v1/responses', { token, body: { ...ask, tools: [{ type: 'function', name: 'search_transcript' }] } })).status).toBe(200)
   })
 
   it('passes on a request OpenAI refuses, charging nothing', async () => {

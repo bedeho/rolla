@@ -72,6 +72,15 @@ A plan request from a signed-in account uses its verified address when the perso
 - The app shows a meter of the credit left and warns at `LOW_CREDIT_PERCENT`.
 - Every change to a balance is a row in `ledger`, and every charged request a row in `usage`, which
   records both the real cost and what was charged.
+- Credit pays only for the app's own requests (`ONLY_APP_REQUESTS`): a system prompt that begins
+  as one of the app's, only the app's function tools, and only the kinds of input item the app
+  sends, all listed in `src/shared/credit-requests.ts`. Anything else is refused with HTTP 400
+  (`not_a_rolla_request`) and logged with the reason, before it costs anything. A new prompt opening
+  or tool goes in that file, and works on credit once it reaches main and the server redeploys.
+  The prompts are in the app for anyone to read, so this stops casual use of the server as an
+  OpenAI endpoint, not someone determined to copy the app's requests.
+- Every request carries the account's id to OpenAI as `safety_identifier`, so that abuse OpenAI
+  detects is held against that account rather than the server's whole OpenAI organization.
 
 ## The request log
 

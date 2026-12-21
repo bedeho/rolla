@@ -224,6 +224,7 @@ The model:
 | --- | --- |
 | `MODEL_PRICES_USD_PER_MTOK` | JSON naming at least one model: `{"<model id>": {"input": 0.20, "cachedInput": 0.02, "output": 1.20}}`. Each price is US dollars per million tokens, 0 or more, and all three are required. A model may also have `"longPrompt": {"aboveTokens": <whole number, 1 or more>, "input": …, "cachedInput": …, "output": …}`, a second set of prices for prompts longer than that |
 | `CREDIT_MODEL` | JSON: `{"model": "<model id>", "effort": "<effort>"}`. The model must have a price in `MODEL_PRICES_USD_PER_MTOK`. The effort is one of `none`, `minimal`, `low`, `medium`, `high`, `xhigh` |
+| `ONLY_APP_REQUESTS` | `true` or `false`. `true`: credit pays only for requests the app makes (see `src/shared/credit-requests.ts`). `false` turns the check off, only for when a released app is refused by mistake |
 | `OPENAI_BASE_URL` | The address OpenAI is reached at, without a path: `https://api.openai.com` |
 
 The file also holds the database's id (`database_id` under `[[d1_databases]]`), which

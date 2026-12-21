@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { dailyReport, runDaily } from '../../server/src/report'
 import { openaiReply, testServer } from './harness'
 
-const SYSTEM = 'You are a jiu-jitsu coach. Answer from the transcript.'
+const SYSTEM = 'You are Rolla, an analyst of BJJ instructionals. Answer from the transcript.'
 const ask = { model: 'gpt-5.6-luna', instructions: SYSTEM, input: [{ role: 'user', content: 'How do I finish the kimura?' }] }
 // On Luna: 800 fresh input tokens at $0.20, 200 cached at $0.02 and 500 output at $1.20, per million.
 const USAGE = { input: 1000, cached: 200, output: 500 }
@@ -22,7 +22,7 @@ describe('the request log', () => {
       id: 'resp_1', status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: 'Grip the wrist.' }] }],
       usage: { input_tokens: 1000, input_tokens_details: { cached_tokens: 200 }, output_tokens: 500, output_tokens_details: { reasoning_tokens: 320 } }
     }), { headers: { 'Content-Type': 'application/json' } }))
-    await server.call('POST', '/v1/responses', { token, body: { ...ask, model: 'gpt-5.6-terra', reasoning: { effort: 'xhigh' }, tools: [{ type: 'function', name: 'search' }] }, headers: { 'User-Agent': 'Rolla/1.2' } })
+    await server.call('POST', '/v1/responses', { token, body: { ...ask, model: 'gpt-5.6-terra', reasoning: { effort: 'xhigh' }, tools: [{ type: 'function', name: 'search_transcript' }] }, headers: { 'User-Agent': 'Rolla/1.2' } })
     await server.settle()
     const [row] = logOf(server)
     expect(row).toMatchObject({
@@ -33,10 +33,10 @@ describe('the request log', () => {
       cost_micros: COST, charged_micros: COST, markup_percent: 0, unsettled: 0, response_id: 'resp_1', response_status: 'completed', client_left: 0
     })
     expect(JSON.parse(String(row.price_json))).toEqual({ input_micros_per_mtok: 200_000, cached_input_micros_per_mtok: 20_000, output_micros_per_mtok: 1_200_000, longPrompt: false })
-    expect(JSON.parse(String(row.params_json))).toEqual({ model: 'gpt-5.6-luna', reasoning: { effort: 'medium' }, max_output_tokens: 32_000 })
+    expect(JSON.parse(String(row.params_json))).toEqual({ model: 'gpt-5.6-luna', reasoning: { effort: 'medium' }, max_output_tokens: 32_000, safety_identifier: server.account('ada').id })
     // The system prompt is kept once, by hash; the request's own text holds only the question.
     expect(String(row.request_text)).toContain('kimura')
-    expect(String(row.request_text)).not.toContain('coach')
+    expect(String(row.request_text)).not.toContain('analyst')
     expect(String(row.response_text)).toContain('Grip the wrist.')
     expect(row.reserve_micros).toBeGreaterThan(COST)
     expect(server.raw.prepare('SELECT kind, uses, chars, text FROM prompts WHERE hash = ?').get(row.prompt_hash)).toEqual({ kind: 'prompt', uses: 1, chars: SYSTEM.length, text: SYSTEM })
@@ -66,7 +66,7 @@ describe('the request log', () => {
     const token = await server.startDevice('ada')
     server.respond(() => openaiReply(USAGE))
     const image = `data:image/jpeg;base64,${'A'.repeat(5000)}`
-    await server.call('POST', '/v1/responses', { token, body: { input: [{ role: 'user', content: [{ type: 'input_text', text: 'What is this?' }, { type: 'input_image', image_url: image }] }] } })
+    await server.call('POST', '/v1/responses', { token, body: { instructions: SYSTEM, input: [{ role: 'user', content: [{ type: 'input_text', text: 'What is this?' }, { type: 'input_image', image_url: image }] }] } })
     await server.settle()
     const [row] = logOf(server)
     expect(row).toMatchObject({ image_count: 1, image_chars: image.length })
@@ -77,7 +77,7 @@ describe('the request log', () => {
   it('cuts long text, and keeps none when told to keep none', async () => {
     const cut = testServer({}, { REQUEST_CONTENT_MAX_CHARS: '50' })
     cut.respond(() => openaiReply(USAGE))
-    await cut.call('POST', '/v1/responses', { token: await cut.startDevice('ada'), body: { instructions: 's'.repeat(400), input: 'q'.repeat(400) } })
+    await cut.call('POST', '/v1/responses', { token: await cut.startDevice('ada'), body: { instructions: SYSTEM.padEnd(400, 's'), input: 'q'.repeat(400) } })
     await cut.settle()
     expect(String(logOf(cut)[0].request_text)).toMatch(/^q{50}… \[cut: 400 characters in all\]$/)
     expect(cut.raw.prepare('SELECT chars, LENGTH(text) AS kept FROM prompts').get()).toMatchObject({ chars: 400 })

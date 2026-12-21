@@ -29,7 +29,7 @@ const RETRY_FAILED_MS = 10 * 60_000
 /** Without AI access, it is checked again no sooner than this, so a key just added is noticed. */
 const RETRY_UNAVAILABLE_MS = 30_000
 
-const INSTRUCTIONS = `You write quick comprehension checks for someone watching a Brazilian jiu-jitsu instructional. They have just watched one segment of a video and get a single multiple-choice question about it, shown over the paused video.
+export const INSTRUCTIONS = `You write quick comprehension checks for someone watching a Brazilian jiu-jitsu instructional. They have just watched one segment of a video and get a single multiple-choice question about it, shown over the paused video.
 
 For each numbered segment in the request, first decide what the single most important idea taught in it is: the detail, principle or decision that makes the technique work, the one the instructor stresses or the rest depends on. Then write up to 3 different questions that each test that one idea from a different side, for example what to do, why it works, what goes wrong without it, or how to recognise the moment for it. Only one of them is shown at a time, and a different one the next time, so each must stand on its own.
 

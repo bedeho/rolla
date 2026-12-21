@@ -36,6 +36,12 @@ describe('settings', () => {
     delete rest.CREDIT_MODEL
     expect(() => loadConfig(rest)).toThrow(/CREDIT_MODEL is missing/)
   })
+
+  it('ships with credit paying only for the app\'s own requests, and takes only true or false', () => {
+    expect(loadConfig(shippedEnv()).onlyAppRequests).toBe(true)
+    expect(loadConfig({ ...shippedEnv(), ONLY_APP_REQUESTS: 'false' }).onlyAppRequests).toBe(false)
+    expect(() => loadConfig({ ...shippedEnv(), ONLY_APP_REQUESTS: 'yes' })).toThrow(/ONLY_APP_REQUESTS must be true or false/)
+  })
 })
 
 describe('starting on a device', () => {
