@@ -35,6 +35,8 @@ on:
       - scripts/release-assets.mjs
       - scripts/smoke-app.mjs
       - scripts/update-test.mjs
+      - scripts/previous-release.mjs
+      - scripts/check-release.mjs
       - scripts/lib/common.mjs
       - scripts/lib/installer.mjs
       - scripts/lib/disclaimer.cjs
@@ -284,6 +286,56 @@ jobs:
           Start-Process -FilePath "$app\Uninstall Rolla.exe" -ArgumentList '/S', "_?=$app" -Wait
           if (Test-Path "$env:LOCALAPPDATA\Rolla\whisper") { throw 'Uninstalling left the speech model behind' }
 
+      # The update people with Rolla installed will actually get: the newest published release older
+      # than this build is installed, and must update itself to this build, served the way GitHub
+      # serves it. The test above updates this build to a copy of itself, which can't show that an
+      # older updater still finds and installs a newer release.
+      - name: Update from the previous release
+        if: runner.os != 'Windows'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          case "$RUNNER_OS" in
+            macOS)
+              old=$(node scripts/previous-release.mjs pkg "$RUNNER_TEMP/previous")
+              [ -n "$old" ] || exit 0
+              sudo rm -rf /Applications/Rolla.app
+              sudo installer -pkg "$old" -target /
+              # Unsigned, the older app only announces this build, so it needs only the manifest.
+              mkdir -p "$RUNNER_TEMP/previous-feed" && cp dist/latest-mac.yml "$RUNNER_TEMP/previous-feed/"
+              node scripts/update-test.mjs /Applications/Rolla.app --feed "$RUNNER_TEMP/previous-feed"
+              ;;
+            Linux)
+              old=$(node scripts/previous-release.mjs deb "$RUNNER_TEMP/previous")
+              [ -n "$old" ] || exit 0
+              sudo apt-get install -y "$old"
+              xvfb-run -a sudo -E -H env "PATH=$PATH" node scripts/update-test.mjs /opt/Rolla --feed dist
+              xvfb-run -a npm run smoke:app -- /opt/Rolla --installed
+              sudo apt-get remove -y rolla
+              old=$(node scripts/previous-release.mjs appimage "$RUNNER_TEMP/previous-appimage")
+              chmod +x "$old"
+              xvfb-run -a node scripts/update-test.mjs "$old" --feed dist --allow-full-download
+              ;;
+          esac
+
+      - name: Update from the previous release (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $old = node scripts/previous-release.mjs exe "$env:RUNNER_TEMP\previous"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not $old) { exit 0 }
+          $app = "$env:LOCALAPPDATA\Programs\rolla"
+          $installer = Start-Process -FilePath $old -ArgumentList '/S' -Wait -PassThru
+          if ($installer.ExitCode -ne 0) { throw "The previous release's installer failed with exit code $($installer.ExitCode)" }
+          node scripts/update-test.mjs $app --feed dist
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run smoke:app -- $app --installed
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Start-Process -FilePath "$app\Uninstall Rolla.exe" -ArgumentList '/S', "_?=$app" -Wait
+
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ${{ matrix.target }}
@@ -319,6 +371,11 @@ jobs:
       - name: Gather the release files
         run: |
           node scripts/release-assets.mjs artifacts release
+
+      # Every platform's update manifest must name this version and list files that are there and
+      # match, or installed copies can't update (release-check.yml checks the published release too).
+      - name: Check the update manifests
+        run: node scripts/check-release.mjs --folder release --version "$(node -p "require('./package.json').version")"
 
       # The GPL needs the exact ffmpeg sources next to the downloads, so a missing one stops the release.
       - name: List the release files

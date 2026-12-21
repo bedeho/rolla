@@ -1,0 +1,43 @@
+# Checks a release once it is published, the way installed copies of Rolla will find it: GitHub
+# must call it the latest release, and every platform's update manifest must name its version and
+# list files that are there, with the sizes and checksums it states (scripts/check-release.mjs).
+# release.yml checks the same files before drafting; this catches what changes on the way, such as
+# a file deleted from the draft, or a release published as a prerelease or not marked latest.
+#
+# A failure here means installed copies aren't being offered the release, or can't install it: fix
+# the release on GitHub (or publish a new one) rather than waiting for reports.
+name: Release check
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published release to check (e.g. v0.3.0)
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check the published release
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      # --wait: GitHub can take a moment to call a just-published release the latest.
+      - name: Check the release
+        env:
+          TAG: ${{ github.event.release.tag_name || github.event.inputs.tag }}
+        run: node scripts/check-release.mjs --published "$TAG" --wait

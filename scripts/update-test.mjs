@@ -3,7 +3,7 @@
 // build from a web server on this computer and points the app's updater at it instead of
 // GitHub (ROLLA_UPDATE_URL, src/main/updater.ts). The release workflow runs it on each platform.
 //
-//   node scripts/update-test.mjs <installed app> --feed <folder>
+//   node scripts/update-test.mjs <installed app> --feed <folder> [--allow-full-download]
 //
 // <installed app>  what an installer installed: %LOCALAPPDATA%\Programs\rolla on Windows, /opt/Rolla
 //                  for the .deb (run this as root: the update installs with dpkg, and CI has no one
@@ -33,6 +33,8 @@ const target = argv.find((value, index) => !value.startsWith('--') && (feedIndex
 if (!target || !feed) { fail('Usage: node scripts/update-test.mjs <installed app> --feed <folder>'); process.exit(1) }
 const app = resolve(target)
 const appImage = app.endsWith('.AppImage')
+// From an older release, a changed speech model makes the AppImage download it again, rightly.
+const allowFullDownload = argv.includes('--allow-full-download')
 
 const channel = process.platform === 'win32' ? 'latest.yml' : process.platform === 'darwin' ? 'latest-mac.yml' : 'latest-linux.yml'
 const update = yaml.load(readFileSync(join(feed, channel), 'utf8'))
@@ -91,7 +93,7 @@ if (status.state !== 'ready') finish(1, `The update did not finish downloading (
 const size = statSync(join(feed, updateFile.url)).size
 const downloaded = served.get(updateFile.url) ?? 0
 ok(`Downloaded Rolla ${update.version}: ${formatBytes(downloaded)} of the ${formatBytes(size)} ${updateFile.url}`)
-if (appImage && downloaded > size / 2) finish(1, `The AppImage update downloaded ${formatBytes(downloaded)} of ${formatBytes(size)}: it should fetch only the parts that changed, not the speech model again.`)
+if (appImage && !allowFullDownload && downloaded > size / 2) finish(1, `The AppImage update downloaded ${formatBytes(downloaded)} of ${formatBytes(size)}: it should fetch only the parts that changed, not the speech model again.`)
 
 // Quitting installs it, the way most people will get updates.
 quitting = true
