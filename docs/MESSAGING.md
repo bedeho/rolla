@@ -11,9 +11,10 @@ What Rolla says about itself, written for a BJJ learner. Use it for the website,
 
 **Alternates**
 
-- Turn the instructionals you own into a training partner you can question. *(README headline; the website uses a close variant)*
+- Turn the instructionals you own into a training partner you can question. *(README headline)*
 - Bought the instructional. Now actually learn it.
 - Every technique you own, one question away.
+- Stop scrubbing through 8-hour instructionals. Ask a question and Rolla plays the moment your instructor teaches it. *(website headline)*
 
 ## Value proposition (5 lines)
 
