@@ -1,17 +1,39 @@
 // Which way each model call goes: an own key goes straight to OpenAI, and without one Rolla credit
 // pays, through the Rolla server. These tests run the app's real AI SDK client against the Rolla
 // server's real code, with OpenAI faked. They also check that nothing depends on the server being there.
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { setTracingDisabled } from '@openai/agents'
 import { generateText } from 'ai'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { handle } from '../server/src/app'
+import { AnalysisService, TITLE_INSTRUCTIONS } from '../src/main/analysis'
+import { AppDatabase } from '../src/main/database'
+import { researchDiagramSources } from '../src/main/diagram-research'
 import { OpenAIAccess, SERVER_UNREACHABLE, type CreditSource } from '../src/main/openai-access'
 import { RollaCredit } from '../src/main/rolla-credit'
 import { apiAvailability } from '../src/shared/api-key'
 import type { CreditStatus } from '../src/shared/credit'
 import { CREDIT_MODEL } from '../src/shared/models'
+import { responsesStream } from './fake-responses'
+import { removeTemp } from './helpers/temp'
 import { openaiReply, testServer } from './server/harness'
 
-afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers() })
+const roots: string[] = []
+afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); roots.splice(0).forEach(root => removeTemp(root)) })
+
+function library(): AppDatabase {
+  const root = mkdtempSync(join(tmpdir(), 'rolla-credit-'))
+  roots.push(root)
+  return new AppDatabase(join(root, 'library.sqlite'))
+}
+
+const USAGE = { input_tokens: 1000, input_tokens_details: { cached_tokens: 0 }, output_tokens: 50, total_tokens: 1050 }
+const toolCall = { id: 'fc_1', type: 'function_call', status: 'completed', call_id: 'call_1', name: 'list_instructionals', arguments: '{}' }
+const answer = (text: string) => ({ id: 'msg_1', type: 'message', status: 'completed', role: 'assistant', content: [{ type: 'output_text', text, annotations: [] }] })
+/** What the server sent on to OpenAI, one request after another. */
+const forwarded = (server: ReturnType<typeof testServer>) => server.sent.map(request => JSON.parse(String(request.init.body)) as { input: Array<{ type?: string }>; safety_identifier: string })
 
 interface Sent { url: string; headers: Headers; body: Record<string, unknown> }
 
@@ -43,7 +65,7 @@ function creditOf(token: () => string, notes: string[] = []): CreditSource {
 }
 
 const ask = (access: OpenAIAccess, model: Parameters<OpenAIAccess['runWith']>[0]) =>
-  access.runWith(model, async languageModel => (await generateText({ model: languageModel, prompt: 'How do I finish the kimura?', maxRetries: 0 })).response.id)
+  access.runWith(model, async languageModel => (await generateText({ model: languageModel, system: TITLE_INSTRUCTIONS, prompt: 'How do I finish the kimura?', maxRetries: 0 })).response.id)
 
 describe('Rolla credit', () => {
   it('sends requests through the Rolla server, which forwards them to OpenAI with its own key and charges the credit', async () => {
@@ -76,11 +98,45 @@ describe('Rolla credit', () => {
     const { server, fromApp } = network()
     const token = await server.startDevice('ada')
     const access = new OpenAIAccess(() => null, undefined, creditOf(() => token))
-    const id = await access.runWith('gpt-5.6-terra', async languageModel => (await generateText({ model: languageModel, prompt: 'How do I finish the kimura?', maxRetries: 0, providerOptions: { openai: { reasoningEffort: 'xhigh' } } })).response.id)
+    const id = await access.runWith('gpt-5.6-terra', async languageModel => (await generateText({ model: languageModel, system: TITLE_INSTRUCTIONS, prompt: 'How do I finish the kimura?', maxRetries: 0, providerOptions: { openai: { reasoningEffort: 'xhigh' } } })).response.id)
     expect(id).toBe('resp_1')
     // The app asked for Terra at extra-high effort; OpenAI got the server's Luna at medium.
     expect(fromApp.at(-1)!.body).toMatchObject({ model: 'gpt-5.6-terra', reasoning: { effort: 'xhigh' } })
     expect(JSON.parse(String(server.sent.at(-1)!.init.body))).toMatchObject({ model: CREDIT_MODEL, reasoning: { effort: 'medium' } })
+  })
+
+  // The server pays only for the app's own requests. These run the app's real services, on both
+  // SDKs, through a tool call and back, so a prompt, tool or kind of input it would refuse fails here.
+  it('carries a whole chat answer, tool calls and all, past the server\'s check of what the app sends', async () => {
+    const { server } = network()
+    const token = await server.startDevice('ada')
+    const replies = [toolCall, answer('Frame, then bridge.')]
+    let n = 0
+    server.respond(() => { n += 1; return responsesStream({ id: `resp_${n}`, output: [replies[n - 1] as never], usage: USAGE }) })
+    const db = library()
+    const service = new AnalysisService(db, new OpenAIAccess(() => null, undefined, creditOf(() => token)))
+    const result = await service.answer(db.createSession().id, 'How do I escape mount?', () => {}, () => {}, () => {})
+    expect(result.text).toBe('Frame, then bridge.')
+    const sent = forwarded(server)
+    expect(sent).toHaveLength(2)
+    expect(sent[1].input.map(item => item.type)).toEqual(expect.arrayContaining(['function_call', 'function_call_output']))
+    expect(sent[1].safety_identifier).toBe(server.account('ada').id)
+  })
+
+  it('carries a diagram\'s research on the Agents SDK past the same check', async () => {
+    setTracingDisabled(true)
+    const { server } = network()
+    const token = await server.startDevice('ada')
+    const replies = [toolCall, answer('Nothing relevant.')]
+    let n = 0
+    server.respond(() => { n += 1; return new Response(JSON.stringify({ id: `resp_${n}`, object: 'response', status: 'completed', output: [replies[n - 1]], usage: USAGE }), { headers: { 'Content-Type': 'application/json' } }) })
+    const access = new OpenAIAccess(() => null, undefined, creditOf(() => token))
+    // The library is empty, so no passage is chosen: what matters is that both turns reached OpenAI.
+    await expect(researchDiagramSources({ database: library(), openai: access, prompt: 'Mount escapes', instructionalIds: [], model: CREDIT_MODEL, effort: 'low' }))
+      .rejects.toThrow(/No relevant transcript passages/)
+    const sent = forwarded(server)
+    expect(sent).toHaveLength(2)
+    expect(sent[1].input.map(item => item.type)).toEqual(expect.arrayContaining(['function_call', 'function_call_output']))
   })
 
   it('says when the credit is used up', async () => {

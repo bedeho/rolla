@@ -1,0 +1,41 @@
+// What a request paid for by Rolla credit may contain. The credits server refuses anything else
+// (server/src/app-requests.ts), so that its address and a session token, both of which can be read
+// out of the app, are not a free general-purpose OpenAI endpoint. tests/credit-requests.test.ts
+// checks that every prompt and tool the app sends is listed here.
+//
+// Add to these lists, never take away while a released version still sends an entry: a removed
+// entry turns off free credit for everyone on that version. The server deploys from main, so a
+// new prompt or tool works on credit once it is listed here and merged into main.
+
+/**
+ * How each of the app's system prompts begins. Only the opening is checked, so a prompt can be
+ * reworded freely below its first sentence; changing the first sentence needs a new entry here.
+ */
+export const CREDIT_PROMPT_OPENINGS: readonly string[] = [
+  // The chat (analysis.ts), alone or followed by an instructional's scope.
+  'You are Rolla, an analyst of BJJ instructionals.',
+  // A chat's title (analysis.ts).
+  'Return only a short 2-7 word BJJ analysis title.',
+  // Quizzes (quiz-service.ts).
+  'You are the BJJ Quiz Architect.',
+  // Questions while watching (watch-quiz-service.ts).
+  'You write quick comprehension checks for someone watching a Brazilian jiu-jitsu instructional.',
+  // Diagrams (diagram-service.ts and diagram-research.ts).
+  'You create evidence-backed BJJ diagrams as JSON only',
+  'You gather the smallest useful transcript packet for a BJJ diagram request.'
+]
+
+/** The names of the function tools the app gives the model. */
+export const CREDIT_TOOL_NAMES: readonly string[] = [
+  'list_instructionals', 'list_parts', 'search_transcript', 'read_transcript',
+  'browse_storyboard', 'inspect_visual_range', 'annotate_still',
+  'save_instructional_map', 'search_store', 'read_store_product'
+]
+
+/**
+ * The kinds of item the app's requests carry in `input`: messages, and the model's own function
+ * calls and reasoning sent back with their results. A message written without a type counts as
+ * one. Others are refused, among them `configuration_update`, which would change the reasoning
+ * effort the server set, and `additional_tools`, which would add tools the server never checked.
+ */
+export const CREDIT_INPUT_TYPES: readonly string[] = ['message', 'function_call', 'function_call_output', 'reasoning', 'item_reference']

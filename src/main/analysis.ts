@@ -19,7 +19,8 @@ import { localInstructionals } from './fanatics-match'
 import { chartBrief, instructionalScope, MAPPING_BRIEF, NO_CHART_BRIEF, stepsBrief } from './analysis-scope'
 
 const MAX_AGENT_TURNS = 48
-const INSTRUCTIONS = `You are Rolla, an analyst of BJJ instructionals.
+export const TITLE_INSTRUCTIONS = 'Return only a short 2-7 word BJJ analysis title.'
+export const INSTRUCTIONS = `You are Rolla, an analyst of BJJ instructionals.
 
 Answering with images and video
 An image or a playable video clip from the instructional can be your entire answer. Choose a still when the reader needs to see a grip, contact point, or body position. Choose a clip when they need to see movement, timing, or a reaction. Use either on your own when showing the demonstration answers the question more clearly than words. When the user asks to see an image or a video, lead with the requested media. If they ask for just the image or clip, return only its media marker. Otherwise, add a short explanation when it helps the reader know what to watch.
@@ -134,7 +135,7 @@ async function streamAnswer(options: Parameters<typeof streamText>[0], onDelta: 
 export class AnalysisService {
   constructor(private database: AppDatabase, private openai: OpenAIAccess, private renderAnnotatedFrame?: AnnotatedFrameRenderer, private store?: StoreCatalog) {}
   async titleFor(prompt: string): Promise<string> {
-    const text = await this.openai.runWith(TITLE_MODEL, async languageModel => (await generateText({ model: languageModel, system: 'Return only a short 2-7 word BJJ analysis title.', prompt, providerOptions: providerOptions('low'), maxRetries: 0 })).text)
+    const text = await this.openai.runWith(TITLE_MODEL, async languageModel => (await generateText({ model: languageModel, system: TITLE_INSTRUCTIONS, prompt, providerOptions: providerOptions('low'), maxRetries: 0 })).text)
     return text.replace(/[\r\n]+/g, ' ').replace(/[.?!]+$/, '').trim().slice(0, 80) || 'New analysis'
   }
   async answer(sessionId: string, question: string, onDelta: (value: string) => void, onTool: (value: string) => void, onReplace: (value: string) => void, model: AnalysisModel = DEFAULT_ANALYSIS_MODEL, effort: ReasoningEffort = DEFAULT_REASONING_EFFORT, context?: WatchContext): Promise<{ text: string; citations: Citation[] }> {

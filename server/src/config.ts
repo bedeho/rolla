@@ -58,6 +58,11 @@ export interface Config {
   requestContentDays: number
   /** The longest text the request log keeps in one field, in characters. */
   requestContentMaxChars: number
+  /**
+   * True: credit pays only for requests the app makes (app-requests.ts). False turns the check off,
+   * for when a released app is refused by mistake, until its prompt or tool is listed.
+   */
+  onlyAppRequests: boolean
   /** What the provider charges for each model the server may call. */
   prices: ModelPrice[]
   /**
@@ -80,7 +85,7 @@ export const CONFIG_VARIABLES = [
   'ESTIMATE_BYTES_PER_TOKEN', 'STARTS_PER_IP_PER_HOUR', 'PLAN_INTEREST_PER_IP_PER_DAY', 'FEEDBACK_PER_IP_PER_DAY', 'FEEDBACK_MAX_CHARS',
   'EMAIL_CODE_MINUTES', 'EMAIL_CODE_ATTEMPTS', 'EMAIL_CODES_PER_ADDRESS_PER_HOUR', 'EMAIL_CODES_PER_IP_PER_HOUR', 'SESSION_TOUCH_SECONDS',
   'MAX_FORM_BYTES', 'FEEDBACK_PER_DAY', 'EMAIL_CODES_PER_DAY', 'SESSION_IDLE_DAYS', 'MODEL_PRICES_USD_PER_MTOK',
-  'CREDIT_MODEL', 'REQUEST_CONTENT_DAYS', 'REQUEST_CONTENT_MAX_CHARS'
+  'CREDIT_MODEL', 'REQUEST_CONTENT_DAYS', 'REQUEST_CONTENT_MAX_CHARS', 'ONLY_APP_REQUESTS'
 ] as const
 
 export type ConfigEnv = Partial<Record<(typeof CONFIG_VARIABLES)[number], unknown>>
@@ -97,6 +102,13 @@ export function loadConfig(env: ConfigEnv): Config {
     if (value < check.min) problems.push(`${name} must be at least ${check.min}`)
     if (check.whole && !Number.isInteger(value)) problems.push(`${name} must be a whole number`)
     return value
+  }
+  const flag = (name: (typeof CONFIG_VARIABLES)[number]): boolean => {
+    const raw = env[name]
+    if (raw === true || raw === 'true') return true
+    if (raw === false || raw === 'false') return false
+    problems.push(`${name} must be true or false`)
+    return false
   }
   const usd = (name: (typeof CONFIG_VARIABLES)[number]) => Math.round(number(name, { min: 0 }) * MICROS_PER_USD)
 
@@ -129,6 +141,7 @@ export function loadConfig(env: ConfigEnv): Config {
     sessionTouchMs: number('SESSION_TOUCH_SECONDS', { min: 1 }) * 1000,
     requestContentDays: number('REQUEST_CONTENT_DAYS', { min: 0 }),
     requestContentMaxChars: number('REQUEST_CONTENT_MAX_CHARS', { min: 1, whole: true }),
+    onlyAppRequests: flag('ONLY_APP_REQUESTS'),
     prices: priced,
     creditModel: creditModel(env.CREDIT_MODEL, priced, problems)
   }
