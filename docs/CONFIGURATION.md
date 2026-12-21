@@ -268,10 +268,11 @@ variables > Actions. A workflow that runs in the `server` environment reads both
 | `ROLLA_SENTRY_DSN` | Variable | Repository | Release: becomes `MAIN_VITE_SENTRY_DSN`. The DSN of the Sentry project for the app (platform: Electron) | No. Without it, released apps send no crash reports |
 | `SENTRY_AUTH_TOKEN` | Secret | Repository | Release: uploads source maps, with `SENTRY_ORG` and `SENTRY_PROJECT` | No. Without it, stack traces in crash reports point into minified code |
 | `SENTRY_ORG`, `SENTRY_PROJECT` | Variables | Repository | Release: which Sentry project gets the source maps | Yes, when `SENTRY_AUTH_TOKEN` is set |
-| `MAC_CERTIFICATE_P12`, `MAC_CERTIFICATE_PASSWORD` | Secrets | Repository | Release: become `CSC_LINK` and `CSC_KEY_PASSWORD` | No. Without them, the Mac app is ad-hoc signed |
+| `MAC_CERTIFICATE_P12`, `MAC_CERTIFICATE_PASSWORD` | Secrets | Repository | Release: become `CSC_LINK` and `CSC_KEY_PASSWORD` | Yes, unless `ROLLA_ALLOW_UNSIGNED` is `true`. Without them, the Mac app is ad-hoc signed |
 | `MAC_INSTALLER_CERTIFICATE_P12`, `MAC_INSTALLER_CERTIFICATE_PASSWORD` | Secrets | Repository | Release: become `CSC_INSTALLER_LINK` and `CSC_INSTALLER_KEY_PASSWORD` | Yes, when `MAC_CERTIFICATE_P12` is set |
-| `APPLE_API_KEY_P8`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER` | Secrets | Repository | Release: notarize the Mac app. `APPLE_API_KEY_P8` is the text of the `.p8` file | No. Without them, the Mac app is not notarized |
-| `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`, `ROLLA_AZURE_ENDPOINT`, `ROLLA_AZURE_ACCOUNT`, `ROLLA_AZURE_PROFILE`, `ROLLA_AZURE_PUBLISHER` | Secrets | Repository | Release: sign the Windows app | No. Without all seven, the Windows app is unsigned |
+| `APPLE_API_KEY_P8`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER` | Secrets | Repository | Release: notarize the Mac app. `APPLE_API_KEY_P8` is the text of the `.p8` file | Yes, unless `ROLLA_ALLOW_UNSIGNED` is `true`. Without them, the Mac app and `.pkg` are not notarized |
+| `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`, `ROLLA_AZURE_ENDPOINT`, `ROLLA_AZURE_ACCOUNT`, `ROLLA_AZURE_PROFILE`, `ROLLA_AZURE_PUBLISHER` | Secrets | Repository | Release: sign the Windows app | Yes, unless `ROLLA_ALLOW_UNSIGNED` is `true`. Without all seven, the Windows app is unsigned |
+| `ROLLA_ALLOW_UNSIGNED` | Variable | Repository | Release: `true` lets a release go ahead when macOS or Windows would warn before opening its installers ([scripts/check-signatures.mjs](../scripts/check-signatures.mjs)); the draft release lists them | No. Without it, a release whose installers would warn stops before it is drafted |
 
 Released apps send crash reports to the Sentry project in `ROLLA_SENTRY_DSN`. To create the
 token for source maps, use an organization token in Sentry (Settings > Developer Settings >

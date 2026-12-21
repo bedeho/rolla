@@ -1,0 +1,106 @@
+#!/usr/bin/env node
+// Checks that the installers pass the check each system makes before it opens a download, so
+// nobody installing Rolla is told it might be malware. CI installs the builds from the command
+// line, which skips that check, so without this an unsigned release passes every other test.
+//
+//   node scripts/check-signatures.mjs [--report] <file>...
+//
+//   .pkg  Gatekeeper must accept it as notarized (spctl), with the ticket stapled to it, so it
+//         also opens offline. A .pkg that isn't is refused with "Apple could not verify…".
+//   .app  The same for the app (a .zip is unpacked and the app inside checked: it is what the
+//   .zip  auto-updater installs).
+//   .exe  Windows must find a valid Authenticode signature. An unsigned installer gets SmartScreen's
+//         "Windows protected your PC".
+//
+// Linux has no such check: an AppImage or .deb opens the same signed or not, so there's nothing
+// to run there. Each file that fails is listed and the script exits 1. With --report it lists them
+// as warnings and exits 0 (.github/workflows/release.yml uses that for dry runs, which are never
+// signed, and for releases when the repository variable ROLLA_ALLOW_UNSIGNED is "true").
+import { execFileSync, spawnSync } from 'node:child_process'
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { basename, join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { fail, ok, warn } from './lib/common.mjs'
+
+/**
+ * What Gatekeeper said (`spctl --assess -vv`, its exit status and combined output), as a problem,
+ * or null when it accepts the file as notarized. "accepted" alone is not enough: on a computer
+ * with Gatekeeper switched off spctl accepts everything, with "override=security disabled".
+ */
+export function gatekeeperProblem(status, output) {
+  const source = /^source=(.*)$/m.exec(output)?.[1]?.trim()
+  if (status === 0 && source === 'Notarized Developer ID') return null
+  if (source === 'no usable signature' || /Signature=adhoc|not signed at all/.test(output)) return 'it is not signed with a Developer ID, so macOS says it can\'t verify it is free of malware'
+  if (source === 'Unnotarized Developer ID') return 'it is signed but not notarized, so macOS says it can\'t verify it is free of malware'
+  if (/override=security disabled/.test(output)) return 'Gatekeeper is switched off on this computer and accepts anything; it did not say the file is notarized'
+  return `Gatekeeper refused it (${output.trim().split('\n').slice(1).join(', ') || `exit status ${status}`})`
+}
+
+/** Get-AuthenticodeSignature's status (and signer) as a problem, or null when it is valid. */
+export function authenticodeProblem(status, signer) {
+  if (status === 'Valid') return null
+  if (status === 'NotSigned') return 'it is not signed, so Windows SmartScreen warns that it "protected your PC"'
+  return `its signature is not valid (${status}${signer ? `, signed by ${signer}` : ''})`
+}
+
+const run = (command, args) => {
+  const result = spawnSync(command, args, { encoding: 'utf8' })
+  return { status: result.status ?? 1, output: `${result.stdout ?? ''}${result.stderr ?? ''}` }
+}
+
+function macProblems(path, type) {
+  const problems = []
+  const assessment = run('spctl', ['--assess', '--type', type, '-vv', path])
+  // spctl says only "rejected" for an ad-hoc signed app; codesign says why.
+  const signature = type === 'execute' && !/^source=/m.test(assessment.output) ? run('codesign', ['-dv', path]).output : ''
+  const problem = gatekeeperProblem(assessment.status, `${assessment.output}${signature}`)
+  if (problem) return [problem]
+  // Gatekeeper asks Apple online when the ticket isn't stapled; offline, it refuses the file.
+  if (run('xcrun', ['stapler', 'validate', path]).status !== 0) problems.push('its notarization ticket is not stapled to it, so it only opens when the computer is online')
+  return problems
+}
+
+function windowsProblems(path) {
+  const script = '$s = Get-AuthenticodeSignature -LiteralPath $env:ROLLA_SIGNED_FILE; "$($s.Status)|$($s.SignerCertificate.Subject)"'
+  const [status, signer] = execFileSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', env: { ...process.env, ROLLA_SIGNED_FILE: path } }).trim().split('|')
+  const problem = authenticodeProblem(status, signer)
+  return problem ? [problem] : []
+}
+
+/** The problems with one file; none means the system opens it without a warning. */
+export function problemsWith(path) {
+  if (path.endsWith('.pkg')) return macProblems(path, 'install')
+  if (path.endsWith('.app')) return macProblems(path, 'execute')
+  if (path.endsWith('.exe')) return windowsProblems(path)
+  if (path.endsWith('.zip')) {
+    const dir = mkdtempSync(join(tmpdir(), 'rolla-signatures-'))
+    try {
+      // ditto keeps the app's signature intact (extended attributes and symlinks), as the updater does.
+      execFileSync('ditto', ['-x', '-k', path, dir])
+      const app = readdirSync(dir).find(name => name.endsWith('.app'))
+      return app ? macProblems(join(dir, app), 'execute').map(problem => `the app inside: ${problem}`) : ['it holds no .app']
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+  }
+  throw new Error(`Don't know how to check ${path}: give a .pkg, .app, .zip or .exe.`)
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+  const args = process.argv.slice(2)
+  const report = args.includes('--report')
+  const files = args.filter(arg => arg !== '--report')
+  if (!files.length) { console.error('Usage: node scripts/check-signatures.mjs [--report] <file>...'); process.exit(1) }
+  const github = Boolean(process.env.GITHUB_ACTIONS)
+  let failed = false
+  for (const file of files) {
+    const problems = problemsWith(file)
+    if (!problems.length) { ok(`${basename(file)} opens without a warning`); continue }
+    failed = true
+    for (const problem of problems) {
+      const text = `${basename(file)}: ${problem}.`
+      if (github) console.log(`::${report ? 'warning' : 'error'}::${text}`)
+      else (report ? warn : fail)(text)
+    }
+  }
+  process.exit(failed && !report ? 1 : 0)
+}
