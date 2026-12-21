@@ -6,6 +6,7 @@ import Database from 'better-sqlite3'
 import { existsSync } from 'node:fs'
 import { catalogPath, ftsQuery, ownedCopy, StoreCatalog, STORES, type CatalogRecord } from '../src/main/store-catalog'
 import { categoriesFromTags, compileCatalog, downloadStore, htmlToText, parseProductsPage, summarize, writeCatalog, type Fetch } from '../src/main/store-catalog-build'
+import { storeChapters } from '../src/main/store-chapters'
 import { ProductRefs, storeTools } from '../src/main/store-tools'
 import { forOpenAIAgents } from '../src/main/agent-tools'
 import { entityLink, linkEntityMarkers, storeKeysIn } from '../src/shared/entity-links'
@@ -169,6 +170,50 @@ describe('searching the catalogue', () => {
   })
 })
 
+describe('chapter lists', () => {
+  it('reads the chapters under each volume and stops at the price', () => {
+    expect(storeChapters([
+      'A complete system for the bottom player.', '- Learn to recover your guard', 'So, What Exactly Do You Get?',
+      'PART 1:', '- Introduction 0:00', '- 2. Knee Shield Frames', '', 'Part 2 - Half Guard', 'UNDERHOOKS', '- Dogfight (4:10 - 9:30)',
+      'So, What Does It All Cost?', '$77', '- Order today',
+    ].join('\n'))).toEqual([
+      { volume: 'Part 1', title: 'Introduction' }, { volume: 'Part 1', title: 'Knee Shield Frames' },
+      { volume: 'Part 2: Half Guard', title: 'UNDERHOOKS' }, { volume: 'Part 2: Half Guard', title: 'Dogfight' },
+    ])
+  })
+  it('reads a list without volumes only after a line that opens one', () => {
+    expect(storeChapters('So, What Exactly Do You Get?\n- The grip\n- From mount\n- From turtle\n$77').map(item => item.title)).toEqual(['The grip', 'From mount', 'From turtle'])
+    expect(storeChapters('- Learn the grip\n- Finish from mount\n- Finish from turtle')).toEqual([])
+  })
+  it('treats numbered chapters as headings only when there are no volumes', () => {
+    expect(storeChapters('Chapter 1 - Entries\n- Arm drag')).toEqual([{ volume: 'Chapter 1: Entries', title: 'Arm drag' }])
+    expect(storeChapters('Volume 1\nChapter 1 - Entries')).toEqual([{ volume: 'Volume 1', title: 'Chapter 1 - Entries' }])
+  })
+})
+
+describe('searching by chapter', () => {
+  const list = (...titles: string[]) => ['PART 1', ...titles.map(title => `- ${title}`)].join('\n')
+  it('prefers the product with chapters on the topic over one that only mentions it', () => {
+    const [first, second] = catalogOf([
+      record(1, 'Guard Tips', { description: 'Knee shield, knee shield, knee shield.' }),
+      record(2, 'Open Mat Notes', { description: `${'Many other things are taught here. '.repeat(20)}\n${list('Intro', 'Knee Shield Frames', 'Armbar', 'Passing the Knee Shields')}` }),
+    ]).search({ query: 'knee shield' })
+    expect(first).toMatchObject({ productId: '2', chapters: { total: 4, matches: [{ volume: 'Part 1', title: 'Knee Shield Frames' }, { volume: 'Part 1', title: 'Passing the Knee Shields' }] } })
+    expect(second).toMatchObject({ productId: '1', chapters: null })
+  })
+  it('counts a chapter by its volume heading, and not for sharing one word', () => {
+    const [hit] = catalogOf([record(1, 'Bottom Game', { description: 'Part 1: Half Guard\n- Introduction\nPart 2: Closed Guard\n- Armbar' })]).search({ query: 'half guard' })
+    expect(hit.chapters).toEqual({ total: 2, matches: [{ volume: 'Part 1: Half Guard', title: 'Introduction' }] })
+  })
+  it('reads the chapters of a newer file after switching to it', () => {
+    const catalog = catalogOf([record(1, 'Old', { description: list('Berimbolo') })])
+    expect(catalog.search({ query: 'berimbolo' })[0].chapters?.total).toBe(1)
+    const next = tempFile(); writeCatalog(next, [record(2, 'New', { description: list('Berimbolo', 'Crab ride') })])
+    catalog.reopen(next)
+    expect(catalog.search({ query: 'berimbolo' })).toMatchObject([{ productId: '2', chapters: { total: 2 } }])
+  })
+})
+
 describe('owned copies', () => {
   const library: LocalInstructional[] = [
     { id: 'lib-1', title: 'Ana Example - Knee Cut Passing System', durationMs: null, videoCount: 4, linkedProductId: null },
@@ -221,6 +266,10 @@ describe('store tools', () => {
     expect(result).not.toMatch(/P2 .*\n {3}Already/)
     expect(await call('read_store_product', { product: 'p1' })).toContain('- Knee cut entries')
     expect(await call('read_store_product', { product: 'P7' })).toMatch(/not a product/)
+  })
+  it('names the chapters that match, by volume, and how many more there are', async () => {
+    const catalog = catalogOf([record(1, 'Half Guard', { description: `Part 1\n- Intro\n- Knee shield 1\nPart 2: Sweeps\n${Array.from({ length: 7 }, (_, i) => `- Knee shield sweep ${i + 1}`).join('\n')}` })])
+    expect(await tools(catalog)('search_store', { query: 'knee shield' })).toContain('Chapters matching the query: 8 of the 9 listed. Part 1 → "Knee shield 1"; Part 2: Sweeps → "Knee shield sweep 1", "Knee shield sweep 2", "Knee shield sweep 3", "Knee shield sweep 4", "Knee shield sweep 5"; and 2 more')
   })
   it('says so when the build has no catalogue', async () => {
     expect(await tools(open(tempFile()))('search_store', { query: 'knee' })).toMatch(/no store catalogue/)
