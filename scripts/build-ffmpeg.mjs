@@ -48,7 +48,9 @@ const CONFIGURE = [
   ...(LINUX ? ['--enable-iconv'] : []),
   // Media Foundation (Windows), NVENC and AMF: hardware encoders that load their runtime only when
   // used, so these are safe on machines without them too (see the top of this file).
-  ...(WINDOWS ? ['--enable-w32threads', '--enable-mediafoundation'] : []),
+  // Media Foundation's encoder (h264_mf) is built on ffmpeg's Direct3D 11 support, which
+  // --disable-autodetect leaves off: without it, mfenc.c doesn't compile.
+  ...(WINDOWS ? ['--enable-w32threads', '--enable-mediafoundation', '--enable-d3d11va'] : []),
   ...(FFMPEG_GPU_HEADERS ? ['--enable-ffnvcodec', '--enable-nvenc', '--enable-amf'] : []),
   '--disable-doc', '--disable-ffplay', '--disable-ffprobe', '--disable-network', '--disable-debug',
   '--pkg-config-flags=--static'
