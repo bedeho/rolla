@@ -19,7 +19,9 @@ import { markKey, recordWatched, setChapterMark, useChapterProgress } from "./wa
 import { notifyError, useDelayedFlag, useResource } from "./feedback";
 import { ErrorNotice, LoadingRegion, Skeleton } from "./feedback-ui";
 import { adoptSharedPlace, lastPlace, loadClips, loadSharedPlaces, onSharedPlace, savePlace, saveClips, sharedPlace } from "./watch-session";
-import { usePlayerPreference } from "./player-preferences";
+import { usePlayerPreference, useSetting } from "./player-preferences";
+import { reachedTopicEnd, topicAt } from "../../shared/topic";
+import { TopicEnd } from "./topic-end";
 import { QuizScheduler, quizNeedsAttention, quizStatusText, quizStuckLabel, rewatchMs, shuffledChoices, WATCH_QUIZ_MODE_LABELS } from "../../shared/watch-quiz";
 import { QuizCard, QuizOptions, QuizResultsPanel } from "./watch-quiz";
 import { useQuizSetting, useQuizVideo, type AskedQuestion } from "./watch-quiz-store";
@@ -48,7 +50,12 @@ type Place = { videoId: string | null; positionMs: number };
 /** A place to open from elsewhere in the app, such as a clip in a chat. A new key is a new request. */
 export type WatchRequest = { key: number; videoId: string; positionMs: number };
 /** A clip open in an instructional. One restored from the last session waits to be played. */
-type Part = Place & { id: string; restored?: boolean };
+type Part = Place & {
+  id: string;
+  restored?: boolean;
+  /** The moment of a chart it was opened at: it pauses once where that moment's topic ends. */
+  moment?: { videoId: string; atMs: number };
+};
 
 let partCount = 0;
 const newPart = (place: Place, restored = false): Part => ({ id: `part-${++partCount}`, ...place, restored });
@@ -273,11 +280,11 @@ export function InstructionalWatch({ instructional, videos, active, request, cha
   // A clip asked for from the conversation opens as a tab of its own. Asked for again, the tab it
   // already has comes back to the front, wherever it has been played to since.
   const clipTabs = useRef(new Map<string, string>());
-  const openClip = useCallback((videoId: string, positionMs: number) => {
+  const openClip = useCallback((videoId: string, positionMs: number, momentMs?: number) => {
     const key = `${videoId}:${Math.round(positionMs)}`;
     const open = clipTabs.current.get(key);
     if (open && latest.current.parts.some((part) => part.id === open)) { setTabs((current) => openTab(current, open)); return; }
-    const part = newPart({ videoId, positionMs: Math.max(0, Math.round(positionMs)) });
+    const part: Part = { ...newPart({ videoId, positionMs: Math.max(0, Math.round(positionMs)) }), moment: momentMs === undefined ? undefined : { videoId, atMs: momentMs } };
     clipTabs.current.set(key, part.id);
     setParts((current) => [...current, part]);
     setTabs((current) => openTab(current, part.id));
@@ -395,6 +402,7 @@ export function InstructionalWatch({ instructional, videos, active, request, cha
               videos={videos}
               byVideo={byVideo}
               initial={resume}
+              moment={frontPart.moment}
               fileStates={fileStates}
               setFileStates={setFileStates}
               wide={wide}
@@ -894,33 +902,6 @@ function OutlineSkeleton({ volumes }: { volumes: number }): ReactElement {
   );
 }
 
-// Player settings saved here are shared by every open player: a change in one reaches the others.
-const SETTING_EVENT = "rolla-player-setting";
-
-/** A player setting remembered between sessions. */
-function useSetting<T>(key: string, initial: T): [T, (value: T) => void] {
-  const [value, setValue] = useState<T>(() => {
-    try {
-      const saved = localStorage.getItem(`rolla.player.${key}`);
-      return saved === null ? initial : (JSON.parse(saved) as T);
-    } catch { return initial; }
-  });
-  useEffect(() => {
-    const listener = (event: Event) => {
-      const detail = (event as CustomEvent<{ key: string; value: T }>).detail;
-      if (detail.key === key) setValue(detail.value);
-    };
-    window.addEventListener(SETTING_EVENT, listener);
-    return () => window.removeEventListener(SETTING_EVENT, listener);
-  }, [key]);
-  const save = useCallback((next: T) => {
-    setValue(next);
-    try { localStorage.setItem(`rolla.player.${key}`, JSON.stringify(next)); } catch { /* Settings are a convenience. */ }
-    window.dispatchEvent(new CustomEvent(SETTING_EVENT, { detail: { key, value: next } }));
-  }, [key]);
-  return [value, save];
-}
-
 const SUBTITLE_SIZES: Array<[SubtitleSize, string]> = [["small", "Small"], ["medium", "Medium"], ["large", "Large"]];
 const FRAME_MS = 1000 / 30;
 /** Fields where typing goes to the field, not the player. */
@@ -962,11 +943,13 @@ function DownloadingNotice({ video }: { video: Video }) {
   );
 }
 
-function WatchPlayer({ instructionalId, videos, byVideo, initial, fileStates, setFileStates, wide, onWide, control, autoPlay, onStarted, onPlace, onOpenPart }: {
+function WatchPlayer({ instructionalId, videos, byVideo, initial, moment, fileStates, setFileStates, wide, onWide, control, autoPlay, onStarted, onPlace, onOpenPart }: {
   instructionalId: string;
   videos: Video[];
   byVideo: Map<string, VideoChapter[]>;
   initial: Place;
+  /** The moment of a chart this was opened at, whose topic it pauses after. */
+  moment?: Part["moment"];
   fileStates: Record<string, VideoFileState>;
   setFileStates: Dispatch<SetStateAction<Record<string, VideoFileState>>>;
   wide: boolean;
@@ -1023,6 +1006,9 @@ function WatchPlayer({ instructionalId, videos, byVideo, initial, fileStates, se
   const [asking, setAsking] = useState<AskedQuestion | null>(null);
   const [quizMenu, setQuizMenu] = useState(false);
   const [results, setResults] = useState(false);
+  // Paused because the topic it was opened for ended.
+  const [topicOver, setTopicOver] = useState(false);
+  const reached = useRef(initial.positionMs);
   // The video ended under a question: carrying on means the next video.
   const endPending = useRef(false);
   const player = useRef<HTMLVideoElement | null>(null);
@@ -1068,6 +1054,7 @@ function WatchPlayer({ instructionalId, videos, byVideo, initial, fileStates, se
   const videoChapters = (videoId && byVideo.get(videoId)) || [];
   const current = currentChapterIndex(videoChapters, position);
   const duration = video?.durationMs ?? 0;
+  const topic = moment && moment.videoId === videoId ? topicAt(videoChapters, moment.atMs, video?.durationMs) : null;
   const lastMs = Math.max(0, duration - END_MARGIN_MS);
 
   // The settings belong to the player, not the stream, so put them back on every new stream.
@@ -1403,15 +1390,15 @@ function WatchPlayer({ instructionalId, videos, byVideo, initial, fileStates, se
                 onDoubleClick={() => { window.clearTimeout(clickTimer.current); toggleFullscreen(); }}
                 onLoadedMetadata={(event) => applySettings(event.currentTarget)}
                 onLoadedData={(event) => { markReady(); if (holdPaused.current) { holdPaused.current = false; event.currentTarget.pause(); setLoading(false); } }}
-                onPlay={() => { setPaused(false); setPlayed(true); holdFirst.current = false; onStarted(); wake(); }}
+                onPlay={() => { setPaused(false); setTopicOver(false); setPlayed(true); holdFirst.current = false; onStarted(); wake(); }}
                 onPause={() => { setPaused(true); endStretch(); }}
-                onSeeking={endStretch}
+                onSeeking={() => { endStretch(); setTopicOver(false); }}
                 onWaiting={() => setLoading(true)}
                 onPlaying={() => { markReady(); setLoading(false); }}
                 onCanPlay={() => { markReady(); setLoading(false); }}
                 onSeeked={() => setLoading(false)}
                 onProgress={(event) => updateBuffered(event.currentTarget)}
-                onTimeUpdate={(event) => { const element = event.currentTarget; const at = start + element.currentTime * 1000; setPosition(at); updateBuffered(element); extendStretch(element, at); if (!element.paused && !element.seeking && !element.ended) askAt(at); }}
+                onTimeUpdate={(event) => { const element = event.currentTarget; const at = start + element.currentTime * 1000; setPosition(at); updateBuffered(element); extendStretch(element, at); const before = reached.current; reached.current = at; if (!element.paused && !element.seeking && !element.ended && !askAt(at) && reachedTopicEnd(topic, before, at)) { element.pause(); setTopicOver(true); } }}
                 onEnded={() => {
                   endStretch();
                   // A file that ends a little before its stated length would pass its last question by.
@@ -1428,6 +1415,7 @@ function WatchPlayer({ instructionalId, videos, byVideo, initial, fileStates, se
               <ErrorNotice className="watch-error" title="Playback failed. Check that the original file is available." onRetry={retryPlayback} />
             )}
             {cue && <div className={`player-subtitle ${subtitleSize}`} aria-live="off"><span>{cue.text.trim()}</span></div>}
+            {topicOver && topic && !asking && !results && <TopicEnd topic={topic} onContinue={togglePlay} />}
             {flash && <div key={flash.key} className="player-flash" aria-live="polite">{flash.text}</div>}
             {video && (
               <div className="player-top">

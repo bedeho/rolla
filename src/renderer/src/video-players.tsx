@@ -10,6 +10,7 @@ import {
 import { LoaderCircle, Maximize2, Minimize2, MonitorPlay, Play, X } from "lucide-react";
 import type { Citation, CitationCue } from "../../shared/types";
 import { stillAnnotationSvg } from "../../shared/still-annotations";
+import { type ClipControl, ClipVideo } from "./clip-video";
 import { time } from "./ui-helpers";
 import { useResource } from "./feedback";
 import { ClipSourceContext, WatchOpenerContext } from "./watch-opener";
@@ -33,8 +34,8 @@ export type FloatingPlayer = {
 /** The line from a player to the state it was opened from; `end` is where it meets the state. */
 export type PlayerConnector = { id: string; path: string; end: { x: number; y: number } };
 
-/** The part of the video a clip covers, as "5:40–6:05". */
-const clipRange = (citation: Citation) => `${time(citation.startMs)}–${time(citation.endMs)}`;
+/** The part of the video a clip covers, as "5:40–6:05"; a single moment has only its own time. */
+const clipRange = ({ startMs, endMs }: Citation) => time(startMs) === time(endMs) ? time(startMs) : `${time(startMs)}–${time(endMs)}`;
 
 /** A clip's title and, under it, where it is from: the instructional and the part of the video. */
 function ClipHeading({ citation, fallback }: { citation: Citation; fallback: string }): ReactElement {
@@ -56,20 +57,17 @@ const clipStartMs = (citation: Citation) => Math.max(0, citation.startMs - 3000)
 /** The header button that leaves the clip for the whole video, carrying on from where the clip is. */
 function WatchFullButton({
   citation,
-  player,
+  leave,
   compact,
 }: {
   citation: Citation;
-  player: React.RefObject<HTMLVideoElement | null>;
+  /** Pauses the clip, and says where in the whole video it is. */
+  leave: () => number;
   compact?: boolean;
 }): ReactElement | null {
   const opener = useContext(WatchOpenerContext);
   if (!opener?.canOpen(citation.videoId)) return null;
-  const open = () => {
-    const element = player.current;
-    element?.pause();
-    opener.open(citation.videoId, clipStartMs(citation) + (element?.currentTime ?? 0) * 1000);
-  };
+  const open = () => opener.open(citation.videoId, leave());
   return (
     <button
       type="button"
@@ -186,14 +184,10 @@ function FloatingVideoPlayer({
   ) => void;
   onFocus: (id: string) => void;
 }): ReactElement {
-  const clip = useResource(() => cachedSnippet(item.citation), [item.citation]);
-  const url = clip.data ?? null;
-  // The clip whose first frame is showing: the video fades in then, instead of popping in.
-  const [readyUrl, setReadyUrl] = useState<string | null>(null);
   // A new player rises into place; a closing one shrinks away before it is removed.
   const [entering, setEntering] = useState(true);
   const [closing, setClosing] = useState(false);
-  const player = useRef<HTMLVideoElement>(null);
+  const clip = useRef<ClipControl>(null);
   useEffect(() => {
     // Only while new: players are moved in the page when brought to the front, and a lasting
     // animation would replay on every move.
@@ -369,28 +363,7 @@ function FloatingVideoPlayer({
         </div>
       </header>
       <div className="floating-video-frame">
-        {clip.loading && <ClipLoading />}
-        {!clip.loading && Boolean(clip.error) && (
-          <ErrorNotice compact title="Couldn’t prepare this clip" error={clip.error} onRetry={() => void clip.reload()} />
-        )}
-        {url && (
-          <video
-            ref={player}
-            className={readyUrl === url ? "ready" : undefined}
-            src={url}
-            controls
-            controlsList="nodownload noremoteplayback"
-            autoPlay
-            preload="auto"
-            onLoadedData={() => setReadyUrl(url)}
-            onCanPlay={() => {
-              setReadyUrl(url);
-              void player.current?.play().catch(() => undefined);
-            }}
-            onError={() => clip.setData(null)}
-          />
-        )}
-        {!clip.loading && !clip.error && !url && <p className="fade-in">That local video is no longer available.</p>}
+        <ClipVideo key={`${item.citation.videoId}:${item.citation.startMs}`} citation={item.citation} control={clip} />
       </div>
       <footer>
         {item.origin ? (
@@ -400,7 +373,7 @@ function FloatingVideoPlayer({
         ) : (
           <span />
         )}
-        <WatchFullButton citation={item.citation} player={player} compact />
+        <WatchFullButton citation={item.citation} leave={() => clip.current?.leave() ?? clipStartMs(item.citation)} compact />
       </footer>
       {!item.maximized &&
         (["nw", "ne", "sw", "se"] as const).map((corner) => (
@@ -608,7 +581,13 @@ export function VideoPlayerOverlay({
         <header>
           <ClipHeading citation={visibleCitation} fallback="Video clip" />
           <div className="player-overlay-actions">
-            <WatchFullButton citation={visibleCitation} player={player} />
+            <WatchFullButton
+              citation={visibleCitation}
+              leave={() => {
+                player.current?.pause();
+                return clipStart + (player.current?.currentTime ?? 0) * 1000;
+              }}
+            />
             <button type="button" aria-label="Close player" onClick={onClose}>
               <X size={18} />
             </button>

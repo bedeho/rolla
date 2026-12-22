@@ -21,7 +21,6 @@ export function ChatMessages({
   children,
   waitingLabel,
   onOpenEvidence,
-  onCompactifyDiagram,
   locked,
   instructionals,
   onOpenInstructional,
@@ -34,7 +33,6 @@ export function ChatMessages({
   /** The research trail's line before the analyst reports its first step. */
   waitingLabel?: string;
   onOpenEvidence: (citation: Citation) => void;
-  onCompactifyDiagram: (source: string) => void;
   /** Questions can't be asked right now, so a diagram can't be reworked either. */
   locked: boolean;
   instructionals: Instructional[];
@@ -74,7 +72,7 @@ export function ChatMessages({
       return;
     }
     if (pinned.current) element.scrollTop = element.scrollHeight;
-  }, [messages, draft, busy, loadCount, sessionId]);
+  }, [messages, draft, trail, busy, loadCount, sessionId]);
   // A question just asked moves to the top, leaving the room below it for the answer.
   useEffect(() => {
     if (scrolledFor.current === askCount) return;
@@ -121,24 +119,13 @@ export function ChatMessages({
           entering={message.role !== "assistant" && !chat.isHistory(message.id)}
           message={message}
           onOpenEvidence={onOpenEvidence}
-          onCompactifyDiagram={onCompactifyDiagram}
-          compactifyingDisabled={busy || locked}
+          askingDisabled={busy || locked}
           instructionals={instructionals}
           onOpenInstructional={onOpenInstructional}
           onAsk={onAsk}
         />
       ))}
-      {draft && (
-        <Message
-          streaming
-          message={draftMessage}
-          onOpenEvidence={onOpenEvidence}
-          onCompactifyDiagram={onCompactifyDiagram}
-          compactifyingDisabled
-          instructionals={instructionals}
-          onOpenInstructional={onOpenInstructional}
-        />
-      )}
+      {/* The steps stay above the text they lead to. */}
       {(answering || (busy && !sessionId)) && (
         <div className="research-trail fade-in" role="status">
           {trail.slice(-5, -1).map((step, index) => (
@@ -150,6 +137,16 @@ export function ChatMessages({
             <LoaderCircle className="spin" size={12} /> {trail[trail.length - 1] || waitingLabel || RESEARCHING}
           </span>
         </div>
+      )}
+      {draft && (
+        <Message
+          streaming
+          message={draftMessage}
+          onOpenEvidence={onOpenEvidence}
+          askingDisabled
+          instructionals={instructionals}
+          onOpenInstructional={onOpenInstructional}
+        />
       )}
     </div>
   );

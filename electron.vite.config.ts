@@ -11,7 +11,8 @@ const { version } = JSON.parse(readFileSync('package.json', 'utf8')) as { versio
 const sourceMaps = (mode: string) => (mode === 'production' && process.env.SENTRY_AUTH_TOKEN ? [sentryVitePlugin({ release: { name: `Rolla@${version}` }, sourcemaps: { delete: true }, telemetry: false })] : [])
 
 export default defineConfig(({ mode }) => ({
-  main: { plugins: [externalizeDepsPlugin(), ...sourceMaps(mode)], build: { rollupOptions: { input: { index: resolve('src/main/index.ts'), 'processor-worker': resolve('src/main/processor-worker.ts'), 'folder-import-worker': resolve('src/main/folder-import-worker.ts') } } } },
+  // The fonts are put into the bundle as data: URLs (src/main/pdf-fonts.ts), not loaded as packages.
+  main: { plugins: [externalizeDepsPlugin({ exclude: ['@fontsource/manrope', '@fontsource/dm-mono'] }), ...sourceMaps(mode)], build: { rollupOptions: { input: { index: resolve('src/main/index.ts'), 'processor-worker': resolve('src/main/processor-worker.ts'), 'folder-import-worker': resolve('src/main/folder-import-worker.ts') } } } },
   // phone-host: the hidden window that connects phones to this Mac (src/main/phone-viewer.ts).
   preload: { plugins: [externalizeDepsPlugin()], build: { rollupOptions: { input: { index: resolve('src/preload/index.ts'), 'phone-host': resolve('src/preload/phone-host.ts') } } } },
   // Keep each renderer .tsx module exporting only components (and types), so

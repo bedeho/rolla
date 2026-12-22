@@ -7,7 +7,7 @@ import { Bot, Eraser, Map as MapIcon } from "lucide-react";
 import type { AnalysisModel } from "../../shared/models";
 import type { Citation, Instructional, ReasoningEffort, Video, WatchContext } from "../../shared/types";
 import { ChatMessages, Composer } from "./chat";
-import { COMPACTIFY_PROMPT, useChat } from "./use-chat";
+import { useChat } from "./use-chat";
 import { INSTRUCTIONAL_MAP_PROMPT } from "../../shared/instructional-map";
 import type { ChatBlocker } from "./quizzes";
 import { useResource } from "./feedback";
@@ -40,7 +40,8 @@ export function WatchConversation({ instructional, videos, hidden, tools, settin
   /** Where the clip in front is, sent with each question. */
   place: () => WatchContext | null;
   /** Open a place in this instructional as a clip tab. */
-  onOpenClip: (videoId: string, positionMs: number) => void;
+  /** `momentMs` is the moment of a chart the clip shows: it pauses where that moment's topic ends. */
+  onOpenClip: (videoId: string, positionMs: number, momentMs?: number) => void;
 }): ReactElement {
   const { model, effort, blocker, instructionals, onOpenInstructional } = settings;
   // The conversation this instructional already has, or a new one: the history carries on from last time.
@@ -78,7 +79,6 @@ export function WatchConversation({ instructional, videos, hidden, tools, settin
   // The map's question is the app's, not the reader's, so it isn't shown as something they said.
   const shown = useMemo(() => ({ ...chat, messages: chat.messages.filter((message) => !(message.role === "user" && message.text === INSTRUCTIONAL_MAP_PROMPT)) }), [chat]);
   const mapping = chat.answering && chat.messages.findLast((message) => message.role === "user")?.text === INSTRUCTIONAL_MAP_PROMPT;
-  const compactify = useCallback((source: string) => send(COMPACTIFY_PROMPT(source)), [send]);
   // Clips of this instructional open as clip tabs; anything else goes where it would from any chat.
   const outer = useContext(WatchOpenerContext);
   const own = useMemo(() => new Set(videos.map((video) => video.id)), [videos]);
@@ -91,13 +91,18 @@ export function WatchConversation({ instructional, videos, hidden, tools, settin
     opener.open(citation.videoId, clipStartMs(citation));
     return true;
   }, [opener]);
+  const openChartClip = useCallback((citation: Citation) => {
+    if (!own.has(citation.videoId)) return openCitation(citation);
+    onOpenClip(citation.videoId, clipStartMs(citation), citation.startMs);
+    return true;
+  }, [onOpenClip, openCitation, own]);
 
   const empty = !!sessionId && !chat.loading && chat.error === null && !chat.messages.length && !busy;
   // An emptied conversation offers the chart it began with: drawn from the map already recorded.
   const canMapAgain = empty && !locked && !!transcribed && settled && !session.loading && session.data?.mapDue === false;
   return (
     <WatchOpenerContext.Provider value={opener}>
-      <ClipTabContext.Provider value={openCitation}>
+      <ClipTabContext.Provider value={openChartClip}>
         <section className="chat watch-chat" aria-label={`Conversation about ${instructional.title}`} hidden={hidden}>
           {tools && !hidden && chat.messages.length > 0 && createPortal(
             <button type="button" className="chat-clear" onClick={() => void chat.clear(`the conversation about “${instructional.title}”`)} disabled={busy || chat.clearing} aria-label="Clear this conversation" title={busy ? "Wait for the answer before clearing" : "Clear this conversation. The instructional’s map is kept."}>
@@ -115,7 +120,6 @@ export function WatchConversation({ instructional, videos, hidden, tools, settin
               waitingLabel={mapping ? "Mapping this instructional…" : undefined}
               sessionId={sessionId}
               onOpenEvidence={openCitation}
-              onCompactifyDiagram={compactify}
               onAsk={send}
               locked={locked}
               instructionals={instructionals}

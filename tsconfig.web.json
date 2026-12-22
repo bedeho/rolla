@@ -1,5 +1,5 @@
 {
   "extends": "@electron-toolkit/tsconfig/tsconfig.web.json",
   "compilerOptions": { "skipLibCheck": true, "resolveJsonModule": true },
-  "include": ["src/renderer/**/*", "src/shared/**/*", "phone/src/app.ts"]
+  "include": ["src/renderer/**/*", "src/shared/**/*", "src/site/**/*", "phone/src/app.ts", "bench/chart-page/draw.ts"]
 }

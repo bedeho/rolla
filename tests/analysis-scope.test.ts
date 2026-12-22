@@ -8,10 +8,7 @@ import { transcriptTools } from '../src/main/transcript-tools'
 import { toolText } from '../src/main/agent-tools'
 import { askLink, linkAskMarkers } from '../src/shared/entity-links'
 import { removeTemp } from './helpers/temp'
-import { areaAsked, chartEntries, chartQuestion, expectedChartStates, followUpMarkers, mainArea, stepsQuestion, type InstructionalMap } from '../src/shared/instructional-map'
-import { afterMapping, cleanMap, instructionalMapTool } from '../src/main/instructional-map-tool'
-import { chartBrief } from '../src/main/analysis-scope'
-import { chartOnly } from '../src/shared/mermaid-clips'
+import { areaAsked, chartQuestion, mainArea, stepsQuestion, type InstructionalMap } from '../src/shared/instructional-map'
 import { streamingAnswerText } from '../src/shared/citations'
 
 const MAP: InstructionalMap = { areas: [
@@ -49,27 +46,18 @@ describe('a conversation kept beside one instructional', () => {
     expect(db.messages(first.id).map(message => message.text)).toEqual(['What is the first frame?'])
   })
 
-  it('keeps a map per instructional and knows when its transcripts have moved on', async () => {
-    const { db, guard, one } = library()
-    const first = db.transcriptFingerprint(guard.id)
-    expect(first).not.toBe('')
-    expect(db.instructionalMap(guard.id)).toBeNull()
-    const before = await instructionalScope(db, guard.id)
-    expect(before.map).toBeNull(); expect(before.mapCurrent).toBe(false)
-    before.saveMap(MAP)
-    const mapped = await instructionalScope(db, guard.id)
-    expect(mapped.map).toEqual(MAP); expect(mapped.mapCurrent).toBe(true)
-    // The recorded areas are listed for the agent, the one with the most options first.
-    expect(mapped.instructions).toContain('- Closed guard attacks: Closed guard, posture broken (3 taught options, 2 taught entries)')
-    expect(mapped.instructions.indexOf('- Closed guard attacks')).toBeLessThan(mapped.instructions.indexOf('- Side control escape'))
-    // Another video's transcript arriving makes the map out of date, but it is still there to chart from.
+  it('keeps a chart only for the transcripts it was made from', () => {
+    const { db, guard } = library()
+    const made = { charts: [], inOrder: [], leftOut: [{ chapter: 'Frames', why: 'Talk' }], clips: {} }
+    expect(db.flowCharts('a', 'one')).toBeNull()
+    db.saveFlowCharts('a', 'one', made)
+    expect(db.flowCharts('a', 'one')).toEqual(made)
+    expect(db.flowCharts('a', 'two')).toBeNull()
+    // Another video's transcript arriving changes what a chart would be made from.
+    const before = db.transcriptFingerprint(guard.id)
     const two = db.createVideo({ instructionalId: guard.id, title: 'Part 2', sourcePath: '/tmp/2.mp4', sourceSize: 1, sourceMtimeMs: 1 })
     db.replaceTranscript(two.id, 'local_whisper', 'en', [{ startMs: 0, endMs: 1_000, text: 'Underhook.', language: 'en' }])
-    expect(db.transcriptFingerprint(guard.id)).not.toBe(first)
-    expect(db.transcriptFingerprint(guard.id)).toContain(one.id)
-    const stale = await instructionalScope(db, guard.id)
-    expect(stale.map).toEqual(MAP); expect(stale.mapCurrent).toBe(false)
-    expect(db.transcriptFingerprint(db.createInstructional('Empty').id)).toBe('')
+    expect(db.transcriptFingerprint(guard.id)).not.toBe(before)
   })
 
   it('gives the agent that instructional alone, with its parts and chapters up front', async () => {
@@ -80,10 +68,6 @@ describe('a conversation kept beside one instructional', () => {
     expect(scope.instructions).toContain(`${one.id.slice(0, 8)} | Part 1 | 2 min | 7 words`)
     expect(scope.instructions).toContain('chapters: 0 Frames; 30000 Recovering guard')
     expect(scope.instructions).not.toContain('Coach B')
-    // What a chart is stays a few principles; the areas themselves come from the recorded map.
-    expect(scope.instructions).toContain('It is never the chapters in order')
-    expect(scope.instructions).toContain('are never a state')
-    expect(scope.instructions).not.toContain('The app keeps a map')
     expect(scope.place).toBe('')
 
     // A search without targets, through tools scoped the same way, stays inside the instructional.
@@ -126,54 +110,12 @@ describe('follow-up questions offered as buttons', () => {
 })
 
 describe('the map of an instructional', () => {
-  it('charts the area with the most options first, and offers the rest as buttons', () => {
+  it('is still read from conversations with an earlier version', () => {
     expect(mainArea(MAP)?.name).toBe('Closed guard attacks')
     expect(mainArea({ areas: [MAP.areas[0]] })).toBeNull()
-    expect(followUpMarkers(MAP, 'Closed guard attacks')).toBe([
-      '[ask:Chart: Half guard sweeps|Draw the flow chart of “Half guard sweeps”.]',
-      '[ask:Steps: Side control escape|Walk me through “Side control escape” as numbered steps, with a clip for each.]',
-    ].join('\n'))
-    // The buttons survive the trip into links and back out as the questions they ask.
-    const links = [...linkAskMarkers(followUpMarkers(MAP, null)).matchAll(/\]\(([^)]+)\)/g)].map(match => askLink(match[1]))
-    expect(links).toContain(chartQuestion('Closed guard attacks'))
-    expect(areaAsked(links[0]!, MAP)).toEqual({ area: MAP.areas[1], kind: 'chart' })
+    expect(areaAsked(chartQuestion('Closed guard attacks'), MAP)).toEqual({ area: MAP.areas[1], kind: 'chart' })
     expect(areaAsked(stepsQuestion('Side control escape'), MAP)?.kind).toBe('steps')
     expect(areaAsked('Draw the flow chart of the guard.', MAP)).toBeNull()
-  })
-
-  it('says what a chart of an area has to contain', () => {
-    const area = MAP.areas[1]
-    expect(expectedChartStates(MAP, area)).toBe(6)
-    const brief = chartBrief(MAP, area)
-    expect(brief).toContain('Hub: Closed guard, posture broken')
-    expect(brief).toContain('- Guard pull')
-    expect(brief).toContain('- Opponent: posts a hand → Kimura grip')
-    // An area with many entries shows only some of them.
-    expect(expectedChartStates(MAP, { ...area, entries: Array.from({ length: 9 }, (_, index) => `Entry ${index}`) })).toBe(9)
-    expect(chartBrief(MAP, MAP.areas[0])).not.toContain('Entries')
-    // Areas taught as one sequence that lead into the hub count as ways into it, a few from each.
-    const fed: InstructionalMap = { areas: [{ ...area, entries: [] }, { ...MAP.areas[0], entries: ['From mount', 'From knee on belly'] }, { ...MAP.areas[0], name: 'Turtle recovery', entries: ['From turtle'] }] }
-    expect(chartEntries(fed, fed.areas[0])).toEqual(['From mount', 'From turtle', 'From knee on belly'])
-    expect(chartEntries(fed, fed.areas[1])).toEqual(['From mount', 'From knee on belly'])
-  })
-
-  it('is recorded by the agent through a tool, which then says what to draw', async () => {
-    let saved: InstructionalMap | null = null
-    const tool = instructionalMapTool({ save: map => { saved = map }, trace: async (_name, _args, fn) => await fn() })
-    const result = toolText(await tool.execute({ areas: [...MAP.areas, { ...MAP.areas[0] }].map(area => ({ ...area, name: `${area.name} [1]|“x”` })) }))
-    expect(saved!.areas.map(area => area.name)).toEqual(['Side control escape 1 x', 'Closed guard attacks 1 x', 'Half guard sweeps 1 x'])
-    expect(result).toContain('only the flow chart of “Closed guard attacks 1 x”')
-    expect(afterMapping({ areas: [MAP.areas[0]] })).toContain('do not draw a chart')
-    expect(cleanMap([{ ...MAP.areas[0], name: ' | ' }]).areas).toEqual([])
-  })
-})
-
-describe('an answer that was asked for a chart', () => {
-  const fence = '```mermaid\nflowchart TD\n  A["Hub [clip:E1|Hub]"]\n```'
-  it('keeps the one line before the diagram and drops what came ahead of it', () => {
-    expect(chartOnly(`A long survey of five areas.\n\n[clip:E3|Anchor]\n\n### Chart\n\nYou are the bottom player.\n\n${fence}\n\nModel note.`)).toBe(`You are the bottom player.\n\n${fence}\n\nModel note.`)
-    expect(chartOnly(`### Chart: guard\n\n${fence}`)).toBe(fence)
-    expect(chartOnly('No diagram here.')).toBe('No diagram here.')
   })
 })
 
@@ -182,6 +124,7 @@ describe('an answer still being written', () => {
     expect(streamingAnswerText('See this [clip:E4|The grip] and')).toBe('See this [The grip](pending-clip:) and')
     expect(streamingAnswerText('See this [clip:E4|The gr')).toBe('See this ')
     expect(streamingAnswerText('First [clip:E1] then [ask:More|Tell me more] and [cl')).toBe('First [Clip](pending-clip:) then  and ')
+    expect(streamingAnswerText('Here it is. [chart:F1|Guard]')).toBe('Here it is. ')
     expect(streamingAnswerText('A [link](https://example.com) stays.')).toBe('A [link](https://example.com) stays.')
   })
 })

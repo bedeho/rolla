@@ -27,7 +27,9 @@ button { background: none; border: 0; padding: 0; cursor: pointer; text-align: l
 .cover-box { position: relative; aspect-ratio: 16 / 9; border-radius: 8px; overflow: hidden; background: var(--raised) url(icon.svg) center / 30% no-repeat; }
 .cover { width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity 200ms; }
 .cover.loaded { opacity: 1; }
-.progress { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--lime); }
+.watched { display: block; height: 3px; overflow: hidden; background: rgba(0, 0, 0, 0.6); }
+.watched i { display: block; height: 100%; background: var(--lime); }
+.cover-box .watched { position: absolute; left: 0; right: 0; bottom: 0; }
 .card .title { font-weight: 600; font-size: 14px; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .meta { color: var(--faint); font-size: 12px; }
 
@@ -85,6 +87,7 @@ html:fullscreen body[data-screen="player"] .video { width: 100%; height: 100dvh;
 .filter-row .search { flex: 1; margin: 0; }
 mark { background: rgba(214, 255, 98, 0.25); color: inherit; border-radius: 2px; }
 .volume-head { padding: 6px 0 2px; }
+.volume-head .watched { margin-top: 8px; border-radius: 2px; background: var(--line); }
 .chapters li { display: flex; align-items: center; gap: 2px; }
 .chapter { display: flex; flex: 1; gap: 12px; min-width: 0; padding: 8px 0; color: var(--soft); font-size: 14px; }
 .chapter-title { min-width: 0; }

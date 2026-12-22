@@ -1,10 +1,11 @@
 name: Website
 
-# Publishes site/ to GitHub Pages. The site is static HTML, CSS and JS: no build step.
+# Publishes site/ to GitHub Pages. The site is static HTML, CSS and JS, except for its live flow
+# chart: that is the app's own, built from src/site into site/assets/chart.
 on:
   push:
     branches: [main]
-    paths: ["site/**", ".github/workflows/pages.yml"]
+    paths: ["site/**", "src/site/**", "src/shared/**", "src/renderer/**", "package-lock.json", ".github/workflows/pages.yml"]
   workflow_dispatch:
 
 permissions:
@@ -24,6 +25,11 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version-file: .nvmrc, cache: npm }
+      # Only what builds the chart is run, not the app's own install steps.
+      - run: npm ci --ignore-scripts
+      - run: npm run site
       - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         with:

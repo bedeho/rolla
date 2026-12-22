@@ -4,13 +4,15 @@
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { setTracingDisabled } from '@openai/agents'
+import { Agent, run, setTracingDisabled } from '@openai/agents'
 import { generateText } from 'ai'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { handle } from '../server/src/app'
 import { AnalysisService, TITLE_INSTRUCTIONS } from '../src/main/analysis'
 import { AppDatabase } from '../src/main/database'
-import { researchDiagramSources } from '../src/main/diagram-research'
+import { forOpenAIAgents } from '../src/main/agent-tools'
+import { instructions as QUIZ } from '../src/main/quiz-service'
+import { transcriptTools } from '../src/main/transcript-tools'
 import { OpenAIAccess, SERVER_UNREACHABLE, type CreditSource } from '../src/main/openai-access'
 import { RollaCredit } from '../src/main/rolla-credit'
 import { apiAvailability } from '../src/shared/api-key'
@@ -123,7 +125,7 @@ describe('Rolla credit', () => {
     expect(sent[1].safety_identifier).toBe(server.account('ada').id)
   })
 
-  it('carries a diagram\'s research on the Agents SDK past the same check', async () => {
+  it('carries a quiz\'s research on the Agents SDK past the same check', async () => {
     setTracingDisabled(true)
     const { server } = network()
     const token = await server.startDevice('ada')
@@ -131,9 +133,8 @@ describe('Rolla credit', () => {
     let n = 0
     server.respond(() => { n += 1; return new Response(JSON.stringify({ id: `resp_${n}`, object: 'response', status: 'completed', output: [replies[n - 1]], usage: USAGE }), { headers: { 'Content-Type': 'application/json' } }) })
     const access = new OpenAIAccess(() => null, undefined, creditOf(() => token))
-    // The library is empty, so no passage is chosen: what matters is that both turns reached OpenAI.
-    await expect(researchDiagramSources({ database: library(), openai: access, prompt: 'Mount escapes', instructionalIds: [], model: CREDIT_MODEL, effort: 'low' }))
-      .rejects.toThrow(/No relevant transcript passages/)
+    const tools = transcriptTools({ database: library(), addEvidence: () => 'E1', trace: async (_name, _args, fn) => await fn() }).map(forOpenAIAgents)
+    await access.run(() => run(new Agent({ name: 'Quiz', model: CREDIT_MODEL, instructions: QUIZ, tools }), 'Mount escapes'))
     const sent = forwarded(server)
     expect(sent).toHaveLength(2)
     expect(sent[1].input.map(item => item.type)).toEqual(expect.arrayContaining(['function_call', 'function_call_output']))

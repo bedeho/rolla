@@ -55,7 +55,7 @@ import { SetupChecklist, type SetupState } from "./setup-checklist";
 import { type ChatBlocker, Quizzes } from "./quizzes";
 import type { WatchChatSettings } from "./watch-conversation";
 import { ChatMessages, Composer } from "./chat";
-import { COMPACTIFY_PROMPT, useChat } from "./use-chat";
+import { useChat } from "./use-chat";
 import { Videos } from "./videos";
 import type { LibraryTab } from "./videos";
 import { useActivity } from "./activity-state";
@@ -373,7 +373,7 @@ export function App(): ReactElement {
     const sources = new Map<string, ClipSource>();
     for (const video of videos) {
       const instructional = titles.get(video.instructionalId);
-      if (instructional) sources.set(video.id, { instructional, video: video.title });
+      if (instructional) sources.set(video.id, { instructionalId: video.instructionalId, instructional, video: video.title, durationMs: video.durationMs });
     }
     return (videoId: string) => sources.get(videoId) ?? null;
   }, [videos, instructionals]);
@@ -647,7 +647,6 @@ export function App(): ReactElement {
     },
     [abandon, active, ask, busy, chatLocked, prepare, prompt],
   );
-  const compactifyDiagram = useCallback((source: string) => void send(COMPACTIFY_PROMPT(source)), [send]);
   const copySessionId = async () => {
     if (!active) return;
     try {
@@ -857,7 +856,6 @@ export function App(): ReactElement {
                 sessionId={active}
                 waitingLabel={active ? undefined : "Creating your analysis…"}
                 onOpenEvidence={setPlayingCitation}
-                onCompactifyDiagram={compactifyDiagram}
                 onAsk={(question) => void send(question)}
                 locked={chatLocked}
                 instructionals={instructionals}
@@ -1110,8 +1108,7 @@ export function App(): ReactElement {
           open={diagramDrawerOpen}
           session={sessions.find((session) => session.id === active) ?? null}
           instructionals={instructionals}
-          model={model}
-          effort={effort}
+          onOpenInstructional={openWatch}
           onOpenEvidence={setPlayingCitation}
           onClose={() => setDiagramDrawerOpen(false)}
         />

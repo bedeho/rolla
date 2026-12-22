@@ -1,4 +1,5 @@
 import { diagramActorFromText, type DiagramActor } from "./diagram-actors";
+import { START_MARK } from "./flow-chart";
 
 /**
  * Mermaid accepts a subgraph and a node with the same identifier while
@@ -39,7 +40,8 @@ export function namespaceCollidingMermaidSubgraphs(source: string): string {
  */
 export function addFlowchartStartMarker(source: string): string {
   const header = /^(\s*(?:flowchart|graph)\s+(?:TB|TD|BT|RL|LR)\b[^\r\n]*)/im.exec(source);
-  if (!header || /^\s*ROLLA_START\b/m.test(source)) return source;
+  // A chart built from data marks its own starting positions.
+  if (!header || /^\s*ROLLA_START\b/m.test(source) || source.includes(START_MARK)) return source;
 
   const firstNode = [...source.matchAll(/^\s*([A-Za-z][\w-]*)\s*[[{(]/gim)].find((match) =>
     !["class", "classDef", "click", "direction", "end", "linkStyle", "style", "subgraph"].includes(match[1]),
@@ -62,10 +64,10 @@ export const ACTOR_NAME: Record<DiagramActor, string> = { you: "You", opponent: 
 export function splitActorTransitionLabels(source: string): string {
   return source.replace(
     /\|\s*"?\s*(You|Opponent|Both|Result)\s*:\s*([^"|\r\n]*?)\s*"?\s*\|/gi,
-    (label, who: string, what: string) => {
+    (label, who: string, words: string) => {
       const actor = diagramActorFromText(`${who}:`);
       // What happens now stands on its own line, so it starts with a capital.
-      return actor && what ? `|"${ACTOR_NAME[actor]} ${BAND_SPACER}<br/>${what[0].toUpperCase()}${what.slice(1)}"|` : label;
+      return actor && words ? `|"${ACTOR_NAME[actor]} ${BAND_SPACER}<br/>${words[0].toUpperCase()}${words.slice(1)}"|` : label;
     },
   );
 }

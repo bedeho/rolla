@@ -1,13 +1,10 @@
-// An instructional's map: its areas, and for each the position it is built on, the taught ways
-// into that position and the taught options from it. The analyst records it once, as data, when an
-// instructional's own conversation is first opened (and again when its transcripts have changed).
-// The app, not the analyst, decides from it which area to chart first, which follow-up buttons to
-// offer, and how many states a chart of an area must have.
+// The request the app makes when an instructional's own conversation is first opened. Its answer is
+// the instructional's flow chart (src/main/flow-chart-service.ts).
 //
-// The analyst's side is src/main/instructional-map-tool.ts and the flow-chart rules in
-// src/main/analysis-scope.ts.
+// The rest of this file reads what versions before flow charts recorded: a map of the areas an
+// instructional covers, from which one area at a time was charted.
 
-/** Asked by the app, not the reader, to have the instructional mapped and its main area charted. */
+/** Asked by the app, not the reader. Its words are saved in conversations, so they stay as they are. */
 export const INSTRUCTIONAL_MAP_PROMPT = 'Map this instructional, then draw the flow chart of its main area.'
 
 export interface MapOption {
@@ -33,10 +30,6 @@ export interface MapArea {
 
 export interface InstructionalMap { areas: MapArea[] }
 
-/** A chart shows at most this many entries into its hub; an area with more keeps the most distinct. */
-export const MAX_CHART_ENTRIES = 5
-const MAX_FOLLOW_UPS = 6
-
 /** An area is worth a flow chart when at least two alternatives are taught from its anchor. */
 export const worthCharting = (area: MapArea): boolean => area.options.length >= 2
 
@@ -44,20 +37,6 @@ export const worthCharting = (area: MapArea): boolean => area.options.length >= 
 export function mainArea(map: InstructionalMap): MapArea | null {
   return map.areas.filter(worthCharting).reduce<MapArea | null>((best, area) => (!best || area.options.length > best.options.length ? area : best), null)
 }
-
-/**
- * The ways into an area's anchor that its chart shows: its own entries, then those of the areas
- * taught as a single sequence that lead into it, taken a few from each so no one of them fills the chart.
- */
-export function chartEntries(map: InstructionalMap, area: MapArea): string[] {
-  const feeders = map.areas.filter(other => other !== area && !worthCharting(other) && other.connectsTo.includes(area.name)).map(other => other.entries)
-  const all = [...area.entries]
-  for (let round = 0; feeders.some(entries => round < entries.length); round++) for (const entries of feeders) if (round < entries.length) all.push(entries[round])
-  return [...new Set(all)].slice(0, MAX_CHART_ENTRIES)
-}
-
-/** The fewest states a chart of `area` can have: its anchor, each option, and the entries it shows. */
-export const expectedChartStates = (map: InstructionalMap, area: MapArea): number => 1 + area.options.length + chartEntries(map, area).length
 
 export const chartQuestion = (area: string): string => `Draw the flow chart of “${area}”.`
 export const stepsQuestion = (area: string): string => `Walk me through “${area}” as numbered steps, with a clip for each.`
@@ -71,19 +50,3 @@ export function areaAsked(question: string, map: InstructionalMap): { area: MapA
   }
   return null
 }
-
-/**
- * The follow-up buttons under an answer, as the markers the chat turns into buttons: a chart of
- * every other area worth one, then the step-by-step walk of the areas taught as a single sequence.
- */
-export function followUpMarkers(map: InstructionalMap, except: string | null): string {
-  const others = map.areas.filter(area => area.name !== except)
-  const offers = [
-    ...others.filter(worthCharting).sort((a, b) => b.options.length - a.options.length).map(area => `[ask:Chart: ${area.name}|${chartQuestion(area.name)}]`),
-    ...others.filter(area => !worthCharting(area)).map(area => `[ask:Steps: ${area.name}|${stepsQuestion(area.name)}]`),
-  ]
-  return offers.slice(0, MAX_FOLLOW_UPS).join('\n')
-}
-
-/** Text safe to put in a button marker and a quoted question: no brackets, bars or quotation marks. */
-export const plainName = (value: string): string => value.replace(/[[\]|“”"]/g, ' ').replace(/\s+/g, ' ').trim()

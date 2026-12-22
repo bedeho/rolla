@@ -129,7 +129,8 @@
   position: fixed;
   right: 18px;
   bottom: 18px;
-  z-index: 1000;
+  /* Over the full-screen chart and the players floating on it. */
+  z-index: 1300;
   display: flex;
   width: min(380px, calc(100vw - 36px));
   flex-direction: column;
@@ -160,7 +161,7 @@
 }
 .toast.error .toast-icon { color: #ff9d8a; }
 .toast.success .toast-icon { color: #d6ff62; }
-.toast.info .toast-icon { color: #aeb7ad; }
+.toast:is(.info, .progress) .toast-icon { color: #aeb7ad; }
 .toast-icon {
   flex: none;
   margin-top: 1px;
@@ -182,9 +183,13 @@
   color: #aeb7ad;
   font-weight: 500;
 }
-.toast-action {
-  align-self: flex-start;
+.toast-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
   margin-top: 6px;
+}
+.toast-action {
   padding: 0;
   border: 0;
   background: none;
@@ -294,7 +299,10 @@ a {
     animation-duration: 1ms !important;
     animation-delay: 0ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 1ms !important;
+    /* None at all: with even the shortest one, whatever is measured right after it is styled, such as
+       a chart's labels, still has its old size. */
+    transition-duration: 0s !important;
+    transition-delay: 0s !important;
   }
   .skeleton {
     animation: none;

@@ -81,7 +81,7 @@ export const PENDING_CLIP = 'pending-clip:'
  */
 export function streamingAnswerText(text: string): string {
   return text
-    .replace(/\[(?:instructional|store|ask):[^\]\n]*\]/g, '')
+    .replace(/\[(?:instructional|store|ask|chart):[^\]\n]*\]/g, '')
     .replace(/\[(?:clip|evidence):[A-Za-z0-9_-]+(?:\|([^\]\n]*))?\]/g, (_, caption?: string) => `[${(caption ?? '').replace(/[\\[\]]/g, ' ').trim() || 'Clip'}](${PENDING_CLIP})`)
     .replace(/\[[^\]\n]*$/, '')
 }

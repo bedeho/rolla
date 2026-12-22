@@ -2,7 +2,7 @@
 // retry, the toast stack, and a boundary that keeps one broken view from blanking the window.
 // Helpers and hooks are in feedback.ts; styles in feedback.css.
 import { Component, useSyncExternalStore, type CSSProperties, type ErrorInfo, type ReactElement, type ReactNode } from "react";
-import { AlertTriangle, CheckCircle2, Info, RefreshCw, X } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Info, LoaderCircle, RefreshCw, X } from "lucide-react";
 import { captureException } from "@sentry/electron/renderer";
 import { currentToasts, dismissToast, errorText, scheduleDismiss, subscribeToasts, toastTimers } from "./feedback";
 
@@ -112,33 +112,38 @@ export function Toaster(): ReactElement {
   return (
     <div className="toaster" aria-live="polite" aria-relevant="additions">
       {items.map((toast) => {
-        const Icon = toast.tone === "error" ? AlertTriangle : toast.tone === "success" ? CheckCircle2 : Info;
+        const Icon = toast.tone === "error" ? AlertTriangle : toast.tone === "success" ? CheckCircle2 : toast.tone === "progress" ? LoaderCircle : Info;
         return (
           <div
             key={toast.id}
             className={`toast ${toast.tone}${toast.leaving ? " leaving" : ""}`}
             role={toast.tone === "error" ? "alert" : "status"}
             onMouseEnter={() => window.clearTimeout(toastTimers.get(toast.id))}
-            onMouseLeave={() => scheduleDismiss(toast.id, toast.tone)}
+            onMouseLeave={() => scheduleDismiss(toast)}
           >
-            <Icon size={17} className="toast-icon" aria-hidden="true" />
+            <Icon size={17} className={`toast-icon${toast.tone === "progress" ? " spin" : ""}`} aria-hidden="true" />
             <div className="toast-body">
               <strong>
                 {toast.title}
                 {toast.count > 1 && <span className="toast-count">×{toast.count}</span>}
               </strong>
               {toast.detail && <span>{toast.detail}</span>}
-              {toast.action && (
-                <button
-                  type="button"
-                  className="toast-action"
-                  onClick={() => {
-                    toast.action!.onAction();
-                    dismissToast(toast.id);
-                  }}
-                >
-                  {toast.action.label}
-                </button>
+              {toast.actions && (
+                <div className="toast-actions">
+                  {toast.actions.map((action) => (
+                    <button
+                      key={action.label}
+                      type="button"
+                      className="toast-action"
+                      onClick={() => {
+                        action.onAction();
+                        dismissToast(toast.id);
+                      }}
+                    >
+                      {action.label}
+                    </button>
+                  ))}
+                </div>
               )}
             </div>
             <button type="button" className="toast-close" aria-label="Dismiss" onClick={() => dismissToast(toast.id)}>

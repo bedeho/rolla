@@ -205,7 +205,8 @@
    While an answer is on its way: what has been looked at so far, and what is happening now. */
 .research-trail {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
+  align-items: flex-start;
   gap: 6px;
   max-width: 720px;
   margin: 0 0 24px;
@@ -388,7 +389,8 @@
    card it sits in, and what changes as you point at and play its states. */
 .diagram-shell {
   margin: 18px 0 22px;
-  overflow: hidden;
+  /* Not hidden: the bar that says where you are stays in view while a tall chart scrolls. */
+  overflow: clip;
   border: 1px solid #293129;
   border-radius: 14px;
   background: #101410;
@@ -456,16 +458,6 @@
   width: 14px;
   height: 14px;
 }
-.diagram-shell .diagram-export-status,
-.diagram-modal-content .diagram-export-status {
-  margin: 0;
-  padding: 8px 16px 10px;
-  color: #c8d3c6;
-  font-size: 12px;
-}
-.diagram-shell > .error-notice {
-  margin: 0 12px 12px;
-}
 .diagram {
   overflow: hidden;
   padding: 18px 16px 12px;
@@ -497,6 +489,143 @@
   height: auto;
   margin: 0 auto;
 }
+
+/* ---------- Systems ----------
+   A chart too large for one drawing is divided into systems. A folded one is a card on a stack: under
+   the pointer it lifts, its stack spreads and its corner says "Go inside". */
+:is(.diagram, .diagram-modal-svg) :is([data-rolla-system], [data-rolla-leave]) { cursor: pointer; }
+:is(.diagram, .diagram-modal-svg) :is([data-rolla-system], [data-rolla-leave]):focus { outline: none; }
+.rolla-system > * { transition: translate 200ms cubic-bezier(0.22, 1, 0.36, 1); }
+.rolla-system > rect { transition: translate 200ms cubic-bezier(0.22, 1, 0.36, 1), stroke 140ms ease; }
+.rolla-system .rolla-album image { filter: brightness(0.72) saturate(0.85); transition: filter 200ms ease; }
+.rolla-way-in > * { transition: opacity 140ms ease; }
+.rolla-way-in-button { opacity: 0; }
+.rolla-system:is(:hover, :focus-visible, [data-rolla-opening]) > * { translate: 0 -4px; }
+.rolla-system:is(:hover, :focus-visible, [data-rolla-opening]) > .rolla-stack-near { translate: 0 1px; }
+.rolla-system:is(:hover, :focus-visible, [data-rolla-opening]) > .rolla-stack-far { translate: 0 5px; }
+.rolla-system:is(:hover, :focus-visible, [data-rolla-opening]) > rect { stroke: #d6ff62 !important; stroke-width: 1.5px !important; }
+.rolla-system:is(:hover, :focus-visible, [data-rolla-opening]) .rolla-album image { filter: none; }
+.rolla-system:is(:hover, :focus-visible, [data-rolla-opening]) .rolla-way-in-mark { opacity: 0; }
+.rolla-system:is(:hover, :focus-visible, [data-rolla-opening]) .rolla-way-in-button { opacity: 1; }
+.rolla-system:active > * { translate: 0 -1px; }
+.rolla-system-tab > path:first-child { transition: stroke 140ms ease, fill 140ms ease; }
+.rolla-system-tab:is(:hover, :focus-visible) > path:first-child { stroke: #d6ff62 !important; }
+.rolla-system-tab[data-rolla-leave]:is(:hover, :focus-visible) > path:first-child { fill: #e4ff91 !important; }
+/* Inside a system, what is outside it steps back. */
+.rollaOutside { opacity: 0.62; transition: opacity 160ms ease; }
+.rollaOutside:is(:hover, :focus-visible, [data-rolla-opening]) { opacity: 1; }
+
+/* The drawing in the conversation. The camera moves; the stage is the window it moves behind, with
+   one lime line around it for every system you are inside of. */
+.diagram-stage { position: relative; overflow: clip; }
+.diagram-stage::after, .diagram-modal-canvas::after {
+  position: absolute;
+  z-index: 3;
+  inset: 0;
+  border-radius: 0 0 13px 13px;
+  content: "";
+  pointer-events: none;
+  transition: box-shadow 320ms ease;
+}
+:is(.diagram-stage, .diagram-modal-canvas):is([data-depth="1"], [data-depth="2"], [data-depth="3"], [data-depth="4"])::after { box-shadow: inset 0 0 0 2px #d6ff62; }
+:is(.diagram-stage, .diagram-modal-canvas)[data-depth="2"]::after { box-shadow: inset 0 0 0 2px #d6ff62, inset 0 0 0 6px #101410, inset 0 0 0 7.5px #93a37f; }
+:is(.diagram-stage, .diagram-modal-canvas):is([data-depth="3"], [data-depth="4"])::after { box-shadow: inset 0 0 0 2px #d6ff62, inset 0 0 0 6px #101410, inset 0 0 0 7.5px #93a37f, inset 0 0 0 11px #101410, inset 0 0 0 12.5px #71816d; }
+.diagram-modal-canvas > .diagram-camera { position: absolute; inset: 0; }
+.diagram-ghosts { position: absolute; inset: 0; pointer-events: none; }
+
+/* Where you are: always over the drawing, and in lime once you are inside something. */
+.system-trail {
+  position: sticky;
+  z-index: 4;
+  top: var(--trail-top, 0);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  min-height: 48px;
+  margin: 0;
+  padding: 7px 16px;
+  border-bottom: 1px solid #1f2620;
+  background: #131813;
+  color: #aeb7ad;
+  font: 500 13px/1.35 Manrope, sans-serif;
+  transition: background-color 320ms ease;
+}
+.system-trail svg { width: 14px; height: 14px; flex: none; }
+.system-trail:not([data-depth="0"]) { padding-left: 8px; border-bottom-color: #d6ff62; background: #1c2415; }
+.system-trail button { display: inline-flex; align-items: center; gap: 6px; border: 0; border-radius: 8px; transition: background-color 140ms ease, color 140ms ease; }
+.trail-here { display: inline-flex; align-items: center; gap: 7px; color: #eff1ed; font-weight: 700; }
+.trail-here svg { color: #93a37f; }
+.trail-out { flex: none; min-height: 34px; padding: 0 12px 0 10px; background: #d6ff62; color: #111512; font: 800 13px Manrope, sans-serif; }
+.trail-out:hover { background: #e4ff91; }
+.trail-out kbd { margin-left: 2px; padding: 1px 5px; border-radius: 4px; background: rgb(17 21 18 / 14%); font: 500 10.5px "DM Mono", monospace; }
+.system-trail ol { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.system-trail li { display: flex; align-items: center; margin: 0; }
+.system-trail li button { min-height: 30px; padding: 0 9px; background: transparent; color: #c8d3c6; font: 600 13px Manrope, sans-serif; }
+.system-trail li button:hover { background: #263027; color: #eff1ed; }
+.trail-step { color: #71816d; }
+.trail-current { display: inline-flex; align-items: baseline; gap: 8px; padding: 0 8px; color: #eff1ed; font-size: 16px; font-weight: 800; letter-spacing: -0.01em; animation: trail-arrive 420ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.trail-current small { color: #d6ff62; font: 500 11px "DM Mono", monospace; letter-spacing: 0.08em; text-transform: uppercase; }
+.trail-depth { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; color: #aeb7ad; font: 400 11.5px "DM Mono", monospace; }
+.trail-depth svg { color: #93a37f; }
+@keyframes trail-arrive { from { opacity: 0; transform: translateX(-10px); } }
+
+/* Said over the drawing while the camera moves. */
+.passage-note {
+  position: absolute;
+  z-index: 5;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100% - 32px);
+  padding: 11px 18px 11px 15px;
+  border-radius: 12px;
+  background: #d6ff62;
+  color: #111512;
+  font: 600 15px/1.3 Manrope, sans-serif;
+  box-shadow: 0 14px 44px rgb(0 0 0 / 55%);
+  pointer-events: none;
+  translate: -50% -50%;
+  animation: passage-note 1150ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.passage-note svg { width: 17px; height: 17px; flex: none; }
+.passage-note strong { font-weight: 800; }
+@keyframes passage-note {
+  0% { opacity: 0; transform: scale(0.86); }
+  16%, 68% { opacity: 1; transform: none; }
+  100% { opacity: 0; transform: translateY(-6px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rolla-system > *, .rolla-system > rect { transition: none; }
+  .rolla-system:is(:hover, :focus-visible, [data-rolla-opening], :active) > * { translate: none !important; }
+  .trail-current, .passage-note { animation-name: none; }
+}
+
+/* ---------- Changing a chart ----------
+   Under the drawing: what was changed, and a line to ask for something else. */
+.chart-ask { display: grid; gap: 8px; padding: 10px 12px 12px; border-top: 1px solid #1f2620; background: #101410; font: 500 13.5px/1.4 Manrope, sans-serif; }
+.chart-ask svg { width: 15px; height: 15px; flex: none; }
+.chart-ask form { display: flex; align-items: center; gap: 10px; min-height: 42px; margin: 0; padding: 0 5px 0 13px; border: 1px solid #293129; border-radius: 11px; background: #151a16; color: #93a37f; transition: border-color 140ms ease; }
+.chart-ask form:focus-within { border-color: #71816d; }
+.chart-ask input { min-width: 0; flex: 1; height: 40px; padding: 0; border: 0; outline: 0; background: transparent; color: #eff1ed; font: inherit; text-overflow: ellipsis; }
+.chart-ask input::placeholder { color: #8d988b; }
+.chart-ask-status { flex: 1; color: #c8d3c6; }
+.chart-ask form button { display: grid; width: 32px; height: 32px; flex: none; place-items: center; padding: 0; border: 0; border-radius: 8px; background: #d6ff62; color: #111512; transition: background-color 140ms ease, color 140ms ease; }
+.chart-ask form button:disabled { background: #202821; color: #71816d; }
+.chart-ask-said { display: flex; align-items: center; gap: 8px; margin: 0; padding: 0 2px; color: #aeb7ad; font-size: 13px; }
+.chart-ask-said span { min-width: 0; }
+.chart-ask-said.done { color: #eff1ed; }
+.chart-ask-said.done > svg { color: #d6ff62; }
+.chart-ask-said.refused { color: #ffb07a; }
+.chart-ask-said button { display: inline-flex; flex: none; align-items: center; gap: 5px; margin-left: auto; padding: 5px 9px; border: 0; border-radius: 7px; background: transparent; color: #c8d3c6; font: 600 12.5px Manrope, sans-serif; }
+.chart-ask-said button:hover { background: #202821; color: #eff1ed; }
+.chart-ask-said button svg { width: 13px; height: 13px; }
+/* While a change is made, the drawing it will replace waits. */
+.diagram-stage:has(+ .chart-ask[data-working="change"]) > .diagram-camera { opacity: 0.55; transition: opacity 240ms ease; }
+/* What a change added or joined, for a moment after it is drawn. */
+g.node[data-rolla-new] > rect { animation: chart-new 2600ms ease 200ms both; }
+@keyframes chart-new { 0%, 60% { stroke: #d6ff62; stroke-width: 3px; filter: drop-shadow(0 0 9px rgb(214 255 98 / 55%)); } }
 
 /* A state with a clip is a card you can press. Mermaid's own rules are tied to the drawing's id,
    so the few that are overridden here need !important. */
@@ -844,7 +973,7 @@
 /* ---------- A minimised diagram ----------
    A short strip with a small picture of the whole diagram; a click opens the full-screen view. */
 .diagram.minimised { display: flex; justify-content: center; max-height: 132px; padding: 10px 16px; }
-.diagram.minimised svg { width: auto !important; max-width: 100% !important; height: 112px !important; pointer-events: none; }
+.diagram.minimised > svg { width: auto !important; max-width: 100% !important; height: 112px !important; pointer-events: none; }
 
 /* ---------- A clip still being written ----------
    The card's shape with its caption, while the answer streams; the real card takes its place. */

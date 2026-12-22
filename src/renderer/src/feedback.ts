@@ -13,7 +13,10 @@ export const errorText = (error: unknown): string => {
 
 /* ---------- Toasts ---------- */
 
-export type ToastTone = "error" | "success" | "info";
+/** "progress" stays, with a spinner, until updateToast says how the work ended. */
+export type ToastTone = "error" | "success" | "info" | "progress";
+export type ToastAction = { label: string; onAction: () => void };
+type ToastOptions = { detail?: string; actions?: ToastAction[]; lifetimeMs?: number };
 export type Toast = {
   id: number;
   tone: ToastTone;
@@ -21,11 +24,13 @@ export type Toast = {
   detail?: string;
   /** How many times the same toast was raised while it was showing. */
   count: number;
-  action?: { label: string; onAction: () => void };
+  actions?: ToastAction[];
+  /** How long it shows, when not as long as others of its tone. */
+  lifetimeMs?: number;
   leaving?: boolean;
 };
 
-const TOAST_LIFETIME_MS: Record<ToastTone, number> = { error: 8000, success: 3500, info: 5000 };
+const TOAST_LIFETIME_MS: Record<Exclude<ToastTone, "progress">, number> = { error: 8000, success: 3500, info: 5000 };
 const TOAST_EXIT_MS = 200;
 const MAX_TOASTS = 4;
 let toasts: Toast[] = [];
@@ -34,9 +39,10 @@ const toastListeners = new Set<() => void>();
 export const toastTimers = new Map<number, number>();
 const emitToasts = () => toastListeners.forEach((listener) => listener());
 
-export const scheduleDismiss = (id: number, tone: ToastTone) => {
+export const scheduleDismiss = ({ id, tone, lifetimeMs }: Pick<Toast, "id" | "tone" | "lifetimeMs">) => {
   window.clearTimeout(toastTimers.get(id));
-  toastTimers.set(id, window.setTimeout(() => dismissToast(id), TOAST_LIFETIME_MS[tone]));
+  if (tone === "progress") return;
+  toastTimers.set(id, window.setTimeout(() => dismissToast(id), lifetimeMs ?? TOAST_LIFETIME_MS[tone]));
 };
 
 export function dismissToast(id: number): void {
@@ -52,11 +58,12 @@ export function dismissToast(id: number): void {
 }
 
 /** Shows a short note in the corner. The same note raised again while showing is counted, not repeated. */
-export function showToast(tone: ToastTone, title: string, options: { detail?: string; action?: Toast["action"] } = {}): number {
-  const same = toasts.find((toast) => !toast.leaving && toast.tone === tone && toast.title === title && toast.detail === options.detail);
+export function showToast(tone: ToastTone, title: string, options: ToastOptions = {}): number {
+  // Two pieces of work under way are two notes, even when they read the same.
+  const same = toasts.find((toast) => tone !== "progress" && !toast.leaving && toast.tone === tone && toast.title === title && toast.detail === options.detail);
   if (same) {
     toasts = toasts.map((toast) => (toast.id === same.id ? { ...toast, count: toast.count + 1 } : toast));
-    scheduleDismiss(same.id, tone);
+    scheduleDismiss(same);
     emitToasts();
     return same.id;
   }
@@ -64,14 +71,25 @@ export function showToast(tone: ToastTone, title: string, options: { detail?: st
   toasts = [...toasts, { id, tone, title, count: 1, ...options }];
   const visible = toasts.filter((toast) => !toast.leaving);
   if (visible.length > MAX_TOASTS) dismissToast(visible[0].id);
-  scheduleDismiss(id, tone);
+  scheduleDismiss({ id, tone, lifetimeMs: options.lifetimeMs });
   emitToasts();
   return id;
 }
 
+/** Turns a toast into another, in its place: how the work it reported ended. Shows a new one if it was dismissed. */
+export function updateToast(id: number, tone: ToastTone, title: string, options: ToastOptions = {}): void {
+  if (!toasts.some((toast) => toast.id === id && !toast.leaving)) {
+    showToast(tone, title, options);
+    return;
+  }
+  toasts = toasts.map((toast) => (toast.id === id ? { id, tone, title, count: 1, ...options } : toast));
+  scheduleDismiss({ id, tone, lifetimeMs: options.lifetimeMs });
+  emitToasts();
+}
+
 /** For a background step or a click with no place of its own to show a failure. */
-export const notifyError = (title: string, error?: unknown, action?: Toast["action"]): number =>
-  showToast("error", title, { detail: error === undefined ? undefined : errorText(error), action });
+export const notifyError = (title: string, error?: unknown, action?: ToastAction): number =>
+  showToast("error", title, { detail: error === undefined ? undefined : errorText(error), actions: action && [action] });
 
 export const subscribeToasts = (listener: () => void) => {
   toastListeners.add(listener);

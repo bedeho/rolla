@@ -7,11 +7,12 @@ import { dirname, sep } from 'node:path'
 import { RE2 } from 're2-wasm'
 import type { AnalysisToolCall, AnalysisTurn, ChapterMark, ChatMessage, ChatSession, Citation, FolderImportItem, FolderImportItemKind, FolderImportJob, FolderImportStage, FolderImportStatus, Instructional, JobStatus, ProcessingEvent, ProcessingEventType, ProcessingJob, ProcessingStage, QuizAnswerFeedback, QuizAttempt, QuizDetail, QuizQuestion, QuizSummary, TranscriptCatalogueItem, TranscriptOrigin, TranscriptReadPage, TranscriptSearchPage, TranscriptSegment, Video, VideoChapter, VideoInspection, VisualFrame, WatchPlace } from '../shared/types'
 import type { YouTubeFailure, YouTubeSource } from '../shared/youtube'
-import type { Diagram, DiagramAnnotation, DiagramGraph, DiagramKind, DiagramStatus, TerminologyReviewItem } from '../shared/types'
+import type { Diagram, DiagramAnnotation, DiagramGraph, DiagramStatus, TerminologyReviewItem } from '../shared/types'
 import { validateDiagramGraph } from '../shared/diagram'
 import { BJJ_TERMS, findTermMatches, TERMINOLOGY_VERSION, expandBjjQuery } from '../shared/terminology'
 import { VIDEO_CHAPTERS_SQL } from './chapters'
 import type { InstructionalMap } from '../shared/instructional-map'
+import type { FlowChartResult } from '../shared/flow-chart-answer'
 import type { LabelAssignment, LabelDefinition, LabelInput, LabelKind } from '../shared/labels'
 import { SHORT_REF } from './source-ids'
 import { addWatchRange, parseWatchRanges, watchedTotal, type WatchRange } from '../shared/watch-ranges'
@@ -145,9 +146,14 @@ export class AppDatabase {
     try { this.db.exec('ALTER TABLE instructionals ADD COLUMN cover_thumbnail_path TEXT') } catch { /* existing database already has the column */ }
     try { this.db.exec('ALTER TABLE sessions ADD COLUMN conversation_id TEXT') } catch { /* existing database already has the column */ }
     // An instructional's map: its areas with their anchors, entries and options (src/shared/instructional-map.ts).
+    this.db.exec('CREATE TABLE IF NOT EXISTS flow_charts (key TEXT PRIMARY KEY, result TEXT NOT NULL, fingerprint TEXT NOT NULL, created_at TEXT NOT NULL)')
+    this.db.exec('CREATE TABLE IF NOT EXISTS chart_versions (id INTEGER PRIMARY KEY, owner TEXT NOT NULL, chart INTEGER NOT NULL, source TEXT NOT NULL, created_at TEXT NOT NULL)')
+    // Kept only for as long as the answer or diagram they belong to.
+    this.db.exec('DELETE FROM chart_versions WHERE owner NOT IN (SELECT id FROM messages) AND owner NOT IN (SELECT id FROM diagrams)')
     this.db.exec('CREATE TABLE IF NOT EXISTS instructional_maps (instructional_id TEXT PRIMARY KEY, map TEXT NOT NULL, fingerprint TEXT NOT NULL, created_at TEXT NOT NULL)')
     try { this.db.exec('ALTER TABLE sessions ADD COLUMN response_id TEXT') } catch { /* existing database already has the column */ }
     try { this.db.exec('ALTER TABLE messages ADD COLUMN legacy_unverified INTEGER NOT NULL DEFAULT 0') } catch { /* existing database already has the column */ }
+    try { this.db.exec('ALTER TABLE diagrams ADD COLUMN answer TEXT') } catch { /* existing database already has the column */ }
     try { this.db.exec('ALTER TABLE diagrams ADD COLUMN session_id TEXT') } catch { /* existing database already has the column */ }
     try { this.db.exec('ALTER TABLE transcripts ADD COLUMN terminology_version TEXT') } catch { /* existing database already has the column */ }
     try { this.db.exec('ALTER TABLE transcripts ADD COLUMN prompt_fingerprint TEXT') } catch { /* existing database already has the column */ }
@@ -189,15 +195,16 @@ export class AppDatabase {
     const columns: Array<[string, string]> = [['instructionals', 'cover_path'], ['instructionals', 'cover_thumbnail_path'], ['videos', 'source_path'], ['videos', 'poster_path'], ['derivatives', 'path'], ['visual_frames', 'path'], ['processing_jobs', 'log_path'], ['folder_import_items', 'path']]
     return this.db.transaction(() => columns.reduce((changed, [table, column]) => changed + this.db.prepare(`UPDATE ${table} SET ${column} = @to || substr(${column}, length(@from) + 1) WHERE substr(${column}, 1, length(@from)) = @from`).run({ from, to }).changes, 0))()
   }
-  private diagram(row: Record<string, unknown>): Diagram { return { id: String(row.id), sessionId: row.session_id ? String(row.session_id) : null, title: String(row.title), kind: row.kind as DiagramKind, instructionalIds: JSON.parse(String(row.instructional_ids)), prompt: String(row.prompt), graph: row.graph ? validateDiagramGraph(JSON.parse(String(row.graph))) : null, status: row.status as DiagramStatus, error: row.error as string | null, createdAt: String(row.created_at), updatedAt: String(row.updated_at) } }
+  private diagram(row: Record<string, unknown>): Diagram { return { id: String(row.id), sessionId: row.session_id ? String(row.session_id) : null, title: String(row.title), kind: row.kind as Diagram['kind'], instructionalIds: JSON.parse(String(row.instructional_ids)), prompt: String(row.prompt), graph: row.graph ? validateDiagramGraph(JSON.parse(String(row.graph))) : null, answer: row.answer ? JSON.parse(String(row.answer)) as Diagram['answer'] : null, status: row.status as DiagramStatus, error: row.error as string | null, createdAt: String(row.created_at), updatedAt: String(row.updated_at) } }
   listDiagrams(sessionId?: string): Diagram[] { const statement = sessionId ? this.db.prepare('SELECT * FROM diagrams WHERE session_id=? ORDER BY updated_at DESC') : this.db.prepare('SELECT * FROM diagrams ORDER BY updated_at DESC'); return (statement.all(...(sessionId ? [sessionId] : [])) as Array<Record<string, unknown>>).map(row => this.diagram(row)) }
   getDiagram(id: string): Diagram | undefined { const row = this.db.prepare('SELECT * FROM diagrams WHERE id=?').get(id) as Record<string, unknown> | undefined; return row && this.diagram(row) }
-  createDiagram(input: { sessionId: string; title: string; kind: DiagramKind; instructionalIds: string[]; prompt: string }): Diagram { const item = { id: randomUUID(), sessionId: input.sessionId, title: input.title.trim() || 'Untitled diagram', kind: input.kind, instructionalIds: JSON.stringify(input.instructionalIds), prompt: input.prompt.trim(), graph: null, status: 'generating' as DiagramStatus, error: null, createdAt: now(), updatedAt: now() }; this.db.prepare('INSERT INTO diagrams (id,session_id,title,kind,instructional_ids,prompt,graph,status,error,created_at,updated_at) VALUES (@id,@sessionId,@title,@kind,@instructionalIds,@prompt,@graph,@status,@error,@createdAt,@updatedAt)').run(item); return this.diagram({ ...item, session_id: item.sessionId, instructional_ids: item.instructionalIds, created_at: item.createdAt, updated_at: item.updatedAt }) }
-  updateDiagram(id: string, patch: { title?: string; prompt?: string; graph?: DiagramGraph | null; status?: DiagramStatus; error?: string | null }): Diagram {
+  createDiagram(input: { sessionId: string; title: string; instructionalIds: string[]; prompt: string }): Diagram { const item = { id: randomUUID(), sessionId: input.sessionId, title: input.title.trim() || 'Untitled diagram', kind: 'flow_chart', instructionalIds: JSON.stringify(input.instructionalIds), prompt: input.prompt.trim(), graph: null, status: 'generating' as DiagramStatus, error: null, createdAt: now(), updatedAt: now() }; this.db.prepare('INSERT INTO diagrams (id,session_id,title,kind,instructional_ids,prompt,graph,status,error,created_at,updated_at) VALUES (@id,@sessionId,@title,@kind,@instructionalIds,@prompt,@graph,@status,@error,@createdAt,@updatedAt)').run(item); return this.diagram({ ...item, session_id: item.sessionId, instructional_ids: item.instructionalIds, created_at: item.createdAt, updated_at: item.updatedAt }) }
+  updateDiagram(id: string, patch: { title?: string; prompt?: string; graph?: DiagramGraph | null; answer?: Diagram['answer']; status?: DiagramStatus; error?: string | null }): Diagram {
     const current = this.getDiagram(id); if (!current) throw new Error('Diagram not found')
     const graph = patch.graph === undefined ? current.graph : patch.graph
     if (graph) validateDiagramGraph(graph)
-    const updatedAt = now(); this.db.prepare('UPDATE diagrams SET title=?,prompt=?,graph=?,status=?,error=?,updated_at=? WHERE id=?').run(patch.title?.trim() || current.title, patch.prompt?.trim() || current.prompt, graph ? JSON.stringify(graph) : null, patch.status ?? current.status, patch.error === undefined ? current.error : patch.error, updatedAt, id)
+    const answer = patch.answer === undefined ? current.answer : patch.answer
+    const updatedAt = now(); this.db.prepare('UPDATE diagrams SET kind=?,title=?,prompt=?,graph=?,answer=?,status=?,error=?,updated_at=? WHERE id=?').run(answer ? 'flow_chart' : current.kind, patch.title?.trim() || current.title, patch.prompt?.trim() || current.prompt, graph ? JSON.stringify(graph) : null, answer ? JSON.stringify(answer) : null, patch.status ?? current.status, patch.error === undefined ? current.error : patch.error, updatedAt, id)
     return this.getDiagram(id)!
   }
   deleteDiagram(id: string): boolean { const tx = this.db.transaction(() => { this.db.prepare('DELETE FROM diagram_annotations WHERE diagram_id=?').run(id); return this.db.prepare('DELETE FROM diagrams WHERE id=?').run(id).changes > 0 }); return tx() }
@@ -855,6 +862,21 @@ export class AppDatabase {
   createSession(title = 'New analysis', instructionalId: string | null = null): ChatSession { const item = { id: randomUUID(), title, instructionalId, createdAt: now(), updatedAt: now() }; this.db.prepare('INSERT INTO sessions (id,title,instructional_ids,created_at,updated_at) VALUES (@id,@title,@scope,@createdAt,@updatedAt)').run({ ...item, scope: JSON.stringify(instructionalId ? [instructionalId] : []) }); return item }
   /** Which transcripts an instructional has: changes when one is added, removed or made again. Empty when it has none. */
   transcriptFingerprint(instructionalId: string): string { return (this.db.prepare('SELECT t.video_id as videoId, t.created_at as createdAt FROM transcripts t JOIN videos v ON v.id=t.video_id WHERE v.instructional_id=? ORDER BY t.video_id').all(instructionalId) as Array<{ videoId: string; createdAt: string }>).map(row => `${row.videoId}@${row.createdAt}`).join('|') }
+  /** The charts made for `key` (the instructionals and the topic), if made from what `fingerprint` describes. */
+  /** The charts shown in answers and diagrams as they were before each change, so that changes can be taken back. */
+  keepChart(owner: string, index: number, source: string): void { this.db.prepare('INSERT INTO chart_versions (owner, chart, source, created_at) VALUES (?,?,?,?)').run(owner, index, source, now()) }
+  takeKeptChart(owner: string, index: number): string | null {
+    const row = this.db.prepare('SELECT id, source FROM chart_versions WHERE owner=? AND chart=? ORDER BY id DESC LIMIT 1').get(owner, index) as { id: number; source: string } | undefined
+    if (row) this.db.prepare('DELETE FROM chart_versions WHERE id=?').run(row.id)
+    return row?.source ?? null
+  }
+  message(id: string): Pick<ChatMessage, 'text' | 'citations'> | null { const row = this.db.prepare('SELECT text,citations FROM messages WHERE id=?').get(id) as { text: string; citations: string } | undefined; return row ? { text: row.text, citations: JSON.parse(row.citations) } : null }
+  rewriteMessage(id: string, text: string, citations: Citation[]): void { this.db.prepare('UPDATE messages SET text=?, citations=? WHERE id=?').run(text, JSON.stringify(citations), id) }
+  flowCharts(key: string, fingerprint: string): FlowChartResult | null {
+    const row = this.db.prepare('SELECT result FROM flow_charts WHERE key=? AND fingerprint=?').get(key, fingerprint) as { result: string } | undefined
+    try { return row ? JSON.parse(row.result) as FlowChartResult : null } catch { return null }
+  }
+  saveFlowCharts(key: string, fingerprint: string, result: FlowChartResult): void { this.db.prepare('INSERT INTO flow_charts (key, result, fingerprint, created_at) VALUES (?,?,?,?) ON CONFLICT(key) DO UPDATE SET result=excluded.result, fingerprint=excluded.fingerprint, created_at=excluded.created_at').run(key, JSON.stringify(result), fingerprint, now()) }
   /** The recorded map of an instructional, with the transcripts it was made from (as transcriptFingerprint gave them). */
   instructionalMap(instructionalId: string): { map: InstructionalMap; fingerprint: string } | null {
     const row = this.db.prepare('SELECT map, fingerprint FROM instructional_maps WHERE instructional_id=?').get(instructionalId) as { map: string; fingerprint: string } | undefined

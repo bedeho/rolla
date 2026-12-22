@@ -12,24 +12,29 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
-import { AlertTriangle, ChevronsDownUp, ChevronsUpDown, Copy, FileDown, GitBranch, Image as ImageIcon, ImageOff, LoaderCircle, Maximize2, X, Play } from "lucide-react";
-import type { AnalysisModel, ChatSession, Citation, Instructional, ReasoningEffort } from "../../shared/types";
+import { AlertTriangle, ChevronsDownUp, ChevronsUpDown, Copy, FileDown, FoldVertical, Image as ImageIcon, ImageOff, LoaderCircle, Maximize2, X, Play, UnfoldVertical } from "lucide-react";
+import type { ChartUpdate, ChatSession, Citation, Instructional } from "../../shared/types";
 import { diagramActorsInSource } from "../../shared/diagram-actors";
+import { chartFromSource, changesIn, foldSystems, insideSystem, systemPath, systemsIn, systemOpenAtFirst } from "../../shared/flow-chart";
 import { DiagramSkeleton, DiagramWorkspace } from "./diagram-workspace";
+import { ChartAsk } from "./chart-ask";
+import { ChartInAppContext } from "./chart-owner";
 import { ClipTabContext } from "./watch-opener";
 import { usePresence } from "./feedback";
-import { ErrorBoundary, ErrorNotice } from "./feedback-ui";
+import { ErrorBoundary } from "./feedback-ui";
+import { reportPdfExport } from "./pdf-export";
 import { type FloatingPlayer, FloatingVideoPlayers, type PlayerConnector } from "./video-players";
 import { drawMermaid, measureDiagramBoxes } from "./mermaid-draw";
-import { embedMermaidStateFrames, mermaidEvidenceReferences, type MermaidStatePreview, normalizeMermaidSource, reserveMermaidPreviewSpace } from "./mermaid-svg";
+import { type Direction, enterView, leaveView, type Passage, passageBetween } from "./system-passage";
+import { PassageNote, SystemTrail } from "./system-trail";
+import { embedMermaidStateFrames, mermaidEvidenceReferences, type MermaidStatePreview, normalizeMermaidSource, reserveMermaidPreviewSpace, withoutClips } from "./mermaid-svg";
 
 export function DiagramDrawer({
   hidden,
   open,
   session,
   instructionals,
-  model,
-  effort,
+  onOpenInstructional,
   onOpenEvidence,
   onClose,
 }: {
@@ -38,8 +43,7 @@ export function DiagramDrawer({
   open: boolean;
   session: ChatSession | null;
   instructionals: Instructional[];
-  model: AnalysisModel;
-  effort: ReasoningEffort;
+  onOpenInstructional: (instructionalId: string) => void;
   onOpenEvidence: (citation: Citation) => void;
   onClose: () => void;
 }): ReactElement | null {
@@ -65,8 +69,7 @@ export function DiagramDrawer({
         <DiagramWorkspace
           session={session}
           instructionals={instructionals}
-          model={model}
-          effort={effort}
+          onOpenInstructional={onOpenInstructional}
           onOpenEvidence={onOpenEvidence}
           onClose={onClose}
         />
@@ -99,20 +102,23 @@ function storedMinimised(): boolean {
   }
 }
 
-// A Mermaid `title:` names the PDF; otherwise it is just "Diagram".
+// A `title:` line, or a comment holding one, names the PDF; otherwise it is just "Diagram".
 function diagramTitle(source: string): string {
-  return source.match(/^\s*title:\s*(.+?)\s*$/m)?.[1]?.replace(/^["']|["']$/g, "") || "Diagram";
+  return source.match(/^\s*(?:%%\s*)?title:\s*(.+?)\s*$/m)?.[1]?.replace(/^["']|["']$/g, "") || "Diagram";
 }
 
 // Stands in for each state's video frame while the frames load: a gray block that pulses like
 // the other placeholders. The frames replace it as they arrive.
+const MIN_ZOOM = 0.5;
+/** Enough to read a chart with every system open, which is many screens wide. */
+const MAX_ZOOM = 8;
 /** How wide a clip's player opens, in pixels. */
 const PLAYER_WIDTH = 420;
 const PREVIEW_PLACEHOLDER = `data:image/svg+xml,${encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 9" preserveAspectRatio="none"><rect width="16" height="9" fill="#1a201b"><animate attributeName="fill" values="#1a201b;#263027;#1a201b" dur="1.5s" repeatCount="indefinite"/></rect></svg>',
 )}`;
 
-/** A small "Click to view" that follows the pointer over a diagram, except over its copy buttons. */
+/** A small "Click to view" that follows the pointer over a diagram, except over its own buttons. */
 function useClickTip(): { props: { onMouseMove: (event: React.MouseEvent) => void; onMouseLeave: () => void }; hide: () => void; node: ReactElement | null } {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const hide = useCallback(() => setAt(null), []);
@@ -123,7 +129,7 @@ function useClickTip(): { props: { onMouseMove: (event: React.MouseEvent) => voi
   return {
     props: {
       onMouseMove: (event) =>
-        setAt(event.target instanceof Element && event.target.closest("[data-rolla-copy-node]") ? null : { x: event.clientX, y: event.clientY }),
+        setAt(event.target instanceof Element && event.target.closest("[data-rolla-copy-node], [data-rolla-system], [data-rolla-leave]") ? null : { x: event.clientX, y: event.clientY }),
       onMouseLeave: hide,
     },
     hide,
@@ -150,22 +156,19 @@ function MermaidDiagram({
   source,
   streaming,
   citationsById,
-  onCompactify,
-  compactifyingDisabled,
 }: {
   source: string;
   streaming: boolean;
   citationsById: Map<string, Citation>;
-  onCompactify: (source: string) => void;
-  compactifyingDisabled: boolean;
 }): ReactElement {
   const id = useRef(`mermaid-${nextDiagramId++}`);
   const [error, setError] = useState<string | null>(null);
-  const [baseSvg, setBaseSvg] = useState("");
-  // Whether baseSvg was drawn with room for frames, so frames are only ever placed into a drawing
-  // made for them, even while a toggle is still redrawing.
-  const [baseHasImageSpace, setBaseHasImageSpace] = useState(false);
-  const [showImages, setShowImages] = useState(storedShowImages);
+  // A finished drawing with what it was made from: whether it has room for frames, and the clips of
+  // the states in it. Frames are only ever placed into a drawing made for them, even while a toggle
+  // is still redrawing.
+  const [base, setBase] = useState<{ svg: string; hasImageSpace: boolean; references: ReturnType<typeof mermaidEvidenceReferences> } | null>(null);
+  const inApp = useContext(ChartInAppContext);
+  const [showImages, setShowImages] = useState(() => !inApp || storedShowImages());
   const [minimised, setMinimised] = useState(storedMinimised);
   const toggleMinimised = () => {
     const next = !minimised;
@@ -179,14 +182,12 @@ function MermaidDiagram({
   const clickTip = useClickTip();
   const [framesLoading, setFramesLoading] = useState(false);
   const [exporting, setExporting] = useState(false);
-  const [exportStatus, setExportStatus] = useState("");
-  const [exportError, setExportError] = useState<unknown>(null);
   // The state frames last loaded, reused for the print copy of the diagram.
   const frames = useRef<Map<string, MermaidStatePreview>>(new Map());
   const [svg, setSvg] = useState("");
   // Counts finished renders, so a newly drawn diagram fades in, while frames added to the same
   // drawing do not make it fade again.
-  const [drawing, setDrawing] = useState(0);
+  const [drawing, setDrawing] = useState({ count: 0, fades: true });
   const [floatingPlayers, setFloatingPlayers] = useState<FloatingPlayer[]>([]);
   const [connectors, setConnectors] = useState<PlayerConnector[]>([]);
   const [copied, setCopied] = useState(false);
@@ -212,15 +213,71 @@ function MermaidDiagram({
     () => normalizeMermaidSource(source),
     [source],
   );
+  // A large chart comes divided into systems. The whole chart shows each as one card; going inside
+  // one shows its positions, and around them only what they lead to. A system can hold others.
+  const systems = useMemo(() => systemsIn(normalizedSource), [normalizedSource]);
+  const [inside, setInside] = useState(() => systemOpenAtFirst(normalizedSource));
+  const path = useMemo(() => systemPath(systems, inside), [systems, inside]);
+  const here = path.at(-1)?.id ?? null;
+  // Every system open at once, for the chart as one large drawing.
+  const [spread, setSpread] = useState(false);
+  // The chart was changed: stay in the same system, or go where the change is, and light it up.
+  const [drawnFrom, setDrawnFrom] = useState(normalizedSource);
+  const changed = useRef<ChartUpdate | null>(null);
+  const [lit, setLit] = useState<string[]>([]);
+  const shownChange = useRef(true);
+  if (drawnFrom !== normalizedSource) {
+    const was = systemsIn(drawnFrom).find((system) => system.id === inside)?.title;
+    setDrawnFrom(normalizedSource);
+    setInside(systems.find((system) => system.title === was)?.id ?? null);
+  }
+  const showChange = (update: ChartUpdate) => { changed.current = update; };
+  useEffect(() => {
+    const update = changed.current;
+    if (!update) return;
+    changed.current = null;
+    const system = systems.find((item) => item.title === update.system);
+    if (system) { setSpread(false); setInside(system.id); }
+    // New ones only, when there are any: they show where to look.
+    const added = update.touched.filter((id) => id.startsWith("added"));
+    shownChange.current = !update.touched.length;
+    setLit(added.length ? added : update.touched);
+    // A clip left open would lie over what changed.
+    setFloatingPlayers([]);
+  }, [normalizedSource, systems]);
+  const canChange = useMemo(() => !streaming && chartFromSource(source, "") !== null, [source, streaming]);
+  const changes = useMemo(() => changesIn(source), [source]);
+  const shownSource = useMemo(
+    () => (spread ? normalizedSource : here ? insideSystem(normalizedSource, here) : foldSystems(normalizedSource, new Set())),
+    [normalizedSource, here, spread],
+  );
+  // The view being left, until the next one is drawn, and the words shown on the way.
+  const passage = useRef<Passage | null>(null);
+  const [note, setNote] = useState<{ count: number; direction: Direction; title: string; top: number } | null>(null);
+  useEffect(() => {
+    if (!note) return;
+    const timer = window.setTimeout(() => setNote(null), 1_150);
+    return () => window.clearTimeout(timer);
+  }, [note]);
+  const stage = useRef<HTMLDivElement>(null);
+  const camera = useRef<HTMLDivElement>(null);
+  const ghosts = useRef<HTMLDivElement>(null);
+  const fullCamera = useRef<HTMLDivElement>(null);
+  const fullGhosts = useRef<HTMLDivElement>(null);
   const presentationSource = useMemo(
-    () => reserveMermaidPreviewSpace(normalizedSource),
-    [normalizedSource],
+    () => reserveMermaidPreviewSpace(shownSource),
+    [shownSource],
   );
   const actors = useMemo(
     () => diagramActorsInSource(normalizedSource),
     [normalizedSource],
   );
+  // The clips of the states on show, and of all of them, folded away or not.
   const stateReferences = useMemo(
+    () => mermaidEvidenceReferences(shownSource, citationsById),
+    [shownSource, citationsById],
+  );
+  const allReferences = useMemo(
     () => mermaidEvidenceReferences(normalizedSource, citationsById),
     [normalizedSource, citationsById],
   );
@@ -251,7 +308,7 @@ function MermaidDiagram({
     const stateId = node?.id || undefined;
     const origin =
       node?.querySelector(".nodeLabel")?.textContent?.replace(/\s+/g, " ").trim() ||
-      stateReferences.find((reference) => reference.citation.id === citation.id)?.stateLabel;
+      allReferences.find((reference) => reference.citation.id === citation.id)?.stateLabel;
     const pane = viewing ? null : diagramElement.current?.closest(".chat")?.getBoundingClientRect();
     const bounds = {
       left: (pane?.left ?? 0) + 16,
@@ -403,7 +460,7 @@ function MermaidDiagram({
   // The same object for as long as the drawing is the same. React puts the drawing into the page
   // again whenever it is handed a new object here, even one holding the same drawing, which would
   // reload every frame and drop the marks below each time a player is moved.
-  const svgHtml = useMemo(() => ({ __html: svg }), [svg]);
+  const svgHtml = useMemo(() => ({ __html: inApp ? svg : withoutClips(svg) }), [svg, inApp]);
   // The states whose clips are open are outlined, and the rest of the diagram steps back.
   // A player opened from a state lights that state alone; one opened any other way lights every
   // state that teaches from its clip.
@@ -415,14 +472,48 @@ function MermaidDiagram({
     const playing = new Set(playingIds.split(" ").filter(Boolean));
     for (const root of [diagramElement.current, canvas.current]) {
       if (!root) continue;
-      root.toggleAttribute("data-playing", playing.size > 0);
-      for (const state of root.querySelectorAll("g.node[data-rolla-citation]"))
-        state.toggleAttribute(
-          "data-rolla-playing",
-          playing.has(`#${state.id}`) || playing.has(state.getAttribute("data-rolla-citation") ?? ""),
-        );
+      let lit = false;
+      for (const state of root.querySelectorAll("g.node[data-rolla-citation]")) {
+        const plays = playing.has(`#${state.id}`) || playing.has(state.getAttribute("data-rolla-citation") ?? "");
+        state.toggleAttribute("data-rolla-playing", plays);
+        lit ||= plays;
+      }
+      root.toggleAttribute("data-playing", lit);
     }
   }, [playingIds, svg, viewing, fullScreen.mounted]);
+
+  useLayoutEffect(() => {
+    if (!lit.length) return;
+    for (const root of [diagramElement.current, canvas.current])
+      for (const id of lit) root?.querySelector(`g.node[id*="flowchart-${CSS.escape(id)}-"]`)?.setAttribute("data-rolla-new", "true");
+    // Once, when the change is first drawn, it is brought into sight.
+    const first = !viewing && !shownChange.current && diagramElement.current?.querySelector("[data-rolla-new]");
+    if (!first) return;
+    shownChange.current = true;
+    const box = first.getBoundingClientRect();
+    if (box.top < 120 || box.bottom > window.innerHeight - 40) first.scrollIntoView({ block: "center", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
+  }, [lit, svg, viewing, fullScreen.mounted]);
+
+  // Each view is drawn once, and ahead of time while the pointer is on the card that leads to it.
+  const drawings = useRef(new Map<string, Promise<string>>());
+  const drawView = useCallback((view: string): Promise<string> => {
+    const drawn = drawings.current.get(view);
+    if (drawn) return drawn;
+    const drawing = drawMermaid(id.current, view, actors, "screen");
+    drawings.current.set(view, drawing);
+    drawing.catch(() => drawings.current.delete(view));
+    return drawing;
+  }, [actors]);
+  const prepareSystem = (event: React.SyntheticEvent) => {
+    const system = event.target instanceof Element ? event.target.closest("[data-rolla-system]")?.getAttribute("data-rolla-system") : null;
+    if (!system || system === here) return;
+    const view = insideSystem(normalizedSource, system);
+    void drawView(showImages && allReferences.length ? reserveMermaidPreviewSpace(view) : view).catch(() => undefined);
+  };
+  // Frames loaded before are there at once; the others get a block that says they are on their way.
+  const withFrames = (drawn: string, references: ReturnType<typeof mermaidEvidenceReferences>): string =>
+    embedMermaidStateFrames(drawn, references, new Map(references.flatMap(({ citation }) =>
+      citation.id ? [[citation.id, frames.current.get(citation.id) ?? { frameUrl: PREVIEW_PLACEHOLDER }]] : [])));
 
   useEffect(() => {
     let cancelled = false;
@@ -431,7 +522,7 @@ function MermaidDiagram({
     // parser error for each incomplete intermediate block, so wait for the final
     // response before asking it to render.
     if (streaming) {
-      setBaseSvg("");
+      setBase(null);
       setSvg("");
       setError(null);
       return () => {
@@ -441,15 +532,17 @@ function MermaidDiagram({
 
     // Without frames, states are drawn without the room kept for them, so the diagram is compact.
     const withImages = showImages && stateReferences.length > 0;
-    const drawnSource = withImages ? presentationSource : normalizedSource;
+    const drawnSource = withImages ? presentationSource : shownSource;
     const render = async () => {
       try {
-        const decorated = await drawMermaid(id.current, drawnSource, actors, "screen");
+        const decorated = await drawView(drawnSource);
         if (!cancelled) {
-          setBaseSvg(decorated);
-          setBaseHasImageSpace(withImages);
-          setSvg(decorated);
-          setDrawing((count) => count + 1);
+          if (passage.current) passage.current.drawn = true;
+          setBase({ svg: decorated, hasImageSpace: withImages, references: stateReferences });
+          setSvg(withImages ? withFrames(decorated, stateReferences) : decorated);
+          // Coming from another view, the camera's move takes the place of the fade.
+          const fades = !passage.current;
+          setDrawing(({ count }) => ({ count: count + 1, fades }));
           setError(null);
         }
       } catch (renderError) {
@@ -466,35 +559,28 @@ function MermaidDiagram({
     return () => {
       cancelled = true;
     };
-  }, [normalizedSource, presentationSource, actors, showImages, stateReferences.length]);
+  }, [shownSource, presentationSource, drawView, showImages, stateReferences, streaming]);
 
   useEffect(() => {
     let cancelled = false;
-    if (!baseSvg || !stateReferences.length || !showImages || !baseHasImageSpace) {
+    if (!base || !base.references.length || !showImages || !base.hasImageSpace) {
       setFramesLoading(false);
       return;
     }
     setFramesLoading(true);
     const uniqueReferences = [
       ...new Map(
-        stateReferences.map((reference) => [reference.citation.id, reference]),
+        base.references.map((reference) => [reference.citation.id, reference]),
       ).values(),
-    ];
+    ].filter(({ citation }) => citation.id && !frames.current.has(citation.id));
+    if (!uniqueReferences.length) {
+      setSvg(embedMermaidStateFrames(base.svg, base.references, frames.current));
+      setFramesLoading(false);
+      return;
+    }
     const workers = Math.min(3, uniqueReferences.length);
     // Placeholders first, so each state shows where its frame will be.
-    setSvg(
-      embedMermaidStateFrames(
-        baseSvg,
-        stateReferences,
-        new Map(
-          uniqueReferences.flatMap((reference) =>
-            reference.citation.id
-              ? [[reference.citation.id, { frameUrl: PREVIEW_PLACEHOLDER }]]
-              : [],
-          ),
-        ),
-      ),
-    );
+    setSvg(withFrames(base.svg, base.references));
     let nextIndex = 0;
     const loadPreview = async (): Promise<
       Array<[string, MermaidStatePreview]>
@@ -520,28 +606,87 @@ function MermaidDiagram({
     void Promise.all(Array.from({ length: workers }, loadPreview)).then(
       (groups) => {
         if (cancelled) return;
-        frames.current = new Map(groups.flat());
-        setSvg(embedMermaidStateFrames(baseSvg, stateReferences, frames.current));
+        frames.current = new Map([...frames.current, ...groups.flat()]);
+        setSvg(embedMermaidStateFrames(base.svg, base.references, frames.current));
         setFramesLoading(false);
       },
     );
     return () => {
       cancelled = true;
     };
-  }, [baseSvg, baseHasImageSpace, showImages, stateReferences]);
+  }, [base, showImages]);
+
+  // Where a drawing is wider than the room for it and scrolls sideways (the website on a phone), it
+  // starts at the state the reading starts from.
+  useLayoutEffect(() => {
+    const box = diagramElement.current;
+    if (!box || box.scrollWidth <= box.clientWidth) return;
+    const first = box.querySelector(".rolla-start-tag, .cluster.rollaInside")?.closest("g.node, .cluster")?.getBoundingClientRect();
+    if (first) box.scrollLeft += first.left + first.width / 2 - box.getBoundingClientRect().left - box.clientWidth / 2;
+  }, [drawing.count]);
+
+  // Into or out of a system: the next view is in the page, so the camera can go to it.
+  useLayoutEffect(() => {
+    const leaving = passage.current;
+    const root = viewing ? canvas.current : stage.current;
+    const [moved, host] = viewing ? [fullCamera.current, fullGhosts.current] : [camera.current, ghosts.current];
+    if (!leaving?.drawn || !root || !moved || !host) return;
+    passage.current = null;
+    if (viewing) {
+      // Each view starts where it can be read from; the camera's own move goes on top of that.
+      resetViewport();
+      const drawing = root.querySelector<HTMLElement>(".diagram-modal-svg");
+      if (drawing) drawing.style.transform = "translate(0px, 0px) scale(1)";
+    } else {
+      // A chart scrolled partly out of sight comes back to its top, where the bar says where you are.
+      const shell = root.closest<HTMLElement>(".diagram-shell");
+      let scroller = shell?.parentElement;
+      while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+      const top = scroller ? scroller.getBoundingClientRect().top : 0;
+      if (shell && shell.getBoundingClientRect().top < top + (parseFloat(getComputedStyle(shell).scrollMarginTop) || 0)) shell.scrollIntoView({ block: "start", behavior: "instant" });
+    }
+    enterView(leaving, { root, camera: moved, ghosts: host, stretch: viewing ? null : stage.current });
+  }, [svg, viewing]);
+
+  /** Shows the inside of a system, or with null the whole chart, going there from the view on show. */
+  const goTo = (next: string | null) => {
+    if (spread && next === null) { setSpread(false); return; }
+    const root = viewing ? canvas.current : stage.current;
+    const move = passageBetween(systems, here, next);
+    if (!move || !root) return;
+    passage.current = leaveView(root, move, here);
+    const box = root.getBoundingClientRect();
+    setNote((last) => ({
+      count: (last?.count ?? 0) + 1,
+      direction: move.direction,
+      title: systems.find((system) => system.id === next)?.title ?? "the whole chart",
+      // The middle of what can be seen of the chart.
+      top: (Math.max(0, box.top) + Math.min(window.innerHeight, box.bottom)) / 2 - box.top,
+    }));
+    setSpread(false);
+    setInside(next);
+  };
+  const goOut = () => goTo(path.at(-2)?.id ?? null);
 
   useEffect(() => {
+    if (viewing) resetViewport();
+  }, [viewing]);
+  // Without a list of what it depends on: Escape does what it says for the view on show now.
+  useEffect(() => {
     if (!viewing) return;
-    resetViewport();
     const closeOnEscape = (event: KeyboardEvent) => {
+      // Someone writing a request types these for themselves; Escape then leaves the line they write in.
+      if (event.target instanceof HTMLInputElement) { if (event.key === "Escape") event.target.blur(); return; }
       if (event.key === "Escape") {
-        closeDiagram();
+        // Out of the system first, a layer at a time, and then out of the full-screen view.
+        if (here) goOut();
+        else closeDiagram();
       } else if (event.key === "+" || event.key === "=") {
         event.preventDefault();
-        updateZoom(Math.min(4, zoomRef.current + 0.2));
+        updateZoom(Math.min(MAX_ZOOM, zoomRef.current + 0.2));
       } else if (event.key === "-" || event.key === "_") {
         event.preventDefault();
-        updateZoom(Math.max(0.5, zoomRef.current - 0.2));
+        updateZoom(Math.max(MIN_ZOOM, zoomRef.current - 0.2));
       } else if (event.key === "0") {
         event.preventDefault();
         resetViewport();
@@ -549,7 +694,7 @@ function MermaidDiagram({
     };
     window.addEventListener("keydown", closeOnEscape);
     return () => window.removeEventListener("keydown", closeOnEscape);
-  }, [viewing]);
+  });
 
   useEffect(() => {
     const element = canvas.current;
@@ -558,8 +703,8 @@ function MermaidDiagram({
       event.preventDefault();
       const currentZoom = zoomRef.current;
       const nextZoom = Math.min(
-        4,
-        Math.max(0.5, currentZoom + (event.deltaY < 0 ? 0.1 : -0.1)),
+        MAX_ZOOM,
+        Math.max(MIN_ZOOM, currentZoom + (event.deltaY < 0 ? 0.1 : -0.1)),
       );
       if (nextZoom === currentZoom) return;
 
@@ -594,32 +739,25 @@ function MermaidDiagram({
     }
   };
 
+  // What is on show is what is saved, so a system's PDF is named after it.
+  const chartTitle = [diagramTitle(normalizedSource), ...path.map((system) => system.title)].join(", ");
+  const savePdf = async (): Promise<string | null> => {
+    // The diagram as shown, drawn again in print colours: with the state frames when they are
+    // on, without them (and without their room) when they are off.
+    const withImages = showImages && stateReferences.length > 0;
+    let printSvg = await drawMermaid(
+      `${id.current}-print-${nextDiagramId++}`,
+      withImages ? presentationSource : shownSource,
+      actors,
+      "print",
+    );
+    if (withImages) printSvg = embedMermaidStateFrames(printSvg, stateReferences, frames.current);
+    return window.rolla.diagrams.exportMermaidPdf(chartTitle, printSvg, measureDiagramBoxes(printSvg));
+  };
   const exportPdf = async () => {
-    setExportStatus("");
-    setExportError(null);
     setExporting(true);
-    try {
-      // The diagram as shown, drawn again in print colours: with the state frames when they are
-      // on, without them (and without their room) when they are off.
-      const withImages = showImages && stateReferences.length > 0;
-      let printSvg = await drawMermaid(
-        `${id.current}-print-${nextDiagramId++}`,
-        withImages ? presentationSource : normalizedSource,
-        actors,
-        "print",
-      );
-      if (withImages) printSvg = embedMermaidStateFrames(printSvg, stateReferences, frames.current);
-      const path = await window.rolla.diagrams.exportMermaidPdf(
-        diagramTitle(normalizedSource),
-        printSvg,
-        measureDiagramBoxes(printSvg),
-      );
-      if (path) setExportStatus("PDF saved.");
-    } catch (error) {
-      setExportError(error);
-    } finally {
-      setExporting(false);
-    }
+    await reportPdfExport(chartTitle, savePdf, () => void exportPdf());
+    setExporting(false);
   };
 
   const copyText = async (text: string) => {
@@ -660,6 +798,20 @@ function MermaidDiagram({
     return true;
   };
 
+  /** Goes into the system whose card or name was pressed, or out of the one whose own name was. */
+  const passSystem = (event: React.MouseEvent<HTMLDivElement> | React.KeyboardEvent<HTMLDivElement>): boolean => {
+    const key = "key" in event ? event.key : null;
+    const target = event.target instanceof Element ? event.target.closest("[data-rolla-system], [data-rolla-leave]") : null;
+    const leaves = target?.hasAttribute("data-rolla-leave") || (key === "Escape" && here);
+    if ((key && key !== "Enter" && key !== " " && key !== "Escape") || (!target && !leaves) || (key === "Escape" && !here)) return false;
+    event.preventDefault();
+    event.stopPropagation();
+    if (leaves) { goOut(); return true; }
+    target?.setAttribute("data-rolla-opening", "true");
+    goTo(target?.getAttribute("data-rolla-system") ?? null);
+    return true;
+  };
+
   const openDiagramCitation = (event: React.MouseEvent<HTMLDivElement>) => {
     const target =
       event.target instanceof Element
@@ -685,7 +837,20 @@ function MermaidDiagram({
     return true;
   };
 
-  const imagesButton = stateReferences.length > 0 && (
+  const systemButtons = systems.length > 0 && (
+    <button
+      type="button"
+      onClick={() => { setInside(null); setSpread(!spread); }}
+      title={spread ? "Fold every system into one card" : "Draw the whole chart with every system open"}
+    >
+      {spread ? <FoldVertical /> : <UnfoldVertical />} {spread ? "Fold systems" : "Open all"}
+    </button>
+  );
+  const trail = (fullScreenView: boolean) => systems.length > 0 && (
+    <SystemTrail systems={systems} here={here} spread={spread} escape={fullScreenView} onGo={goTo} />
+  );
+  const passageNote = note && <PassageNote key={note.count} direction={note.direction} title={note.title} top={note.top} />;
+  const imagesButton = inApp && stateReferences.length > 0 && (
     <button
       type="button"
       onClick={toggleImages}
@@ -695,7 +860,7 @@ function MermaidDiagram({
       {showImages ? <ImageOff /> : <ImageIcon />} {showImages ? "Hide clips" : "Show clips"}
     </button>
   );
-  const exportButton = (
+  const exportButton = inApp && (
     <button
       type="button"
       onClick={() => void exportPdf()}
@@ -705,28 +870,11 @@ function MermaidDiagram({
       title="Save the diagram as a PDF that prints on A4"
     >
       {exporting ? <LoaderCircle className="spin" /> : <FileDown />}{" "}
-      {exporting ? "Exporting…" : framesLoading ? "Loading clips…" : "PDF"}
+      {exporting ? "Creating…" : framesLoading ? "Loading clips…" : "PDF"}
     </button>
   );
-  const hasClips = stateReferences.length > 0;
-  const exportFeedback = (
-    <>
-      {exportStatus && (
-        <p className="diagram-export-status fade-in" role="status">
-          {exportStatus}
-        </p>
-      )}
-      {Boolean(exportError) && (
-        <ErrorNotice
-          compact
-          title="Couldn’t export the PDF"
-          error={exportError}
-          onRetry={() => void exportPdf()}
-          retrying={exporting}
-        />
-      )}
-    </>
-  );
+  const hasClips = inApp && stateReferences.length > 0;
+  const states = allReferences.length;
 
   // While the answer streams the diagram is still being written; after that it takes a moment to
   // draw. Either way, a placeholder of its shape holds its place.
@@ -767,14 +915,6 @@ function MermaidDiagram({
           >
             <Copy /> {copied ? "Copied" : "Copy"}
           </button>
-          <button
-            type="button"
-            onClick={() => onCompactify(normalizedSource)}
-            disabled={compactifyingDisabled}
-            aria-label="Compactify into a hierarchical diagram"
-          >
-            <GitBranch /> Compactify
-          </button>
         </div>
       </div>
     );
@@ -786,7 +926,9 @@ function MermaidDiagram({
         <div className="diagram-bar">
           <span className="diagram-hint">
             {minimised ? (
-              `${diagramTitle(normalizedSource)} · ${stateReferences.length} ${stateReferences.length === 1 ? "state" : "states"}`
+              `${diagramTitle(normalizedSource)} · ${states} ${states === 1 ? "state" : "states"}`
+            ) : systems.length > 0 && !here && !spread ? (
+              diagramTitle(normalizedSource)
             ) : hasClips && showImages ? (
               <>
                 <Play aria-hidden="true" /> Click a state to play its clip
@@ -805,17 +947,9 @@ function MermaidDiagram({
             >
               {minimised ? <ChevronsUpDown /> : <ChevronsDownUp />} {minimised ? "Show" : "Minimise"}
             </button>
+            {!minimised && systemButtons}
             {!minimised && imagesButton}
-            {!minimised && <button
-              type="button"
-              onClick={() => onCompactify(normalizedSource)}
-              disabled={compactifyingDisabled}
-              aria-label="Compactify into a hierarchical diagram"
-              title="Redraw as a smaller, layered diagram"
-            >
-              <GitBranch /> Compactify
-            </button>}
-            {!minimised && <button
+            {!minimised && inApp && <button
               type="button"
               onClick={() => void copySource()}
               aria-label="Copy Mermaid source"
@@ -835,24 +969,28 @@ function MermaidDiagram({
             </button>
           </div>
         </div>
+        {!minimised && trail(false)}
+        <div className="diagram-stage" ref={stage} data-depth={minimised ? 0 : path.length}>
+          <div className="diagram-camera" ref={camera}>
         <div
-          key={drawing}
-          className={`diagram diagram-drawn${minimised ? " minimised" : ""}`}
+          key={drawing.count}
+          className={`diagram${drawing.fades ? " diagram-drawn" : ""}${minimised ? " minimised" : ""}`}
           ref={diagramElement}
           aria-label="Diagram. Click it to view it full screen."
           role="button"
           tabIndex={svg ? 0 : -1}
           {...clickTip.props}
+          onPointerOver={prepareSystem}
           onClick={(event) => {
             clickTip.hide();
             // Minimised, the states are too small to pick out: any click opens the full view.
             if (minimised) { if (svg) setViewing(true); return; }
-            if (copyDiagramNode(event)) return;
+            if (copyDiagramNode(event) || passSystem(event)) return;
             openDiagramCitation(event);
             if (!event.defaultPrevented && svg) setViewing(true);
           }}
           onKeyDown={(event) => {
-            if (!minimised && openDiagramCitationWithKey(event)) return;
+            if (!minimised && (passSystem(event) || openDiagramCitationWithKey(event))) return;
             if (svg && (event.key === "Enter" || event.key === " ")) {
               event.preventDefault();
               setViewing(true);
@@ -860,7 +998,11 @@ function MermaidDiagram({
           }}
           dangerouslySetInnerHTML={svg ? svgHtml : undefined}
         />
-        {!viewing && exportFeedback}
+          </div>
+          <div className="diagram-ghosts" ref={ghosts} aria-hidden="true" />
+          {!viewing && passageNote}
+        </div>
+        {!minimised && canChange && <ChartAsk source={source} inside={path.at(-1)?.title ?? null} changes={changes} onChanged={showChange} />}
         {!viewing && clickTip.node}
       </div>
       {fullScreen.mounted && (
@@ -877,14 +1019,17 @@ function MermaidDiagram({
             aria-label="Diagram full-screen view"
             onMouseDown={(event) => event.stopPropagation()}
           >
+            {trail(true)}
             <div
               className="diagram-modal-canvas"
+              data-depth={path.length}
               ref={canvas}
+              onPointerOver={prepareSystem}
               onPointerDown={(event) => {
                 if (
                   event.target instanceof Element &&
                   event.target.closest(
-                    "[data-rolla-citation], [data-rolla-copy-node]",
+                    "[data-rolla-citation], [data-rolla-copy-node], [data-rolla-system], [data-rolla-leave]",
                   )
                 )
                   return;
@@ -921,22 +1066,29 @@ function MermaidDiagram({
                 setDragging(false);
               }}
             >
+              <div className="diagram-camera" ref={fullCamera}>
               <div
                 className={`diagram-modal-svg${dragging ? " dragging" : ""}`}
                 style={{
                   transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
                 }}
                 onClick={(event) => {
-                  if (copyDiagramNode(event)) return;
+                  if (copyDiagramNode(event) || passSystem(event)) return;
                   openDiagramCitation(event);
                 }}
+                onKeyDown={(event) => void (passSystem(event) || openDiagramCitationWithKey(event))}
                 dangerouslySetInnerHTML={svgHtml}
               />
+              </div>
+              <div className="diagram-ghosts" ref={fullGhosts} aria-hidden="true" />
+              {passageNote}
             </div>
+            {canChange && <ChartAsk source={source} inside={path.at(-1)?.title ?? null} changes={changes} onChanged={showChange} />}
             <div className="diagram-modal-actions">
-              <button type="button" onClick={() => void copySource()}>
+              {inApp && <button type="button" onClick={() => void copySource()}>
                 <Copy /> {copied ? "Copied" : "Copy"}
-              </button>
+              </button>}
+              {systemButtons}
               {imagesButton}
               {exportButton}
               <button
@@ -950,7 +1102,6 @@ function MermaidDiagram({
                 Drag to pan · Scroll or +/− to zoom · 0 to reset
               </span>
             </div>
-            {exportFeedback}
           </section>
         </div>
       )}
@@ -993,14 +1144,10 @@ export function MarkdownPre({
   children,
   streaming,
   citationsById,
-  onCompactifyDiagram,
-  compactifyingDisabled,
 }: {
   children?: ReactNode;
   streaming: boolean;
   citationsById: Map<string, Citation>;
-  onCompactifyDiagram: (source: string) => void;
-  compactifyingDisabled: boolean;
 }): ReactElement {
   const child = Children.toArray(children)[0];
   if (
@@ -1013,8 +1160,6 @@ export function MarkdownPre({
         source={source}
         streaming={streaming}
         citationsById={citationsById}
-        onCompactify={onCompactifyDiagram}
-        compactifyingDisabled={compactifyingDisabled}
       />
     );
   }

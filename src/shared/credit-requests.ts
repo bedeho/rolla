@@ -20,7 +20,9 @@ export const CREDIT_PROMPT_OPENINGS: readonly string[] = [
   'You are the BJJ Quiz Architect.',
   // Questions while watching (watch-quiz-service.ts).
   'You write quick comprehension checks for someone watching a Brazilian jiu-jitsu instructional.',
-  // Diagrams (diagram-service.ts and diagram-research.ts).
+  // Flow charts (flow-chart-maker.ts and flow-chart-service.ts).
+  'You turn Brazilian jiu-jitsu teaching into flow-chart data for Rolla.',
+  // Diagrams, as versions before flow charts asked for them.
   'You create evidence-backed BJJ diagrams as JSON only',
   'You gather the smallest useful transcript packet for a BJJ diagram request.'
 ]
@@ -29,7 +31,7 @@ export const CREDIT_PROMPT_OPENINGS: readonly string[] = [
 export const CREDIT_TOOL_NAMES: readonly string[] = [
   'list_instructionals', 'list_parts', 'search_transcript', 'read_transcript',
   'browse_storyboard', 'inspect_visual_range', 'annotate_still',
-  'save_instructional_map', 'search_store', 'read_store_product'
+  'save_instructional_map', 'draw_flow_chart', 'search_store', 'read_store_product'
 ]
 
 /**

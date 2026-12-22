@@ -329,6 +329,25 @@
 .player-frame video, .floating-video-frame video { position: relative; z-index: 1; opacity: 0; transition: opacity var(--motion) var(--ease-out); }
 .player-frame video.ready, .floating-video-frame video.ready { opacity: 1; }
 .player-frame > .error-notice, .floating-video-frame > .error-notice { position: relative; z-index: 1; max-width: min(440px, calc(100% - 32px)); }
+/* A chart's clip: the video itself, with the Watch player's controls in a smaller size. They fade
+   while it plays and the pointer is elsewhere. */
+.clip-video { position: relative; display: grid; align-self: stretch; justify-self: stretch; min-width: 0; min-height: 0; overflow: hidden; background: #000; }
+.clip-video:focus { outline: none; }
+.clip-video > * { grid-area: 1 / 1; min-width: 0; min-height: 0; }
+.clip-video > .error-notice { z-index: 3; align-self: center; justify-self: center; max-width: calc(100% - 32px); }
+.clip-video .player-controls { align-self: end; padding: 28px 8px 4px; z-index: 2; }
+.clip-video:not(.controls-shown, :hover, :focus-within) .player-controls { opacity: 0; pointer-events: none; }
+.clip-video .player-timeline:focus-visible { outline: 2px solid rgba(255, 255, 255, .6); outline-offset: 1px; border-radius: 4px; }
+.clip-video .player-buttons button { min-width: 30px; height: 30px; padding: 0 6px; }
+.clip-time { flex: none; margin-left: 4px; color: #f3f6f0; font: 500 11.5px "DM Mono", monospace; white-space: nowrap; }
+.clip-time span { color: #a7b2a4; }
+.clip-topic { min-width: 0; margin-left: 10px; overflow: hidden; color: #c8d3c6; font-size: 11.5px; white-space: nowrap; text-overflow: ellipsis; }
+/* Where a topic ended and the clip paused, over the picture and clear of the controls. */
+.topic-end { position: absolute; z-index: 3; top: 50%; left: 50%; display: grid; justify-items: center; gap: 8px; width: max-content; max-width: calc(100% - 32px); padding: 14px 18px; border-radius: 12px; background: rgb(9 12 9 / 95%); color: #c8d3c6; font-size: 13px; line-height: 1.35; text-align: center; transform: translate(-50%, -62%); animation: ui-fade-in var(--motion) var(--ease-out); }
+.topic-end b { color: #fff; font-weight: 600; }
+.topic-end button { display: inline-flex; align-items: center; gap: 7px; padding: 7px 14px; border: 0; border-radius: 8px; background: #eff1ed; color: #111512; font: 600 13px Manrope, sans-serif; }
+.topic-end button:hover { background: #fff; }
+.topic-end small { max-width: 100%; overflow: hidden; color: #9eaa9a; font-size: 11.5px; white-space: nowrap; text-overflow: ellipsis; }
 /* A floating player rises in when opened and shrinks away when closed. */
 .floating-video-player.entering { animation: ui-pop-in var(--motion) var(--ease-out) both; }
 .floating-video-player.closing { pointer-events: none; animation: ui-pop-out 160ms var(--ease-in) forwards; }

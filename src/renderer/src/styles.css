@@ -638,7 +638,7 @@ body,
 .diagram-revise { display: flex; gap: 10px; margin-top: 12px; }.diagram-revise textarea { min-height: 44px; }.diagram-revise .new { align-self: stretch; white-space: nowrap; }
 .flow-node { position: relative; width: 215px; min-height: 64px; padding: 10px 18px; border: 1px solid #65855d; border-radius: 8px; background: #202c20; color: #f0f5ed; box-shadow: 0 4px 12px rgb(0 0 0 / 25%); }.flow-node.subsystem { border-color: #d6ff62; background: #273523; }.flow-node strong { display: block; font-size: 13px; }.flow-node small { display: block; max-height: 31px; margin-top: 4px; overflow: hidden; color: #c4d0be; font-size: 11px; }.flow-node em { display: block; margin-top: 6px; color: #d6ff62; font-size: 10px; font-style: normal; }.flow-node > svg { position: absolute; right: 6px; top: 6px; color: #ffd678; }
 .diagram-workspace-error { margin: 0 0 12px; color: #ff9d94; }.icon-button.danger { color: #ff9d94; }
-.diagram-header-actions { display: flex; align-items: center; gap: 8px; }.diagram-export-status { margin: -12px 0 12px; color: #d6ff62; }
+.diagram-header-actions { display: flex; align-items: center; gap: 8px; }
 @media (max-width: 900px) { .diagram-canvas-layout { grid-template-columns: 1fr; }.diagram-detail { border-left: 0; border-top: 1px solid #354035; }.diagram-toolbar, .diagram-revise { flex-direction: column; }.diagram-toolbar select { width: 100%; } }
 .composer {
   position: relative;
@@ -1502,10 +1502,9 @@ body,
 }
 .instructional-chip svg { flex: none; width: 13px; height: 13px; }
 .instructional-chip.offline { color: #c9d4c2; }
-/* How much has been watched: a white bar along the bottom of the cover. */
+/* How much has been watched: a lime bar along the bottom of the cover. */
 .instructional-watched { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(0, 0, 0, .6); }
-.instructional-watched i { display: block; height: 100%; background: #f3f6f0; }
-.instructional-watched-label { position: absolute; right: 8px; bottom: 12px; padding: 3px 7px; border-radius: 6px; background: rgba(0, 0, 0, .74); color: #f3f6f0; font: 500 11px "DM Mono", monospace; pointer-events: none; }
+.instructional-watched i { display: block; height: 100%; background: #d6ff62; }
 .instructional-hover {
   position: absolute;
   inset: 0;

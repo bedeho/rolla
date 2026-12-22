@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactElement, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { MoreHorizontal } from "lucide-react";
@@ -8,6 +8,7 @@ import { Skeleton } from "./feedback-ui";
 import { LibraryInstructionalCard, StoreCard } from "./entity-cards";
 import { useStoreProducts } from "./store-products";
 import { askLink, entityLink, storeKeysIn } from "../../shared/entity-links";
+import { ChartOwnerContext } from "./chart-owner";
 import { MarkdownPre } from "./mermaid-diagram";
 import { CitationChip } from "./video-players";
 
@@ -114,24 +115,26 @@ export function Message({
   streaming = false,
   entering = false,
   onOpenEvidence,
-  onCompactifyDiagram,
-  compactifyingDisabled,
+  askingDisabled,
   instructionals,
   onOpenInstructional,
   onAsk,
+  chartsOf = "message",
 }: {
   message: ChatMessage;
   streaming?: boolean;
   /** Just added to an open chat (a question sent, or a failure note): rises into place. */
   entering?: boolean;
   onOpenEvidence: (citation: Citation) => void;
-  onCompactifyDiagram: (source: string) => void;
-  compactifyingDisabled: boolean;
+  /** An answer is on its way, or nothing can pay for one: the follow-up buttons wait. */
+  askingDisabled: boolean;
   /** The library, for instructional cards. */
   instructionals: Instructional[];
   onOpenInstructional: (instructionalId: string) => void;
   /** Ask a follow-up question the answer offers as a button. Without it the buttons are shown but can't be used. */
   onAsk?: (question: string) => void;
+  /** What the text is kept as, for changing the charts in it. */
+  chartsOf?: "message" | "diagram";
 }): ReactElement {
   const hasInlineCitations = /\]\(citation:[^)]+\)/.test(message.text);
   const consolidated = useMemo(
@@ -160,17 +163,21 @@ export function Message({
     () => new Map(instructionals.map((item) => [item.id, item])),
     [instructionals],
   );
+  // Kept as it is while the clips change, so that a chart that was changed stays the same chart on
+  // screen: open where it was, full screen or not.
+  const clips = useRef(citationsById);
+  clips.current = citationsById;
+  const pre = useMemo(
+    () => (props: { children?: ReactNode }) => <MarkdownPre {...props} streaming={streaming} citationsById={clips.current} />,
+    [streaming],
+  );
+  const charts = useMemo(
+    () => (streaming || message.role !== "assistant" ? null : { owner: { kind: chartsOf, id: message.id }, sources: [...text.matchAll(/```mermaid[^\S\n]*\n([\s\S]*?)\n?```/g)].map((found) => found[1]) }),
+    [chartsOf, message.id, message.role, streaming, text],
+  );
   const markdownComponents = useMemo(
     () => ({
-      pre: (props: { children?: ReactNode }) => (
-        <MarkdownPre
-          {...props}
-          streaming={streaming}
-          citationsById={citationsById}
-          onCompactifyDiagram={onCompactifyDiagram}
-          compactifyingDisabled={compactifyingDisabled}
-        />
-      ),
+      pre,
       a: ({ href, children }: { href?: string; children?: ReactNode }) => {
         const entity = entityLink(href);
         if (entity?.kind === "instructional")
@@ -206,7 +213,7 @@ export function Message({
         const question = askLink(href);
         if (question)
           return (
-            <button type="button" className="ask-chip" disabled={!onAsk || compactifyingDisabled} title={question} onClick={() => onAsk?.(question)}>
+            <button type="button" className="ask-chip" disabled={!onAsk || askingDisabled} title={question} onClick={() => onAsk?.(question)}>
               {children}
             </button>
           );
@@ -223,11 +230,10 @@ export function Message({
       },
     }),
     [
+      pre,
       citationsById,
       onOpenEvidence,
-      streaming,
-      onCompactifyDiagram,
-      compactifyingDisabled,
+      askingDisabled,
       instructionalsById,
       storeProducts,
       onOpenInstructional,
@@ -242,6 +248,7 @@ export function Message({
       <div className="bubble">
         {message.role === "assistant" ? (
           <div className="markdown">
+            <ChartOwnerContext.Provider value={charts}>
             <ReactMarkdown
               components={markdownComponents}
               remarkPlugins={[remarkGfm]}
@@ -257,6 +264,7 @@ export function Message({
             >
               {text}
             </ReactMarkdown>
+            </ChartOwnerContext.Provider>
           </div>
         ) : (
           <p>{text}</p>

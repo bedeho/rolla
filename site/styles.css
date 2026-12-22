@@ -82,7 +82,7 @@ em { font-style: normal; color: var(--bone); }
 .skip:focus { top: 12px; }
 
 /* Mono labels: small, uppercase, letter-spaced */
-.label {
+.eyebrow {
   display: inline-block;
   font-family: var(--mono);
   font-size: 12px;
@@ -247,7 +247,7 @@ em { font-style: normal; color: var(--bone); }
 .band-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 20px 48px; margin-bottom: clamp(32px, 4vw, 48px); }
 .band-head > div { max-width: 640px; }
 .band-head .band-text { max-width: 520px; margin-top: 0; }
-.label-sm { font-size: 11px; font-weight: 400; color: var(--text-4); }
+.eyebrow-sm { font-size: 11px; font-weight: 400; color: var(--text-4); }
 
 .thumb {
   position: relative;
@@ -256,103 +256,21 @@ em { font-style: normal; color: var(--bone); }
   background: radial-gradient(60px 40px at 45% 60%, rgba(214, 255, 98, 0.12), transparent 70%), linear-gradient(160deg, #2a3527, #121712);
 }
 .thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.thumb-play { position: absolute; left: 50%; top: 50%; display: grid; place-items: center; width: 30px; height: 30px; margin: -15px 0 0 -15px; border-radius: 999px; background: rgba(17, 21, 18, 0.75); }
-.thumb-play svg { width: 12px; height: 12px; fill: var(--lime); }
 .thumb-time { position: absolute; right: 5px; bottom: 5px; padding: 1px 4px; border-radius: 3px; background: rgba(17, 21, 18, 0.72); font-family: var(--mono); font-size: 10px; line-height: 1.3; color: var(--bone); }
 
-/* ---------- Band 1: map a move ---------- */
+/* ---------- Band 1: map a system ---------- */
 .map-head { display: grid; grid-template-columns: minmax(0, 600px) minmax(0, 608px); justify-content: space-between; align-items: start; gap: 32px 48px; }
 .map-ask { padding-top: 30px; }
 .prompt-card { padding: 20px 22px; border: 1px solid var(--border-strong); border-radius: 14px; background: var(--surface-2); }
 .prompt-text { margin-top: 8px; font-size: 17px; line-height: 26px; font-weight: 600; color: var(--bone); }
+/* The app's own chart takes the place of .map-wait once it is fetched (main.js). */
+.map-live { margin-top: 40px; }
+.map-wait { position: relative; display: grid; min-height: min(900px, 86vh); place-items: center; overflow: hidden; border: 1px solid var(--border); border-radius: 14px; background: var(--surface-1); }
+.map-wait img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0.28; }
+.map-wait p { position: relative; font-weight: 600; color: var(--bone); }
+.map-made { max-width: 720px; margin-top: 16px; font-size: 13px; line-height: 20px; color: var(--text-4); }
 .prompt-stats { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); font-family: var(--mono); font-size: 12px; color: var(--text-4); }
-.map-hint { display: flex; align-items: center; gap: 8px; margin-top: 40px; font-family: var(--mono); font-size: 12px; color: var(--lime-quiet); }
-.map-hint-dot { flex: none; width: 8px; height: 8px; border-radius: 999px; background: var(--lime); }
 
-/* The chart on the left, the player on the right. The chart leaves room below its last row
-   because the player sits 20px above the row it plays and is taller than a state card. */
-.map-stage { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) clamp(300px, 30.4%, 388px); column-gap: 32px; align-items: start; }
-.flow {
-  --flow-gap: 60px;
-  --flow-col: calc((100% - 2 * var(--flow-gap)) / 3);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  width: 100%;
-  max-width: 840px;
-  padding: 20px 0 160px;
-}
-.flow-root { width: var(--flow-col); }
-
-/* Connectors: 2px moss lines with a small filled arrowhead where they land */
-.flow-stem { position: relative; flex: none; width: 2px; height: 48px; background: var(--moss); }
-.flow-stem::after, .flow-when::after {
-  content: "";
-  position: absolute;
-  left: 50%;
-  bottom: 0;
-  margin-left: -4px;
-  border: solid transparent;
-  border-width: 8px 4px 0;
-  border-top-color: var(--moss);
-}
-.flow-decision {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: min(240px, 100%);
-  height: 88px;
-  background: var(--surface-3);
-  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
-  font-size: 13px;
-  line-height: 17px;
-  font-weight: 700;
-  color: var(--bone);
-  text-align: center;
-}
-.flow-decision span { max-width: 120px; }
-
-/* Three branches under one bar. Each branch shares the rows of the grid (subgrid), so the
-   cards of a row line up whatever the length of their titles. */
-.flow-branches {
-  position: relative;
-  align-self: stretch;
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  grid-template-rows: repeat(4, auto);
-  column-gap: var(--flow-gap);
-  margin-top: 24px;
-}
-.flow-branches::before { content: ""; position: absolute; left: 50%; top: -24px; width: 2px; height: 24px; margin-left: -1px; background: var(--moss); }
-.flow-branches::after { content: ""; position: absolute; top: 0; left: calc(var(--flow-col) / 2 - 1px); right: calc(var(--flow-col) / 2 - 1px); height: 2px; background: var(--moss); }
-.flow-branch { display: grid; grid-row: span 4; grid-template-rows: subgrid; justify-items: center; }
-.flow-branch .flow-stem { height: 60px; }
-/* The condition for a branch, beside the line that drops into its first state */
-.flow-when { position: relative; width: 100%; height: 80px; padding: 32px 0 0 calc(50% + 12px); font-size: 13px; line-height: 16px; color: var(--text-3); }
-.flow-when::before { content: ""; position: absolute; left: 50%; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--moss); }
-/* A long condition may run into the gap beside it; the last has no gap, so it wraps */
-.flow-branch:not(:last-child) .flow-when { white-space: nowrap; }
-
-.state {
-  display: flex;
-  flex-direction: column;
-  width: 100%;
-  padding: 0;
-  overflow: hidden;
-  border: 1px solid var(--border-strong);
-  border-radius: 14px;
-  background: var(--surface-1);
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-  transition: opacity var(--motion) var(--ease-out), border-color var(--motion) var(--ease-out);
-}
-.state[aria-pressed="false"] { opacity: 0.62; }
-.state[aria-pressed="false"]:hover { opacity: 0.9; }
-.state[aria-pressed="true"] { border-color: var(--lime); }
-.state:focus-visible { opacity: 1; border-radius: 14px; }
-.state-thumb { flex: none; width: 100%; aspect-ratio: 15 / 8; }
 .state-cap {
   position: absolute;
   left: 0;
@@ -371,76 +289,6 @@ em { font-style: normal; color: var(--bone); }
   text-align: left;
 }
 .state-time { color: var(--text-3); }
-.state-title { display: block; min-height: 72px; padding: 11px 14px; font-size: 14px; line-height: 20px; font-weight: 700; color: var(--bone); }
-[data-state="s1"] .thumb { background: radial-gradient(90px 60px at 38% 62%, rgba(214, 255, 98, 0.12), transparent 70%), radial-gradient(80px 50px at 66% 58%, rgba(239, 241, 237, 0.08), transparent 70%), linear-gradient(165deg, #2a3527, #141914); }
-[data-state="a1"] .thumb { background: radial-gradient(70px 80px at 48% 50%, rgba(214, 255, 98, 0.12), transparent 70%), linear-gradient(200deg, #263124, #131813); }
-[data-state="a2"] .thumb { background: radial-gradient(110px 50px at 55% 66%, rgba(214, 255, 98, 0.1), transparent 70%), linear-gradient(140deg, #2b3628, #141914); }
-[data-state="b1"] .thumb { background: radial-gradient(80px 70px at 42% 70%, rgba(214, 255, 98, 0.13), transparent 70%), linear-gradient(180deg, #273225, #121712); }
-[data-state="b2"] .thumb { background: radial-gradient(100px 60px at 60% 45%, rgba(214, 255, 98, 0.12), transparent 70%), linear-gradient(120deg, #293426, #131813); }
-[data-state="c1"] .thumb { background: radial-gradient(120px 40px at 50% 72%, rgba(214, 255, 98, 0.11), transparent 70%), linear-gradient(170deg, #263024, #121712); }
-[data-state="c2"] .thumb { background: radial-gradient(90px 70px at 35% 50%, rgba(214, 255, 98, 0.12), transparent 70%), linear-gradient(150deg, #2a3527, #141914); }
-
-/* The clip player. Without JS it rests at the bottom of the stage, level with the default
-   state; main.js moves it level with whichever state is chosen (.is-linked). */
-.player {
-  position: relative;
-  z-index: 1;
-  align-self: end;
-  overflow: hidden;
-  border: 1px solid var(--lime);
-  border-radius: 14px;
-  background: var(--surface-1);
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
-}
-.map-stage.is-linked .player { align-self: start; transform: translateY(var(--player-y, 0px)); }
-.map-stage.is-ready .player { transition: transform var(--motion-slow) var(--ease-out); }
-.player-head { padding: 12px 14px; }
-.player-title { font-size: 15px; line-height: 20px; font-weight: 700; color: var(--bone); }
-.player-src { margin-top: 2px; font-family: var(--mono); font-size: 11px; line-height: 1.4; color: var(--text-4); }
-.player-src span { white-space: nowrap; }
-.player-frame {
-  position: relative;
-  aspect-ratio: 388 / 218;
-  background: radial-gradient(160px 110px at 40% 58%, rgba(214, 255, 98, 0.1), transparent 70%), radial-gradient(140px 90px at 68% 52%, rgba(239, 241, 237, 0.07), transparent 70%), linear-gradient(165deg, #2c3729, #101410);
-}
-/* The still for the chosen state, with a shade top and bottom so the tag and the caption read
-   over a bright mat. */
-.player-still { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.player-frame::after { content: ""; position: absolute; inset: 0; background: linear-gradient(rgba(17, 21, 18, 0.35), transparent 22%, transparent 58%, rgba(17, 21, 18, 0.6)); pointer-events: none; }
-.player-tag, .player-sub { z-index: 1; }
-.player-tag { position: absolute; left: 10px; top: 10px; padding: 2px 6px; border-radius: 4px; background: rgba(17, 21, 18, 0.72); font-family: var(--mono); font-size: 11px; color: var(--text-2); }
-.player-sub { position: absolute; left: 18px; right: 18px; bottom: 14px; text-align: center; }
-.player-sub span {
-  padding: 3px 7px;
-  border-radius: 4px;
-  background: rgba(17, 21, 18, 0.82);
-  font-size: 13px;
-  line-height: 21px;
-  font-weight: 600;
-  color: var(--bone);
-  -webkit-box-decoration-break: clone;
-  box-decoration-break: clone;
-}
-/* Progress is a full-width bar scaled from the left; main.js sets the scale as the clip plays */
-.player-track { height: 3px; overflow: hidden; background: var(--surface-3); }
-.player-progress { height: 100%; background: var(--lime); transform: scaleX(0.37); transform-origin: 0 50%; }
-.player-controls { display: flex; align-items: center; gap: 12px; padding: 10px 14px; }
-.player-toggle { display: grid; place-items: center; flex: none; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 999px; background: var(--lime); color: var(--ink); cursor: pointer; transition: background-color var(--motion-fast) var(--ease-out); }
-.player-toggle:hover { background: var(--lime-hover); }
-.player-toggle:focus-visible { border-radius: 999px; }
-.player-toggle svg { width: 14px; height: 14px; fill: currentColor; }
-.player-toggle .icon-pause, .player.is-playing .icon-play { display: none; }
-.player.is-playing .icon-pause { display: block; }
-.player-time { font-family: var(--mono); font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums; }
-.player-open { margin-left: auto; font-size: 13px; font-weight: 600; color: var(--bone); }
-.player-from { padding: 10px 14px 12px; border-top: 1px solid var(--border); font-size: 12px; line-height: 18px; color: var(--text-4); }
-.player-from b { font-weight: 600; color: var(--text-2); }
-
-/* The dashed line from the chosen state to the player, drawn by main.js in stage pixels */
-.map-link { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; display: none; }
-.map-stage.is-linked .map-link { display: block; }
-.map-link path { fill: none; stroke: var(--lime); stroke-width: 2; stroke-dasharray: 5 5; stroke-linecap: round; stroke-linejoin: round; }
-.map-link circle { fill: var(--lime); }
 
 /* ---------- Band 2: ask across instructionals ---------- */
 .ask { display: grid; grid-template-columns: 420px minmax(0, 1fr); gap: 40px 72px; align-items: start; }
@@ -533,15 +381,13 @@ em { font-style: normal; color: var(--bone); }
 .quiz-verdict.is-correct { color: var(--lime); }
 .quiz-explain { margin-top: 8px; font-size: 15px; line-height: 24px; color: var(--text-2); }
 .quiz-clip { width: 100%; aspect-ratio: 260 / 146; border: 1px solid var(--border-strong); border-radius: 8px; background: radial-gradient(90px 60px at 45% 60%, rgba(214, 255, 98, 0.12), transparent 70%), linear-gradient(160deg, #2a3527, #121712); }
-.quiz-clip .thumb-play { top: 42%; width: 40px; height: 40px; margin: -20px 0 0 -20px; }
-.quiz-clip .thumb-play svg { width: 16px; height: 16px; }
 .quiz-clip .state-cap { padding: 16px 10px 8px; background: linear-gradient(transparent, rgba(17, 21, 18, 0.92)); }
 
 /* ---------- Your library ---------- */
 .library { display: flex; overflow: hidden; border: 1px solid var(--border-strong); border-radius: 14px; background: var(--surface-1); }
 .library-side { flex: none; width: 232px; padding: 22px 14px; border-right: 1px solid var(--border); font-size: 14px; line-height: 1.4; }
-.library-side .label { display: block; padding: 0 10px 8px; }
-.library-side ul + .label { padding-top: 18px; }
+.library-side .eyebrow { display: block; padding: 0 10px 8px; }
+.library-side ul + .eyebrow { padding-top: 18px; }
 .library-side ul { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
 .library-side li { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 7px 10px; border-radius: 8px; color: var(--text-2); }
 .library-side .count { font-family: var(--mono); font-size: 12px; color: var(--text-4); }
@@ -646,6 +492,8 @@ em { font-style: normal; color: var(--bone); }
 .pm-page { padding: 12px 16px; }
 .pm-volume-name { font-size: 13px; font-weight: 700; color: var(--bone); }
 .pm-meta { margin-top: 1px; font-size: 10px; color: var(--text-4); }
+.pm-watched { height: 2px; margin-top: 7px; overflow: hidden; border-radius: 2px; background: var(--border); }
+.pm-watched span { display: block; height: 100%; background: var(--lime); }
 .pm-chapters { list-style: none; margin: 8px 0 0; padding: 0; }
 .pm-chapters li { display: flex; align-items: center; gap: 8px; padding: 7px 0; font-size: 11px; color: var(--text-2); }
 .pm-time { flex: none; width: 34px; font-family: var(--mono); font-size: 9.5px; color: var(--text-4); }
@@ -753,7 +601,7 @@ em { font-style: normal; color: var(--bone); }
 
 /* ---------- Community ---------- */
 .community { display: grid; grid-template-columns: 5fr 6fr; gap: clamp(40px, 6vw, 96px); align-items: center; }
-.community-copy > p:not(.label) { margin-top: 20px; margin-bottom: 32px; font-size: 17px; color: var(--text-3); max-width: 30em; }
+.community-copy > p:not(.eyebrow) { margin-top: 20px; margin-bottom: 32px; font-size: 17px; color: var(--text-3); max-width: 30em; }
 .links { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border); }
 .links li { border-bottom: 1px solid var(--border); }
 .links a { display: grid; grid-template-columns: 180px 1fr auto; align-items: center; gap: 16px; padding: 22px 4px; text-decoration: none; }
@@ -812,7 +660,7 @@ em { font-style: normal; color: var(--bone); }
 .footer-brand a { color: var(--text-3); }
 .footer-links { display: flex; gap: 72px; }
 .footer-links div { display: flex; flex-direction: column; gap: 10px; }
-.footer-links .label { margin-bottom: 6px; color: var(--text-4); }
+.footer-links .eyebrow { margin-bottom: 6px; color: var(--text-4); }
 .footer-links a { color: var(--text-3); font-size: 14px; text-decoration: none; }
 .footer-links a:hover { color: var(--bone); }
 .footer-base { margin-top: 48px; padding-top: 24px; border-top: 1px solid var(--border); font-size: 12px; color: var(--text-4); }
@@ -826,7 +674,6 @@ em { font-style: normal; color: var(--bone); }
 
 /* ---------- Responsive ---------- */
 @media (max-width: 1240px) {
-  .flow { --flow-gap: 32px; }
   .library-side { width: 200px; }
 }
 
@@ -836,8 +683,6 @@ em { font-style: normal; color: var(--bone); }
   .phone-band .band-copy { order: -1; }
   .phones { width: 100%; max-width: 600px; margin: 0 auto; }
   .map-ask { padding-top: 0; }
-  .map-hint { margin-top: 32px; }
-  .flow { --flow-gap: 20px; }
   .covers { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
@@ -846,11 +691,6 @@ em { font-style: normal; color: var(--bone); }
   .fact { padding: 24px 20px; }
   .fact:nth-child(odd) { border-left: 0; padding-left: 0; }
   .fact:nth-child(n + 3) { border-top: 1px solid var(--border); }
-
-  /* Map a move: the player drops below the chart, with no line and no travel */
-  .map-stage { grid-template-columns: minmax(0, 1fr); row-gap: 32px; }
-  .flow { --flow-gap: clamp(20px, 4vw, 32px); max-width: none; padding: 0; }
-  .player { align-self: auto; }
 
   .quiz-result { grid-template-columns: 1fr; }
   .quiz-clip { max-width: 360px; }
@@ -863,27 +703,6 @@ em { font-style: normal; color: var(--bone); }
   .ledger-col + .ledger-col { border-left: 0; border-top: 1px solid var(--border); }
 }
 
-/* Narrow state cards (three columns squeezed beside the player, and the phone's half-width
-   rows): the thumbnail gets taller and the timestamp moves to its top corner, so the clip's
-   name has the whole strip. */
-@media (max-width: 640px), (min-width: 901px) and (max-width: 1080px) {
-  .state-thumb { aspect-ratio: 3 / 2; }
-  .state .state-cap { position: static; padding: 0; background: none; }
-  .state .state-cap > :first-child { position: absolute; left: 0; right: 0; bottom: 0; padding: 18px 10px 7px; background: linear-gradient(transparent, rgba(17, 21, 18, 0.9)); }
-  .state .state-time { position: absolute; top: 7px; right: 7px; padding: 1px 5px; border-radius: 4px; background: rgba(17, 21, 18, 0.75); }
-}
-
-/* Between phone and desktop the player lies on its side under the chart: the frame on the
-   left, the words and controls on the right, so it isn't one tall empty frame. */
-@media (min-width: 641px) and (max-width: 900px) {
-  .player { display: grid; grid-template-columns: 46% minmax(0, 1fr); grid-template-rows: auto 1fr auto auto; }
-  .player-frame { grid-area: 1 / 1 / 4 / 2; }
-  .player-head { grid-area: 1 / 2; padding: 16px 18px 0; }
-  .player-controls { grid-area: 2 / 2; align-self: end; padding: 12px 18px; }
-  .player-from { grid-area: 3 / 2; padding: 10px 18px 12px; }
-  .player-track { grid-area: 4 / 1 / 5 / 3; }
-}
-
 @media (max-width: 640px) {
   .facts-grid { grid-template-columns: 1fr; }
   .fact, .fact:nth-child(odd) { border-left: 0; padding-left: 0; }
@@ -894,25 +713,6 @@ em { font-style: normal; color: var(--bone); }
   .links .arrow { grid-row: 1 / 3; grid-column: 2; }
   .footer-links { gap: 48px; }
   .cta-row .btn { width: 100%; }
-
-  /* Map a move: three columns don't fit, so each branch becomes a row of its two states
-     hanging off a rail that runs down the left from the decision. */
-  .flow-root { width: min(240px, 100%); }
-  .flow-branches { display: flex; flex-direction: column; gap: 28px; padding-left: 22px; }
-  .flow-branches::before { left: 0; width: 50%; height: 12px; margin: 0; border: solid var(--moss); border-width: 0 2px 2px 0; background: none; }
-  .flow-branches::after { display: none; }
-  .flow-branch { position: relative; grid-template-columns: minmax(0, 1fr) 20px minmax(0, 1fr); grid-template-rows: auto auto; row-gap: 10px; justify-items: stretch; }
-  .flow-branch::before { content: ""; position: absolute; left: -22px; top: -28px; bottom: 0; width: 2px; background: var(--moss); }
-  .flow-branch:first-child::before { top: -12px; }
-  .flow-branch:last-child::before { bottom: auto; height: 38px; }
-  .flow-when { grid-column: 1 / -1; height: auto; padding: 0 0 0 4px; line-height: 18px; }
-  .flow-when::before { left: -22px; top: 8px; bottom: auto; width: 14px; height: 2px; margin: 0; }
-  .flow-when::after { left: -10px; top: 5px; bottom: auto; margin: 0; border-width: 4px 0 4px 8px; border-color: transparent transparent transparent var(--moss); }
-  .flow-branch .flow-stem { align-self: center; width: 100%; height: 2px; }
-  .flow-branch .flow-stem::after { left: auto; right: 0; bottom: -3px; margin: 0; border-width: 4px 0 4px 8px; border-color: transparent transparent transparent var(--moss); }
-  .flow-root .state-thumb { aspect-ratio: 15 / 8; }
-  .flow-branch .state-thumb { aspect-ratio: 4 / 3; }
-  .flow-branch .state-title { min-height: 0; padding: 10px 12px; }
 
   .answer { padding: 18px; }
   .ask-row { grid-template-columns: 120px minmax(0, 1fr); gap: 12px 14px; padding: 14px; }
@@ -942,7 +742,7 @@ em { font-style: normal; color: var(--bone); }
 
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
-  *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
+  *, *::before, *::after { transition-duration: 0s !important; transition-delay: 0s !important; animation-duration: 0.01ms !important; }
   .js .reveal { opacity: 1; transform: none; }
 }
 

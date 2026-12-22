@@ -22,12 +22,19 @@ export const QUIZ_MODEL: AnalysisModel = DEFAULT_ANALYSIS_MODEL
 /** Writes the questions asked while watching: one request per video, read from its transcript, so the small model. */
 export const WATCH_QUIZ_MODEL: AnalysisModel = 'gpt-5.6-luna'
 
+/**
+ * Reads an instructional into its flow chart: some twenty to forty small requests, so the small
+ * model. The method is built for it (src/main/flow-chart-maker.ts), and a dearer one is not needed.
+ */
+export const FLOW_CHART_MODEL: AnalysisModel = 'gpt-5.6-luna'
+
 export const REASONING_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
 export type ReasoningEffort = (typeof REASONING_EFFORTS)[number]
 export const DEFAULT_REASONING_EFFORT: ReasoningEffort = 'medium'
+export const FLOW_CHART_EFFORT: ReasoningEffort = 'medium'
 
 export const isAnalysisModel = (value: unknown): value is AnalysisModel => ANALYSIS_MODELS.some(model => model.id === value)
 export const isReasoningEffort = (value: unknown): value is ReasoningEffort => (REASONING_EFFORTS as readonly unknown[]).includes(value)
 
 /** Every OpenAI model id the app may call, for the OpenAI API key check. */
-export const REQUIRED_MODELS: string[] = [...new Set<string>([...ANALYSIS_MODELS.map(model => model.id), TITLE_MODEL, QUIZ_MODEL, WATCH_QUIZ_MODEL])]
+export const REQUIRED_MODELS: string[] = [...new Set<string>([...ANALYSIS_MODELS.map(model => model.id), TITLE_MODEL, QUIZ_MODEL, WATCH_QUIZ_MODEL, FLOW_CHART_MODEL])]

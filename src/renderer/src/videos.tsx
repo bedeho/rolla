@@ -1095,8 +1095,6 @@ function InstructionalCard({
   const meta = [
     `${count} video${count === 1 ? "" : "s"}`,
     duration ? runtimeLabel(duration) : null,
-    // On a card the cover says it; a row's cover is too small to.
-    row && watched ? `${watched}% watched` : null,
   ].filter(Boolean).join(" · ");
 
   useEffect(() => {
@@ -1173,12 +1171,9 @@ function InstructionalCard({
           )}
           {!row && chip}
           {watched > 0 && (
-            <div className="instructional-watched" role="progressbar" aria-label={`Watched ${watched}% of ${item.title}`} aria-valuenow={watched} aria-valuemin={0} aria-valuemax={100}>
+            <div className="instructional-watched" title={`${watched}% watched`} role="progressbar" aria-label={`Watched ${watched}% of ${item.title}`} aria-valuenow={watched} aria-valuemin={0} aria-valuemax={100}>
               <i style={{ width: `${watched}%` }} />
             </div>
-          )}
-          {watched > 0 && !row && (
-            <span className="instructional-watched-label" aria-hidden="true">{watched === 100 ? "Watched" : `${watched}% watched`}</span>
           )}
           {/* Clicking anywhere on the cover plays it; this only says so. */}
           <div className="instructional-hover" aria-hidden="true">

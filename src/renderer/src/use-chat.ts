@@ -11,9 +11,6 @@ const CLEARED = "rolla-chat-cleared";
 
 export const RESEARCHING = "Researching your instructional library…";
 
-export const COMPACTIFY_PROMPT = (source: string) =>
-  `Compactify the Mermaid diagram below into a more hierarchical model. Return a replacement Mermaid diagram, not an explanation. Preserve its perspective, evidence markers, supported claims, and meaningful branches. Use 2–5 labelled subgraphs for the major tactical phases or control systems, nest only when it clarifies a genuine internal sequence, and keep the top-level overview easy to read.\n\n\`\`\`mermaid\n${source}\n\`\`\``;
-
 const note = (sessionId: string, role: ChatMessage["role"], text: string): ChatMessage => ({
   id: crypto.randomUUID(),
   sessionId,
@@ -152,6 +149,15 @@ export function useChat(
         }
       }),
     [finish, status],
+  );
+
+  // A chart in an answer was changed, here or in another view of the conversation.
+  useEffect(
+    () =>
+      window.rolla.charts.onUpdate(({ owner, text, citations }) => {
+        if (owner.kind === "message") setMessages((current) => current.some((message) => message.id === owner.id) ? current.map((message) => (message.id === owner.id ? { ...message, text, citations } : message)) : current);
+      }),
+    [],
   );
 
   const ask = useCallback(

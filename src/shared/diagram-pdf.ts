@@ -188,9 +188,10 @@ const DIAGRAM_PRINT_CSS = `
 
 /**
  * The printable pages for a diagram drawn in print colours. `svg` must already carry its images as
- * data: URLs; `boxes` are its boxes and labels in viewBox units, which page breaks avoid.
+ * data: URLs; `boxes` are its boxes and labels in viewBox units, which page breaks avoid; `fonts` are
+ * the @font-face rules for the fonts its labels were measured in.
  */
-export function mermaidPdfHtml(title: string, svg: string, boxes: DiagramBox[] = []): string {
+export function mermaidPdfHtml(title: string, svg: string, boxes: DiagramBox[] = [], fonts = ""): string {
   const viewBox = svgViewBox(svg);
   if (!viewBox) throw new Error("The diagram has no size to lay out.");
   const plan = planDiagramPdf(viewBox, boxes);
@@ -239,6 +240,7 @@ export function mermaidPdfHtml(title: string, svg: string, boxes: DiagramBox[] =
 
   const [pageWidth, pageHeight] = plan.orientation === "portrait" ? [210, 297] : [297, 210];
   return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:"><title>${escapeHtml(title)}</title><style>
+${fonts}
 @page{size:A4 ${plan.orientation};margin:0}
 html,body{margin:0;padding:0;background:#fff}
 body{font:9pt -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#2b3328}

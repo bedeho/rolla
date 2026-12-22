@@ -1,5 +1,6 @@
 import type { Citation } from "../../shared/types";
 import { diagramActorFromText, type DiagramActor } from "../../shared/diagram-actors";
+import { FOOT_MARK, INSIDE_CLASS, START_MARK, SYSTEM_ID, SYSTEM_MARK, YOURS_MARK } from "../../shared/flow-chart";
 import { ACTOR_NAME, addFlowchartStartMarker, BAND_SPACER, namespaceCollidingMermaidSubgraphs } from "../../shared/mermaid";
 import { time } from "./ui-helpers";
 
@@ -45,7 +46,7 @@ const XHTML_NS = "http://www.w3.org/1999/xhtml";
 
 type ParsedSvg = { document: Document; root: SVGSVGElement };
 
-function parseDiagramSvg(svg: string): ParsedSvg | null {
+export function parseDiagramSvg(svg: string): ParsedSvg | null {
   const parser = new DOMParser();
   const xml = parser.parseFromString(svg, "image/svg+xml");
   if (
@@ -61,7 +62,7 @@ function parseDiagramSvg(svg: string): ParsedSvg | null {
   return root ? { document: html, root: root as SVGSVGElement } : null;
 }
 
-const serializeDiagramSvg = ({ root }: ParsedSvg): string =>
+export const serializeDiagramSvg = ({ root }: ParsedSvg): string =>
   new XMLSerializer().serializeToString(root);
 
 // Mermaid nodes contain both the visible container rect and, in some render
@@ -173,6 +174,221 @@ function buildActorBand(
   paragraph.replaceChild(band, line.name);
 }
 
+const POSITION_TAG: Record<DiagramPalette, { start: string; onStart: string; foot: string; finish: string; unruled: string; unruledLine: string; surface: string; line: string }> = {
+  screen: { start: "#d6ff62", onStart: "#16200d", foot: "#202821", finish: "#d6ff62", unruled: "#e8c66a", unruledLine: "#8a7434", surface: "#151a16", line: "#303831" },
+  print: { start: "#141a12", onStart: "#ffffff", foot: "#eef1ec", finish: "#141a12", unruled: "#7a5a00", unruledLine: "#b08a2e", surface: "#ffffff", line: "#8c9a85" },
+};
+// Drawn like ACTOR_ICON: a flag, a question mark, a minus.
+const FOOT_ICON = { finish: ACTOR_ICON.result, unruled: "M8 8.5a4 4 0 1 1 5.6 3.7c-1.1.5-1.6 1.2-1.6 2.6M12 19v.01", untaught: "M5 12h14" };
+const FOOT_HEIGHT = 26;
+/** What the reader added: outlined in dashes, with a pencil. The colours stay who moves. */
+const YOURS: Record<DiagramPalette, { fill: string; edge: string; ink: string }> = {
+  screen: { fill: "#eff1ed", edge: "#c8d3c6", ink: "#101410" },
+  print: { fill: "#ffffff", edge: "#3a4636", ink: "#141a12" },
+};
+const PENCIL_ICON = "M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z";
+/** An arrow through a doorway, drawn like ACTOR_ICON. */
+const WAY_IN_ICON = "M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3";
+/** How much of the cards under a folded system shows. */
+const STACK_HEIGHT = 10;
+
+/** Where an open system's tab sits, from its frame's top left corner; about 7.4 units a letter. The screen's has a button in it. */
+export function systemTab(title: string, palette: DiagramPalette): { x: number; y: number; width: number; height: number; lead: number } {
+  const lead = palette === "screen" ? 28 : 12;
+  return { x: 16, y: -13, width: Math.round(lead + title.length * 7.4 + 12), height: 26, lead };
+}
+
+/**
+ * Marks what a chart built from data (src/shared/flow-chart.ts) says about its positions: a tag
+ * where reading begins, and a strip along the foot of a card where a path stops or where no rule is
+ * taught for choosing. The strip goes where a line was laid out for it, holding only the number of
+ * its words in `feet`. A folded system is a card on a stack, with a button that goes inside it; an
+ * open one is a frame with a tab. The tab of the system you are inside of leads back out.
+ */
+function decoratePositions(svg: string, palette: DiagramPalette, feet: string[]): string {
+  if (![START_MARK, FOOT_MARK, SYSTEM_MARK, SYSTEM_ID, YOURS_MARK].some((mark) => svg.includes(mark))) return svg;
+  const parsed = parseDiagramSvg(svg);
+  if (!parsed) return svg;
+  const svgDocument = parsed.document;
+  const colors = POSITION_TAG[palette];
+  const words = (x: number, y: number, size: number, fill: string, content: string) => {
+    const text = svgDocument.createElementNS(SVG_NS, "text");
+    text.setAttribute("x", String(x));
+    text.setAttribute("y", String(y));
+    text.setAttribute("style", `fill: ${fill} !important; font: 700 ${size}px Manrope, system-ui, sans-serif; text-anchor: start;`);
+    text.textContent = content;
+    return text;
+  };
+  const shape = (d: string, style: string, transform?: string) => {
+    const path = svgDocument.createElementNS(SVG_NS, "path");
+    path.setAttribute("d", d);
+    path.setAttribute("style", style);
+    if (transform) path.setAttribute("transform", transform);
+    return path;
+  };
+  const line = (color: string, width: number) => `fill: none !important; stroke: ${color} !important; stroke-width: ${width}px !important; stroke-linecap: round; stroke-linejoin: round;`;
+  const control = (element: Element, system: string, title: string, leave = false) => {
+    element.setAttribute(leave ? "data-rolla-leave" : "data-rolla-system", system);
+    element.setAttribute("role", "button");
+    element.setAttribute("tabindex", "0");
+    element.setAttribute("aria-label", `${leave ? "Leave" : "Go inside"} ${title}`);
+  };
+  const rounded = (width: number, height: number, radius: number) =>
+    `M${radius} 0h${width - radius * 2}a${radius} ${radius} 0 0 1 ${radius} ${radius}v${height - radius * 2}a${radius} ${radius} 0 0 1-${radius} ${radius}h-${width - radius * 2}a${radius} ${radius} 0 0 1-${radius}-${radius}v-${height - radius * 2}a${radius} ${radius} 0 0 1 ${radius}-${radius}z`;
+  /** The way in, at a folded system's top right corner: a small mark, and under the pointer a button that says so. */
+  const wayIn = (right: number, top: number) => {
+    const group = svgDocument.createElementNS(SVG_NS, "g");
+    group.setAttribute("class", "rolla-way-in");
+    group.setAttribute("transform", `translate(${right} ${top})`);
+    const quiet = svgDocument.createElementNS(SVG_NS, "g");
+    quiet.setAttribute("class", "rolla-way-in-mark");
+    quiet.append(
+      shape(rounded(28, 24, 7), "fill: rgb(17 21 18 / 86%) !important; stroke: #71816d !important; stroke-width: 1px !important;", "translate(-28 0)"),
+      shape(WAY_IN_ICON, line("#eff1ed", 2.4), "translate(-21.5 4.5) scale(0.62)"),
+    );
+    const full = svgDocument.createElementNS(SVG_NS, "g");
+    full.setAttribute("class", "rolla-way-in-button");
+    full.append(
+      shape(rounded(94, 24, 7), "fill: #d6ff62 !important; stroke: none !important;", "translate(-94 0)"),
+      words(-84, 16.5, 12, "#16200d", "Go inside"),
+      shape(WAY_IN_ICON, line("#16200d", 2.6), "translate(-23 4.5) scale(0.62)"),
+    );
+    group.append(quiet, full);
+    return group;
+  };
+  for (const node of svgDocument.querySelectorAll<SVGGElement>("g.node")) {
+    const box = nodeContainerBox(node);
+    const texts: Text[] = [];
+    const walker = svgDocument.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+    for (let text = walker.nextNode(); text; text = walker.nextNode()) texts.push(text as Text);
+    const start = texts.find((text) => text.data.includes(START_MARK));
+    const system = texts.find((text) => text.data.includes(SYSTEM_MARK));
+    const foot = texts.find((text) => text.data.includes(FOOT_MARK));
+    const yours = texts.find((text) => text.data.includes(YOURS_MARK));
+    if (!box || (!start && !system && !foot && !yours)) continue;
+    const [x, y, width, fullHeight] = ["x", "y", "width", "height"].map((name) => Number(box.getAttribute(name)));
+    // The cards under a folded system show within its own outline, where arrows end.
+    const height = fullHeight - (system ? STACK_HEIGHT : 0);
+    if (start) {
+      start.data = start.data.replace(START_MARK, "");
+      const tag = svgDocument.createElementNS(SVG_NS, "g");
+      tag.setAttribute("class", "rolla-start-tag");
+      // Over the clip when there is one; otherwise across the card's top edge, clear of the name.
+      tag.setAttribute("transform", `translate(${x + 10} ${node.classList.contains("rolla-has-clip") ? y + 10 : y - 10})`);
+      tag.append(shape("M5 0h34a5 5 0 0 1 5 5v10a5 5 0 0 1-5 5h-34a5 5 0 0 1-5-5v-10a5 5 0 0 1 5-5z", `fill: ${colors.start} !important; stroke: none !important;`), words(9, 14, 11, colors.onStart, "Start"));
+      node.append(tag);
+    }
+    if (yours) {
+      yours.data = yours.data.replace(YOURS_MARK, "");
+      node.classList.add("rolla-yours");
+      const tag = svgDocument.createElementNS(SVG_NS, "g");
+      tag.setAttribute("class", "rolla-yours-tag");
+      tag.setAttribute("transform", `translate(${x + 10 + (start ? 50 : 0)} ${node.classList.contains("rolla-has-clip") ? y + 10 : y - 10})`);
+      tag.append(
+        shape(rounded(60, 20, 5), `fill: ${YOURS[palette].fill} !important; stroke: ${YOURS[palette].edge} !important; stroke-width: 1px !important;`),
+        shape(PENCIL_ICON, line(YOURS[palette].ink, 2.4), "translate(6 4) scale(0.5)"),
+        words(23, 14, 11, YOURS[palette].ink, "Yours"),
+      );
+      box.style.setProperty("stroke", YOURS[palette].edge, "important");
+      box.style.setProperty("stroke-dasharray", "5 4", "important");
+      node.append(tag);
+    }
+    if (system) {
+      system.data = system.data.replace(SYSTEM_MARK, "");
+      const [, facts] = texts.slice(texts.indexOf(system)).filter((text) => text.data.trim());
+      const last = texts.findLast((text) => text.data.trim());
+      if (last) last.data = "\u00a0";
+      if (facts?.parentNode) {
+        const quiet = svgDocument.createElementNS(XHTML_NS, "span");
+        quiet.setAttribute("style", `color: ${LEGEND_TEXT[palette]} !important; font-size: 12px; font-weight: 500;`);
+        quiet.textContent = facts.data;
+        facts.parentNode.replaceChild(quiet, facts);
+      }
+      box.setAttribute("height", String(height));
+      const label = node.querySelector<SVGGElement>(":scope > g.label");
+      label?.setAttribute("transform", `${label.getAttribute("transform") ?? ""} translate(0 5)`);
+      label?.querySelector("p")?.setAttribute("style", "text-align: left;");
+      for (const [drop, inset, sheet] of [[STACK_HEIGHT, 16, "far"], [STACK_HEIGHT / 2, 8, "near"]] as const) {
+        const under = shape(`M${x + inset} ${y + height - 16}v${drop + 2}a14 14 0 0 0 14 14h${width - inset * 2 - 28}a14 14 0 0 0 14-14v-${drop + 2}z`, `fill: ${colors.surface} !important; stroke: ${colors.line} !important; stroke-width: 1px !important;`);
+        under.setAttribute("class", `rolla-stack-${sheet}`);
+        box.before(under);
+      }
+      node.classList.add("rolla-system");
+      // Its pictures are of positions inside it, so it plays none of their clips itself.
+      node.classList.remove("rolla-state-clip");
+      for (const element of [node, ...node.querySelectorAll("[data-rolla-citation]")])
+        for (const name of ["data-rolla-citation", "data-rolla-citation-token", "role", "tabindex"]) element.removeAttribute(name);
+      control(node, node.id.match(new RegExp(`(${SYSTEM_ID}\\d+)`))?.[1] ?? "", system.data.trim());
+      if (palette === "screen") node.append(wayIn(x + width - 9, y + 9));
+    }
+    if (foot) {
+      const label = feet[Number(foot.data.replace(FOOT_MARK, ""))] ?? "";
+      const kind = label === "Finish" ? "finish" : label.startsWith("No rule") ? "unruled" : "untaught";
+      const color = kind === "finish" ? colors.finish : kind === "unruled" ? colors.unruled : LEGEND_TEXT[palette];
+      const edge = kind === "unruled" ? colors.unruledLine : colors.line;
+      if (kind === "unruled") box.style.setProperty("stroke", edge, "important");
+      foot.data = "\u00a0";
+      const footer = svgDocument.createElementNS(SVG_NS, "g");
+      footer.setAttribute("class", `rolla-foot rolla-foot-${kind}`);
+      footer.setAttribute("transform", `translate(${x} ${y + height - FOOT_HEIGHT})`);
+      const inner = width - 1;
+      footer.append(
+        shape(`M0.5 0H${inner + 0.5}V${FOOT_HEIGHT - 14}a13.5 13.5 0 0 1-13.5 13.5H14a13.5 13.5 0 0 1-13.5-13.5z`, `fill: ${colors.foot} !important; stroke: ${edge} !important; stroke-width: 1px !important;`),
+        shape(FOOT_ICON[kind], line(color, 2.4), "translate(13 6.5) scale(0.55)"),
+        words(32, 17, 11.5, color, label),
+      );
+      node.append(footer);
+    }
+  }
+  for (const frame of svgDocument.querySelectorAll<SVGGElement>(`g.cluster.${SYSTEM_ID}`)) {
+    const box = nodeContainerBox(frame);
+    const title = frame.querySelector(".cluster-label")?.textContent?.trim() ?? "";
+    const system = frame.id.match(new RegExp(`(${SYSTEM_ID}\\d+)$`))?.[1];
+    if (!box || !system) continue;
+    // Drawn last, so arrows that enter the frame from above pass behind its tab.
+    const tab = svgDocument.createElementNS(SVG_NS, "g");
+    tab.setAttribute("class", "rolla-system-tab");
+    const inside = frame.classList.contains(INSIDE_CLASS);
+    frame.setAttribute("data-rolla-frame", system);
+    const { x, y, width, lead } = systemTab(title, palette);
+    tab.setAttribute("transform", `translate(${Number(box.getAttribute("x")) + x} ${Number(box.getAttribute("y")) + y})`);
+    control(tab, system, title, inside);
+    const lit = inside && palette === "screen";
+    tab.append(
+      shape(rounded(width, 26, 8), `fill: ${lit ? "#d6ff62" : colors.foot} !important; stroke: ${lit ? "#d6ff62" : colors.line} !important; stroke-width: 1px !important;`),
+      ...(palette === "screen" ? [shape(inside ? "M19 12H5M11 18l-6-6 6-6" : WAY_IN_ICON, line(lit ? "#16200d" : LEGEND_TEXT[palette], 2.4), "translate(8 5.5) scale(0.62)")] : []),
+      words(lead, 17.5, 12.5, lit ? "#16200d" : palette === "screen" ? "#eff1ed" : "#141a12", title),
+    );
+    (frame.closest("g.root") ?? parsed.root).append(tab);
+  }
+  return serializeDiagramSvg(parsed);
+}
+
+/**
+ * Marks the moves the reader added: a pencil in the band, or before the move's own line when it
+ * shares the arrow with moves from the instructional. True when the whole arrow is theirs.
+ */
+function markYourMoves(svgDocument: Document, label: Element, palette: DiagramPalette): boolean {
+  const lines: Text[] = [];
+  const walker = svgDocument.createTreeWalker(label, NodeFilter.SHOW_TEXT);
+  for (let text = walker.nextNode(); text; text = walker.nextNode())
+    if ((text as Text).data.trim() && !text.parentElement?.closest(".rolla-actor-band")) lines.push(text as Text);
+  const theirs = lines.filter((text) => text.data.includes(YOURS_MARK));
+  if (!theirs.length) return false;
+  const all = theirs.length === lines.length;
+  for (const text of theirs) text.data = all ? text.data.replace(YOURS_MARK, "") : text.data.replace(new RegExp(`•?\\s*${YOURS_MARK}`), "✎ ");
+  const band = label.querySelector(".rolla-actor-band");
+  if (!all || !band) return all;
+  const icon = svgDocument.createElementNS(SVG_NS, "svg");
+  for (const [name, value] of Object.entries({ viewBox: "0 0 24 24", width: "12", height: "12", "aria-label": "Added by you", style: "flex: none; margin: 0 0 0 auto;" })) icon.setAttribute(name, value);
+  const pencil = svgDocument.createElementNS(SVG_NS, "path");
+  pencil.setAttribute("d", PENCIL_ICON);
+  pencil.setAttribute("style", `fill: none !important; stroke: ${ON_ACTOR[palette]} !important; stroke-width: 2.4px !important; stroke-linecap: round; stroke-linejoin: round;`);
+  icon.append(pencil);
+  band.append(icon);
+  return true;
+}
+
 function decorateActorTransitions(svg: string, palette: DiagramPalette): string {
   const colors = ACTOR_PALETTES[palette];
   const parsed = parseDiagramSvg(svg);
@@ -205,6 +421,7 @@ function decorateActorTransitions(svg: string, palette: DiagramPalette): string 
         text.style.setProperty("color", colors[actor], "important");
         text.style.setProperty("fill", colors[actor], "important");
       }
+    const yours = markYourMoves(svgDocument, label, palette);
     // Mermaid stores the link identifier on the edge-label group itself. Older
     // versions put it on a descendant, so retain that fallback for saved SVGs.
     const edgeId =
@@ -233,6 +450,7 @@ function decorateActorTransitions(svg: string, palette: DiagramPalette): string 
         "important",
       );
       drawableEdge.style.setProperty("stroke-width", "2px", "important");
+      if (yours) drawableEdge.style.setProperty("stroke-dasharray", "6 6", "important");
       if (actor === "result")
         drawableEdge.style.setProperty("stroke-dasharray", "7 4", "important");
       colorArrowMarker(svgDocument, drawableEdge, actor, colors);
@@ -242,7 +460,7 @@ function decorateActorTransitions(svg: string, palette: DiagramPalette): string 
 }
 
 // The key to the arrow colours: one quiet row under the diagram, wrapped when the diagram is narrow.
-function embedActorLegend(svg: string, actors: DiagramActor[], palette: DiagramPalette): string {
+function embedActorLegend(svg: string, actors: DiagramActor[], palette: DiagramPalette, yours: boolean): string {
   const colors = ACTOR_PALETTES[palette];
   if (!actors.length) return svg;
   const parsed = parseDiagramSvg(svg);
@@ -264,9 +482,11 @@ function embedActorLegend(svg: string, actors: DiagramActor[], palette: DiagramP
   legend.setAttribute("aria-label", "What the arrow colours mean");
   let column = 0;
   let row = 0;
-  for (const actor of actors) {
+  const items: { words: string; color: string; dashes: string | null }[] = actors.map((actor) => ({ words: ACTOR_LEGEND[actor], color: colors[actor], dashes: actor === "result" ? "5 4" : null }));
+  if (yours) items.push({ words: "Added by you", color: YOURS[palette].edge, dashes: "5 4" });
+  for (const { words, color, dashes } of items) {
     // About 6.4 units a letter at this size; close enough to keep items apart.
-    const itemWidth = 26 + ACTOR_LEGEND[actor].length * 6.4 + 22;
+    const itemWidth = 26 + words.length * 6.4 + 22;
     if (column > 0 && column + itemWidth > width - inset * 2) {
       column = 0;
       row += 1;
@@ -276,10 +496,10 @@ function embedActorLegend(svg: string, actors: DiagramActor[], palette: DiagramP
     const line = svgDocument.createElementNS(namespace, "line");
     line.setAttribute("x1", "0");
     line.setAttribute("x2", "18");
-    line.setAttribute("stroke", colors[actor]);
+    line.setAttribute("stroke", color);
     line.setAttribute("stroke-width", "2.5");
     line.setAttribute("stroke-linecap", "round");
-    if (actor === "result") line.setAttribute("stroke-dasharray", "5 4");
+    if (dashes) line.setAttribute("stroke-dasharray", dashes);
     const text = svgDocument.createElementNS(namespace, "text");
     text.setAttribute("x", "26");
     text.setAttribute("y", "4");
@@ -287,7 +507,7 @@ function embedActorLegend(svg: string, actors: DiagramActor[], palette: DiagramP
     text.setAttribute("font-size", "12");
     text.setAttribute("font-weight", "600");
     text.setAttribute("font-family", "Manrope, system-ui, sans-serif");
-    text.textContent = ACTOR_LEGEND[actor];
+    text.textContent = words;
     item.append(line, text);
     legend.append(item);
     column += itemWidth;
@@ -376,7 +596,7 @@ function decorateDiagramNodeCopyButtons(svg: string): string {
       node.querySelector(".label")?.textContent?.replace(/\s+/g, " ").trim() ??
       node.textContent?.replace(/\s+/g, " ").trim();
     const box = nodeContainerBox(node);
-    if (!text || !box || node.classList.contains("rollaJunction") || node.querySelector("[data-rolla-copy-node]")) continue;
+    if (!text || !box || node.classList.contains("rollaJunction") || node.classList.contains("rolla-system") || node.querySelector("[data-rolla-copy-node]")) continue;
 
     const x = Number(box.getAttribute("x"));
     const y = Number(box.getAttribute("y"));
@@ -437,7 +657,7 @@ export function normalizeMermaidSource(source: string): string {
 // decisions and arrows clear of it. The first of the words is the state's clip marker, moved up
 // from the end of its name so the name is laid out at its real length.
 const PREVIEW_SPACER = "ROLLA_PREVIEW_SPACE";
-const PREVIEW_SPACER_BLOCK = Array.from({ length: 6 }, () => PREVIEW_SPACER).join(" ");
+const PREVIEW_LINES = 7;
 /** Clear space between a state's clip and its name, in diagram units. */
 const MEDIA_GAP = 11;
 /** How far a card's name is moved left of where Mermaid put it, to sit 14 units from the edge. */
@@ -451,7 +671,8 @@ export function reserveMermaidPreviewSpace(source: string): string {
       if (label.includes(PREVIEW_SPACER)) return declaration;
       const markers = label.match(CITATION_TOKEN) ?? [];
       const name = label.replace(CITATION_TOKEN, "").replace(/\s+/g, " ").trim();
-      return `${opener}${markers.join(" ")} ${PREVIEW_SPACER_BLOCK}<br/>${name}${closer}`;
+      const spacers = Array.from({ length: Math.max(1, PREVIEW_LINES - markers.length) }, () => PREVIEW_SPACER);
+      return `${opener}${[...markers, ...spacers].join(" ")}<br/>${name}${closer}`;
     },
   );
 }
@@ -526,8 +747,11 @@ export function measureStateMedia(svg: string): string {
       block.setAttribute("style", `display: block; height: ${room.tall}px;`);
       // The clip marker goes with the placeholder text, so the state is told here which clip
       // it plays. The whole card plays it.
-      const clip = (text as Text).data.match(/CITATION_([A-Za-z0-9_-]+)/)?.[1];
-      if (clip) {
+      const [clip, ...more] = [...(text as Text).data.matchAll(CITATION_TOKEN)].map((token) => token[1]);
+      // A folded system shows pictures of several positions in it.
+      if (node.textContent?.includes(SYSTEM_MARK)) {
+        if (clip) node.setAttribute("data-rolla-album", [clip, ...more].join(" "));
+      } else if (clip) {
         node.setAttribute("data-rolla-citation", clip);
         node.setAttribute("role", "button");
         node.setAttribute("tabindex", "0");
@@ -586,6 +810,7 @@ export function decorateMermaidSvg(
   svg: string,
   actors: DiagramActor[],
   palette: DiagramPalette = "screen",
+  feet: string[] = [],
 ): string {
   // Decorations are conveniences, never a reason to hide a diagram that
   // Mermaid itself successfully rendered. Return the original SVG if an SVG
@@ -593,15 +818,20 @@ export function decorateMermaidSvg(
   try {
     const decorated = embedActorLegend(
       decorateDiagramNodeCopyButtons(
-        decorateDiagramCitations(
-          decorateActorTransitions(
-            removeMermaidPreviewSpacers(svg),
-            palette,
+        decoratePositions(
+          decorateDiagramCitations(
+            decorateActorTransitions(
+              removeMermaidPreviewSpacers(svg),
+              palette,
+            ),
           ),
+          palette,
+          feet,
         ),
       ),
       actors,
       palette,
+      svg.includes(YOURS_MARK),
     );
     return hasWellFormedSvg(decorated) ? decorated : svg;
   } catch {
@@ -625,6 +855,7 @@ export function mermaidEvidenceReferences(
     /\b([A-Za-z][\w-]*)\s*\[\s*"([^"\r\n]*)"\s*\]/g,
   )) {
     const stateLabel = node[2]
+      .replace(new RegExp(`${START_MARK}|${YOURS_MARK}|<br\\s*/?>\\s*${FOOT_MARK}.*$`, "g"), "")
       .replace(/<br\s*\/?>(?:\s*)/gi, " ")
       .replace(/CITATION_[A-Za-z0-9_-]+/gi, "")
       .replace(/\s+/g, " ")
@@ -641,6 +872,33 @@ export function mermaidEvidenceReferences(
   return references;
 }
 
+/** Pictures of positions inside a folded system, side by side: one large, the others beside it. */
+function embedAlbum(node: SVGGElement, frameUrls: Map<string, MermaidStatePreview>): void {
+  const box = nodeContainerBox(node);
+  const pictures = (node.getAttribute("data-rolla-album") ?? "").split(" ").flatMap((clip) => frameUrls.get(clip)?.frameUrl ?? []);
+  const height = Number(node.getAttribute("data-rolla-media")) - MEDIA_GAP;
+  if (!box || !pictures.length || !(height > 0)) return;
+  const [x, y, width] = [Number(box.getAttribute("x")) + 1, Number(box.getAttribute("y")) + 1, Number(box.getAttribute("width")) - 2];
+  const gap = 2;
+  const large = pictures.length > 1 ? Math.round(width * 0.64) : width;
+  const small = (height - gap * (pictures.length - 2)) / Math.max(1, pictures.length - 1);
+  const media = node.ownerDocument.createElementNS(SVG_NS, "g");
+  media.setAttribute("class", "rolla-state-media rolla-album");
+  for (const [index, url] of pictures.entries()) {
+    const image = node.ownerDocument.createElementNS(SVG_NS, "image");
+    const place = index
+      ? { x: x + large + gap, y: y + (index - 1) * (small + gap), width: width - large - gap, height: small }
+      : { x, y, width: large, height };
+    for (const [name, value] of Object.entries(place)) image.setAttribute(name, String(value));
+    image.setAttribute("preserveAspectRatio", "xMidYMid slice");
+    image.setAttribute("href", url);
+    const corner = [index ? 0 : 13, index === 1 || pictures.length === 1 ? 13 : 0];
+    image.setAttribute("style", `clip-path: inset(0 round ${corner[0]}px ${corner[1]}px 0 0)`);
+    media.append(image);
+  }
+  box.after(media);
+}
+
 /**
  * Puts each state's clip in the top of its card: the frame edge to edge under the card's rounded
  * corners, and over its foot what to watch and where in the video it is. The whole card plays the
@@ -655,6 +913,7 @@ export function embedMermaidStateFrames(
   const parsed = parseDiagramSvg(svg);
   if (!parsed) return svg;
   const svgDocument = parsed.document;
+  for (const node of svgDocument.querySelectorAll<SVGGElement>("g.node[data-rolla-album]")) embedAlbum(node, frameUrls);
   const claimedNodes = new Set<Element>();
   for (const reference of references) {
     const citationId = reference.citation.id;
@@ -734,6 +993,18 @@ export function embedMermaidStateFrames(
     // of nothing and the button stays clickable.
     box.after(media);
     claimedNodes.add(node);
+  }
+  return serializeDiagramSvg(parsed);
+}
+
+/** The same drawing as pictures only, for where no clips play: nothing in it says or does "play". */
+export function withoutClips(svg: string): string {
+  const parsed = parseDiagramSvg(svg);
+  if (!parsed) return svg;
+  for (const mark of parsed.document.querySelectorAll(".rolla-state-play")) mark.remove();
+  for (const element of parsed.document.querySelectorAll("[data-rolla-citation]")) {
+    element.classList.remove("rolla-state-clip");
+    for (const name of ["data-rolla-citation", "data-rolla-citation-token", "role", "tabindex", "aria-label"]) element.removeAttribute(name);
   }
   return serializeDiagramSvg(parsed);
 }

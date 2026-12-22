@@ -34,3 +34,5 @@ resources/dmg/
 # Credits server: local secrets and the local Cloudflare state
 .dev.vars
 .wrangler/
+# The website's live chart, built from src/site by `npm run site`
+site/assets/chart/

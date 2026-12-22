@@ -1,0 +1,1887 @@
+{
+ "charts": [
+  {
+   "title": "Double guard system",
+   "scope": "You are the athlete in the blue gi. From standing, passing or sweeping, into double guard, and on to the back, a pass or an ankle lock.",
+   "positions": [
+    {
+     "id": "seated",
+     "name": "Both seated in double guard, neither one coming up",
+     "clip": "P-seated",
+     "system": "Getting to double guard",
+     "start": true
+    },
+    {
+     "id": "onTop",
+     "name": "On top in their open guard, holding the leg that keeps the distance",
+     "clip": "P-onTop",
+     "system": "Getting to double guard",
+     "start": true
+    },
+    {
+     "id": "below",
+     "name": "On the bottom in open guard, controlling one of their legs",
+     "clip": "P-below",
+     "system": "Getting to double guard",
+     "start": true
+    },
+    {
+     "id": "sweptThem",
+     "name": "Their hips swept to the floor, both of you down",
+     "clip": "P-sweptThem",
+     "system": "Getting to double guard"
+    },
+    {
+     "id": "swept",
+     "name": "Your hips swept to the floor, both of you down",
+     "clip": "P-swept",
+     "system": "Getting to double guard"
+    },
+    {
+     "id": "stuck",
+     "name": "Your hips down, they still hold your bottom leg",
+     "clip": "P-stuck",
+     "system": "Getting to double guard"
+    },
+    {
+     "id": "dlr",
+     "name": "Double guard, your De La Riva hook set and their knee twisted",
+     "clip": "P-dlr",
+     "system": "De La Riva attacks"
+    },
+    {
+     "id": "dlrClosed",
+     "name": "De La Riva hook set, but their legs are closed",
+     "clip": "P-dlrClosed",
+     "system": "De La Riva attacks"
+    },
+    {
+     "id": "dlrTurned",
+     "name": "De La Riva hook, but they are turning away from you",
+     "clip": "P-dlrTurned",
+     "system": "De La Riva attacks"
+    },
+    {
+     "id": "under",
+     "name": "Rolled under, your knee over theirs, shin tight to their hip",
+     "clip": "P-under",
+     "system": "De La Riva attacks"
+    },
+    {
+     "id": "underMoving",
+     "name": "Rolled under, but they are moving on top of you",
+     "clip": "P-underMoving",
+     "system": "De La Riva attacks"
+    },
+    {
+     "id": "underHeavy",
+     "name": "Rolled under, but their weight pins your hook",
+     "clip": "P-underHeavy",
+     "system": "De La Riva attacks"
+    },
+    {
+     "id": "stomp",
+     "name": "Stomp position, your feet at their shoulder, hips under theirs",
+     "clip": "P-stomp",
+     "system": "De La Riva attacks"
+    },
+    {
+     "id": "full",
+     "name": "Rolled under, both of their legs closed inside yours",
+     "clip": "P-full",
+     "system": "De La Riva attacks"
+    },
+    {
+     "id": "fullDriven",
+     "name": "Their legs closed inside yours, their weight driving at you",
+     "clip": "P-fullDriven",
+     "system": "De La Riva attacks"
+    },
+    {
+     "id": "coming",
+     "name": "Coming up on top, your legs crossed over their knee",
+     "clip": "P-coming",
+     "system": "De La Riva attacks"
+    },
+    {
+     "id": "pushed",
+     "name": "On top, legs crossed over their knee, they push you away",
+     "clip": "P-pushed",
+     "system": "De La Riva attacks"
+    },
+    {
+     "id": "crab",
+     "name": "Crab ride, your hook behind their knee, hips and collar held",
+     "clip": "P-crab",
+     "system": "De La Riva attacks"
+    },
+    {
+     "id": "past",
+     "name": "On top, both of their knees driven to the far side",
+     "clip": "P-past",
+     "system": "De La Riva attacks"
+    },
+    {
+     "id": "driving",
+     "name": "Their knee open, their weight driving into you",
+     "clip": "P-driving",
+     "system": "De La Riva attacks"
+    },
+    {
+     "id": "back",
+     "name": "Back control, seat belt and hooks",
+     "clip": "P-back",
+     "system": "De La Riva attacks",
+     "ending": {
+      "kind": "finish"
+     }
+    },
+    {
+     "id": "mount",
+     "name": "Mount, chest tight, underhook in",
+     "clip": "P-mount",
+     "system": "De La Riva attacks",
+     "ending": {
+      "kind": "finish"
+     }
+    },
+    {
+     "id": "denied",
+     "name": "Seated, they keep their leg out of reach of your hook",
+     "clip": "P-denied",
+     "system": "Double pant grip attacks"
+    },
+    {
+     "id": "collar",
+     "name": "On top, stretched out in their collar and sleeve guard",
+     "clip": "P-collar",
+     "system": "Double pant grip attacks"
+    },
+    {
+     "id": "framed",
+     "name": "Seated beside their leg, they still hold collar and sleeve",
+     "clip": "P-framed",
+     "system": "Double pant grip attacks"
+    },
+    {
+     "id": "pants",
+     "name": "Double guard, both your hands on their pant leg, foot on their hip",
+     "clip": "P-pants",
+     "system": "Double pant grip attacks",
+     "noRule": {}
+    },
+    {
+     "id": "wrist",
+     "name": "Double pant grip, your wrist across their leg, their knee lifted",
+     "clip": "P-wrist",
+     "system": "Double pant grip attacks"
+    },
+    {
+     "id": "wTurned",
+     "name": "Wrist across their leg, they turn away, space opens under them",
+     "clip": "P-wTurned",
+     "system": "Double pant grip attacks"
+    },
+    {
+     "id": "wInto",
+     "name": "Wrist across their leg, they turn hard into you",
+     "clip": "P-wInto",
+     "system": "Double pant grip attacks"
+    },
+    {
+     "id": "wStraight",
+     "name": "Wrist across, their leg straight, knee pinned to the mat",
+     "clip": "P-wStraight",
+     "system": "Double pant grip attacks"
+    },
+    {
+     "id": "wOver",
+     "name": "Wrist across their leg, but their knee is over yours",
+     "clip": "P-wOver",
+     "system": "Double pant grip attacks"
+    },
+    {
+     "id": "bow",
+     "name": "Bow control, their knee twisted, their hips stretched",
+     "clip": "P-bow",
+     "system": "Double pant grip attacks"
+    },
+    {
+     "id": "xhook",
+     "name": "Under them, your hooks crossed on both sides of their hips",
+     "clip": "P-xhook",
+     "system": "Double pant grip attacks"
+    },
+    {
+     "id": "drag",
+     "name": "Leg drag, your hips across, their knee line closed",
+     "clip": "P-drag",
+     "system": "Double pant grip attacks",
+     "ending": {
+      "kind": "untaught"
+     }
+    },
+    {
+     "id": "passing",
+     "name": "Coming up on top, both pant grips already set to pass",
+     "clip": "P-passing",
+     "system": "Double pant grip attacks",
+     "ending": {
+      "kind": "untaught"
+     }
+    },
+    {
+     "id": "pinched",
+     "name": "Double pant grip, their hips turned away, their knee pinned",
+     "clip": "P-pinched",
+     "system": "When you can’t get under"
+    },
+    {
+     "id": "pTight",
+     "name": "Their knee pinned, and they pull you tight to their hips",
+     "clip": "P-pTight",
+     "system": "When you can’t get under"
+    },
+    {
+     "id": "pStomach",
+     "name": "Their knee back on the mat, their foot stopped at your stomach",
+     "clip": "P-pStomach",
+     "system": "When you can’t get under"
+    },
+    {
+     "id": "noCross",
+     "name": "Double pant grip, but their leg stays on the near side",
+     "clip": "P-noCross",
+     "system": "When you can’t get under"
+    },
+    {
+     "id": "crossGrip",
+     "name": "Tight to their hips with a cross collar grip, pant grip kept",
+     "clip": "P-crossGrip",
+     "system": "When you can’t get under"
+    },
+    {
+     "id": "cross",
+     "name": "Their ankle locked across your body, your foot on their hip",
+     "clip": "P-cross",
+     "system": "When you can’t get under"
+    },
+    {
+     "id": "estimaGrip",
+     "name": "Their foot wrapped at your stomach, your biceps grip locked",
+     "clip": "P-estimaGrip",
+     "system": "When you can’t get under"
+    },
+    {
+     "id": "near",
+     "name": "Near side ankle lock, your hook on their hip from outside",
+     "clip": "P-near",
+     "system": "When you can’t get under"
+    },
+    {
+     "id": "turning",
+     "name": "Ankle held without pressure yet, they straighten and turn away",
+     "clip": "P-turning",
+     "system": "When you can’t get under"
+    },
+    {
+     "id": "turnedLate",
+     "name": "Ankle lock tight, they turn their knee to escape",
+     "clip": "P-turnedLate",
+     "system": "When you can’t get under"
+    },
+    {
+     "id": "lace",
+     "name": "Leg lace, your legs triangled behind their turned knee",
+     "clip": "P-lace",
+     "system": "When you can’t get under"
+    },
+    {
+     "id": "laceRoll",
+     "name": "They roll away with your legs still laced",
+     "clip": "P-laceRoll",
+     "system": "When you can’t get under"
+    },
+    {
+     "id": "side",
+     "name": "Side control, arm straight, weight on their hips",
+     "clip": "P-side",
+     "system": "When you can’t get under",
+     "ending": {
+      "kind": "finish"
+     }
+    },
+    {
+     "id": "crossTap",
+     "name": "Cross side ankle lock, toes turned towards their hip",
+     "clip": "P-crossTap",
+     "system": "When you can’t get under",
+     "ending": {
+      "kind": "finish"
+     }
+    },
+    {
+     "id": "estima",
+     "name": "Estima lock, belly down (brown belt and up)",
+     "clip": "P-estima",
+     "system": "When you can’t get under",
+     "ending": {
+      "kind": "finish"
+     }
+    },
+    {
+     "id": "belly",
+     "name": "Belly down ankle lock, your head up, hips driving",
+     "clip": "P-belly",
+     "system": "When you can’t get under",
+     "ending": {
+      "kind": "finish"
+     }
+    },
+    {
+     "id": "twisted",
+     "name": "On top, they twist your knee to start a berimbolo",
+     "clip": "P-twisted",
+     "system": "Stopping their berimbolo"
+    },
+    {
+     "id": "pressed",
+     "name": "On top, your knee twisted, and you can’t turn it out",
+     "clip": "P-pressed",
+     "system": "Stopping their berimbolo"
+    },
+    {
+     "id": "between",
+     "name": "Seated, your leg between theirs as a frame",
+     "clip": "P-between",
+     "system": "Stopping their berimbolo"
+    },
+    {
+     "id": "oppDlr",
+     "name": "Double pant grip, but they have a De La Riva hook on you",
+     "clip": "P-oppDlr",
+     "system": "Stopping their berimbolo"
+    },
+    {
+     "id": "oppRoll",
+     "name": "They roll under, your legs still framing their hips",
+     "clip": "P-oppRoll",
+     "system": "Stopping their berimbolo"
+    },
+    {
+     "id": "oppUnder",
+     "name": "Their head is under your hips, their berimbolo has started",
+     "clip": "P-oppUnder",
+     "system": "Stopping their berimbolo"
+    },
+    {
+     "id": "elbow",
+     "name": "Your elbow is under their hips, your upper body pinched tight",
+     "clip": "P-elbow",
+     "system": "Stopping their berimbolo"
+    },
+    {
+     "id": "counter",
+     "name": "Behind their hips, climbing to their back",
+     "clip": "P-counter",
+     "system": "Stopping their berimbolo",
+     "ending": {
+      "kind": "finish"
+     }
+    }
+   ],
+   "moves": [
+    {
+     "from": "seated",
+     "to": "dlr",
+     "actor": "you",
+     "action": "Twist the ankle and set a De La Riva hook",
+     "source": "M-1-711"
+    },
+    {
+     "from": "seated",
+     "to": "denied",
+     "actor": "opponent",
+     "action": "Moves away or keeps the leg outside your hook",
+     "source": "M-2-18"
+    },
+    {
+     "from": "denied",
+     "to": "pants",
+     "actor": "you",
+     "action": "Grip the pant leg with both hands, foot on the hip",
+     "source": "M-2-41"
+    },
+    {
+     "from": "below",
+     "to": "sweptThem",
+     "actor": "you",
+     "action": "Sweep their hips to the floor",
+     "source": "M-2-258"
+    },
+    {
+     "from": "sweptThem",
+     "to": "onTop",
+     "actor": "you",
+     "action": "Come straight up into the pass",
+     "source": "M-2-276"
+    },
+    {
+     "from": "sweptThem",
+     "to": "seated",
+     "actor": "opponent",
+     "action": "Defends before you have your passing grips",
+     "source": "M-2-411"
+    },
+    {
+     "from": "onTop",
+     "to": "swept",
+     "actor": "opponent",
+     "action": "Sweeps your hips to the floor",
+     "source": "M-1-1144"
+    },
+    {
+     "from": "onTop",
+     "to": "twisted",
+     "actor": "opponent",
+     "action": "Twists your knee to start a berimbolo",
+     "source": "M-2-1042"
+    },
+    {
+     "from": "onTop",
+     "to": "collar",
+     "actor": "opponent",
+     "action": "Stretches you out with collar and sleeve grips",
+     "source": "M-2-1289"
+    },
+    {
+     "from": "swept",
+     "to": "onTop",
+     "actor": "you",
+     "action": "Kick the grip off your bottom leg and come up",
+     "source": "M-2-979"
+    },
+    {
+     "from": "swept",
+     "to": "stuck",
+     "actor": "opponent",
+     "action": "Keeps hold of your bottom leg",
+     "source": "M-1-3754"
+    },
+    {
+     "from": "stuck",
+     "to": "dlr",
+     "actor": "you",
+     "action": "Keep your grip, twist their knee, set your own hook",
+     "source": "M-1-3804"
+    },
+    {
+     "from": "collar",
+     "to": "framed",
+     "actor": "you",
+     "action": "Catch their pant leg and sit, one leg between theirs",
+     "source": "M-2-1325"
+    },
+    {
+     "from": "framed",
+     "to": "pants",
+     "actor": "you",
+     "action": "Kick off their collar and sleeve grips",
+     "source": "M-2-1380"
+    },
+    {
+     "from": "dlr",
+     "to": "under",
+     "actor": "you",
+     "action": "Roll under and bring your knee over theirs",
+     "source": "M-1-1388"
+    },
+    {
+     "from": "dlr",
+     "to": "dlrClosed",
+     "actor": "opponent",
+     "action": "Closes the space between their legs",
+     "source": "M-1-2130"
+    },
+    {
+     "from": "dlrClosed",
+     "to": "under",
+     "actor": "you",
+     "action": "Roll over your forehead, knee over theirs",
+     "source": "M-1-2256"
+    },
+    {
+     "from": "dlr",
+     "to": "dlrTurned",
+     "actor": "opponent",
+     "action": "Strips your hook and turns away",
+     "source": "M-1-3135"
+    },
+    {
+     "from": "dlrTurned",
+     "to": "crab",
+     "actor": "you",
+     "action": "Switch your hook to the back of their knee",
+     "source": "M-1-3160"
+    },
+    {
+     "from": "under",
+     "to": "back",
+     "actor": "you",
+     "action": "Lift the hips, stretch them out, take the seat belt",
+     "source": "M-1-1485"
+    },
+    {
+     "from": "under",
+     "to": "underMoving",
+     "actor": "opponent",
+     "action": "Moves a lot or slides the hips away",
+     "source": "M-1-1780"
+    },
+    {
+     "from": "underMoving",
+     "to": "stomp",
+     "actor": "you",
+     "action": "Knee to their stomach, walk your feet to the shoulder",
+     "source": "M-1-1800"
+    },
+    {
+     "from": "under",
+     "to": "underHeavy",
+     "actor": "opponent",
+     "action": "Pushes down so you can’t lift the hips",
+     "source": "M-1-2612"
+    },
+    {
+     "from": "underHeavy",
+     "to": "full",
+     "actor": "you",
+     "action": "Take your hook around and close your legs on theirs",
+     "source": "M-1-2633"
+    },
+    {
+     "from": "stomp",
+     "to": "back",
+     "actor": "you",
+     "action": "Hook over your own ankle, then take the seat belt",
+     "source": "M-1-1936"
+    },
+    {
+     "from": "full",
+     "to": "back",
+     "actor": "you",
+     "action": "Climb from the hips to the collar",
+     "source": "M-1-2646"
+    },
+    {
+     "from": "full",
+     "to": "fullDriven",
+     "actor": "opponent",
+     "action": "Drives their weight into you",
+     "source": "M-1-2859"
+    },
+    {
+     "from": "fullDriven",
+     "to": "coming",
+     "actor": "you",
+     "action": "Stay tight and roll with them",
+     "source": "M-1-2883"
+    },
+    {
+     "from": "coming",
+     "to": "mount",
+     "actor": "you",
+     "action": "Underhook and slide through",
+     "source": "M-1-2911"
+    },
+    {
+     "from": "coming",
+     "to": "pushed",
+     "actor": "opponent",
+     "action": "Pushes you away",
+     "source": "M-1-2935"
+    },
+    {
+     "from": "pushed",
+     "to": "back",
+     "actor": "you",
+     "action": "Roll back under and take the back",
+     "source": "M-1-2949"
+    },
+    {
+     "from": "crab",
+     "to": "past",
+     "actor": "you",
+     "action": "Butterfly sweep, driving their knees over",
+     "source": "M-1-3204"
+    },
+    {
+     "from": "crab",
+     "to": "driving",
+     "actor": "opponent",
+     "action": "Opens the knee and drives into you",
+     "source": "M-1-3402"
+    },
+    {
+     "from": "past",
+     "to": "back",
+     "actor": "you",
+     "action": "Slide your knee behind them, take the seat belt",
+     "source": "M-1-3318"
+    },
+    {
+     "from": "past",
+     "to": "driving",
+     "actor": "opponent",
+     "action": "Opens the knee and drives into you",
+     "source": "M-1-3435"
+    },
+    {
+     "from": "driving",
+     "to": "back",
+     "actor": "you",
+     "action": "Roll under towards their shoulder, throw the second hook in",
+     "source": "M-1-3470"
+    },
+    {
+     "from": "pants",
+     "to": "wrist",
+     "actor": "you",
+     "action": "Turn your wrist to the far side and lift the leg",
+     "source": "M-2-145"
+    },
+    {
+     "from": "pants",
+     "to": "passing",
+     "actor": "you",
+     "action": "Move back and come up with both pant grips",
+     "source": "M-2-1610"
+    },
+    {
+     "from": "pants",
+     "to": "oppDlr",
+     "actor": "opponent",
+     "action": "Attacks with a De La Riva hook of their own",
+     "source": "M-2-573"
+    },
+    {
+     "from": "pants",
+     "to": "pinched",
+     "actor": "opponent",
+     "action": "Turns their hips away and pins the knee",
+     "source": "M-2-2637"
+    },
+    {
+     "from": "pants",
+     "to": "noCross",
+     "actor": "opponent",
+     "action": "Won’t let the leg come across",
+     "source": "M-2-3694"
+    },
+    {
+     "from": "wrist",
+     "to": "wTurned",
+     "actor": "opponent",
+     "action": "Turns away from you",
+     "source": "M-2-1757"
+    },
+    {
+     "from": "wTurned",
+     "to": "crab",
+     "actor": "you",
+     "action": "Slide under and open their knee",
+     "source": "M-2-1782"
+    },
+    {
+     "from": "wrist",
+     "to": "wInto",
+     "actor": "opponent",
+     "action": "Turns hard into you",
+     "source": "M-2-1968"
+    },
+    {
+     "from": "wInto",
+     "to": "bow",
+     "actor": "you",
+     "action": "Reach for the belt and turn away from them",
+     "source": "M-2-1987"
+    },
+    {
+     "from": "wrist",
+     "to": "wStraight",
+     "actor": "opponent",
+     "action": "Straightens the leg and pins the knee",
+     "source": "M-2-2191"
+    },
+    {
+     "from": "wStraight",
+     "to": "drag",
+     "actor": "you",
+     "action": "Pull to their hips, straighten your arm, come up",
+     "source": "M-2-2217"
+    },
+    {
+     "from": "wrist",
+     "to": "wOver",
+     "actor": "opponent",
+     "action": "Brings their knee over yours",
+     "source": "M-2-2421"
+    },
+    {
+     "from": "wOver",
+     "to": "xhook",
+     "actor": "you",
+     "action": "Move your hook across and spin under",
+     "source": "M-2-2442"
+    },
+    {
+     "from": "bow",
+     "to": "crab",
+     "actor": "you",
+     "action": "Lift and switch your hook behind their knee",
+     "source": "M-2-2045"
+    },
+    {
+     "from": "xhook",
+     "to": "crab",
+     "actor": "you",
+     "action": "Pull in tight, take the crab ride hook",
+     "source": "M-2-2503"
+    },
+    {
+     "from": "pinched",
+     "to": "cross",
+     "actor": "you",
+     "action": "Wrap the ankle, foot on their hip",
+     "source": "M-2-2701"
+    },
+    {
+     "from": "pinched",
+     "to": "pTight",
+     "actor": "opponent",
+     "action": "Pulls you tight to their hips",
+     "source": "M-2-3437"
+    },
+    {
+     "from": "pinched",
+     "to": "pStomach",
+     "actor": "opponent",
+     "action": "Works the knee back to the mat",
+     "source": "M-2-3255"
+    },
+    {
+     "from": "pTight",
+     "to": "crossGrip",
+     "actor": "you",
+     "action": "Take the far collar and free your bottom leg",
+     "source": "M-2-3470"
+    },
+    {
+     "from": "pStomach",
+     "to": "estimaGrip",
+     "actor": "you",
+     "action": "Slide the toes across and lock your biceps grip",
+     "source": "M-2-3290"
+    },
+    {
+     "from": "noCross",
+     "to": "near",
+     "actor": "you",
+     "action": "Wrap the heel, hook from outside to inside",
+     "source": "M-2-3718"
+    },
+    {
+     "from": "crossGrip",
+     "to": "side",
+     "actor": "you",
+     "action": "Push off the hip, arm straight, dive to their hips",
+     "source": "M-2-3531"
+    },
+    {
+     "from": "cross",
+     "to": "crossTap",
+     "actor": "you",
+     "action": "Post on your elbow and turn towards their hip",
+     "source": "M-2-2843"
+    },
+    {
+     "from": "cross",
+     "to": "turning",
+     "actor": "opponent",
+     "action": "Straightens the leg and turns away early",
+     "source": "M-2-2994"
+    },
+    {
+     "from": "turning",
+     "to": "wrist",
+     "actor": "you",
+     "action": "Take the pant grip back and slide under",
+     "source": "M-2-3010"
+    },
+    {
+     "from": "estimaGrip",
+     "to": "estima",
+     "actor": "you",
+     "action": "Throw your leg over and go belly down",
+     "source": "M-2-3314"
+    },
+    {
+     "from": "near",
+     "to": "belly",
+     "actor": "you",
+     "action": "Turn belly down and push from the hips",
+     "source": "M-2-3793"
+    },
+    {
+     "from": "near",
+     "to": "turnedLate",
+     "actor": "opponent",
+     "action": "Turns the knee to escape the lock",
+     "source": "M-2-3922"
+    },
+    {
+     "from": "turnedLate",
+     "to": "lace",
+     "actor": "you",
+     "action": "Leg behind their knee, triangle your legs",
+     "source": "M-2-3966"
+    },
+    {
+     "from": "lace",
+     "to": "past",
+     "actor": "you",
+     "action": "Catch the hips, open your legs, knee first to the top",
+     "source": "M-2-4245"
+    },
+    {
+     "from": "lace",
+     "to": "laceRoll",
+     "actor": "opponent",
+     "action": "Rolls to escape the twist",
+     "source": "M-2-4032"
+    },
+    {
+     "from": "laceRoll",
+     "to": "xhook",
+     "actor": "you",
+     "action": "Open your legs and follow under",
+     "source": "M-2-4056"
+    },
+    {
+     "from": "twisted",
+     "to": "onTop",
+     "actor": "you",
+     "action": "Free your bottom leg",
+     "source": "M-2-1066"
+    },
+    {
+     "from": "twisted",
+     "to": "pressed",
+     "actor": "opponent",
+     "action": "Keeps the pressure so you can’t kick free",
+     "source": "M-2-1078"
+    },
+    {
+     "from": "pressed",
+     "to": "between",
+     "actor": "you",
+     "action": "Post and sit with a leg between theirs",
+     "source": "M-2-1112"
+    },
+    {
+     "from": "between",
+     "to": "pants",
+     "actor": "you",
+     "action": "Push the hips and turn to their bottom leg",
+     "source": "M-2-1192"
+    },
+    {
+     "from": "between",
+     "to": "oppRoll",
+     "actor": "opponent",
+     "action": "Rolls anyway",
+     "source": "M-2-1139"
+    },
+    {
+     "from": "oppDlr",
+     "to": "oppRoll",
+     "actor": "opponent",
+     "action": "Rolls for the berimbolo",
+     "source": "M-2-656"
+    },
+    {
+     "from": "oppDlr",
+     "to": "oppUnder",
+     "actor": "opponent",
+     "action": "Clears your legs and gets under your hips",
+     "source": "M-2-623"
+    },
+    {
+     "from": "oppRoll",
+     "to": "pants",
+     "actor": "you",
+     "action": "Roll with them, posting on elbows and hips",
+     "source": "M-2-689"
+    },
+    {
+     "from": "oppUnder",
+     "to": "elbow",
+     "actor": "you",
+     "action": "Reach over their arm, elbow tight to their hips",
+     "source": "M-1-4045"
+    },
+    {
+     "from": "elbow",
+     "to": "counter",
+     "actor": "you",
+     "action": "Straighten your arm and climb their hips",
+     "source": "M-1-4150"
+    }
+   ]
+  }
+ ],
+ "leftOut": [
+  {
+   "chapter": "Bottom Leg Theory",
+   "why": "A principle behind every chart (control their bottom leg, free your own), not a position of its own."
+  },
+  {
+   "chapter": "Lowest Limb Theory",
+   "why": "A principle behind every chart (keep a knee or arm under their leg), not a position of its own."
+  }
+ ],
+ "chapters": [
+  {
+   "videoId": "volume-1",
+   "title": "Intro",
+   "startMs": 0,
+   "endMs": 225090
+  },
+  {
+   "videoId": "volume-1",
+   "title": "Bottom Leg Theory",
+   "startMs": 225090,
+   "endMs": 480580
+  },
+  {
+   "videoId": "volume-1",
+   "title": "Lowest Limb Theory",
+   "startMs": 480580,
+   "endMs": 697930
+  },
+  {
+   "videoId": "volume-1",
+   "title": "Using De La Riva Double Guard System",
+   "startMs": 697930,
+   "endMs": 1228580
+  },
+  {
+   "videoId": "volume-1",
+   "title": "Berimbolo Mechanics",
+   "startMs": 1228580,
+   "endMs": 1675870
+  },
+  {
+   "videoId": "volume-1",
+   "title": "Stomp Berimbolo",
+   "startMs": 1675870,
+   "endMs": 2107960
+  },
+  {
+   "videoId": "volume-1",
+   "title": "Over The Face Berimbolo",
+   "startMs": 2107960,
+   "endMs": 2497480
+  },
+  {
+   "videoId": "volume-1",
+   "title": "Full Guard Berimbolo",
+   "startMs": 2497480,
+   "endMs": 2741230
+  },
+  {
+   "videoId": "volume-1",
+   "title": "Full Guard Berimbolo To The Mount",
+   "startMs": 2741230,
+   "endMs": 3019860
+  },
+  {
+   "videoId": "volume-1",
+   "title": "Using The Crab Ride To Get On Top",
+   "startMs": 3019860,
+   "endMs": 3359960
+  },
+  {
+   "videoId": "volume-1",
+   "title": "Crab Ride Back Take",
+   "startMs": 3359960,
+   "endMs": 3612120
+  },
+  {
+   "videoId": "volume-1",
+   "title": "Using De La Riva Position When Opponent Tries To Sweep",
+   "startMs": 3612120,
+   "endMs": 3895380
+  },
+  {
+   "videoId": "volume-1",
+   "title": "Berimbolo Counter Position",
+   "startMs": 3895380,
+   "endMs": 4297120
+  },
+  {
+   "videoId": "volume-2",
+   "title": "Double Pant Grip Position",
+   "startMs": 0,
+   "endMs": 224990
+  },
+  {
+   "videoId": "volume-2",
+   "title": "Finding The Double Pant Grip From Bottom",
+   "startMs": 224990,
+   "endMs": 446750
+  },
+  {
+   "videoId": "volume-2",
+   "title": "Defending The Berimbolo By Rolling",
+   "startMs": 446750,
+   "endMs": 756400
+  },
+  {
+   "videoId": "volume-2",
+   "title": "Defending The Berimbolo By Releasing The Bottom Leg",
+   "startMs": 756400,
+   "endMs": 1038020
+  },
+  {
+   "videoId": "volume-2",
+   "title": "Defending The Berimbolo With Double Pant Grip Position Once A Passing The Guard",
+   "startMs": 1038020,
+   "endMs": 1246430
+  },
+  {
+   "videoId": "volume-2",
+   "title": "Sitting Down Into The Double Guard System",
+   "startMs": 1246430,
+   "endMs": 1494430
+  },
+  {
+   "videoId": "volume-2",
+   "title": "Getting Double Pants Grips From The Position",
+   "startMs": 1494430,
+   "endMs": 1683750
+  },
+  {
+   "videoId": "volume-2",
+   "title": "Crab Ride When Opponent Turns Away",
+   "startMs": 1683750,
+   "endMs": 1936870
+  },
+  {
+   "videoId": "volume-2",
+   "title": "The Bow Control",
+   "startMs": 1936870,
+   "endMs": 2144290
+  },
+  {
+   "videoId": "volume-2",
+   "title": "Getting Into The Leg Drag",
+   "startMs": 2144290,
+   "endMs": 2393440
+  },
+  {
+   "videoId": "volume-2",
+   "title": "Berimbolo With X-hook Control",
+   "startMs": 2393440,
+   "endMs": 2632860
+  },
+  {
+   "videoId": "volume-2",
+   "title": "Cross Side Ankle Lock",
+   "startMs": 2632860,
+   "endMs": 2958020
+  },
+  {
+   "videoId": "volume-2",
+   "title": "Connecting Cross Side Ankle Lock To System",
+   "startMs": 2958020,
+   "endMs": 3101570
+  },
+  {
+   "videoId": "volume-2",
+   "title": "Estima Lock",
+   "startMs": 3101570,
+   "endMs": 3399190
+  },
+  {
+   "videoId": "volume-2",
+   "title": "Cross Grip Passing",
+   "startMs": 3399190,
+   "endMs": 3650540
+  },
+  {
+   "videoId": "volume-2",
+   "title": "Belly Down Ankle Lock",
+   "startMs": 3650540,
+   "endMs": 3921600
+  },
+  {
+   "videoId": "volume-2",
+   "title": "Leg Lace Position",
+   "startMs": 3921600,
+   "endMs": 4210790
+  },
+  {
+   "videoId": "volume-2",
+   "title": "Leg Lace To The Crab Ride",
+   "startMs": 4210790,
+   "endMs": 4428970
+  }
+ ],
+ "passages": {
+  "P-seated": {
+   "videoId": "volume-1",
+   "startMs": 42000,
+   "endMs": 66000,
+   "label": "Both sit down"
+  },
+  "P-onTop": {
+   "videoId": "volume-1",
+   "startMs": 1097000,
+   "endMs": 1121000,
+   "label": "Hold the distance leg"
+  },
+  "P-below": {
+   "videoId": "volume-2",
+   "startMs": 314000,
+   "endMs": 338000,
+   "label": "Open guard from below"
+  },
+  "P-collar": {
+   "videoId": "volume-2",
+   "startMs": 1315000,
+   "endMs": 1339000,
+   "label": "Caught in collar and sleeve"
+  },
+  "P-swept": {
+   "videoId": "volume-2",
+   "startMs": 918000,
+   "endMs": 930000,
+   "label": "They put your hips down"
+  },
+  "P-framed": {
+   "videoId": "volume-2",
+   "startMs": 1389000,
+   "endMs": 1413000,
+   "label": "Sit beside the leg"
+  },
+  "P-dlr": {
+   "videoId": "volume-1",
+   "startMs": 1388000,
+   "endMs": 1412000,
+   "label": "Hook, ankle and hips"
+  },
+  "P-pants": {
+   "videoId": "volume-2",
+   "startMs": 126000,
+   "endMs": 150000,
+   "label": "Double pant grip"
+  },
+  "M-1-711": {
+   "videoId": "volume-1",
+   "startMs": 711000,
+   "endMs": 765000
+  },
+  "M-2-41": {
+   "videoId": "volume-2",
+   "startMs": 41000,
+   "endMs": 112000
+  },
+  "M-2-276": {
+   "videoId": "volume-2",
+   "startMs": 276000,
+   "endMs": 300000
+  },
+  "M-1-1144": {
+   "videoId": "volume-1",
+   "startMs": 1144000,
+   "endMs": 1182000
+  },
+  "M-2-1325": {
+   "videoId": "volume-2",
+   "startMs": 1325000,
+   "endMs": 1380000
+  },
+  "M-2-1380": {
+   "videoId": "volume-2",
+   "startMs": 1380000,
+   "endMs": 1430000
+  },
+  "P-under": {
+   "videoId": "volume-1",
+   "startMs": 1447000,
+   "endMs": 1471000,
+   "label": "Shin tight to the hip"
+  },
+  "P-crab": {
+   "videoId": "volume-1",
+   "startMs": 3206000,
+   "endMs": 3230000,
+   "label": "Crab ride control"
+  },
+  "P-stomp": {
+   "videoId": "volume-1",
+   "startMs": 1889000,
+   "endMs": 1913000,
+   "label": "Feet at the shoulder"
+  },
+  "P-full": {
+   "videoId": "volume-1",
+   "startMs": 2658000,
+   "endMs": 2682000,
+   "label": "Legs closed around both"
+  },
+  "P-coming": {
+   "videoId": "volume-1",
+   "startMs": 2913000,
+   "endMs": 2926000,
+   "label": "Coming up on top"
+  },
+  "P-past": {
+   "videoId": "volume-1",
+   "startMs": 3260000,
+   "endMs": 3284000,
+   "label": "Knees to the far side"
+  },
+  "P-driving": {
+   "videoId": "volume-1",
+   "startMs": 3443000,
+   "endMs": 3467000,
+   "label": "They drive back in"
+  },
+  "P-back": {
+   "videoId": "volume-1",
+   "startMs": 1527000,
+   "endMs": 1551000,
+   "label": "Seat belt first"
+  },
+  "P-mount": {
+   "videoId": "volume-1",
+   "startMs": 2928000,
+   "endMs": 2938000,
+   "label": "Slide to mount"
+  },
+  "M-1-1388": {
+   "videoId": "volume-1",
+   "startMs": 1388000,
+   "endMs": 1452000
+  },
+  "M-1-2256": {
+   "videoId": "volume-1",
+   "startMs": 2256000,
+   "endMs": 2325000
+  },
+  "M-1-3135": {
+   "videoId": "volume-1",
+   "startMs": 3135000,
+   "endMs": 3200000
+  },
+  "M-1-1485": {
+   "videoId": "volume-1",
+   "startMs": 1485000,
+   "endMs": 1540000
+  },
+  "M-1-2612": {
+   "videoId": "volume-1",
+   "startMs": 2612000,
+   "endMs": 2684000
+  },
+  "M-1-1936": {
+   "videoId": "volume-1",
+   "startMs": 1936000,
+   "endMs": 2016000
+  },
+  "M-1-2646": {
+   "videoId": "volume-1",
+   "startMs": 2646000,
+   "endMs": 2727000
+  },
+  "M-1-2911": {
+   "videoId": "volume-1",
+   "startMs": 2911000,
+   "endMs": 2948000
+  },
+  "M-1-2949": {
+   "videoId": "volume-1",
+   "startMs": 2949000,
+   "endMs": 3015000
+  },
+  "M-1-3204": {
+   "videoId": "volume-1",
+   "startMs": 3204000,
+   "endMs": 3276000
+  },
+  "M-1-3402": {
+   "videoId": "volume-1",
+   "startMs": 3402000,
+   "endMs": 3434000
+  },
+  "M-1-3435": {
+   "videoId": "volume-1",
+   "startMs": 3435000,
+   "endMs": 3465000
+  },
+  "M-1-3318": {
+   "videoId": "volume-1",
+   "startMs": 3318000,
+   "endMs": 3355000
+  },
+  "M-1-3470": {
+   "videoId": "volume-1",
+   "startMs": 3470000,
+   "endMs": 3535000
+  },
+  "P-wrist": {
+   "videoId": "volume-2",
+   "startMs": 172000,
+   "endMs": 196000,
+   "label": "Wrist to the far side"
+  },
+  "P-pinched": {
+   "videoId": "volume-2",
+   "startMs": 2679000,
+   "endMs": 2703000,
+   "label": "No space under the hips"
+  },
+  "P-passing": {
+   "videoId": "volume-2",
+   "startMs": 1673000,
+   "endMs": 1697000,
+   "label": "Pass with grips set"
+  },
+  "P-bow": {
+   "videoId": "volume-2",
+   "startMs": 2043000,
+   "endMs": 2067000,
+   "label": "Shoot the bow"
+  },
+  "P-xhook": {
+   "videoId": "volume-2",
+   "startMs": 2509000,
+   "endMs": 2533000,
+   "label": "X-hook control"
+  },
+  "P-drag": {
+   "videoId": "volume-2",
+   "startMs": 2324000,
+   "endMs": 2348000,
+   "label": "Leg drag position"
+  },
+  "M-2-145": {
+   "videoId": "volume-2",
+   "startMs": 145000,
+   "endMs": 212000
+  },
+  "M-2-1610": {
+   "videoId": "volume-2",
+   "startMs": 1610000,
+   "endMs": 1682000
+  },
+  "M-2-2637": {
+   "videoId": "volume-2",
+   "startMs": 2637000,
+   "endMs": 2700000
+  },
+  "M-2-1757": {
+   "videoId": "volume-2",
+   "startMs": 1757000,
+   "endMs": 1823000
+  },
+  "M-2-2191": {
+   "videoId": "volume-2",
+   "startMs": 2191000,
+   "endMs": 2289000
+  },
+  "M-2-2442": {
+   "videoId": "volume-2",
+   "startMs": 2442000,
+   "endMs": 2502000
+  },
+  "M-2-2045": {
+   "videoId": "volume-2",
+   "startMs": 2045000,
+   "endMs": 2116000
+  },
+  "M-2-2503": {
+   "videoId": "volume-2",
+   "startMs": 2503000,
+   "endMs": 2535000
+  },
+  "P-crossGrip": {
+   "videoId": "volume-2",
+   "startMs": 3493000,
+   "endMs": 3517000,
+   "label": "Cross collar grip"
+  },
+  "P-cross": {
+   "videoId": "volume-2",
+   "startMs": 2824000,
+   "endMs": 2848000,
+   "label": "Cross side ankle grip"
+  },
+  "P-estimaGrip": {
+   "videoId": "volume-2",
+   "startMs": 3326000,
+   "endMs": 3350000,
+   "label": "Close the space first"
+  },
+  "P-near": {
+   "videoId": "volume-2",
+   "startMs": 3750000,
+   "endMs": 3774000,
+   "label": "Hook outside to inside"
+  },
+  "P-turning": {
+   "videoId": "volume-2",
+   "startMs": 3003000,
+   "endMs": 3027000,
+   "label": "They turn away"
+  },
+  "P-lace": {
+   "videoId": "volume-2",
+   "startMs": 4022000,
+   "endMs": 4046000,
+   "label": "Leg lace"
+  },
+  "P-laceRoll": {
+   "videoId": "volume-2",
+   "startMs": 4059000,
+   "endMs": 4083000,
+   "label": "They try the roll"
+  },
+  "P-side": {
+   "videoId": "volume-2",
+   "startMs": 3558000,
+   "endMs": 3582000,
+   "label": "Head first to the hips"
+  },
+  "P-crossTap": {
+   "videoId": "volume-2",
+   "startMs": 2865000,
+   "endMs": 2889000,
+   "label": "Turn towards the hip"
+  },
+  "P-estima": {
+   "videoId": "volume-2",
+   "startMs": 3387000,
+   "endMs": 3411000,
+   "label": "Estima lock finish"
+  },
+  "P-belly": {
+   "videoId": "volume-2",
+   "startMs": 3847000,
+   "endMs": 3871000,
+   "label": "Head to the ceiling"
+  },
+  "M-2-3437": {
+   "videoId": "volume-2",
+   "startMs": 3437000,
+   "endMs": 3530000
+  },
+  "M-2-2701": {
+   "videoId": "volume-2",
+   "startMs": 2701000,
+   "endMs": 2801000
+  },
+  "M-2-3531": {
+   "videoId": "volume-2",
+   "startMs": 3531000,
+   "endMs": 3588000
+  },
+  "M-2-2843": {
+   "videoId": "volume-2",
+   "startMs": 2843000,
+   "endMs": 2921000
+  },
+  "M-2-2994": {
+   "videoId": "volume-2",
+   "startMs": 2994000,
+   "endMs": 3029000
+  },
+  "M-2-3314": {
+   "videoId": "volume-2",
+   "startMs": 3314000,
+   "endMs": 3398000
+  },
+  "M-2-3793": {
+   "videoId": "volume-2",
+   "startMs": 3793000,
+   "endMs": 3864000
+  },
+  "M-2-3922": {
+   "videoId": "volume-2",
+   "startMs": 3922000,
+   "endMs": 3965000
+  },
+  "M-2-3966": {
+   "videoId": "volume-2",
+   "startMs": 3966000,
+   "endMs": 4031000
+  },
+  "M-2-4245": {
+   "videoId": "volume-2",
+   "startMs": 4245000,
+   "endMs": 4313000
+  },
+  "M-2-4032": {
+   "videoId": "volume-2",
+   "startMs": 4032000,
+   "endMs": 4068000
+  },
+  "P-oppDlr": {
+   "videoId": "volume-2",
+   "startMs": 600000,
+   "endMs": 624000,
+   "label": "Keep the hips in front"
+  },
+  "P-twisted": {
+   "videoId": "volume-2",
+   "startMs": 1078000,
+   "endMs": 1091000,
+   "label": "They twist your knee"
+  },
+  "P-oppRoll": {
+   "videoId": "volume-2",
+   "startMs": 661000,
+   "endMs": 685000,
+   "label": "Keep the same angle"
+  },
+  "P-oppUnder": {
+   "videoId": "volume-1",
+   "startMs": 3999000,
+   "endMs": 4023000,
+   "label": "Their pressure is on"
+  },
+  "P-between": {
+   "videoId": "volume-2",
+   "startMs": 1188000,
+   "endMs": 1212000,
+   "label": "Leg between as a frame"
+  },
+  "P-elbow": {
+   "videoId": "volume-1",
+   "startMs": 4129000,
+   "endMs": 4153000,
+   "label": "Elbow under the hips"
+  },
+  "P-counter": {
+   "videoId": "volume-1",
+   "startMs": 4175000,
+   "endMs": 4199000,
+   "label": "Climb to the back"
+  },
+  "M-2-656": {
+   "videoId": "volume-2",
+   "startMs": 656000,
+   "endMs": 688000
+  },
+  "M-2-623": {
+   "videoId": "volume-2",
+   "startMs": 623000,
+   "endMs": 655000
+  },
+  "M-2-689": {
+   "videoId": "volume-2",
+   "startMs": 689000,
+   "endMs": 755000
+  },
+  "M-1-4045": {
+   "videoId": "volume-1",
+   "startMs": 4045000,
+   "endMs": 4116000
+  },
+  "M-1-4150": {
+   "videoId": "volume-1",
+   "startMs": 4150000,
+   "endMs": 4230000
+  },
+  "M-2-1042": {
+   "videoId": "volume-2",
+   "startMs": 1042000,
+   "endMs": 1080000
+  },
+  "M-2-1112": {
+   "videoId": "volume-2",
+   "startMs": 1112000,
+   "endMs": 1151000
+  },
+  "M-2-1192": {
+   "videoId": "volume-2",
+   "startMs": 1192000,
+   "endMs": 1228000
+  },
+  "P-sweptThem": {
+   "videoId": "volume-2",
+   "startMs": 347000,
+   "endMs": 358000,
+   "label": "Sweep and stop there"
+  },
+  "P-stuck": {
+   "videoId": "volume-1",
+   "startMs": 3766000,
+   "endMs": 3787000,
+   "label": "They control the bottom leg"
+  },
+  "P-dlrClosed": {
+   "videoId": "volume-1",
+   "startMs": 2213000,
+   "endMs": 2234000,
+   "label": "No space for your head"
+  },
+  "P-dlrTurned": {
+   "videoId": "volume-1",
+   "startMs": 3143000,
+   "endMs": 3161000,
+   "label": "They turn away"
+  },
+  "P-underMoving": {
+   "videoId": "volume-1",
+   "startMs": 1790000,
+   "endMs": 1813000,
+   "label": "They move a lot"
+  },
+  "P-underHeavy": {
+   "videoId": "volume-1",
+   "startMs": 2627000,
+   "endMs": 2644000,
+   "label": "They push down"
+  },
+  "P-fullDriven": {
+   "videoId": "volume-1",
+   "startMs": 2876000,
+   "endMs": 2901000,
+   "label": "They drive forward"
+  },
+  "P-pushed": {
+   "videoId": "volume-1",
+   "startMs": 2941000,
+   "endMs": 2950000,
+   "label": "They push you"
+  },
+  "P-denied": {
+   "videoId": "volume-2",
+   "startMs": 29000,
+   "endMs": 42000,
+   "label": "They deny the hook"
+  },
+  "P-wTurned": {
+   "videoId": "volume-2",
+   "startMs": 1771000,
+   "endMs": 1796000,
+   "label": "They turn away"
+  },
+  "P-wInto": {
+   "videoId": "volume-2",
+   "startMs": 1972000,
+   "endMs": 1991000,
+   "label": "They turn into you"
+  },
+  "P-wStraight": {
+   "videoId": "volume-2",
+   "startMs": 2201000,
+   "endMs": 2221000,
+   "label": "They straighten the leg"
+  },
+  "P-wOver": {
+   "videoId": "volume-2",
+   "startMs": 2434000,
+   "endMs": 2452000,
+   "label": "Their knee comes over"
+  },
+  "P-pTight": {
+   "videoId": "volume-2",
+   "startMs": 3448000,
+   "endMs": 3470000,
+   "label": "They pull you in"
+  },
+  "P-pStomach": {
+   "videoId": "volume-2",
+   "startMs": 3275000,
+   "endMs": 3297000,
+   "label": "Foot at your stomach"
+  },
+  "P-noCross": {
+   "videoId": "volume-2",
+   "startMs": 3704000,
+   "endMs": 3720000,
+   "label": "The leg won’t cross"
+  },
+  "P-turnedLate": {
+   "videoId": "volume-2",
+   "startMs": 3966000,
+   "endMs": 3987000,
+   "label": "They turn their knee"
+  },
+  "P-pressed": {
+   "videoId": "volume-2",
+   "startMs": 1092000,
+   "endMs": 1111000,
+   "label": "The pressure stays on"
+  },
+  "M-2-18": {
+   "videoId": "volume-2",
+   "startMs": 18000,
+   "endMs": 41000
+  },
+  "M-2-258": {
+   "videoId": "volume-2",
+   "startMs": 258000,
+   "endMs": 276000
+  },
+  "M-2-411": {
+   "videoId": "volume-2",
+   "startMs": 411000,
+   "endMs": 440000
+  },
+  "M-2-1289": {
+   "videoId": "volume-2",
+   "startMs": 1289000,
+   "endMs": 1325000
+  },
+  "M-2-979": {
+   "videoId": "volume-2",
+   "startMs": 979000,
+   "endMs": 1000000
+  },
+  "M-1-3754": {
+   "videoId": "volume-1",
+   "startMs": 3754000,
+   "endMs": 3781000
+  },
+  "M-1-3804": {
+   "videoId": "volume-1",
+   "startMs": 3804000,
+   "endMs": 3875000
+  },
+  "M-1-2130": {
+   "videoId": "volume-1",
+   "startMs": 2130000,
+   "endMs": 2155000
+  },
+  "M-1-3160": {
+   "videoId": "volume-1",
+   "startMs": 3160000,
+   "endMs": 3204000
+  },
+  "M-1-1780": {
+   "videoId": "volume-1",
+   "startMs": 1780000,
+   "endMs": 1800000
+  },
+  "M-1-1800": {
+   "videoId": "volume-1",
+   "startMs": 1800000,
+   "endMs": 1862000
+  },
+  "M-1-2633": {
+   "videoId": "volume-1",
+   "startMs": 2633000,
+   "endMs": 2684000
+  },
+  "M-1-2859": {
+   "videoId": "volume-1",
+   "startMs": 2859000,
+   "endMs": 2883000
+  },
+  "M-1-2883": {
+   "videoId": "volume-1",
+   "startMs": 2883000,
+   "endMs": 2911000
+  },
+  "M-1-2935": {
+   "videoId": "volume-1",
+   "startMs": 2935000,
+   "endMs": 2949000
+  },
+  "M-2-573": {
+   "videoId": "volume-2",
+   "startMs": 573000,
+   "endMs": 600000
+  },
+  "M-2-3694": {
+   "videoId": "volume-2",
+   "startMs": 3694000,
+   "endMs": 3718000
+  },
+  "M-2-1782": {
+   "videoId": "volume-2",
+   "startMs": 1782000,
+   "endMs": 1823000
+  },
+  "M-2-1968": {
+   "videoId": "volume-2",
+   "startMs": 1968000,
+   "endMs": 1987000
+  },
+  "M-2-1987": {
+   "videoId": "volume-2",
+   "startMs": 1987000,
+   "endMs": 2044000
+  },
+  "M-2-2217": {
+   "videoId": "volume-2",
+   "startMs": 2217000,
+   "endMs": 2300000
+  },
+  "M-2-2421": {
+   "videoId": "volume-2",
+   "startMs": 2421000,
+   "endMs": 2442000
+  },
+  "M-2-3255": {
+   "videoId": "volume-2",
+   "startMs": 3255000,
+   "endMs": 3290000
+  },
+  "M-2-3470": {
+   "videoId": "volume-2",
+   "startMs": 3470000,
+   "endMs": 3530000
+  },
+  "M-2-3290": {
+   "videoId": "volume-2",
+   "startMs": 3290000,
+   "endMs": 3314000
+  },
+  "M-2-3718": {
+   "videoId": "volume-2",
+   "startMs": 3718000,
+   "endMs": 3759000
+  },
+  "M-2-3010": {
+   "videoId": "volume-2",
+   "startMs": 3010000,
+   "endMs": 3067000
+  },
+  "M-2-4056": {
+   "videoId": "volume-2",
+   "startMs": 4056000,
+   "endMs": 4090000
+  },
+  "M-2-1066": {
+   "videoId": "volume-2",
+   "startMs": 1066000,
+   "endMs": 1078000
+  },
+  "M-2-1078": {
+   "videoId": "volume-2",
+   "startMs": 1078000,
+   "endMs": 1100000
+  },
+  "M-2-1139": {
+   "videoId": "volume-2",
+   "startMs": 1139000,
+   "endMs": 1165000
+  }
+ }
+}

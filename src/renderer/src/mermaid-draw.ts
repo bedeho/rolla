@@ -1,7 +1,9 @@
 import mermaid from "mermaid";
 import type { DiagramActor } from "../../shared/diagram-actors";
 import type { DiagramBox } from "../../shared/diagram-pdf";
+import { FOOT_MARK, SYSTEM_MARK } from "../../shared/flow-chart";
 import { capsuleDecisions, splitActorTransitionLabels } from "../../shared/mermaid";
+import { clearCrossedArrows } from "./mermaid-routes";
 import { ACTOR_PALETTES, classicFlowchartSource, type DiagramPalette, decorateMermaidSvg, hasWellFormedSvg, measureStateMedia, ON_ACTOR, withLaidOutSvg } from "./mermaid-svg";
 
 const FONT = "Manrope, system-ui, sans-serif";
@@ -20,6 +22,9 @@ type DiagramColors = {
   textMuted: string;
   groupTitle: string;
   line: string;
+  /** The frame of the system the reader is inside of. */
+  inside: string;
+  insideBorder: string;
 };
 const COLORS: Record<DiagramPalette, DiagramColors> = {
   screen: {
@@ -33,6 +38,8 @@ const COLORS: Record<DiagramPalette, DiagramColors> = {
     textMuted: "#aeb7ad",
     groupTitle: "#93a37f",
     line: "#71816d",
+    inside: "#141b12",
+    insideBorder: "#d6ff62",
   },
   print: {
     ground: "#ffffff",
@@ -45,6 +52,8 @@ const COLORS: Record<DiagramPalette, DiagramColors> = {
     textMuted: "#3a4636",
     groupTitle: "#51604e",
     line: "#3a4636",
+    inside: "#ffffff",
+    insideBorder: "#3a4636",
   },
 };
 
@@ -72,6 +81,9 @@ function themeCss(colors: DiagramColors, palette: DiagramPalette): string {
     .node.rollaJunctionYou .nodeLabel, .node.rollaJunctionYou .nodeLabel p, .node.rollaJunctionOpponent .nodeLabel, .node.rollaJunctionOpponent .nodeLabel p { color: ${onActor}; }
     .node.rollaJunctionYou text, .node.rollaJunctionOpponent text { fill: ${onActor}; }
     .cluster rect { rx: 14px; ry: 14px; stroke-width: 1px; }
+    .cluster.rollaSystem rect { fill: none; stroke: ${colors.stateBorder}; stroke-dasharray: 6 5; }
+    .cluster.rollaSystem .cluster-label { display: none; }
+    .cluster.rollaInside rect { fill: ${colors.inside}; stroke: ${colors.insideBorder}; stroke-width: 1.5px; stroke-dasharray: none; }
     .cluster-label .nodeLabel, .cluster-label .nodeLabel p, .cluster-label span { font-family: ${MONO}; font-size: 11px; font-weight: 500; letter-spacing: 0.08em; text-transform: uppercase; color: ${colors.groupTitle}; }
     [id*="flowchart-ROLLA_START"] circle { transform-box: fill-box; transform-origin: center; transform: scale(0.5); }
     [id*="flowchart-ROLLA_START"] .label { display: none; }
@@ -119,18 +131,33 @@ async function fontsReady(): Promise<void> {
   }
 }
 
+let nextDrawing = 0;
+
+/** Draws a diagram. `diagramId` is the id the finished drawing, and the ids inside it, carry. */
 export async function drawMermaid(
-  renderId: string,
+  diagramId: string,
   source: string,
   actors: DiagramActor[],
   palette: DiagramPalette,
 ): Promise<string> {
+  // Mermaid finds the drawing it is working on by its id in the page. The diagram's own id is taken
+  // by the copies already on show (two of them in the full-screen view): Mermaid would remove one
+  // and draw, unfinished, into the other. So each drawing is made under an id of its own.
+  const drawingId = `${diagramId}-drawing-${nextDrawing++}-`;
   await fontsReady();
-  mermaid.initialize({ ...mermaidConfig(palette), flowchart: FLOWCHART });
-  const capsuled = capsuleDecisions(source);
+  // Arrows that only ever run down the page stay clear of the states and labels beside them.
+  const curve = /^\s*(?:flowchart|graph)\s+(?:TB|TD)\b/im.test(source) ? "monotoneY" as const : "basis" as const;
+  mermaid.initialize({ ...mermaidConfig(palette), flowchart: { ...FLOWCHART, curve } });
+  // The words on a card's foot go on a strip as wide as the card, so they are laid out as a number, on one line.
+  const feet: string[] = [];
+  const laidOut = source
+    .replace(new RegExp(`${FOOT_MARK}([^"<\\r\\n]*)`, "g"), (_line, words: string) => `${FOOT_MARK}${feet.push(words.trim()) - 1}`)
+    // Room beside a folded system's title for the button that opens it, and a last line, taken out later, for the cards under it.
+    .replace(new RegExp(`${SYSTEM_MARK}([^"<\\r\\n]*)([^"\\r\\n]*)`, "g"), (_label, title: string, rest: string) => `${SYSTEM_MARK}${title}\u2003\u2003${rest}<br/>W`);
+  const capsuled = capsuleDecisions(laidOut);
   let svg: string;
   try {
-    ({ svg } = await mermaid.render(renderId, splitActorTransitionLabels(capsuled)));
+    ({ svg } = await mermaid.render(drawingId, splitActorTransitionLabels(capsuled)));
   } catch (firstError) {
     // The plain-text renderer cannot draw header bands, so its labels keep their "Opponent: …" wording.
     const fallbackSource = classicFlowchartSource(capsuled);
@@ -139,16 +166,16 @@ export async function drawMermaid(
       ...mermaidConfig(palette),
       flowchart: { ...FLOWCHART, defaultRenderer: "dagre-d3", htmlLabels: false },
     });
-    ({ svg } = await mermaid.render(`${renderId}-classic`, fallbackSource));
+    ({ svg } = await mermaid.render(`${drawingId}classic`, fallbackSource));
   }
   // Where each state's clip goes is read from the drawing while its placeholder text is still
   // there; the decorations then take that text out.
-  const decorated = decorateMermaidSvg(measureStateMedia(svg), actors, palette);
+  const decorated = decorateMermaidSvg(measureStateMedia(clearCrossedArrows(svg)), actors, palette, feet);
   // Avoid injecting Mermaid's XML error document: Chromium otherwise
   // displays it as “This page contains the following errors”.
   if (!hasWellFormedSvg(decorated))
     throw new Error("Mermaid produced malformed SVG.");
-  return decorated;
+  return decorated.replaceAll(`${drawingId}classic`, diagramId).replaceAll(drawingId, diagramId);
 }
 
 // Where the diagram's boxes and labels sit, in its own viewBox units, so page breaks can avoid them.

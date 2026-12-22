@@ -397,6 +397,11 @@ function highlighted(text: string, terms: string[]): Node[] {
   return highlightParts(text, terms).map(part => (part.match ? h('mark', {}, part.text) : document.createTextNode(part.text)))
 }
 
+/** How much has been watched, as a bar along the bottom of what it is about. */
+function watchedBar(percent: number, of: string): HTMLElement {
+  return h('span', { class: 'watched', role: 'progressbar', 'aria-label': `Watched ${percent}% of ${of}`, 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(percent) }, h('i', { style: `width:${percent}%` }))
+}
+
 /**
  * The outline as a list: volumes with their chapters, each with a star and a viewed ring. Tapping
  * a row plays from there. Used on the instructional's page and under the player.
@@ -418,8 +423,9 @@ function outlineList(detail: PhoneInstructionalDetail, options: { terms?: string
       const head = h('div', { class: 'volume-head' },
         h('span', { class: 'volume-text' },
           h('span', { class: 'title' }, ...highlighted(section.label, terms)),
-          h('span', { class: 'meta' }, [formatDuration(section.video.durationMs), section.parts.length > 1 || section.parts[0].chapter ? `viewed ${viewedCount}/${section.parts.length}` : '', percent > 0 ? `${percent}% watched` : ''].filter(Boolean).join(' · ')),
+          h('span', { class: 'meta' }, [formatDuration(section.video.durationMs), section.parts.length > 1 || section.parts[0].chapter ? `viewed ${viewedCount}/${section.parts.length}` : ''].filter(Boolean).join(' · ')),
         ),
+        percent > 0 && watchedBar(percent, section.label),
       )
       const list = h('ol', { class: 'chapters' }, ...parts.map(part => {
         const row = h('li', {},
@@ -655,11 +661,9 @@ function libraryCard(item: PhoneInstructional, continuing: boolean, refill: () =
     class: `card-star${item.favourite ? ' on' : ''}`, 'aria-label': item.favourite ? 'Remove from favourites' : 'Add to favourites', 'aria-pressed': String(item.favourite),
     onclick: (event: Event) => { event.stopPropagation(); const done = setFavourite(item.id, !item.favourite); refill(); void done.catch(() => undefined).finally(refill) },
   }, item.favourite ? '★' : '☆')
-  const meta = continuing && item.place
-    ? `Continue at ${clock(item.place.positionMs / 1000)}`
-    : `${item.videoCount} ${item.videoCount === 1 ? 'video' : 'videos'}${item.durationMs ? ` · ${formatDuration(item.durationMs)}` : ''}${progress >= 0.995 ? ' · Watched' : progress > 0 ? ` · ${Math.max(1, Math.round(progress * 100))}%` : ''}`
+  const meta = `${item.videoCount} ${item.videoCount === 1 ? 'video' : 'videos'}${item.durationMs ? ` · ${formatDuration(item.durationMs)}` : ''}`
   return h('div', { class: 'card', role: 'button', tabindex: '0', onclick: open, onkeydown: (event: KeyboardEvent) => { if (event.key === 'Enter') open() } },
-    h('div', { class: 'cover-box' }, image, progress > 0 && h('span', { class: 'progress', style: `width:${Math.round(progress * 100)}%` }), star),
+    h('div', { class: 'cover-box' }, image, progress > 0 && watchedBar(Math.max(1, Math.round(progress * 100)), item.title), star),
     h('span', { class: 'title' }, item.title),
     h('span', { class: 'meta' }, meta),
   )

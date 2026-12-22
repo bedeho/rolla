@@ -152,8 +152,7 @@
 
 /* The offline chip and the watched bar fade in when they appear, and the bar slides to its new width. */
 .library-main .instructional-chip,
-.library-main .instructional-watched,
-.library-main .instructional-watched-label { animation: ui-fade-in var(--motion) var(--ease-out); }
+.library-main .instructional-watched { animation: ui-fade-in var(--motion) var(--ease-out); }
 .library-main .instructional-watched i { transition: width var(--motion-slow) var(--ease-out); }
 
 /* The card's menu drops down from its button, and fades away when closed. */

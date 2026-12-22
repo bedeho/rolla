@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { readPlayerPreferences, type PlayerPreferences } from "../../shared/player";
 import { notifyError } from "./feedback";
 
@@ -6,7 +6,7 @@ import { notifyError } from "./feedback";
  * The player's speed and subtitles, shared with phones: Rolla's main process keeps them (in the
  * settings file). Loaded once, and reloaded when a phone changes them; Rolla's own changes aren't
  * sent back, so nothing goes round in a loop. Volume, mute and the like stay with this window
- * (useSetting in watch-view.tsx).
+ * (useSetting below).
  */
 
 /** Where this window kept them before they were shared. */
@@ -76,4 +76,31 @@ export function setPlayerPreference<K extends keyof PlayerPreferences>(key: K, v
     emit();
     notifyError("Couldn’t save the player setting", error);
   });
+}
+
+// Player settings saved here are shared by every open player: a change in one reaches the others.
+const SETTING_EVENT = "rolla-player-setting";
+
+/** A player setting remembered between sessions. */
+export function useSetting<T>(key: string, initial: T): [T, (value: T) => void] {
+  const [value, setValue] = useState<T>(() => {
+    try {
+      const saved = localStorage.getItem(`rolla.player.${key}`);
+      return saved === null ? initial : (JSON.parse(saved) as T);
+    } catch { return initial; }
+  });
+  useEffect(() => {
+    const listener = (event: Event) => {
+      const detail = (event as CustomEvent<{ key: string; value: T }>).detail;
+      if (detail.key === key) setValue(detail.value);
+    };
+    window.addEventListener(SETTING_EVENT, listener);
+    return () => window.removeEventListener(SETTING_EVENT, listener);
+  }, [key]);
+  const save = useCallback((next: T) => {
+    setValue(next);
+    try { localStorage.setItem(`rolla.player.${key}`, JSON.stringify(next)); } catch { /* Settings are a convenience. */ }
+    window.dispatchEvent(new CustomEvent(SETTING_EVENT, { detail: { key, value: next } }));
+  }, [key]);
+  return [value, save];
 }
