@@ -5,7 +5,7 @@ How Rolla adds YouTube playlists and videos. For the release job and commands, s
 
 ## What the user gets
 
-- **Add instructional** offers a folder or videos on this computer, a YouTube playlist, or a YouTube video.
+- **Add instructional** offers a folder or videos on this computer, a YouTube playlist, a YouTube video, or a BJJ Fanatics account.
 - A playlist is one instructional, with its videos in the playlist's order. A single video is one too.
 - The link is looked up first: title, channel, videos, length and size, and how many videos can't be had.
 - Downloads run in the background, one video at a time. Each video is processed like any other as soon as it is there, with its YouTube chapters. The cover is YouTube's.

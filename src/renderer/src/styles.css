@@ -874,9 +874,7 @@ body,
 .import-media.primary:hover { border-color: #e4ff91; background: #e4ff91; }
 .import-media:disabled { cursor: wait; opacity: .7; }
 .library-list-controls {
-  margin-top: 24px;
-  padding-bottom: 20px;
-  border-bottom: 1px solid #293129;
+  margin-top: 14px;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -1414,6 +1412,8 @@ body,
   min-width: 0;
   content-visibility: auto;
   contain-intrinsic-size: auto 330px;
+  /* content-visibility clips paint to the card: leave room for the cover to lift on hover. */
+  overflow-clip-margin: 4px;
 }
 /* content-visibility: auto clips paint to the card, so an open menu would be cut off at its edges;
    lift the card above its neighbours too, so the menu floats over them. */

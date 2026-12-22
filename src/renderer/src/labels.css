@@ -108,7 +108,7 @@
 
 /* As a tab of the Instructionals page, the Labels page sits in that page's own column and header. */
 .labels-page.embedded { flex: none; overflow: visible; padding: 0; background: none; }
-.labels-page.embedded .labels-controls { margin-top: 4px; border-top: 0; }
+.labels-page.embedded .labels-controls { border-top: 0; }
 .labels-page.embedded .labels-header-actions { margin-left: auto; }
 
 /* ---------- Loading, failure and motion ---------- */

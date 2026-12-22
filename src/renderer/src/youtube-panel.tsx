@@ -1,7 +1,7 @@
-// Adding instructionals from YouTube: the choice of source under "Add instructional", and the dialog
-// that looks a link up. The downloads themselves show in the Processing tab (activity.tsx).
+// The choice of source under "Add instructional", and adding from YouTube: the dialog that looks a
+// link up. The downloads themselves show in the Processing tab (activity.tsx).
 import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
-import { CircleCheck, Download, FolderOpen, Link2, ListVideo, LoaderCircle, SquarePlay, Upload, X } from "lucide-react";
+import { CircleCheck, Download, FolderOpen, Link2, ListVideo, LoaderCircle, ShoppingBag, SquarePlay, Upload, X } from "lucide-react";
 import { resolveYouTubeLink, type YouTubeFailure, type YouTubePreview, type YouTubeSource } from "../../shared/youtube";
 import { errorText, useDelayedFlag, usePresence, type PresenceState } from "./feedback";
 import { FormError, LoadingRegion, Skeleton } from "./feedback-ui";
@@ -16,13 +16,15 @@ const videos = (count: number) => `${count} video${count === 1 ? "" : "s"}`;
 const thrown = (error: unknown): YouTubeFailure => ({ kind: "unknown", message: errorText(error), report: "" });
 
 /** "Add instructional", and where it can come from. */
-export function AddInstructionalButton({ className, busy, open, onOpenChange, onLocal, onYouTube }: {
+export function AddInstructionalButton({ className, busy, open, onOpenChange, onLocal, onYouTube, onFanatics }: {
   className: string;
   busy: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onLocal: () => void;
   onYouTube: (source: YouTubeSource) => void;
+  /** Left out where BJJ Fanatics has a button of its own beside this one. */
+  onFanatics?: () => void;
 }): ReactElement {
   const root = useRef<HTMLDivElement>(null);
   const menu = usePresence(open, 120);
@@ -66,6 +68,12 @@ export function AddInstructionalButton({ className, busy, open, onOpenChange, on
             <SquarePlay size={18} />
             <span><strong>YouTube video</strong><small>One video, as an instructional</small></span>
           </button>
+          {onFanatics && (
+            <button type="button" role="menuitem" onClick={pick(onFanatics)}>
+              <ShoppingBag size={18} />
+              <span><strong>BJJ Fanatics account</strong><small>Sync the instructionals you bought</small></span>
+            </button>
+          )}
         </div>
       )}
     </div>

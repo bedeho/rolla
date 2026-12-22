@@ -1,5 +1,5 @@
 /* Adding from YouTube: the menu under "Add instructional", and the dialog. */
-.add-instructional, .library-head > .add-instructional { position: relative; flex: none; }
+.add-instructional { position: relative; flex: none; }
 .add-instructional-menu {
   position: absolute; z-index: 30; top: calc(100% + 8px); right: 0; width: 290px; padding: 6px;
   border: 1px solid #485343; border-radius: 12px; background: #1f271f; box-shadow: 0 12px 30px rgb(0 0 0 / 40%);

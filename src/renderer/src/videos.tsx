@@ -475,6 +475,7 @@ export function Videos({
   const skeletonCount = layout === "list" ? 8 : Math.min(columns * 2, 12);
   return (
     <section
+      aria-label="Instructionals"
       className={`videos-page${dragging ? " dragging" : ""}`}
       onDragOver={(event) => {
         // Files from outside the app; the rail's own drags are not an import.
@@ -522,18 +523,28 @@ export function Videos({
       {libraryPending && <LibraryRailSkeleton />}
       <div className="library-main" ref={mainRef} style={{ "--library-columns": columns } as CSSProperties}>
       <div className="library-head">
-        <div>
-          <h1>Instructionals</h1>
-          {grouped.length > 0 && <LibrarySummary grouped={grouped} />}
-          {libraryPending && <Skeleton className="library-summary-skeleton" width={280} height={13} />}
+        <div className="library-tabs" role="tablist" aria-label="Instructionals page">
+          <button type="button" role="tab" aria-selected={tab === "library"} className={tab === "library" ? "selected" : ""} onClick={() => setTab("library")}>
+            <LayoutGrid size={16} /> Library{" "}
+            {!libraryPending ? <span className="library-tab-count">{grouped.length}</span> : <Skeleton width={26} height={17} radius={999} />}
+          </button>
+          <button type="button" role="tab" aria-selected={tab === "labels"} className={tab === "labels" ? "selected" : ""} onClick={() => setTab("labels")}>
+            <Tags size={16} /> Labels <span className="library-tab-count">{labelCount}</span>
+          </button>
+          {(ongoing > 0 || problems > 0 || tab === "activity") && (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === "activity"}
+              className={tab === "activity" ? "selected" : ""}
+              title={[ongoing ? `${ongoing} in progress` : "", problems ? `${problems} need${problems === 1 ? "s" : ""} attention` : ""].filter(Boolean).join(" · ") || undefined}
+              onClick={onShowActivity}
+            >
+              <span className="activity-icon"><ActivityIcon size={16} />{problems > 0 && <i />}</span> Processing
+              {ongoing > 0 && <span className="library-tab-count">{ongoing}</span>}
+            </button>
+          )}
         </div>
-        <button
-          className="import-media"
-          onClick={() => setFanaticsOpen(true)}
-          title="Add instructionals you bought on BJJ Fanatics"
-        >
-          <ShoppingBag size={17} /> Synchronize Your BJJ Fanatics Account
-        </button>
         <AddInstructionalButton
           className="import-media primary"
           busy={Boolean(importing)}
@@ -541,6 +552,7 @@ export function Videos({
           onOpenChange={setSourcesOpen}
           onLocal={() => void chooseImportItems()}
           onYouTube={setYoutubeSource}
+          onFanatics={() => setFanaticsOpen(true)}
         />
       </div>
       {youtube.mounted && shownYoutubeSource && (
@@ -562,28 +574,6 @@ export function Videos({
           onLibraryChanged={refreshLibrary}
         />
       )}
-      <div className="library-tabs" role="tablist" aria-label="Instructionals page">
-        <button type="button" role="tab" aria-selected={tab === "library"} className={tab === "library" ? "selected" : ""} onClick={() => setTab("library")}>
-          <LayoutGrid size={16} /> Library{" "}
-          {!libraryPending ? <span className="library-tab-count">{grouped.length}</span> : <Skeleton width={26} height={17} radius={999} />}
-        </button>
-        <button type="button" role="tab" aria-selected={tab === "labels"} className={tab === "labels" ? "selected" : ""} onClick={() => setTab("labels")}>
-          <Tags size={16} /> Labels <span className="library-tab-count">{labelCount}</span>
-        </button>
-        {(ongoing > 0 || problems > 0 || tab === "activity") && (
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "activity"}
-            className={tab === "activity" ? "selected" : ""}
-            title={[ongoing ? `${ongoing} in progress` : "", problems ? `${problems} need${problems === 1 ? "s" : ""} attention` : ""].filter(Boolean).join(" · ") || undefined}
-            onClick={onShowActivity}
-          >
-            <span className="activity-icon"><ActivityIcon size={16} />{problems > 0 && <i />}</span> Processing
-            {ongoing > 0 && <span className="library-tab-count">{ongoing}</span>}
-          </button>
-        )}
-      </div>
       {tab === "labels" && (
         <div className="library-tab-panel" key="labels">
           <LabelsPage
@@ -1070,19 +1060,6 @@ export function Videos({
   );
 }
 
-/** The library in one line, under the page title. */
-function LibrarySummary({ grouped }: { grouped: Array<Instructional & { videos: Video[] }> }): ReactElement {
-  const videos = grouped.flatMap((item) => item.videos);
-  const ready = videos.filter((video) => video.stage === "ready").length;
-  const runtime = videos.reduce((total, video) => total + (video.durationMs ?? 0), 0);
-  const parts = [
-    `${grouped.length.toLocaleString()} instructional${grouped.length === 1 ? "" : "s"}`,
-    `${videos.length.toLocaleString()} video${videos.length === 1 ? "" : "s"}`,
-    runtime >= 3_600_000 ? `${Math.round(runtime / 3_600_000).toLocaleString()} hours` : runtime ? runtimeLabel(runtime) : null,
-    !videos.length ? null : ready === videos.length ? "all ready to analyse" : `${ready.toLocaleString()} of ${videos.length.toLocaleString()} ready to analyse`,
-  ].filter(Boolean);
-  return <p className="library-summary">{parts.join(" · ")}</p>;
-}
 /** A gray card (or row) in the shape of an instructional, while the library is read. */
 function InstructionalSkeleton({ row }: { row: boolean }): ReactElement {
   if (row)
