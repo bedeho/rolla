@@ -15,6 +15,7 @@
 // (phone/src/app.ts), both in browsers, so it uses Web Crypto only.
 
 import { isPlaybackQuality, type PlaybackOptions, type PlaybackQuality } from '../../shared/playback-quality'
+import type { LabelKind } from '../../shared/labels'
 import { networkOf, sdpCandidates, type HostPlatform } from '../../shared/phone-outcome'
 import type { WatchQuizMode, WatchQuizResult, WatchQuizResults, WatchQuizSetting, WatchQuizVideo } from '../../shared/watch-quiz'
 
@@ -204,7 +205,28 @@ export interface PhoneInstructional {
   id: string; title: string; videoCount: number; durationMs: number; hasCover: boolean; favourite: boolean; watchedMs: number
   /** Where it was left off, or null if never watched. */
   place: PhonePlace | null
+  // Rolla 0.3.5 and older don't send the rest: the phone page is deployed apart from the app.
+  /** Where to carry on, which is the next video once one was finished. Null: never watched, or finished. */
+  resume?: PhoneResume | null
+  /** When any of it was last watched, in ms since 1970, or null. */
+  lastWatchedAt?: number | null
+  /** When it was added to the library, in ms since 1970. */
+  addedAt?: number
 }
+/** A video to carry on with. number: from 1. chapter: the one at that position, or null if the video has none. */
+export interface PhoneResume { videoId: string; positionMs: number; durationMs: number | null; number: number; label: string | null; chapter: string | null }
+/**
+ * How the library is sorted: its instructors, academies, techniques (by area) and people's own
+ * labels. Only labels in use. applied: each instructional's labels, the strongest first, as [index
+ * in labels, how strong the evidence is], which keeps a big library in one message.
+ */
+export interface PhoneCatalogue {
+  labels: Array<{ id: string; kind: LabelKind; name: string; category: string | null }>
+  areas: Array<{ id: string; name: string }>
+  applied: Array<{ instructionalId: string; labels: Array<[number, number]> }>
+}
+/** A starred chapter. title: the video's own when it has no chapters. */
+export interface PhoneFavouriteChapter { instructionalId: string; videoId: string; startMs: number; title: string; volumeLabel: string | null }
 export interface PhoneChapter { title: string; startMs: number }
 /** volumeLabel: the volume's name from its chapters' source, or null ("Video N"). chapters: every one, sorted by start, as Rolla shows them. */
 export interface PhoneVideo { id: string; title: string; durationMs: number | null; volumeLabel: string | null; chapters: PhoneChapter[]; watched: Array<[number, number]> }
@@ -219,6 +241,10 @@ export interface PlayerPreferences { rate: number; subtitles: boolean; subtitleS
 export interface PhoneRpc {
   library: { params: Record<string, never>; result: { instructionals: PhoneInstructional[]; hostName: string; platform: HostPlatform } }
   instructional: { params: { id: string }; result: PhoneInstructionalDetail }
+  /** Unknown to Rolla 0.3.5 and older, as is favouriteChapters: they answer with an error. */
+  catalogue: { params: Record<string, never>; result: PhoneCatalogue }
+  /** Every starred chapter, the latest starred first. */
+  favouriteChapters: { params: Record<string, never>; result: PhoneFavouriteChapter[] }
   /** A stretch that was watched. */
   record: { params: { videoId: string; startMs: number; endMs: number }; result: { ok: true } }
   /** Where the person is now in an instructional: saved every few seconds while playing. */
@@ -244,7 +270,7 @@ export interface PhoneRpc {
  * device, this phone included): { event: "changed", what, instructionalId? }. A phone reloads what
  * it shows of that.
  */
-export type PhoneEvent = { event: 'changed'; what: 'library' | 'watch' | 'favourites' | 'marks' | 'place' | 'preferences' | 'quiz'; instructionalId?: string }
+export type PhoneEvent = { event: 'changed'; what: 'library' | 'labels' | 'watch' | 'favourites' | 'marks' | 'place' | 'preferences' | 'quiz'; instructionalId?: string }
 export type PhoneRpcMethod = keyof PhoneRpc
 export type PhoneRpcRequest = { [M in PhoneRpcMethod]: { id: number; method: M; params: PhoneRpc[M]['params'] } }[PhoneRpcMethod]
 export type PhoneRpcReply = { id: number; result: unknown } | { id: number; error: string }

@@ -8,7 +8,9 @@
 import type { AppDatabase } from './database'
 import type { WatchState } from './watch-state'
 import type { WatchQuizService } from './watch-quiz-service'
-import type { VideoChapter, WatchPlace } from '../shared/types'
+import type { Video, VideoChapter, WatchPlace } from '../shared/types'
+import type { LabelLibrary } from '../shared/labels'
+import { resumePoint } from '../shared/watch-next'
 import type { PlaybackOptions } from '../shared/playback-quality'
 import type { HostPlatform } from '../shared/phone-outcome'
 
@@ -16,6 +18,7 @@ export interface PhoneRpcContext {
   db: AppDatabase
   state: WatchState
   quiz: WatchQuizService
+  labels(): LabelLibrary
   /** The qualities this computer can send of a video. */
   playbackOptions(videoId: string): Promise<PlaybackOptions>
   hostName: string
@@ -58,6 +61,18 @@ function chaptersByVideo(chapters: VideoChapter[]): Map<string, VideoChapter[]> 
   return map
 }
 
+/** Where to carry on in an instructional, named by its volume and chapter so a card can say so. */
+function resumeIn(db: AppDatabase, videos: Video[], place: WatchPlace | null) {
+  const point = resumePoint(videos, place)
+  const index = point ? videos.findIndex(video => video.id === point.videoId) : -1
+  if (!point || index < 0) return null
+  const chapters = db.videoChapters(point.videoId)
+  return {
+    ...point, durationMs: videos[index].durationMs, number: index + 1, label: chapters[0]?.volumeLabel || videos[index].title || null,
+    chapter: chapters.findLast(chapter => chapter.startMs <= point.positionMs)?.title ?? null,
+  }
+}
+
 export function phoneRpc(context: PhoneRpcContext, method: string, rawParams: unknown): unknown {
   const { db, state } = context
   const params = paramsOf(rawParams)
@@ -66,27 +81,48 @@ export function phoneRpc(context: PhoneRpcContext, method: string, rawParams: un
       const favourites = new Set(db.favouriteInstructionals())
       const watched = db.watchedByVideo()
       const places = db.watchPlaces()
-      const byInstructional = new Map<string, { count: number; durationMs: number; watchedMs: number; videoIds: Set<string> }>()
-      for (const video of db.listVideos()) {
-        const entry = byInstructional.get(video.instructionalId) ?? { count: 0, durationMs: 0, watchedMs: 0, videoIds: new Set<string>() }
-        entry.count += 1
+      const lastWatched = db.lastWatchedByInstructional()
+      const byInstructional = new Map<string, { durationMs: number; watchedMs: number; videos: Video[] }>()
+      for (const video of db.listVideosInChapterOrder()) {
+        const entry = byInstructional.get(video.instructionalId) ?? { durationMs: 0, watchedMs: 0, videos: [] }
         entry.durationMs += video.durationMs ?? 0
         entry.watchedMs += watched[video.id] ?? 0
-        entry.videoIds.add(video.id)
+        entry.videos.push(video)
         byInstructional.set(video.instructionalId, entry)
       }
       const instructionals = db.listInstructionals()
         .filter(item => byInstructional.has(item.id))
         .map(item => {
           const entry = byInstructional.get(item.id)!
+          const place = placeIn(places[item.id], new Set(entry.videos.map(video => video.id)))
           return {
-            id: item.id, title: item.title, videoCount: entry.count, durationMs: entry.durationMs, hasCover: Boolean(item.coverThumbnailPath ?? item.coverPath),
-            favourite: favourites.has(item.id), watchedMs: entry.watchedMs, place: placeIn(places[item.id], entry.videoIds),
+            id: item.id, title: item.title, videoCount: entry.videos.length, durationMs: entry.durationMs, hasCover: Boolean(item.coverThumbnailPath ?? item.coverPath),
+            favourite: favourites.has(item.id), watchedMs: entry.watchedMs, place,
+            resume: resumeIn(db, entry.videos, place), lastWatchedAt: lastWatched[item.id] ?? null, addedAt: Date.parse(item.createdAt) || 0,
           }
         })
         .sort((a, b) => Number(b.favourite) - Number(a.favourite) || byTitle(a, b))
       return { instructionals, hostName: context.hostName, platform: context.platform }
     }
+    case 'catalogue': {
+      const { labels, assignments, categories } = context.labels()
+      const known = new Map(labels.map(label => [label.id, label]))
+      // Only labels in use are sent, and each instructional names them by their place in that list.
+      const used = new Map<string, number>()
+      const applied = new Map<string, Array<[number, number]>>()
+      for (const { instructionalId, labelId, status, score } of [...assignments].sort((a, b) => b.score - a.score)) {
+        if (status === 'rejected' || !known.has(labelId)) continue
+        if (!used.has(labelId)) used.set(labelId, used.size)
+        applied.set(instructionalId, [...(applied.get(instructionalId) ?? []), [used.get(labelId)!, Math.round(score)]])
+      }
+      return {
+        labels: [...used.keys()].map(id => { const { kind, name, category } = known.get(id)!; return { id, kind, name, category } }),
+        areas: categories.map(({ id, name }) => ({ id, name })),
+        applied: [...applied].map(([instructionalId, list]) => ({ instructionalId, labels: list })),
+      }
+    }
+    case 'favouriteChapters':
+      return db.favouriteChapters()
     case 'instructional': {
       const id = text(params, 'id')
       const instructional = db.listInstructionals().find(item => item.id === id)

@@ -39,7 +39,7 @@ export interface WatchPlace { videoId: string; positionMs: number; updatedAt: nu
  * "quiz": a quiz setting, a video's questions or the answers to them).
  * Rolla's window and the phones reload what they show of it.
  */
-export interface WatchChange { what: 'library' | 'watch' | 'favourites' | 'marks' | 'place' | 'preferences' | 'quiz'; instructionalId?: string }
+export interface WatchChange { what: 'library' | 'labels' | 'watch' | 'favourites' | 'marks' | 'place' | 'preferences' | 'quiz'; instructionalId?: string }
 export interface VideoChapter { id: string; videoId: string; ordinal: number; title: string; startMs: number; source: string; sourceUrl: string | null; volumeLabel: string | null }
 export interface VideoInspection {
   videoId: string; sourceSizeBytes: number; sourceModifiedAt: string; transcriptLanguage: string | null

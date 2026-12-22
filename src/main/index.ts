@@ -404,7 +404,7 @@ async function bootstrap(): Promise<void> {
   })
   openStoreCatalog()
   const rebased = rebaseLegacyDataPaths(db, app.getPath('appData'), dataRoot()); if (rebased) console.info(`[library] Pointed ${rebased} stored paths at the moved data folder.`)
-  media = new MediaProcessor(db, join(dataRoot(), 'assets'), () => undefined); processor = new ProcessingJobManager(db, join(dataRoot(), 'assets'), join(dataRoot(), 'logs', 'jobs'), video => { log(`${video.title}: ${video.stage}${video.error ? ` — ${video.error}` : ''}`, video.id); sendToRenderer('library:progress', video); if (video.stage === 'ready' || video.stage === 'warning') { labels.schedule(); watchState.changed({ what: 'library' }, 'window') } }, event => sendToRenderer('processing:event', event)); labels = new LabelService(db, () => sendToRenderer('labels:changed')); folderImporter = new FolderImportManager(db, job => { labels.schedule(); const instructional = db.listInstructionals().find(item => item.id === job.instructionalId); if (instructional) queueCoverThumbnail(instructional); sendToRenderer('library:import', job) }, videoId => processor.enqueue(videoId)); processor.recover(); folderImporter.recover(); keyMonitor = new ApiKeyMonitor(apiKey, status => { sendToRenderer('settings:key-status', status); quizAccessChanged() }); void keyMonitor.refresh(); credit = new RollaCredit({ url: CREDITS_URL, device: () => deviceHash(installId), loadToken: loadCreditToken, saveToken: saveCreditToken, onChange: status => { sendToRenderer('credit:status', status); quizAccessChanged() } }); // Credit pays for whichever provider has no key saved; with both keys saved, the server is not asked.
+  media = new MediaProcessor(db, join(dataRoot(), 'assets'), () => undefined); processor = new ProcessingJobManager(db, join(dataRoot(), 'assets'), join(dataRoot(), 'logs', 'jobs'), video => { log(`${video.title}: ${video.stage}${video.error ? ` — ${video.error}` : ''}`, video.id); sendToRenderer('library:progress', video); if (video.stage === 'ready' || video.stage === 'warning') { labels.schedule(); watchState.changed({ what: 'library' }, 'window') } }, event => sendToRenderer('processing:event', event)); labels = new LabelService(db, () => { sendToRenderer('labels:changed'); watchState.changed({ what: 'labels' }, 'window') }); folderImporter = new FolderImportManager(db, job => { labels.schedule(); const instructional = db.listInstructionals().find(item => item.id === job.instructionalId); if (instructional) queueCoverThumbnail(instructional); sendToRenderer('library:import', job) }, videoId => processor.enqueue(videoId)); processor.recover(); folderImporter.recover(); keyMonitor = new ApiKeyMonitor(apiKey, status => { sendToRenderer('settings:key-status', status); quizAccessChanged() }); void keyMonitor.refresh(); credit = new RollaCredit({ url: CREDITS_URL, device: () => deviceHash(installId), loadToken: loadCreditToken, saveToken: saveCreditToken, onChange: status => { sendToRenderer('credit:status', status); quizAccessChanged() } }); // Credit pays for whichever provider has no key saved; with both keys saved, the server is not asked.
   if (!apiKey()) void credit.refresh(); openai = new OpenAIAccess(apiKey, error => { if (!apiKey()) credit.noteFailure(error); else keyMonitor.noteFailure(error) }, credit); flowCharts = new FlowChartService(db, openai); analysis = new AnalysisService(db, openai, renderAnnotatedFrame, storeCatalog, flowCharts); quizzes = new QuizGenerationService(db, openai)
   watchQuiz = new WatchQuizService({ db, openai, state: watchState, model: async () => { let availability: ApiAvailability; try { availability = await requireOpenAI() } catch { throw new Error(quizPauseText(currentAvailability())) } return usableModel(WATCH_QUIZ_MODEL, availability) }, readSettings, writeSettings, log })
   // A video converted for playback from a position, for Rolla's player and for phones.
@@ -443,6 +443,7 @@ async function bootstrap(): Promise<void> {
     db,
     state: watchState,
     quiz: () => watchQuiz,
+    labels: () => labels.library(),
     phoneUrl: PHONE_URL,
     playback: playbackResponse,
     playbackOptions: async videoId => {
@@ -668,10 +669,12 @@ async function bootstrap(): Promise<void> {
   })
   ipcMain.handle('chapters:instructional', (_, id: string) => db.instructionalChapters(id))
   ipcMain.handle('labels:library', () => labels.library())
-  ipcMain.handle('labels:set', (_, instructionalId: string, labelId: string, applied: boolean) => labels.set(String(instructionalId), String(labelId), Boolean(applied)))
-  ipcMain.handle('labels:create', (_, input: LabelInput) => labels.create(input))
-  ipcMain.handle('labels:update', (_, id: string, patch: { name?: string; description?: string }) => labels.update(String(id), patch ?? {}))
-  ipcMain.handle('labels:delete', (_, id: string) => labels.delete(String(id)))
+  // What Rolla's window changes here it shows itself; the phones are told.
+  const labelsEdited = <T>(result: T): T => { watchState.changed({ what: 'labels' }, 'window'); return result }
+  ipcMain.handle('labels:set', (_, instructionalId: string, labelId: string, applied: boolean) => labelsEdited(labels.set(String(instructionalId), String(labelId), Boolean(applied))))
+  ipcMain.handle('labels:create', (_, input: LabelInput) => labelsEdited(labels.create(input)))
+  ipcMain.handle('labels:update', (_, id: string, patch: { name?: string; description?: string }) => labelsEdited(labels.update(String(id), patch ?? {})))
+  ipcMain.handle('labels:delete', (_, id: string) => labelsEdited(labels.delete(String(id))))
   ipcMain.handle('labels:relabel', async () => { await labels.relabelAll(); return labels.library() })
   ipcMain.handle('media:file-states', async (_, ids: string[], download?: string[]) => Object.fromEntries(await Promise.all(ids.map(async id => {
     const video = db.getVideo(id); const state = video ? await fileState(video.sourcePath) : 'missing'

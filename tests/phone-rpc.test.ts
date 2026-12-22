@@ -6,6 +6,7 @@ import { AppDatabase } from '../src/main/database'
 import { phoneRpc, type PhoneRpcContext } from '../src/main/phone-rpc'
 import { WatchState } from '../src/main/watch-state'
 import { WatchQuizService } from '../src/main/watch-quiz-service'
+import { LabelService } from '../src/main/labels'
 import { OpenAIAccess } from '../src/main/openai-access'
 import type { PhoneInstructional, PhoneInstructionalDetail, PhoneRpc } from '../src/renderer/src/phone-link'
 import type { WatchChange } from '../src/shared/types'
@@ -35,7 +36,8 @@ function setUp() {
   })
   states.push(state)
   const quiz = new WatchQuizService({ db, openai: new OpenAIAccess(() => null), state, model: async () => { throw new Error('No AI access in this test.') }, readSettings: () => settings, writeSettings: patch => { settings = { ...settings, ...patch } } })
-  const context: PhoneRpcContext = { db, state, quiz, playbackOptions: async () => ({ qualities: [], original: true, sourceHeight: null, encoders: {} }), hostName: 'Studio', platform: 'mac' }
+  const labels = new LabelService(db, () => undefined)
+  const context: PhoneRpcContext = { db, state, quiz, labels: () => labels.library(), playbackOptions: async () => ({ qualities: [], original: true, sourceHeight: null, encoders: {} }), hostName: 'Studio', platform: 'mac' }
   const call = <M extends keyof PhoneRpc>(method: M, params: PhoneRpc[M]['params'] | unknown) => phoneRpc(context, method, params) as PhoneRpc[M]['result']
   return { db, course, one, two, empty, call, toWindow, toPhones }
 }
@@ -55,8 +57,44 @@ describe('the library on a phone', () => {
     expect(result.instructionals[0]).toEqual({
       id: course.id, title: 'Half guard', videoCount: 2, durationMs: 900_000, hasCover: false, favourite: true, watchedMs: 30_000,
       place: { videoId: one.id, positionMs: 30_000, updatedAt: 77 },
+      resume: { videoId: one.id, positionMs: 30_000, durationMs: 600_000, number: 1, label: 'Volume 1', chapter: 'Intro' },
+      lastWatchedAt: expect.any(Number), addedAt: expect.any(Number),
     })
-    expect(result.instructionals[1].place).toBeNull()
+    expect(result.instructionals[1]).toMatchObject({ place: null, resume: null, lastWatchedAt: null })
+  })
+
+  it('carries on with the next video once one was finished', () => {
+    const { db, course, one, two, call } = setUp()
+    db.setWatchPlace(course.id, one.id, 599_000)
+    expect(call('library', {}).instructionals[0].resume).toEqual({ videoId: two.id, positionMs: 0, durationMs: 300_000, number: 2, label: 'Part 2', chapter: null })
+    db.setWatchPlace(course.id, two.id, 299_000)
+    expect(call('library', {}).instructionals[0].resume).toBeNull()
+  })
+
+  it('gives how the library is sorted: labels in use, strongest first, without those someone removed', () => {
+    const { db, course, call } = setUp()
+    const mine = db.createLabel({ kind: 'other', name: 'Competition prep' })
+    db.createLabel({ kind: 'other', name: 'Never used' })
+    db.saveAutoLabels(course.id, 'x', [{ labelId: 'technique:closed-guard', evidence: 'Title', score: 100 }, { labelId: 'instructor:gordon-ryan', evidence: 'Title', score: 40 }, { labelId: 'technique:open-guard', evidence: 'Title', score: 90 }])
+    db.setLabel(course.id, mine.id, true)
+    db.setLabel(course.id, 'technique:open-guard', false)
+    const { labels, areas, applied } = call('catalogue', {})
+    expect(labels.map(label => label.name)).toEqual(['Competition prep', 'Closed guard', 'Gordon Ryan'])
+    expect(labels[1]).toEqual({ id: 'technique:closed-guard', kind: 'technique', name: 'Closed guard', category: 'guard' })
+    expect(areas).toContainEqual({ id: 'guard', name: 'Guards' })
+    expect(applied).toEqual([{ instructionalId: course.id, labels: [[0, 1000], [1, 100], [2, 40]] }])
+  })
+
+  it('lists the starred chapters, by their video where it has no chapters', () => {
+    const { db, course, one, two, call } = setUp()
+    db.setChapterMark(one.id, 60_000, { favourite: true })
+    db.setChapterMark(one.id, 0, { viewed: true })
+    db.setChapterMark(two.id, 0, { favourite: true })
+    expect(call('favouriteChapters', {})).toEqual(expect.arrayContaining([
+      { instructionalId: course.id, videoId: one.id, startMs: 60_000, title: 'Underhook', volumeLabel: 'Volume 1' },
+      { instructionalId: course.id, videoId: two.id, startMs: 0, title: 'Part 2', volumeLabel: null },
+    ]))
+    expect(call('favouriteChapters', {})).toHaveLength(2)
   })
 
   it('gives an instructional’s videos with their volume, every chapter, what was watched, its marks and its place', () => {

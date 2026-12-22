@@ -17,6 +17,7 @@ import type { PhoneHostConfig, PhoneHostReport, PhoneViewerStatus, WatchChange }
 import { phoneRpc } from './phone-rpc'
 import type { WatchQuizService } from './watch-quiz-service'
 import type { WatchState } from './watch-state'
+import type { LabelLibrary } from '../shared/labels'
 import { isPlaybackQuality, type PlaybackOptions, type PlaybackQuality } from '../shared/playback-quality'
 import { FAILURE_CAUSES, hostPlatform, type FailureCause } from '../shared/phone-outcome'
 
@@ -29,6 +30,8 @@ export interface PhoneViewerOptions {
   state: WatchState
   /** Quizzes while watching; set once Rolla has started its model access. */
   quiz(): WatchQuizService
+  /** The labels the library is sorted by, and what each is on. */
+  labels(): LabelLibrary
   /** The phone page and signaling server, such as https://rolla-phone.example.workers.dev. Null: the feature is off in this build. */
   phoneUrl: string | null
   /**
@@ -209,7 +212,7 @@ export class PhoneViewer {
 
   private rpc(method: string, params: unknown): unknown {
     const { db, state } = this.options
-    return phoneRpc({ db, state, quiz: this.options.quiz(), playbackOptions: videoId => this.options.playbackOptions(videoId), hostName: hostName(), platform: hostPlatform(process.platform) }, method, params)
+    return phoneRpc({ db, state, quiz: this.options.quiz(), labels: () => this.options.labels(), playbackOptions: videoId => this.options.playbackOptions(videoId), hostName: hostName(), platform: hostPlatform(process.platform) }, method, params)
   }
 
   /** Tells every connected phone that the shared watch state changed (phone-host.ts passes it on). */

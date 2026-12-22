@@ -120,6 +120,23 @@ export function buildShelves(entries: readonly LibraryEntry[], groupBy: LibraryG
   return kept
 }
 
+/**
+ * Every label of a kind that is on something, with what it is on in the entries' order: the most
+ * used first. Unlike a shelf, one instructional is enough. "own" is what people made themselves,
+ * and techniques outside every area, as in the browse rail's "Your labels".
+ */
+export function labelGroups(entries: readonly LibraryEntry[], kind: 'instructor' | 'academy' | 'own'): LibraryShelf[] {
+  const groups = new Map<string, LibraryShelf>()
+  for (const entry of entries)
+    for (const label of entry.labels) {
+      if (kind === 'own' ? !(label.kind === 'other' || (label.kind === 'technique' && !label.category)) : label.kind !== kind) continue
+      const group = groups.get(label.id) ?? { id: label.id, name: label.name, items: [] }
+      group.items.push(entry.id)
+      groups.set(label.id, group)
+    }
+  return [...groups.values()].sort((a, b) => b.items.length - a.items.length || a.name.localeCompare(b.name))
+}
+
 /** Hours and minutes of video, as "12h 05m" or "45m". */
 export function runtimeLabel(ms: number): string {
   const minutes = Math.round(ms / 60000)

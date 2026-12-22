@@ -635,6 +635,12 @@ export class AppDatabase {
     const rows = this.db.prepare('SELECT m.video_id as videoId, m.start_ms as startMs, m.favourite, m.viewed FROM chapter_marks m JOIN videos v ON v.id=m.video_id WHERE v.instructional_id=?').all(instructionalId) as Array<{ videoId: string; startMs: number; favourite: number; viewed: number | null }>
     return rows.map((row) => ({ videoId: row.videoId, startMs: row.startMs, favourite: Boolean(row.favourite), viewed: row.viewed === null ? null : Boolean(row.viewed) }))
   }
+  /** Every chapter marked as a favourite, the latest first; a video without chapters goes by its own title. */
+  favouriteChapters(): Array<{ instructionalId: string; videoId: string; startMs: number; title: string; volumeLabel: string | null }> {
+    return this.db.prepare(`SELECT v.instructional_id as instructionalId, m.video_id as videoId, m.start_ms as startMs, coalesce(c.title, v.title) as title, c.volume_label as volumeLabel
+      FROM chapter_marks m JOIN videos v ON v.id=m.video_id LEFT JOIN video_chapters c ON c.video_id=m.video_id AND c.start_ms=m.start_ms
+      WHERE m.favourite=1 GROUP BY m.video_id, m.start_ms ORDER BY m.updated_at DESC`).all() as Array<{ instructionalId: string; videoId: string; startMs: number; title: string; volumeLabel: string | null }>
+  }
   /** Change a chapter's marks. Viewed null goes back to counting it viewed by how much was watched. */
   setChapterMark(videoId: string, startMs: number, patch: { favourite?: boolean; viewed?: boolean | null }): ChapterMark {
     const id = this.canonicalVideoId(videoId)
@@ -659,6 +665,11 @@ export class AppDatabase {
   watchedByVideo(): Record<string, number> {
     const rows = this.db.prepare('SELECT video_id as videoId, watched_ms as watchedMs FROM watch_ranges').all() as Array<{ videoId: string; watchedMs: number }>
     return Object.fromEntries(rows.map((row) => [row.videoId, row.watchedMs]))
+  }
+  /** When each instructional was last watched, by its id, in milliseconds since 1970. */
+  lastWatchedByInstructional(): Record<string, number> {
+    const rows = this.db.prepare('SELECT v.instructional_id as id, max(w.updated_at) as at FROM watch_ranges w JOIN videos v ON v.id=w.video_id GROUP BY v.instructional_id').all() as Array<{ id: string; at: string }>
+    return Object.fromEntries(rows.map((row) => [row.id, Date.parse(row.at)]))
   }
   /** Forget what has been watched of an instructional's videos. */
   clearWatched(instructionalId: string): void {
