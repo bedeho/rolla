@@ -1122,80 +1122,164 @@ body,
   white-space: nowrap;
 }
 .setup {
-  max-width: 640px;
-  margin: 10vh auto 40px;
+  max-width: 620px;
+  margin: 9vh auto 40px;
   color: #b1baaf;
 }
 .setup .eyebrow {
-  margin: 0 0 8px;
+  margin: 0 0 10px;
 }
 .setup h2 {
-  margin: 0 0 6px;
+  margin: 0 0 8px;
   color: #f2f5ef;
+  font-size: 30px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
 }
 .setup-intro {
-  margin: 0 0 22px;
+  margin: 0;
   font-size: 14px;
   line-height: 1.6;
+  text-wrap: pretty;
 }
+.setup-progress {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin: 26px 0 30px;
+}
+.setup-progress-track {
+  display: flex;
+  flex: 1;
+  gap: 5px;
+}
+.setup-progress-track > span {
+  flex: 1;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 99px;
+  background: #2b342b;
+}
+.setup-progress-track > span::before {
+  content: "";
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: #d6ff62;
+  transform: translateX(-101%);
+  transition: transform var(--motion-slow) var(--ease-out);
+}
+.setup-progress-track > span.filled::before {
+  transform: none;
+}
+.setup-progress-count {
+  color: #aeb7ad;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.setup-progress-count strong {
+  color: #d6ff62;
+}
+/* The steps hang on one line: lime down to the step to do now, grey after it. */
 .setup-steps {
-  display: grid;
-  gap: 10px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 .setup-steps li {
+  position: relative;
   display: grid;
-  grid-template-columns: 30px minmax(0, 1fr) auto;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
   align-items: start;
-  gap: 14px;
-  padding: 16px 16px 16px 14px;
-  border: 1px solid #2c352c;
-  border-radius: 12px;
-  background: #171c18;
+  column-gap: 18px;
+  padding-bottom: 28px;
 }
-.setup-steps li.current {
-  border-color: #4f5f3a;
-  background: #1b221c;
+.setup-steps li:last-child {
+  padding-bottom: 0;
 }
-.setup-steps li.done {
-  opacity: 0.7;
+.setup-steps li:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  top: 32px;
+  bottom: 0;
+  left: 15px;
+  width: 2px;
+  background: #303a30;
+  transition: background-color var(--motion) ease;
+}
+.setup-steps li.done:not(:last-child)::before {
+  background: #d6ff62;
 }
 .setup-marker {
   display: grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
-  border: 1px solid #3d483d;
+  width: 32px;
+  height: 32px;
+  border: 2px solid #3d483d;
   border-radius: 50%;
   color: #aeb7ad;
-  font: 600 12px "DM Mono", monospace;
+  font: 600 13px "DM Mono", monospace;
 }
 .setup-steps li.current .setup-marker {
   border-color: #d6ff62;
   color: #d6ff62;
+  box-shadow: 0 0 0 5px rgb(214 255 98 / 13%);
 }
 .setup-steps li.done .setup-marker {
-  border-color: transparent;
-  color: #d6ff62;
+  border-color: #d6ff62;
+  background: #d6ff62;
+  color: #172008;
+}
+.setup-body {
+  padding-top: 5px;
 }
 .setup-body h3 {
-  margin: 3px 0 4px;
-  color: #f2f5ef;
+  margin: 0 0 3px;
+  color: #c9d1c6;
   font-size: 15px;
+  font-weight: 700;
+  line-height: 22px;
 }
-.setup-steps li.done h3 {
-  text-decoration: line-through;
-  text-decoration-color: #6d7a6a;
+.setup-steps li.current h3 {
+  margin-bottom: 6px;
+  color: #f2f5ef;
+  font-size: 19px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
 }
 .setup-body p {
   margin: 0;
+  color: #9da89b;
   font-size: 13px;
   line-height: 1.55;
+  text-wrap: pretty;
+}
+.setup-steps li.current .setup-body p {
+  color: #b9c2b6;
+  font-size: 14px;
+  line-height: 1.6;
 }
 .setup-body .progress-bar {
+  max-width: 320px;
   margin-top: 10px;
+}
+.setup-body .progress-bar > span {
+  background: #d6ff62;
+}
+/* The step to do now has its buttons under its words; the others keep a quiet one at the side. */
+.setup-steps li.current .setup-actions {
+  grid-column: 2 / -1;
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-self: start;
+  gap: 10px;
+  margin-top: 18px;
+}
+.setup .new {
+  padding: 12px 18px;
+  font-size: 14px;
+  font-weight: 800;
 }
 .setup-steps .new,
 .setup-secondary {
@@ -1220,6 +1304,13 @@ body,
 }
 .setup-secondary svg {
   width: 17px;
+}
+.setup .setup-secondary {
+  font-size: 13px;
+}
+.setup-steps li.current .setup-secondary {
+  padding: 12px 16px;
+  font-size: 14px;
 }
 /* Example questions on the empty Analyses page once setup is done. */
 .example-prompts {
@@ -1279,7 +1370,7 @@ body,
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  align-self: center;
+  align-self: start;
   gap: 8px;
 }
 .setup-actions > button {
@@ -1289,7 +1380,8 @@ body,
   cursor: default;
   opacity: 0.7;
 }
-.setup-error {
+.setup-error,
+.setup .setup-steps li .setup-body .setup-error {
   margin: 8px 0 0;
   color: #ffb6a8;
   font-size: 13px;
@@ -1301,7 +1393,7 @@ body,
   margin-top: 18px;
 }
 .setup-finish {
-  margin-top: 20px;
+  margin: 30px 0 0 50px;
 }
 /* Top-bar status pill that reopens Get started while setup is unfinished. */
 .setup-pill {
@@ -1319,8 +1411,8 @@ body,
 }
 .setup-skip {
   display: block;
-  margin: 18px auto 0;
-  padding: 6px 10px;
+  margin: 26px 0 0 50px;
+  padding: 6px 0;
   border: 0;
   background: transparent;
   color: #8e9a8b;
