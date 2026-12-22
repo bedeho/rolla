@@ -320,13 +320,12 @@ export function askForRelay(): boolean {
   return true
 }
 
-/** What the phone server says of itself: where to read about a relay once there is one, and the apps' store pages. */
-export interface ServerStatus { relay: string | null; app: { ios: string | null; android: string | null } }
+/** What the phone server says of itself: where to read about a relay once there is one. */
+export interface ServerStatus { relay: string | null }
 export async function serverStatus(server: string): Promise<ServerStatus | null> {
   try {
-    const answer = await (await fetch(`${server}/status`, { signal: AbortSignal.timeout(4000), credentials: 'omit' })).json() as { relay?: unknown; app?: { ios?: unknown; android?: unknown } }
-    const page = (value: unknown) => (typeof value === 'string' && value.startsWith('https://') ? value : null)
-    return { relay: page(answer.relay), app: { ios: page(answer.app?.ios), android: page(answer.app?.android) } }
+    const answer = await (await fetch(`${server}/status`, { signal: AbortSignal.timeout(4000), credentials: 'omit' })).json() as { relay?: unknown }
+    return { relay: typeof answer.relay === 'string' && answer.relay.startsWith('https://') ? answer.relay : null }
   } catch { return null }
 }
 

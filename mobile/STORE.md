@@ -35,7 +35,7 @@ Build the interface for release with `NODE_ENV=production npm run sync`. Raise t
   upload key out of the repository.
 
 When a store page is live, put its address in `IOS_APP_PAGE` or `ANDROID_APP_PAGE` in
-[phone/wrangler.toml](../phone/wrangler.toml): the phone page then offers the app.
+[phone/wrangler.toml](../phone/wrangler.toml): the page behind the QR code then links to them.
 
 ## The listing
 

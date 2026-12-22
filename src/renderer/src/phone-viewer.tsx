@@ -76,7 +76,7 @@ function Pairing({ pairing, busy, onAnswer }: { pairing: PhonePairingStatus; bus
       <div className="phone-pairing-text">
         <ol>
           <li>In the <strong>Rolla</strong> app, tap <strong>Scan the code</strong>.</li>
-          <li>No app? Scan it with your phone&apos;s camera to watch in the browser.</li>
+          <li>No app yet? Scan it with your phone&apos;s camera to get it.</li>
         </ol>
         <p className="phone-note">Can&apos;t scan? Type this in the app:</p>
         <output className="phone-code" aria-label={`Code ${pairing.code.split("").join(" ")}`}>{formatPairingCode(pairing.code)}</output>
@@ -156,7 +156,7 @@ function PhoneDialog({ presence, status, onChange, onClose }: { presence: Presen
                   return (
                     <li key={device.id}>
                       <Smartphone aria-hidden="true" />
-                      <span className="phone-device"><strong>{device.name}</strong><small className={state.on ? "on" : undefined}>{device.kind === "web" ? "In the browser · " : ""}{state.text ?? lastSeen(device.lastSeenAt)}</small></span>
+                      <span className="phone-device"><strong>{device.name}</strong><small className={state.on ? "on" : undefined}>{state.text ?? lastSeen(device.lastSeenAt)}</small></span>
                       <button type="button" className="phone-remove" disabled={busy} aria-label={`Remove ${device.name}`} onClick={() => run("Couldn’t remove the phone", () => window.rolla.phone.removeDevice(device.id))}>Remove</button>
                     </li>
                   );

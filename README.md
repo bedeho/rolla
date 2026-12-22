@@ -37,7 +37,7 @@ You can also just ask, *"How do I finish the kimura if they straighten their arm
 
 <img src="docs/screens/phone.webp" alt="Rolla on a phone: the chapter list with the video upright, and the full-screen player sideways" width="100%">
 
-Scan a code and your whole library plays on your iPhone or Android, streamed straight from your computer. Nothing to install, and it picks up where you stopped.
+Scan a code and your whole library plays on your iPhone or Android, streamed straight from your computer to the Rolla app, and it picks up where you stopped.
 
 ## Jump to any chapter
 

@@ -26,7 +26,6 @@ import {
   serverStatus, setUpConnection, stageListeners, tryAgain, wantsRelay, type Stage,
 } from './connection'
 import { app, fill, h, link, show, toast, type Child } from './dom'
-import { homeScreenGuide, type GuideIcon } from './home-screen'
 import { openPairingLink, pairScreen, stopPairing, type PairScreens } from './pair'
 import type { Platform } from './platform'
 
@@ -352,100 +351,6 @@ function routeLabel(): string {
   return `${kind}${route.rttMs !== null ? ` · ${route.rttMs} ms` : ''}`
 }
 
-// Keeping Rolla on the Home Screen. Some Android browsers (Chrome, Edge, Samsung Internet) offer to
-// install the page: their offer is kept for the Install button. Everywhere else the button opens the
-// steps for this browser (home-screen.ts). The library shows a card about it until it is closed or
-// Rolla is installed; after that, the bar keeps a button.
-interface InstallPrompt extends Event { prompt(): Promise<void>; userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }> }
-const INSTALL_KEY = 'rolla-home-screen'
-/** Opened from its icon, and so already there. */
-const fromHomeScreen = matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true
-let guide: ReturnType<typeof homeScreenGuide> = null
-let installPrompt: InstallPrompt | null = null
-let installState = localStorage.getItem(INSTALL_KEY)
-const installListeners = new Set<() => void>()
-function installChanged(state?: 'closed' | 'installed'): void {
-  if (state) { installState = state; localStorage.setItem(INSTALL_KEY, state) }
-  for (const listener of installListeners) listener()
-}
-window.addEventListener('beforeinstallprompt', event => {
-  event.preventDefault()
-  installPrompt = event as InstallPrompt
-  // Browsers only offer what isn't installed: the icon was removed.
-  installChanged(installState === 'installed' ? 'closed' : undefined)
-})
-window.addEventListener('appinstalled', () => { installPrompt = null; installChanged('installed') })
-
-function install(): void {
-  const offer = installPrompt
-  if (!offer) { showGuide(); return }
-  // An offer can be used once. If it is turned down, the button shows the steps from then on.
-  installPrompt = null
-  void offer.prompt().then(() => offer.userChoice).catch(() => undefined).then(() => installChanged())
-}
-
-const GUIDE_ICONS: Record<GuideIcon, string> = {
-  lines: 'M4 7h16M4 12h16M4 17h10',
-  dots: 'M5 12h.01M12 12h.01M19 12h.01',
-  'dots-vertical': 'M12 5v.01M12 12v.01M12 19v.01',
-  share: 'M12 15V3M8 7l4-4 4 4M8 10H5v11h14V10h-3',
-  chevron: 'M5 9l7 7 7-7',
-  add: 'M4 4h16v16H4zM12 8v8M8 12h8',
-}
-function guideIcon(name: GuideIcon): Element {
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
-  svg.setAttribute('viewBox', '0 0 24 24')
-  svg.setAttribute('class', `icon${name.startsWith('dots') ? ' dots' : ''}`)
-  svg.setAttribute('aria-hidden', 'true')
-  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path')
-  path.setAttribute('d', GUIDE_ICONS[name])
-  svg.append(path)
-  return svg
-}
-/** Text with `**…**` in bold. */
-function withBold(text: string): Child[] { return text.split('**').map((part, index) => (index % 2 ? h('strong', {}, part) : part)) }
-
-function showGuide(): void {
-  if (!guide) return
-  const close = () => backdrop.remove()
-  const done = h('button', { class: 'chip', onclick: close }, 'Close')
-  const backdrop = h('div', { class: 'guide-backdrop', onclick: (event: Event) => { if (event.target === backdrop) close() } },
-    h('div', { class: 'sheet guide', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Put Rolla on your Home Screen', onkeydown: (event: KeyboardEvent) => { if (event.key === 'Escape') close() } },
-      h('div', { class: 'sheet-head' }, h('span', {}, guide.canAdd ? `Add Rolla from ${guide.browser}` : "This app can't add Rolla"), done),
-      h('ol', { class: 'guide-steps' }, ...guide.steps.map((step, index) => h('li', {},
-        h('span', { class: 'guide-icon' }, step.icon ? guideIcon(step.icon) as unknown as Node : String(index + 1)),
-        h('span', {}, ...withBold(step.text)),
-      ))),
-      guide.hint && h('p', { class: 'guide-hint' }, ...withBold(guide.hint)),
-    ))
-  app.append(backdrop)
-  done.focus({ preventScroll: true })
-}
-
-/** The bar's button: whenever the browser offers to install, or once the card has been closed. */
-function installButton(): HTMLElement {
-  const button = h('button', { class: 'install', onclick: install }, 'Install')
-  const draw = () => { button.hidden = installState === 'installed' || !(installPrompt || (guide && installState === 'closed')) }
-  installListeners.add(draw)
-  draw()
-  return button
-}
-
-/** The library's card about it, on phones only. */
-function installCard(): HTMLElement | null {
-  if (!guide) return null
-  const action = h('button', { class: 'primary', onclick: install })
-  const card = h('section', { class: 'install-card' },
-    h('img', { src: 'icon-192.png', alt: '' }),
-    h('div', { class: 'install-text' }, h('strong', {}, 'Put Rolla on your Home Screen'), h('span', {}, 'Open it from an icon, like an app.'), action),
-    h('button', { class: 'install-close', 'aria-label': 'Close', onclick: () => installChanged('closed') }, '×'),
-  )
-  const draw = () => { card.hidden = installState !== null; action.textContent = installPrompt ? 'Install' : 'Show me how' }
-  installListeners.add(draw)
-  draw()
-  return card
-}
-
 function header(title: string, back?: () => void): HTMLElement {
   const badge = h('button', { class: 'route', onclick: () => go({ name: 'settings' }) })
   const draw = () => {
@@ -459,7 +364,6 @@ function header(title: string, back?: () => void): HTMLElement {
   return h('header', { class: 'bar' },
     back && h('button', { class: 'back', onclick: back, 'aria-label': 'Back' }, '‹'),
     h('h1', {}, title),
-    !back && installButton(),
     screen.name !== 'settings' && badge,
     !back && h('button', { class: 'gear', 'aria-label': 'Settings', onclick: () => go({ name: 'settings' }) }, icon('settings')),
   )
@@ -476,7 +380,7 @@ function stageText(): [title: string, detail: string] {
     failed: [`Couldn't connect to ${computer()}`, failureAdvice(failureCause ?? 'unknown', computer(), computerKind())
       + (platform.kind === 'ios' ? ' Also check that Rolla may use your local network: Settings, Privacy & Security, Local Network.' : '')],
     refused: ["This phone isn't paired", detail || `Pair it with Rolla on ${computer()} again.`],
-    outdated: ['Update Rolla on this phone', platform.kind === 'web' ? `${capitalised(computer())} has a newer Rolla. Reload this page.` : `${capitalised(computer())} has a newer Rolla. Update the app, then open it again.`],
+    outdated: ['Update Rolla on this phone', `${capitalised(computer())} has a newer Rolla. Update the app, then open it again.`],
   }
   return messages[stage]
 }
@@ -486,7 +390,6 @@ function stageActions(): Child[] {
   const { stage, server } = connectionState()
   return [
     (stage === 'failed' || stage === 'host-offline') && h('button', { class: 'primary', onclick: tryAgain }, 'Try again'),
-    stage === 'outdated' && platform.kind === 'web' && h('button', { class: 'primary', onclick: () => location.reload() }, 'Reload'),
     (stage === 'refused' || stage === 'host-offline') && h('button', { class: stage === 'refused' ? 'primary' : 'quiet', onclick: () => startPairing() }, 'Pair again'),
     stage === 'failed' && relayOffer(server),
   ]
@@ -538,7 +441,6 @@ function render(next: Screen): void {
   document.body.dataset.screen = next.name
   stageListeners.clear()
   changeListeners.clear()
-  installListeners.clear()
   coversMissing.clear()
   if (!pairing && !connectionState().sample) { pairScreen(platform, pairScreens()); return }
   if (next.name === 'settings') { renderSettings(); return }
@@ -575,7 +477,7 @@ function pairScreens(): PairScreens {
       connectTo(pairing)
       startAtHome()
     },
-    onSample: platform.sample && (() => { forgetLibrary(false); connectToSample(platform.sample!()); startAtHome() }),
+    onSample: () => { forgetLibrary(false); connectToSample(platform.sample()); startAtHome() },
     onCancel: pairing ? () => startAtHome() : undefined,
   }
 }
@@ -598,7 +500,7 @@ function forgetLibrary(copyToo = true): void {
   coverCache.clear()
   for (const url of coverUrls.values()) URL.revokeObjectURL(url)
   coverUrls.clear()
-  if (copyToo) void platform.cache?.clear()
+  if (copyToo) void platform.cache.clear()
 }
 
 async function unpair(): Promise<void> {
@@ -654,7 +556,7 @@ function renderSettings(): void {
       h('p', {}, link('How to use Rolla', 'https://rolla.one')),
       h('p', {}, link('Privacy', 'https://github.com/bedeho/rolla/blob/main/docs/PRIVACY.md')),
       h('p', {}, link('Source code and licences', 'https://github.com/bedeho/rolla')),
-      h('p', { class: 'meta' }, `Rolla ${platform.version}${{ ios: ' for iPhone', android: ' for Android', web: ' in the browser' }[platform.kind]}. Videos stream from your own computer. There is no account, and nothing you watch is stored on a server.`)),
+      h('p', { class: 'meta' }, `Rolla ${platform.version}${{ ios: ' for iPhone', android: ' for Android' }[platform.kind]}. Videos stream from your own computer. There is no account, and nothing you watch is stored on a server.`)),
   ))
 }
 
@@ -956,7 +858,6 @@ function libraryPage(title: string, back: (() => void) | undefined, page: HTMLEl
 }
 
 function renderHome(): void {
-  const install = installCard()
   const holder = h('div')
   const draw = () => {
     const all = entries()
@@ -976,7 +877,7 @@ function renderHome(): void {
         h('div', { class: 'chips' }, ...areas.map(area => h('button', { class: 'chip', onclick: () => go({ name: 'list', list: area.list }) }, `${area.name} ${area.entries.length}`)))),
     )
   }
-  libraryPage('Rolla', undefined, [...(install ? [install] : []), holder], draw)
+  libraryPage('Rolla', undefined, [holder], draw)
 }
 
 let search = ''
@@ -1393,7 +1294,7 @@ function icon(name: keyof typeof ICONS): Element {
 /** The app's full screen: the picture alone, sideways on a phone (app.css). */
 function setFullScreen(on: boolean): void {
   document.body.classList.toggle('full', on)
-  platform.fullScreen?.(on)
+  platform.fullScreen(on)
 }
 /** Whether the picture has the whole screen in the app: by its button, or because the phone is sideways (app.css). */
 function fillsScreen(): boolean { return document.body.classList.contains('full') || matchMedia('(orientation: landscape) and (max-height: 600px)').matches }
@@ -1497,7 +1398,7 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
   // ----- Showing and hiding the controls -----
   let hideTimer: ReturnType<typeof setTimeout> | undefined
   const showControls = () => {
-    if (platform.fullScreen) fullscreenButton.setAttribute('aria-label', fillsScreen() ? 'Leave full screen' : 'Full screen')
+    fullscreenButton.setAttribute('aria-label', fillsScreen() ? 'Leave full screen' : 'Full screen')
     overlay.classList.add('shown')
     clearTimeout(hideTimer)
     hideTimer = setTimeout(() => { if (!video.paused && sheet.hidden && !dragging) overlay.classList.remove('shown') }, 3000)
@@ -1584,20 +1485,12 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
     showControls()
   })
 
-  // ----- Full screen: the whole page on Android and computers, the phone's own player on iPhone -----
-  const fullscreenTarget = document.documentElement
-  const webkitVideo = video as HTMLVideoElement & { webkitEnterFullscreen?: () => void }
+  // ----- Full screen: the page's own player over the whole screen, turned sideways, with quizzes and all -----
   fullscreenButton.addEventListener('click', event => {
     event.stopPropagation()
-    // In the app: the page's own player over the whole screen, turned sideways, with quizzes and all.
-    if (platform.fullScreen) { setFullScreen(!fillsScreen()); showControls(); return }
-    if (document.fullscreenElement) { void document.exitFullscreen().catch(() => undefined); return }
-    if (document.fullscreenEnabled && fullscreenTarget.requestFullscreen) {
-      // Turn the picture sideways where the browser allows it (Android does, in full screen).
-      void fullscreenTarget.requestFullscreen().then(() => (window.screen.orientation as unknown as { lock?: (kind: string) => Promise<void> }).lock?.('landscape')).catch(() => undefined)
-    } else webkitVideo.webkitEnterFullscreen?.()
+    setFullScreen(!fillsScreen())
+    showControls()
   })
-  fullscreenButton.hidden = !platform.fullScreen && !(document.fullscreenEnabled && fullscreenTarget.requestFullscreen) && !webkitVideo.webkitEnterFullscreen
 
   // ----- Settings: speed, quality and subtitle size, in a sheet over the video -----
   let choice = savedChoice()
@@ -1824,8 +1717,8 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
   const onPreferences = () => { applyRate(); applySubtitles(); if (!sheet.hidden) drawSheet() }
   preferenceListeners.add(onPreferences)
   void rpc('playback', { videoId: info.id }).then(result => { options = result; if (!sheet.hidden) drawSheet() }).catch(() => undefined)
-  video.addEventListener('play', () => { platform.keepAwake?.(true); playButton.replaceChildren(icon('pause')); playButton.setAttribute('aria-label', 'Pause'); showControls(); if (!quizAsked) loadQuiz() })
-  video.addEventListener('pause', () => { platform.keepAwake?.(false); playButton.replaceChildren(icon('play')); playButton.setAttribute('aria-label', 'Play'); overlay.classList.add('shown'); clearTimeout(hideTimer) })
+  video.addEventListener('play', () => { platform.keepAwake(true); playButton.replaceChildren(icon('pause')); playButton.setAttribute('aria-label', 'Pause'); showControls(); if (!quizAsked) loadQuiz() })
+  video.addEventListener('pause', () => { platform.keepAwake(false); playButton.replaceChildren(icon('play')); playButton.setAttribute('aria-label', 'Play'); overlay.classList.add('shown'); clearTimeout(hideTimer) })
   // A new stream after a seek or a quality switch resets the speed in some browsers.
   video.addEventListener('ratechange', () => { if (Math.abs(video.playbackRate - preferences.rate) > 0.001 && video.playbackRate === 1) applyRate() })
   drawTime()
@@ -1893,7 +1786,7 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
   changeListeners.add(event => { if ((event.what === 'marks' || event.what === 'favourites' || event.what === 'watch') && (!event.instructionalId || event.instructionalId === detail!.id)) reload() })
 
   const tick = setInterval(() => {
-    if (player !== current) { clearInterval(tick); if (!player) platform.keepAwake?.(false); preferenceListeners.delete(onPreferences); flush(); if (subtitlesUrl) URL.revokeObjectURL(subtitlesUrl); return }
+    if (player !== current) { clearInterval(tick); if (!player) platform.keepAwake(false); preferenceListeners.delete(onPreferences); flush(); if (subtitlesUrl) URL.revokeObjectURL(subtitlesUrl); return }
     current.sample()
     // Auto: step down before the video runs out if the connection is slower than this quality
     // needs; step up, where the buffered video ends, once the buffer is full and the connection has
@@ -1924,7 +1817,6 @@ export function openLink(text: string): void { stageListeners.clear(); changeLis
 export async function start(on: Platform, saved: PhonePairing | null, linkOpened: string | null = null): Promise<void> {
   platform = on
   pairing = saved
-  if (platform.kind === 'web' && !fromHomeScreen) guide = homeScreenGuide(navigator.userAgent, navigator.maxTouchPoints)
   setUpConnection(platform)
   onConnected(() => { catalogueStale = true; void loadPreferences() })
   onEvent(changed)

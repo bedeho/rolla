@@ -1,5 +1,5 @@
 // Picture qualities a phone can ask the computer running Rolla for. Shared by that computer's side
-// (src/main/playback-quality.ts), which makes them, and the phone page (phone/src/app.ts), which
+// (src/main/playback-quality.ts), which makes them, and the phone app (phone/src/app.ts), which
 // picks one.
 
 /** Qualities the computer converts the video to, smallest first. */

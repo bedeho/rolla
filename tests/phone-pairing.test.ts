@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PhoneDevices, readSavedPhones, type SavedPhones } from '../src/main/phone-devices'
 import {
-  appPairingLink, commitmentTo, formatPairingCode, isKey, isPairingResult, matchingNumber, newKey, newPairingCode, PAIRING_MINUTES, pairingFragment, pairingLink,
+  appPairingLink, commitmentTo, formatPairingCode, isKey, isPairingResult, matchingNumber, newKey, newPairingCode, PAIRING_MINUTES, pairingLink,
   phoneName, readPairing, readPairingCode, readPairingLink, roomForCode, roomForSecret, serverOrigin,
 } from '../src/shared/phone-pairing'
 
@@ -41,14 +41,11 @@ describe('the matching number', () => {
 })
 
 describe('links', () => {
-  it('reads the QR code, the app’s own link, and links from older versions', async () => {
+  it('reads the QR code, the app’s own link, and links from older versions', () => {
     const token = newKey(), secret = newKey()
     expect(readPairingLink(pairingLink(`${SERVER}/`, 'ABCDEFGH', token))).toEqual({ kind: 'pair', server: SERVER, code: 'ABCDEFGH', token })
     expect(readPairingLink(appPairingLink(SERVER, 'ABCDEFGH', token))).toEqual({ kind: 'pair', server: SERVER, code: 'ABCDEFGH', token })
     expect(readPairingLink(`${SERVER}/#k=${secret}`)).toEqual({ kind: 'shared', server: SERVER, secret })
-    const room = await roomForSecret(secret)
-    const pairing = { server: SERVER, room, device: 'device-1', key: token }
-    expect(readPairingLink(SERVER + '/' + pairingFragment(pairing))).toEqual({ kind: 'device', server: SERVER, device: 'device-1', key: token, room })
   })
 
   it('refuses anything else', () => {
@@ -74,7 +71,7 @@ describe('a phone’s name', () => {
     expect(phoneName('  My\u202e phone\n', 'ios', [])).toBe('My phone')
     expect(phoneName('', 'android', [])).toBe('Android phone')
     expect(phoneName('iPhone', 'ios', ['iPhone', 'iPhone 2'])).toBe('iPhone 3')
-    expect(phoneName('x'.repeat(200), 'web', [])).toHaveLength(40)
+    expect(phoneName('x'.repeat(200), 'android', [])).toHaveLength(40)
   })
 })
 
