@@ -21,7 +21,7 @@ import { ProcessingJobManager } from './job-manager'
 import { FolderImportManager } from './folder-import-manager'
 import { migrateLegacyDataFolder, rebaseLegacyDataPaths } from './legacy-data'
 import { captureConsole, fileLog } from './main-log'
-import { crashReportsStatus, startCrashReports, stopCrashReports } from './crash-reports'
+import { crashReportsStatus, reportYouTubeProblem, startCrashReports, stopCrashReports } from './crash-reports'
 import type { AnalysisEvent, AppStatus, AnalysisModel, Diagram, DiagramAnnotation, DiagramKind, FolderImportJob, FolderImportPreview, Instructional, ProcessingLogEntry, QuizGenerationInput, ReasoningEffort, Video, WatchContext } from '../shared/types'
 import { mediaPathFromUrl, mediaUrl } from '../shared/media-url'
 import { diagramBoxes, mermaidPdfHtml } from '../shared/diagram-pdf'
@@ -44,6 +44,7 @@ import { autoUpdater } from 'electron-updater'
 import { createSampleInstructional, SAMPLE_INSTRUCTIONAL_TITLE, sampleInstructionalFolder, sampleIsComplete } from './sample-library'
 import { FanaticsService } from './bjjfanatics'
 import { YouTubeService } from './youtube'
+import { YouTubeReporter } from './youtube-report'
 import { Ytdlp, ytdlpPath } from './ytdlp'
 import type { YouTubeSource } from '../shared/youtube'
 import { catalogPath, StoreCatalog, STORES } from './store-catalog'
@@ -402,6 +403,7 @@ async function bootstrap(): Promise<void> {
   ipcMain.handle('phone:set-keep-awake', (_, keepAwake: unknown) => viewer.setKeepAwake(keepAwake === true))
   ipcMain.handle('phone:reset-pairing', () => viewer.resetPairing())
   fanatics = new FanaticsService({ db, downloadsRoot: () => join(dataRoot(), 'bjjfanatics'), ffmpeg: ffmpegPath, appVersion: app.getVersion(), parentWindow: () => window, log, emit: download => sendToRenderer('fanatics:download', download), importDownload: importFanaticsDownload })
+  const youtubeReporter = new YouTubeReporter(reportYouTubeProblem)
   const downloads = youtube = new YouTubeService({
     db,
     ytdlp: new Ytdlp({ program: ytdlpPath(), ffmpeg: ffmpegPath, cacheDir: join(dataRoot(), 'youtube', '.cache') }),
@@ -417,7 +419,7 @@ async function bootstrap(): Promise<void> {
     },
     checkForUpdate: () => void updater?.check(),
     log,
-    openUrl: url => shell.openExternal(url),
+    report: problem => youtubeReporter.report(problem),
   })
   powerMonitor.on('resume', () => downloads.connectionMayBeBack())
   // A moment after opening: a download that outlived a crash of Rolla ends by itself first.
@@ -429,7 +431,6 @@ async function bootstrap(): Promise<void> {
   ipcMain.handle('youtube:retry', (_, id: unknown) => downloads.retry(String(id)))
   ipcMain.handle('youtube:cancel', (_, id: unknown) => downloads.cancel(String(id)))
   ipcMain.handle('youtube:dismiss', (_, id: unknown) => downloads.dismiss(String(id)))
-  ipcMain.handle('youtube:report-bug', (_, report: unknown) => downloads.reportBug(String(report)))
   ipcMain.handle('catalog:products', (_, keys: unknown) => storeCatalog.views(storeCatalog.get(Array.isArray(keys) ? keys.filter((key): key is string => typeof key === 'string').slice(0, 50) : []), localInstructionals(db)))
   ipcMain.handle('catalog:open', async (_, key: unknown) => {
     // Only a product page on the store's own site: the URL comes from the catalogue, not the page.
@@ -445,6 +446,7 @@ async function bootstrap(): Promise<void> {
   ipcMain.handle('fanatics:start-import', (_, productId: string, force?: boolean) => fanatics.startImport(String(productId), Boolean(force)))
   ipcMain.handle('fanatics:link', (_, productId: string, instructionalId: string) => fanatics.link(String(productId), String(instructionalId)))
   ipcMain.handle('fanatics:cancel', (_, productId: string) => fanatics.cancel(String(productId)))
+  ipcMain.handle('fanatics:downloads', () => fanatics.downloadsShown())
   ipcMain.handle('fanatics:report-bug', (_, report: string) => fanatics.reportBug(String(report)))
   ipcMain.handle('library:list', () => ({ instructionals: db.listInstructionals(), videos: db.listVideosInChapterOrder() }))
   ipcMain.handle('library:inspections', (_, ids?: string[]) => db.listVideoInspections(ids))
@@ -459,7 +461,7 @@ async function bootstrap(): Promise<void> {
   ipcMain.handle('library:import-sample', () => { sampleImport ??= importSampleInstructional().finally(() => { sampleImport = null }); return sampleImport })
   ipcMain.handle('library:imports', () => db.listFolderImports())
   ipcMain.handle('library:queue-health', () => folderImporter.health())
-  ipcMain.handle('library:resume-imports', () => { folderImporter.resume(); return folderImporter.health() })
+  ipcMain.handle('library:resume-imports', (_, id: unknown) => { folderImporter.resume(typeof id === 'string' ? id : undefined); return folderImporter.health() })
   ipcMain.handle('library:import-root', (_, root: string) => importInstructionalRoot(root))
   ipcMain.handle('library:retry', (_, id: string) => processor.enqueue(id))
   ipcMain.handle('library:cancel', (_, id: string) => processor.cancel(id))

@@ -39,6 +39,7 @@
 }
 
 /* ---------- Errors ---------- */
+.form-error, .modal .form-error { margin: 0; color: #e4a08f; font-size: 13px; line-height: 1.45; text-align: left; animation: ui-fade-in var(--motion) var(--ease-out); }
 .error-notice {
   display: flex;
   align-items: flex-start;

@@ -99,6 +99,14 @@ export function ErrorNotice({ title, error, onRetry, retrying = false, compact =
   );
 }
 
+/**
+ * Why a dialog couldn't do what was asked: a line of text by the field or button it is about. Work
+ * in the background shows its problems in the Activity tab, and anything else in a toast.
+ */
+export function FormError({ children, id }: { children: ReactNode; id?: string }): ReactElement {
+  return <p className="form-error" id={id} role="alert">{children}</p>;
+}
+
 export function Toaster(): ReactElement {
   const items = useSyncExternalStore(subscribeToasts, currentToasts);
   return (

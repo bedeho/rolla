@@ -1,9 +1,10 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { AppDatabase } from '../src/main/database'
 import { safeName, YouTubeService, type YouTubeDeps } from '../src/main/youtube'
+import { anonymousOutput, REPORT_AGAIN_AFTER, YouTubeReporter, type YouTubeProblem, type YouTubeProblemReport } from '../src/main/youtube-report'
 import { childEnv, classify, coverCandidates, playlistInfo, problemOf, type PlaylistInfo, type VideoInfo } from '../src/main/ytdlp'
 import { parseYouTubeLink, resolveYouTubeLink, type YouTubeImport } from '../src/shared/youtube'
 import { removeTemp } from './helpers/temp'
@@ -96,7 +97,7 @@ function world(options: { videos?: number; root?: string } = {}) {
   const root = options.root ?? mkdtempSync(join(tmpdir(), 'rolla-youtube-'))
   if (!options.root) cleanups.push(() => removeTemp(root))
   const db = new AppDatabase(join(root, 'library.sqlite'))
-  const state = { online: true, free: 1e12, version: '2026.01.01', updateChecks: 0, coverStatus: 200, downloads: [] as string[], added: [] as string[], events: [] as YouTubeImport[][], opened: [] as string[] }
+  const state = { online: true, free: 1e12, version: '2026.01.01', updateChecks: 0, coverStatus: 200, downloads: [] as string[], added: [] as string[], events: [] as YouTubeImport[][], reported: [] as YouTubeProblem[] }
   let respond: (id: string, attempt: number, signal: AbortSignal, folder: string) => Promise<void> | void = () => undefined
   const count = options.videos ?? 3
   const list: PlaylistInfo = { id: LIST, title: 'Guard: basics', channel: 'Gym', thumbnails: ['https://i.ytimg.com/vi/aaaaaaaaaaa/maxresdefault.jpg', 'https://i.ytimg.com/vi/aaaaaaaaaaa/mqdefault.jpg'], unavailable: 0, videos: Array.from({ length: count }, (_, index) => ({ id: V(index + 1), title: `Zz lesson ${count - index}`, durationMs: 60_000 })) }
@@ -127,7 +128,7 @@ function world(options: { videos?: number; root?: string } = {}) {
     onInstructional: () => undefined,
     checkForUpdate: () => { state.updateChecks++ },
     log: () => undefined,
-    openUrl: async url => { state.opened.push(url) },
+    report: problem => { state.reported.push(problem) },
     freeBytes: async () => state.free,
     waits: { betweenVideos: () => 0, betweenTries: 1, onlineCheck: 5, retryAfter: { offline: [60_000], limited: [60_000], disk: [60_000], outdated: [60_000] } },
   }
@@ -302,6 +303,33 @@ describe('when something goes wrong', () => {
     await addPlaylist(w)
     await until(() => w.state.added.length === 1 && Boolean(w.db.listInstructionals()[0].coverPath))
   })
+  it('gets the cover of one that waits for another download, and says its videos are on their way', async () => {
+    const w = world()
+    w.respond((_id, _attempt, signal) => hang(signal))
+    await addPlaylist(w)
+    await until(() => w.state.downloads.length === 1)
+    const link = 'https://youtu.be/bbbbbbbbbbb'
+    expect(await w.service.preview('video', link)).toMatchObject({ value: { missing: 1, queued: 0 } })
+    const added = await w.service.add('video', 'bbbbbbbbbbb')
+    const id = added.ok ? added.value.instructionalId : ''
+    await until(() => Boolean(w.db.listInstructionals().find(item => item.id === id)?.coverPath))
+    expect(w.service.imports().map(item => item.state)).toEqual(['downloading', 'queued'])
+    expect(w.state.downloads).toHaveLength(1)
+    expect(await w.service.preview('video', link)).toMatchObject({ value: { instructionalId: id, missing: 0, queued: 1 } })
+  })
+  it('leaves nothing behind when it is cancelled while its cover is on its way', async () => {
+    const w = world()
+    w.respond((_id, _attempt, signal) => hang(signal))
+    let answer = () => undefined as void
+    w.deps.fetch = () => new Promise(resolve => { answer = () => resolve(new Response('jpeg', { headers: { 'content-type': 'image/jpeg' } })) })
+    await addPlaylist(w)
+    await until(() => w.state.downloads.length === 1)
+    await w.service.cancel(w.service.imports()[0].id)
+    answer()
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(w.db.listInstructionals()).toEqual([])
+    expect(readdirSync(join(w.root, 'youtube'))).toEqual([])
+  })
   it('does without a cover when YouTube has none', async () => {
     const w = world()
     w.state.coverStatus = 404
@@ -351,14 +379,57 @@ describe('stopping and adding again', () => {
   })
 })
 
-describe('reports', () => {
-  it('opens a bug report without the person’s home folder', async () => {
+describe('what the Rolla team is told', () => {
+  it('reports a broken downloader once per video, and then that downloads stopped', async () => {
     const w = world()
-    mkdirSync(join(w.root, 'youtube'), { recursive: true })
-    await w.service.reportBug(`Problem: unknown\n${process.env.HOME ?? process.env.USERPROFILE}/x someone@example.com`)
-    const url = new URL(w.state.opened[0])
-    expect(url.origin + url.pathname).toBe('https://github.com/bedeho/rolla/issues/new')
-    expect(url.searchParams.get('body')).not.toContain('example.com')
-    expect(url.searchParams.get('body')).toContain('~/x')
+    w.respond(() => { throw problemOf('outdated', `ERROR: [youtube] ${V(1)}: Unable to extract player`) })
+    await addPlaylist(w)
+    await until(() => w.service.imports()[0]?.state === 'stopped')
+    // Not each of the three tries.
+    expect(w.state.reported.map(({ kind, stopped }) => [kind, stopped])).toEqual([['outdated', false], ['outdated', false], ['outdated', true]])
+    expect(w.state.reported[0]).toMatchObject({ operation: 'Downloading a video', downloader: '2026.01.01', output: expect.stringContaining('Unable to extract') })
+    expect(w.state.reported[0].names).toEqual(expect.arrayContaining([V(1), LIST, 'Guard: basics']))
+  })
+  it('sends each kind of problem once in a while, and only those that are Rolla’s or YouTube’s', () => {
+    const sent: YouTubeProblemReport[] = []
+    let now = 0
+    const reporter = new YouTubeReporter(report => sent.push(report), () => now)
+    const problem: YouTubeProblem = { kind: 'outdated', operation: 'Downloading a video', stopped: false, downloader: '1', output: '', names: [] }
+    for (const kind of ['link', 'unavailable', 'offline', 'disk'] as const) reporter.report({ ...problem, kind })
+    expect(sent).toEqual([])
+    reporter.report(problem)
+    reporter.report(problem)
+    reporter.report({ ...problem, stopped: true })
+    reporter.report({ ...problem, kind: 'limited' })
+    expect(sent.map(({ message, level }) => [message, level])).toEqual([['YouTube: downloading a video failed (outdated)', 'error'], ['YouTube downloads stopped: outdated', 'error'], ['YouTube: downloading a video failed (limited)', 'warning']])
+    expect(new Set(sent.map(report => report.fingerprint.join())).size).toBe(3)
+    now = REPORT_AGAIN_AFTER
+    reporter.report(problem)
+    expect(sent).toHaveLength(4)
+  })
+  it('never says which video it was', () => {
+    const output = [
+      '[youtube] Extracting URL: https://www.youtube.com/watch?v=GvgqDSnpRQM',
+      '[download] Destination: /Users/sam/rolla/youtube/My guard [PLx]/.partial/GvgqDSnpRQM/video.f137.mp4',
+      'WARNING: [youtube] GvgqDSnpRQM: nsig extraction failed: see https://github.com/yt-dlp/yt-dlp/wiki',
+      'ERROR: [youtube:tab] PLabc_123-x: Unable to extract "My guard"; please report this issue',
+      'ERROR: unable to rename file: [Errno 2] No such file: \'/Users/sam/rolla/youtube/My guard [PLx]/.partial/GvgqDSnpRQM/video.mp4\'',
+      'ERROR: unable to open C:\\Users\\sam\\youtube\\My guard\\video.mp4',
+    ].join('\n')
+    const text = anonymousOutput(output, ['My guard', 'GvgqDSnpRQM', 'PLx'])
+    expect(text).toContain('nsig extraction failed')
+    expect(text).toContain('ERROR: [youtube:tab] <id>: Unable to extract')
+    expect(text).toContain('[Errno 2] No such file')
+    expect(text).not.toMatch(/GvgqDSnpRQM|My guard|PLabc|sam|https?:|video\.mp4/)
+  })
+  it('leaves no empty instructional when nothing could be downloaded and that is dismissed', async () => {
+    const w = world({ videos: 1 })
+    w.respond(() => { throw classify('ERROR: [youtube] x: Private video') })
+    await addPlaylist(w)
+    await until(() => w.service.imports()[0]?.state === 'finished')
+    w.service.dismiss(w.service.imports()[0].id)
+    expect(w.service.imports()).toEqual([])
+    expect(w.db.listInstructionals()).toEqual([])
+    expect(w.state.reported).toEqual([])
   })
 })

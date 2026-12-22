@@ -49,6 +49,7 @@ export interface FanaticsMatch {
 
 export interface FanaticsDownload {
   productId: string
+  title: string
   status: 'downloading' | 'failed' | 'cancelled' | 'completed'
   /** 0–1. */
   progress: number
@@ -91,7 +92,10 @@ export interface FanaticsApi {
   startImport(productId: string, force?: boolean): Promise<FanaticsResult<FanaticsImportStart>>
   /** Records that a product is an instructional already in the library, without downloading it. */
   link(productId: string, instructionalId: string): Promise<FanaticsResult<FanaticsMatch>>
+  /** Stops a download, or forgets one that failed. */
   cancel(productId: string): Promise<void>
+  /** The downloads that are running or failed. */
+  downloads(): Promise<FanaticsDownload[]>
   /** Opens a pre-filled bug report on GitHub in the browser. */
   reportBug(report: string): Promise<void>
   onDownload(listener: (download: FanaticsDownload) => void): () => void

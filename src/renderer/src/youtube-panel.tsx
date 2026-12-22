@@ -1,14 +1,13 @@
-// Adding instructionals from YouTube: the choice of source under "Add instructional", the dialog
-// that looks a link up, and the list of downloads on the library page.
+// Adding instructionals from YouTube: the choice of source under "Add instructional", and the dialog
+// that looks a link up. The downloads themselves show in the Activity tab (activity.tsx).
 import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
-import { AlertTriangle, Bug, CircleCheck, CloudOff, Download, FolderOpen, Link2, ListVideo, LoaderCircle, RefreshCw, SquarePlay, Upload, X } from "lucide-react";
-import { resolveYouTubeLink, type YouTubeFailure, type YouTubeImport, type YouTubePreview, type YouTubeSource } from "../../shared/youtube";
-import { errorText, notifyError, useDelayedFlag, usePresence, type PresenceState } from "./feedback";
-import { LoadingRegion, Skeleton } from "./feedback-ui";
-import { useAppUpdate, useNow } from "./youtube-imports";
+import { CircleCheck, Download, FolderOpen, Link2, ListVideo, LoaderCircle, SquarePlay, Upload, X } from "lucide-react";
+import { resolveYouTubeLink, type YouTubeFailure, type YouTubePreview, type YouTubeSource } from "../../shared/youtube";
+import { errorText, useDelayedFlag, usePresence, type PresenceState } from "./feedback";
+import { FormError, LoadingRegion, Skeleton } from "./feedback-ui";
 import "./youtube-panel.css";
 
-const length = (ms: number) => (ms >= 3_600_000 ? `${Math.floor(ms / 3_600_000)} h ${Math.round((ms % 3_600_000) / 60_000)} min` : `${Math.max(1, Math.round(ms / 60_000))} min`);
+const length = (ms: number) => { const minutes = Math.max(1, Math.round(ms / 60_000)); return minutes >= 60 ? `${Math.floor(minutes / 60)} h ${minutes % 60} min` : `${minutes} min`; };
 /** About what 1080p takes on disk. */
 const size = (ms: number) => { const gb = (ms / 1000) * 0.3e6 / 1e9; return gb >= 1 ? `about ${Math.round(gb)} GB` : `about ${Math.max(10, Math.round(gb * 100) * 10)} MB`; };
 /** How long a preview's videos are. YouTube leaves some lengths out, and then only a minimum is known. */
@@ -73,39 +72,6 @@ export function AddInstructionalButton({ className, busy, open, onOpenChange, on
   );
 }
 
-/** Gets the Rolla that has a newer downloader, when there is one to get. */
-function UpdateAction(): ReactElement | null {
-  const update = useAppUpdate();
-  if (update?.state === "ready") return <button type="button" className="primary" onClick={() => void window.rolla.app.installUpdate()}><RefreshCw size={14} /> Restart to update Rolla</button>;
-  if (update?.state === "available" && update.mode === "notify") return <button type="button" className="primary" onClick={() => void window.rolla.app.openUpdatePage()}><Download size={14} /> Get Rolla {update.version}</button>;
-  if (update?.state === "downloading") return <span className="youtube-updating"><LoaderCircle className="spin" size={14} /> Downloading Rolla {update.version}…</span>;
-  return null;
-}
-
-/** A problem and what can be done about it. */
-function Problem({ problem, note, onRetry, retrying = false, children }: { problem: YouTubeFailure; note?: string; onRetry?: () => void; retrying?: boolean; children?: React.ReactNode }): ReactElement {
-  const [reported, setReported] = useState(false);
-  const report = () => {
-    void window.rolla.youtube.reportBug(problem.report).then(() => setReported(true), (error) => notifyError("Couldn’t open the bug report", error));
-  };
-  const passing = problem.kind === "offline" || problem.kind === "limited";
-  return (
-    <div className={`youtube-problem${passing ? " passing" : ""}`} role={passing ? "status" : "alert"}>
-      {passing ? <CloudOff size={17} /> : <AlertTriangle size={17} />}
-      <div>
-        <p>{problem.message}</p>
-        {note && <small>{note}</small>}
-        <div className="youtube-actions">
-          {problem.kind === "outdated" && <UpdateAction />}
-          {onRetry && <button type="button" onClick={onRetry} disabled={retrying} aria-busy={retrying}><RefreshCw size={14} className={retrying ? "spin" : ""} /> Try again</button>}
-          {problem.report && <button type="button" onClick={report} title="Opens a pre-filled bug report on GitHub, for you to read before sending."><Bug size={14} /> {reported ? "Bug report opened" : "Report"}</button>}
-          {children}
-        </div>
-      </div>
-    </div>
-  );
-}
-
 /** Looks a YouTube link up, shows what it leads to, and adds it. */
 export function YouTubePanel({ source, onSource, onClose, onAdded, presence }: {
   source: YouTubeSource;
@@ -119,21 +85,20 @@ export function YouTubePanel({ source, onSource, onClose, onAdded, presence }: {
   const [adding, setAdding] = useState(false);
   const [preview, setPreview] = useState<YouTubePreview | null>(null);
   const [problem, setProblem] = useState<YouTubeFailure | null>(null);
-  const [other, setOther] = useState<YouTubeSource | null>(null);
   const lookup = useRef(0);
   const slow = useDelayedFlag(looking, 5000);
 
-  const clear = () => { lookup.current += 1; setLooking(false); setPreview(null); setProblem(null); setOther(null); };
+  const clear = () => { lookup.current += 1; setLooking(false); setPreview(null); setProblem(null); };
   const find = useCallback(async (kind: YouTubeSource, text: string) => {
     const run = ++lookup.current;
     setPreview(null);
     setProblem(null);
-    setOther(null);
     const resolved = resolveYouTubeLink(kind, text);
     if ("problem" in resolved) {
       setLooking(false);
-      setProblem({ kind: "link", message: resolved.problem, report: "" });
-      setOther(resolved.other ?? null);
+      // A link of the other kind says what is meant, so there is nothing to ask.
+      if (resolved.other) { onSource(resolved.other); void find(resolved.other, text); }
+      else setProblem({ kind: "link", message: resolved.problem, report: "" });
       return;
     }
     setLooking(true);
@@ -142,7 +107,7 @@ export function YouTubePanel({ source, onSource, onClose, onAdded, presence }: {
     setLooking(false);
     if (result.ok) setPreview(result.value);
     else setProblem(result.error);
-  }, []);
+  }, [onSource]);
   const change = (next: YouTubeSource) => {
     onSource(next);
     clear();
@@ -189,10 +154,13 @@ export function YouTubePanel({ source, onSource, onClose, onAdded, presence }: {
             }}
             placeholder={`Paste a link to a YouTube ${source}`}
             aria-label={`Link to a YouTube ${source}`}
+            aria-invalid={problem !== null}
+            aria-describedby={problem ? "youtube-link-problem" : undefined}
             spellCheck={false}
           />
-          <button type="submit" disabled={!link.trim() || looking} aria-busy={looking}>{looking ? <LoaderCircle className="spin" size={14} /> : "Find"}</button>
+          <button type="submit" disabled={!link.trim() || looking} aria-busy={looking}>{looking ? <LoaderCircle className="spin" size={14} /> : problem && problem.kind !== "link" && problem.kind !== "unavailable" ? "Try again" : "Find"}</button>
         </form>
+        {problem && <FormError id="youtube-link-problem">{problem.message}</FormError>}
         {looking && (
           <LoadingRegion label="Looking it up on YouTube…" className="youtube-preview" delay={0}>
             <Skeleton width={208} height={117} radius={9} />
@@ -203,11 +171,6 @@ export function YouTubePanel({ source, onSource, onClose, onAdded, presence }: {
             </div>
           </LoadingRegion>
         )}
-        {problem && (
-          <Problem problem={problem} onRetry={problem.kind === "link" || problem.kind === "unavailable" ? undefined : () => void find(source, link)}>
-            {other && <button type="button" onClick={() => change(other)}>Add it as a {other}</button>}
-          </Problem>
-        )}
         {preview && (
           <>
             <div className="youtube-preview fade-in">
@@ -216,12 +179,12 @@ export function YouTubePanel({ source, onSource, onClose, onAdded, presence }: {
                 <strong>{preview.title}</strong>
                 <span>{[preview.channel, preview.source === "playlist" ? videos(preview.videos.length) : null, extent(preview)].filter(Boolean).join(" · ")}</span>
                 {preview.unavailable > 0 && <small>{videos(preview.unavailable)} in it {preview.unavailable === 1 ? "is" : "are"} private or deleted, and will be left out.</small>}
-                {preview.instructionalId && <small className="youtube-have"><CircleCheck size={13} /> {preview.missing ? `In your library, without ${videos(preview.missing)}` : "Already in your library"}</small>}
+                {preview.instructionalId && <small className="youtube-have"><CircleCheck size={13} /> {preview.missing ? `In your library, without ${videos(preview.missing)}` : preview.queued ? "Already added, and still downloading" : "Already in your library"}</small>}
               </div>
             </div>
             {preview.source === "playlist" && (
               <ol className="youtube-videos">
-                {preview.videos.map((video) => <li key={video.id}><span>{video.title}</span>{video.durationMs ? <small>{length(video.durationMs)}</small> : null}</li>)}
+                {preview.videos.map((video) => <li key={video.id} title={video.title}><span>{video.title}</span>{video.durationMs ? <small>{length(video.durationMs)}</small> : null}</li>)}
               </ol>
             )}
           </>
@@ -234,80 +197,6 @@ export function YouTubePanel({ source, onSource, onClose, onAdded, presence }: {
           </button>
         </footer>
       </section>
-    </div>
-  );
-}
-
-/** What is downloading, what has stopped it, and the videos that couldn't be had. */
-export function YouTubeDownloads({ imports, onChanged }: { imports: YouTubeImport[]; onChanged: () => void }): ReactElement | null {
-  // One problem stops every download, so it is said once, above them.
-  const held = imports.find((item) => item.problem);
-  const now = useNow(Boolean(held?.retryAt));
-  const [retrying, setRetrying] = useState(false);
-  if (!imports.length) return null;
-  const retry = (id: string) => {
-    setRetrying(true);
-    void window.rolla.youtube.retry(id).catch((error) => notifyError("Couldn’t try again", error)).finally(() => setRetrying(false));
-  };
-  const minutes = held?.retryAt ? Math.ceil((held.retryAt - now) / 60_000) : 0;
-  const when = minutes > 90 ? `in about ${Math.round(minutes / 60)} hours` : minutes > 1 ? `in ${minutes} minutes` : "in a moment";
-  const note = held?.problem?.kind === "offline" ? "Downloads carry on by themselves when it’s back." : held?.retryAt ? `Rolla tries again by itself ${when}.` : undefined;
-  return (
-    <section className="youtube-downloads" aria-label="YouTube downloads">
-      <h2>YouTube downloads</h2>
-      {held?.problem && <Problem problem={held.problem} note={note} onRetry={() => retry(held.id)} retrying={retrying} />}
-      {imports.map((item) => <DownloadRow key={item.id} item={item} onRetry={() => retry(item.id)} retrying={retrying} onChanged={onChanged} />)}
-    </section>
-  );
-}
-
-function DownloadRow({ item, onRetry, retrying, onChanged }: { item: YouTubeImport; onRetry: () => void; retrying: boolean; onChanged: () => void }): ReactElement {
-  const [cancelling, setCancelling] = useState(false);
-  const { current } = item;
-  const share = item.total ? (item.done + item.failed.length + (current?.progress ?? 0)) / item.total : 0;
-  const percent = Math.round(share * 100);
-  const speed = current?.bytesPerSecond ? `${(current.bytesPerSecond / 1e6).toFixed(1)} MB/s` : null;
-  const step = !current ? null : current.step === "starting" ? "Starting" : current.step === "finishing" ? "Finishing" : current.progress === null ? "Downloading" : `${Math.round(current.progress * 100)}%`;
-  const line = item.state === "finished"
-    ? `${item.done} of ${videos(item.total)} downloaded`
-    : [`${item.done} of ${videos(item.total)}`, current ? current.title : item.state === "queued" ? "Waiting its turn" : item.state === "downloading" ? "Next video in a moment" : "Paused", step, speed].filter(Boolean).join(" · ");
-  const cancel = () => {
-    setCancelling(true);
-    void window.rolla.youtube.cancel(item.id).then(onChanged, (error) => { notifyError("Couldn’t stop the download", error); setCancelling(false); });
-  };
-  return (
-    <div className="youtube-download">
-      <div className="youtube-download-main">
-        <strong>{item.title}</strong>
-        {item.state !== "finished" && (
-          <div className="youtube-bar" role="progressbar" aria-label={`Downloading ${item.title}`} aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100}><i style={{ width: `${share * 100}%` }} /></div>
-        )}
-        <small title={line}>{line}</small>
-      </div>
-      <div className="youtube-actions">
-        {item.state === "finished"
-          ? <button type="button" onClick={() => void window.rolla.youtube.dismiss(item.id).catch((error) => notifyError("Couldn’t dismiss it", error))}>Dismiss</button>
-          : <button type="button" onClick={cancel} disabled={cancelling} title={item.done ? "Stop here. Videos already downloaded stay in your library." : "Stop and remove it"}>{cancelling ? "Stopping…" : "Cancel"}</button>}
-      </div>
-      {item.failed.length > 0 && (
-        <details className="youtube-failed" open={item.state === "finished"}>
-          <summary><AlertTriangle size={14} /> {videos(item.failed.length)} couldn’t be downloaded</summary>
-          <ul>{item.failed.map((failed) => <li key={failed.position}><strong>{failed.title}</strong> {failed.problem.message}</li>)}</ul>
-          <FailedActions item={item} onRetry={onRetry} retrying={retrying} />
-        </details>
-      )}
-    </div>
-  );
-}
-
-/** What can be done about videos that failed. */
-function FailedActions({ item, onRetry, retrying }: { item: YouTubeImport; onRetry: () => void; retrying: boolean }): ReactElement {
-  const report = item.failed.find((failed) => failed.problem.report)?.problem.report;
-  return (
-    <div className="youtube-actions">
-      {item.failed.some((failed) => failed.problem.kind === "outdated") && <UpdateAction />}
-      <button type="button" onClick={onRetry} disabled={retrying}><RefreshCw size={14} className={retrying ? "spin" : ""} /> Try again</button>
-      {report && <button type="button" onClick={() => void window.rolla.youtube.reportBug(report).catch((error) => notifyError("Couldn’t open the bug report", error))} title="Opens a pre-filled bug report on GitHub, for you to read before sending."><Bug size={14} /> Report</button>}
     </div>
   );
 }

@@ -18,9 +18,9 @@ import type { YouTubeFailure, YouTubeFailureKind, YouTubeImport, YouTubePreview,
 import { resolveYouTubeLink } from '../shared/youtube'
 import type { Video } from '../shared/types'
 import { scrub } from './bjjfanatics-api'
+import type { YouTubeProblem } from './youtube-report'
 import { problemOf, videoInfo, YtdlpError, type Progress, type VideoInfo, type Ytdlp } from './ytdlp'
 
-const ISSUES_URL = 'https://github.com/bedeho/rolla/issues/new'
 const SECOND = 1000
 const MINUTE = 60 * SECOND
 /** How long to wait before trying again after each kind of problem that stops everything; the last repeats. */
@@ -55,7 +55,8 @@ export interface YouTubeDeps {
   /** The downloader needs replacing: look for a new version of Rolla. */
   checkForUpdate: () => void
   log: (message: string) => void
-  openUrl: (url: string) => Promise<void>
+  /** A problem was met: tell the Rolla team if it is one for them (youtube-report.ts). */
+  report: (problem: YouTubeProblem) => void
   /** Free bytes on the disk holding a folder. */
   freeBytes?: (folder: string) => Promise<number>
   /** Shorter waits for tests. */
@@ -70,6 +71,8 @@ export class YouTubeService {
   private previews = new Map<string, { preview: YouTubePreview; covers: string[] }>()
   private looking: AbortController | null = null
   private active: Active | null = null
+  /** Covers being fetched for imports that were just added. */
+  private covering = new Map<string, AbortController>()
   private hold: Hold | null = null
   private holdTimer: NodeJS.Timeout | undefined
   /** How often each kind of problem has stopped the queue since a download last worked. */
@@ -102,7 +105,8 @@ export class YouTubeService {
       if (!this.deps.online()) throw problemOf('offline')
       return { ok: true, value: await this.look(source, resolved.id, controller.signal) }
     } catch (error) {
-      const failure = this.failure(error, `Looking up a ${source}`)
+      const failure = this.failure(error, `Looking up a ${source}`, LOOKUP_FAILED)
+      this.tell(error, failure, `Looking up a ${source}`, false, [link.trim()])
       if (failure.kind === 'outdated') this.deps.checkForUpdate()
       return { ok: false, error: failure }
     } finally {
@@ -128,8 +132,9 @@ export class YouTubeService {
     // as the cover does: every video has a small one, while a missing large one is a grey picture.
     const thumbnailUrl = covers.find(url => url.startsWith('https://i.ytimg.com/') && !/\/(?:maxresdefault|hq720)\.jpg$/.test(url)) ?? null
     const existing = this.existing(source, id)
-    const have = new Set(existing ? this.deps.db.youtubeItems(existing.id).filter(item => item.status === 'done').map(item => item.youtubeId) : [])
-    const preview: YouTubePreview = { ...found, source, sourceId: id, thumbnailUrl, durationMs: found.videos.reduce((total, video) => total + (video.durationMs ?? 0), 0), instructionalId: existing?.instructionalId ?? null, missing: found.videos.filter(video => !have.has(video.id)).length }
+    const status = new Map(existing ? this.deps.db.youtubeItems(existing.id).map(item => [item.youtubeId, item.status]) : [])
+    const having = (state: string) => found.videos.filter(video => status.get(video.id) === state).length
+    const preview: YouTubePreview = { ...found, source, sourceId: id, thumbnailUrl, durationMs: found.videos.reduce((total, video) => total + (video.durationMs ?? 0), 0), instructionalId: existing?.instructionalId ?? null, queued: having('queued'), missing: found.videos.length - having('done') - having('queued') }
     this.previews.set(`${source}:${id}`, { preview, covers })
     return preview
   }
@@ -148,11 +153,17 @@ export class YouTubeService {
         row = this.deps.db.createYouTubeImport({ source, sourceId: id, title: found.title, folder: `${safeName(found.title, 50)} [${id}]`, covers, videos: found.videos })
         this.deps.log(`Added from YouTube: ${row.title} (${found.videos.length} ${found.videos.length === 1 ? 'video' : 'videos'})`)
         this.deps.onInstructional(row.instructionalId, 'added')
+        // At once, so that it has its cover while other downloads go first.
+        if (this.deps.online()) void this.coverNow(row)
       }
       this.previews.delete(`${source}:${id}`)
       this.start()
       return { ok: true, value: { instructionalId: row.instructionalId } }
-    } catch (error) { return { ok: false, error: this.failure(error, `Adding a ${source}`) } }
+    } catch (error) {
+      const failure = this.failure(error, `Adding a ${source}`, LOOKUP_FAILED)
+      this.tell(error, failure, `Adding a ${source}`, false, [id])
+      return { ok: false, error: failure }
+    }
   }
 
   imports(): YouTubeImport[] {
@@ -188,19 +199,27 @@ export class YouTubeService {
     if (!row) return
     for (const item of this.deps.db.youtubeItems(importId)) if (item.status !== 'done') this.deps.db.updateYouTubeItem(importId, item.youtubeId, 'skipped')
     await this.abandon(row)
-    // Nothing came of it: leave no empty instructional behind. One that videos were added to by hand stays.
-    if (!this.deps.db.listVideos().some(video => video.instructionalId === row.instructionalId)) {
-      const cover = this.deps.db.listInstructionals().find(item => item.id === row.instructionalId)?.coverPath
-      this.deps.db.deleteInstructional(row.instructionalId)
-      if (cover?.startsWith(this.folder(row))) rmSync(cover, { force: true })
-      try { rmdirSync(this.folder(row)) } catch { /* not there, or it still holds videos */ }
-    }
+    this.removeEmpty(row)
     this.changed()
   }
 
   dismiss(importId: string): void {
-    for (const item of this.deps.db.youtubeItems(importId)) if (item.status === 'failed') this.deps.db.updateYouTubeItem(importId, item.youtubeId, 'skipped')
+    const row = this.deps.db.youtubeImports().find(item => item.id === importId)
+    if (!row) return
+    const items = this.deps.db.youtubeItems(importId)
+    for (const item of items) if (item.status === 'failed') this.deps.db.updateYouTubeItem(importId, item.youtubeId, 'skipped')
+    if (!items.some(item => item.status === 'queued')) this.removeEmpty(row)
     this.changed()
+  }
+
+  /** Nothing came of an import: leave no empty instructional behind. One that videos were added to by hand stays. */
+  private removeEmpty(row: YouTubeImportRow): void {
+    if (this.deps.db.listVideos().some(video => video.instructionalId === row.instructionalId)) return
+    this.covering.get(row.id)?.abort()
+    const cover = this.deps.db.listInstructionals().find(item => item.id === row.instructionalId)?.coverPath
+    this.deps.db.deleteInstructional(row.instructionalId)
+    if (cover?.startsWith(this.folder(row))) rmSync(cover, { force: true })
+    try { rmdirSync(this.folder(row)) } catch { /* not there, or it still holds videos */ }
   }
 
   /** An instructional is about to be deleted: stop downloading into it. */
@@ -214,6 +233,7 @@ export class YouTubeService {
 
   /** Stops a download of this import and throws away what is half done. */
   private async abandon(row: YouTubeImportRow): Promise<void> {
+    this.covering.get(row.id)?.abort()
     if (this.active?.importId === row.id) {
       const loop = this.loop
       this.active.controller.abort(new Error('Cancelled.'))
@@ -221,12 +241,6 @@ export class YouTubeService {
       while (this.active?.importId === row.id && this.loop === loop) await new Promise(resolve => setTimeout(resolve, 20))
     }
     rmSync(join(this.folder(row), PARTIAL), { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
-  }
-
-  async reportBug(report: string): Promise<void> {
-    const problem = /^Problem: (.*)$/m.exec(report)?.[1] ?? 'problem'
-    const body = ['What were you doing when this happened?', '', '', '---', 'Details from Rolla:', '```', tidy(report).slice(0, 3000), '```'].join('\n')
-    await this.deps.openUrl(`${ISSUES_URL}?${new URLSearchParams({ title: `YouTube downloads: ${problem.slice(0, 80)}`, body })}`)
   }
 
   /** The computer woke up or came back online: don't sit out the rest of a wait for it. */
@@ -239,6 +253,7 @@ export class YouTubeService {
     clearTimeout(this.holdTimer)
     this.looking?.abort(new Error('Rolla is closing.'))
     this.active?.controller.abort(new Error('Rolla is closing.'))
+    for (const controller of this.covering.values()) controller.abort()
     this.wake?.()
     await this.loop
   }
@@ -248,7 +263,7 @@ export class YouTubeService {
   private start(): void {
     this.loop ??= this.work()
       // Not one video's problem but the queue's own, such as a library that can't be written.
-      .catch(error => { this.stop(this.failure(error, 'Running the downloads')) })
+      .catch(error => { const failure = this.failure(error, 'Running the downloads'); this.tell(error, failure, 'Running the downloads', true); this.stop(failure) })
       .then(() => {
         this.loop = null
         this.changed()
@@ -290,11 +305,11 @@ export class YouTubeService {
           return downloaded
         } catch (error) {
           if (controller.signal.aborted) return false
-          const failure = this.failure(error, 'Downloading a video')
+          const failure = this.failure(error, DOWNLOADING)
           this.deps.log(`${item.title}: ${failure.message}`)
           if (failure.report) console.warn(`[youtube] ${failure.report}`)
           if (failure.kind === 'unavailable') { this.deps.db.updateYouTubeItem(row.id, item.youtubeId, 'failed', failure, this.deps.ytdlp.version); return false }
-          if (failure.kind !== 'outdated' && failure.kind !== 'unknown') { this.stop(failure); return false }
+          if (failure.kind !== 'outdated' && failure.kind !== 'unknown') { this.tell(error, failure, DOWNLOADING, true, this.names(row, item)); this.stop(failure); return false }
           if (attempt < TRIES) {
             active.progress = { step: 'starting', progress: null, bytesPerSecond: null }
             await this.sleep((this.deps.waits?.betweenTries ?? 10 * SECOND) * attempt, controller.signal)
@@ -302,7 +317,8 @@ export class YouTubeService {
             continue
           }
           this.deps.db.updateYouTubeItem(row.id, item.youtubeId, 'failed', failure, this.deps.ytdlp.version)
-          this.broken(row, item, failure)
+          this.tell(error, failure, DOWNLOADING, false, this.names(row, item))
+          if (this.broken(row, item, failure)) this.tell(error, { ...failure, kind: 'outdated' }, DOWNLOADING, true, this.names(row, item))
           return false
         }
       }
@@ -312,15 +328,16 @@ export class YouTubeService {
     }
   }
 
-  /** A video failed for no reason of its own. After a few in a row the downloader is to blame, not the videos. */
-  private broken(row: YouTubeImportRow, item: YouTubeItemRow, failure: YouTubeFailure): void {
+  /** A video failed for no reason of its own. After a few in a row the downloader is to blame, not the videos: true once it is. */
+  private broken(row: YouTubeImportRow, item: YouTubeItemRow, failure: YouTubeFailure): boolean {
     this.deps.checkForUpdate()
     this.streak.push({ importId: row.id, youtubeId: item.youtubeId })
-    if (this.streak.length < BROKEN_STREAK) return
+    if (this.streak.length < BROKEN_STREAK) return false
     // They weren't at fault, so they are downloaded when it works again.
     for (const { importId, youtubeId } of this.streak) this.deps.db.updateYouTubeItem(importId, youtubeId, 'queued')
     this.streak = []
-    this.stop({ kind: 'outdated', message: 'YouTube downloads have stopped working, most likely because YouTube changed something. A Rolla update will fix it, and the downloads then carry on by themselves.', report: failure.report })
+    this.stop({ kind: 'outdated', message: 'Most likely YouTube changed something. A Rolla update will fix it, and the downloads then carry on by themselves.', report: failure.report })
+    return true
   }
 
   /** Stops every download over a problem they would all meet, until it is time to try again. */
@@ -376,7 +393,7 @@ export class YouTubeService {
     const downloaded = !file
     if (!this.deps.online() && !file) throw problemOf('offline')
     try { mkdirSync(staging, { recursive: true }) } catch (error) { throw problemOf((error as NodeJS.ErrnoException).code === 'ENOSPC' ? 'disk' : 'files', String(error)) }
-    if (this.deps.online()) await this.cover(row, signal)
+    if (this.deps.online() && !this.covering.has(row.id)) await this.cover(row, signal)
     signal.throwIfAborted()
     if (!file) {
       await this.checkSpace(folder, item)
@@ -420,6 +437,13 @@ export class YouTubeService {
     if (free < needed) throw new YtdlpError('disk', `The next video needs about ${(needed / 1e9).toFixed(1)} GB of free disk space, and there is ${(free / 1e9).toFixed(1)} GB. Free some up and the downloads carry on.`)
   }
 
+  private async coverNow(row: YouTubeImportRow): Promise<void> {
+    const controller = new AbortController()
+    this.covering.set(row.id, controller)
+    await this.cover(row, controller.signal)
+    this.covering.delete(row.id)
+  }
+
   /** YouTube's picture as the instructional's cover. Not worth failing over: it is tried again with each video. */
   private async cover(row: YouTubeImportRow, signal: AbortSignal): Promise<void> {
     if (this.deps.db.listInstructionals().find(item => item.id === row.instructionalId)?.coverPath) return
@@ -431,7 +455,11 @@ export class YouTubeService {
         const type = /^image\/(jpeg|png|webp)/.exec(response.headers.get('content-type') ?? '')?.[1]
         if (!response.ok || !type) continue
         const path = join(this.folder(row), `cover.${type === 'jpeg' ? 'jpg' : type}`)
-        writeFileSync(path, Buffer.from(await response.arrayBuffer()))
+        const picture = Buffer.from(await response.arrayBuffer())
+        // It may have been cancelled or deleted meanwhile, and its folder with it.
+        if (signal.aborted) return
+        mkdirSync(this.folder(row), { recursive: true })
+        writeFileSync(path, picture)
         // Someone may have picked their own while this one was on its way.
         if (this.deps.db.listInstructionals().find(item => item.id === row.instructionalId)?.coverPath) return
         this.deps.db.updateInstructionalCover(row.instructionalId, path)
@@ -443,14 +471,27 @@ export class YouTubeService {
 
   private changed(): void { if (!this.closed) this.deps.emit(this.imports()) }
 
-  private failure(error: unknown, operation: string): YouTubeFailure {
+  /** `unknown` is what to say when nobody knows what went wrong. */
+  private failure(error: unknown, operation: string, unknown?: string): YouTubeFailure {
     const known = error instanceof YtdlpError ? error : problemOf('unknown', error instanceof Error ? `${error.name}: ${error.message}` : String(error))
     const report = ['outdated', 'unknown', 'program', 'files'].includes(known.kind)
       ? tidy([`Operation: ${operation}`, `Problem: ${known.kind}`, `Rolla ${this.deps.appVersion} with yt-dlp ${this.deps.ytdlp.version ?? '(none)'} on ${process.platform} ${process.arch}`, '', known.output.trim().slice(-2000)].join('\n'))
       : ''
-    return { kind: known.kind, message: known.message, report }
+    return { kind: known.kind, message: known.kind === 'unknown' && unknown ? unknown : known.message, report }
+  }
+
+  private names(row: YouTubeImportRow, item: YouTubeItemRow): string[] { return [row.title, row.sourceId, row.folder, item.title, item.youtubeId] }
+
+  private tell(error: unknown, failure: YouTubeFailure, operation: string, stopped: boolean, names: string[] = []): void {
+    // Looking something up again, or closing Rolla, ends the lookup before it.
+    if (this.closed || (operation !== DOWNLOADING && !(error instanceof YtdlpError) && error instanceof Error && /^(?:Replaced by|Rolla is closing)/.test(error.message))) return
+    const output = error instanceof YtdlpError ? error.output : error instanceof Error ? `${error.name}: ${error.message}` : String(error)
+    this.deps.report({ kind: failure.kind, operation, stopped, downloader: this.deps.ytdlp.version, output, names })
   }
 }
+
+const DOWNLOADING = 'Downloading a video'
+const LOOKUP_FAILED = 'Rolla couldn’t read that from YouTube.'
 
 /** Takes out what names the person: addresses, and their home folder. */
 const tidy = (report: string) => scrub(report).replaceAll(homedir(), '~')

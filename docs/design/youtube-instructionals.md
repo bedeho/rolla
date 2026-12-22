@@ -9,7 +9,7 @@ How Rolla adds YouTube playlists and videos. For the release job and commands, s
 - A playlist is one instructional, with its videos in the playlist's order. A single video is one too.
 - The link is looked up first: title, channel, videos, length and size, and how many videos can't be had.
 - Downloads run in the background, one video at a time. Each video is processed like any other as soon as it is there, with its YouTube chapters. The cover is YouTube's.
-- The library page lists the downloads, and says what is wrong and what happens next when they stop.
+- The **Activity** tab of the Instructionals page, next to Library and Labels, lists the downloads with all other background work: folders being read, BJJ Fanatics downloads and transcription. An instructional joins the library with its first video.
 - Adding the same playlist again gets only the videos that are missing.
 
 ## Why the files are downloaded
@@ -39,7 +39,19 @@ the queue goes on without it; the others would stop every video, so they stop th
 | `outdated`: YouTube's answer made no sense to yt-dlp | Three tries, then the video fails. After two such videos in a row the downloader is to blame: the queue stops, the user is told that a Rolla update will fix it, and Rolla looks for one |
 
 A new yt-dlp, which comes with a Rolla update, puts back in the queue what the old one failed on.
-Reports a user sends hold yt-dlp's error, with addresses and the home folder taken out.
+
+### Showing it
+
+[activity.ts](../../src/shared/activity.ts) turns every kind of background work into the same rows, and each problem is a state of its row, not an alert:
+
+- **Needs attention:** something stopped and won't start again without someone, or videos failed. Failed videos are grouped by reason. A dot on the tab's icon says there is something here.
+- **In progress** and **Waiting:** the rest. Being offline or limited by YouTube is waiting, because it passes by itself.
+- A toast tells of downloads that stopped, or of failed videos once the rest of an import is in, with a link to the tab.
+- In a dialog, a line of text under the field says what is wrong (`FormError`). A playlist link pasted under Video, or the other way round, just switches.
+
+### Reporting it
+
+Problems that are Rolla's or YouTube's (`outdated`, `unknown`, `program`, `files`, and `limited` as a warning) go to Sentry, if crash reports are on: [youtube-report.ts](../../src/main/youtube-report.ts). A report holds the kind of problem, the yt-dlp version and yt-dlp's errors, without titles, ids, links or file names. Each kind is sent at most once in 6 hours, and the tags `youtube.problem`, `youtube.stopped` and `yt-dlp` can be filtered on.
 
 ## Running yt-dlp
 

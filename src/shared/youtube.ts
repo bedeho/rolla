@@ -17,7 +17,7 @@ export type YouTubeSource = 'playlist' | 'video'
  *   unknown      anything else
  */
 export type YouTubeFailureKind = 'link' | 'unavailable' | 'offline' | 'limited' | 'outdated' | 'disk' | 'files' | 'program' | 'unknown'
-/** `report` is the text of a bug report about it, empty when it isn't a bug in Rolla. */
+/** `report` holds the technical details, for Rolla's log. Empty when it isn't a bug in Rolla. */
 export interface YouTubeFailure { kind: YouTubeFailureKind; message: string; report: string }
 /** Failures cross to the window as values, so they keep their kind and report. */
 export type YouTubeResult<T> = { ok: true; value: T } | { ok: false; error: YouTubeFailure }
@@ -37,7 +37,9 @@ export interface YouTubePreview {
   durationMs: number
   /** The instructional it is already in the library as. */
   instructionalId: string | null
-  /** How many of its videos aren't in the library. */
+  /** How many of its videos are on their way to the library. */
+  queued: number
+  /** How many of its videos are neither in the library nor on their way. */
   missing: number
 }
 
@@ -79,9 +81,8 @@ export interface YouTubeApi {
   retry(importId: string): Promise<void>
   /** Stops the rest. Videos already in the library stay. */
   cancel(importId: string): Promise<void>
-  /** Forgets the failed videos of a finished import. */
+  /** Forgets the failed videos, and the instructional if it got none at all. */
   dismiss(importId: string): Promise<void>
-  reportBug(report: string): Promise<void>
   onChange(listener: (imports: YouTubeImport[]) => void): () => void
 }
 

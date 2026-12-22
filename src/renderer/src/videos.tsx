@@ -8,7 +8,7 @@ import {
   type ReactElement,
 } from "react";
 import {
-  AlertTriangle,
+  Activity as ActivityIcon,
   ChevronDown,
   ChevronRight,
   CloudOff,
@@ -32,14 +32,14 @@ import {
   Upload,
 } from "lucide-react";
 import type {
-  FolderImportJob,
   FolderImportPreview,
   Instructional,
-  ProcessingLogEntry,
   Video,
 } from "../../shared/types";
 import { mediaUrl } from "../../shared/media-url";
 import { displayTitle } from "../../shared/instructional-title";
+import type { Activity } from "../../shared/activity";
+import { ActivityPanel } from "./activity";
 import { LabelEditor, LabelsPage, SelectedLabels } from "./labels";
 import { useLabelFilter, type LabelState } from "./label-state";
 import { LibraryRail, LibraryRailSkeleton, type LibraryView } from "./library-browse";
@@ -56,17 +56,14 @@ import {
   type LibrarySort,
 } from "../../shared/library-view";
 import { FanaticsPanel } from "./fanatics-panel";
-import { AddInstructionalButton, YouTubeDownloads, YouTubePanel } from "./youtube-panel";
-import { useSettledImports } from "./youtube-imports";
-import type { YouTubeImport, YouTubeSource } from "../../shared/youtube";
-import { reuseShallowEqualArray } from "./ui-helpers";
+import { AddInstructionalButton, YouTubePanel } from "./youtube-panel";
+import type { YouTubeSource } from "../../shared/youtube";
 import { SampleButton } from "./setup-checklist";
 import { clearWatched, setInstructionalFavourite, useFavouriteInstructionals, useWatched } from "./watch-progress";
 import { watchedPercent } from "../../shared/watch-ranges";
-import { notifyError, useDelayedFlag, useLastDefined, usePresence } from "./feedback";
-import { ErrorNotice, LoadingRegion, Skeleton } from "./feedback-ui";
+import { errorText, notifyError, useDelayedFlag, useLastDefined, usePresence } from "./feedback";
+import { FormError, LoadingRegion, Skeleton } from "./feedback-ui";
 
-type LibraryPhase = "processing" | "ready" | "attention" | "empty";
 type LibraryLayout = "grid" | "list";
 const INSTRUCTIONAL_PAGE_SIZE = 24;
 // Cards are at least this wide, and this far apart; see .instructional-grid.
@@ -90,17 +87,8 @@ const libraryPreferences = (): { groupBy: LibraryGroupBy; sort: LibrarySort; are
     return fallback;
   }
 };
-const instructionalPhase = (videos: Video[]): LibraryPhase => {
-  if (!videos.length) return "empty";
-  if (
-    videos.some((video) =>
-      ["warning", "failed", "cancelled"].includes(video.stage),
-    )
-  )
-    return "attention";
-  if (videos.every((video) => video.stage === "ready")) return "ready";
-  return "processing";
-};
+/** The page's tabs: the instructionals, the labels they are sorted by, and what Rolla is working on. */
+export type LibraryTab = "library" | "labels" | "activity";
 
 export function Videos({
   grouped,
@@ -117,7 +105,10 @@ export function Videos({
   onWatch,
   labelCount,
   libraryLoaded = true,
-  youtubeImports: currentImports,
+  arriving,
+  activity,
+  tab,
+  onTab: setTab,
 }: {
   grouped: Array<Instructional & { videos: Video[] }>;
   addInstructional: (title: string) => Promise<Instructional>;
@@ -138,12 +129,18 @@ export function Videos({
   labelCount: number;
   /** False until the library's first listing arrives: placeholders show instead of the empty state. */
   libraryLoaded?: boolean;
-  /** Downloads from YouTube that are running or need attention. */
-  youtubeImports: YouTubeImport[];
+  /** How many instructionals are on their way, without a video to watch yet. */
+  arriving: number;
+  /** What runs in the background, for the Activity tab. */
+  activity: Activity;
+  /** Kept by the app, which opens the Activity tab from elsewhere too. */
+  tab: LibraryTab;
+  onTab: (tab: LibraryTab) => void;
 }): ReactElement {
   const [dragging, setDragging] = useState(false);
-  // The page's two tabs: the instructionals themselves, or the labels they are sorted by.
-  const [tab, setTab] = useState<"library" | "labels">("library");
+  const onShowActivity = () => setTab("activity");
+  const ongoing = activity.working.length + activity.waiting.length;
+  const problems = activity.problems.length;
   // The instructional whose labels are being edited.
   const [editingLabels, setEditingLabels] = useState<string | null>(null);
   const [fanaticsOpen, setFanaticsOpen] = useState(false);
@@ -151,8 +148,6 @@ export function Videos({
   const [sourcesOpen, setSourcesOpen] = useState(false);
   const [emptySourcesOpen, setEmptySourcesOpen] = useState(false);
   const [youtubeSource, setYoutubeSource] = useState<YouTubeSource | null>(null);
-  const youtubeImports = useSettledImports(currentImports, reload);
-  const downloadByInstructional = useMemo(() => new Map(youtubeImports.map((item) => [item.instructionalId, item])), [youtubeImports]);
   const [query, setQuery] = useState("");
   const [view, setView] = useState<LibraryView>("all");
   // The technique area filter: a category id.
@@ -173,12 +168,6 @@ export function Videos({
     INSTRUCTIONAL_PAGE_SIZE,
   );
   const paginationSentinelRef = useRef<HTMLDivElement>(null);
-  const [logs, setLogs] = useState<ProcessingLogEntry[]>([]);
-  const [logsLoaded, setLogsLoaded] = useState(false);
-  const [logsError, setLogsError] = useState<unknown>(null);
-  const [logsRetrying, setLogsRetrying] = useState(false);
-  // Asks the log effect below for a fresh copy; a no-op until it has started.
-  const refreshLogs = useRef<() => void>(() => undefined);
   const [nameDialog, setNameDialog] = useState<{
     title: string;
     paths: string[];
@@ -197,113 +186,14 @@ export function Videos({
   const [reviewing, setReviewing] = useState<number | null>(null);
   // Bumped to drop the answer of a review the user cancelled.
   const reviewRun = useRef(0);
-  const [importError, setImportError] = useState<{ title: string; error: unknown; retry?: () => void } | null>(null);
-  const [pausedImports, setPausedImports] = useState<FolderImportJob[]>([]);
-  const [resumingImports, setResumingImports] = useState(false);
-  // Import changes seen before the first list arrived, which are newer than it.
-  const importChanges = useRef(new Map<string, FolderImportJob>());
-  const loadPausedImports = useCallback(async () => {
-    try {
-      const initial = await window.rolla.library.imports();
-      const jobs = new Map(initial.map((job) => [job.id, job]));
-      for (const [id, job] of importChanges.current) jobs.set(id, job);
-      setPausedImports([...jobs.values()].filter((job) => job.status === "paused"));
-    } catch (error) {
-      setImportError({
-        title: "Couldn’t check for paused imports",
-        error,
-        retry: () => {
-          setImportError(null);
-          void loadPausedImports();
-        },
-      });
-    }
-  }, []);
-  useEffect(() => {
-    const unsubscribe = window.rolla.library.onImport((job) => {
-      importChanges.current.set(job.id, job);
-      setPausedImports((current) => {
-        const matches = current.some((item) => item.id === job.id);
-        if (!matches && job.status !== "paused") return current;
-        const others = current.filter((item) => item.id !== job.id);
-        return job.status === "paused" ? [...others, job] : others;
-      });
-    });
-    void loadPausedImports();
-    return unsubscribe;
-  }, [loadPausedImports]);
+  // Why an open import dialog couldn't do what was asked. Without a dialog, a toast says it.
+  const [importError, setImportError] = useState<string | null>(null);
   const refreshLibrary = useCallback(() => {
     void reload().catch((error) => notifyError("Couldn’t refresh the library", error));
   }, [reload]);
-  // The processing log, refreshed as videos move through processing.
-  useEffect(() => {
-    let disposed = false;
-    let refreshTimer: number | undefined;
-    let refreshRunning = false;
-    let refreshQueued = false;
-    const scheduleRefresh = () => {
-      refreshQueued = true;
-      if (refreshTimer !== undefined) return;
-      refreshTimer = window.setTimeout(() => {
-        refreshTimer = undefined;
-        refreshQueued = false;
-        void refresh();
-      }, 200);
-    };
-    const refresh = async () => {
-      if (refreshRunning) {
-        refreshQueued = true;
-        return;
-      }
-      refreshRunning = true;
-      try {
-        const nextLogs = await window.rolla.library.logs();
-        if (!disposed) {
-          setLogs((current) => reuseShallowEqualArray(current, nextLogs));
-          setLogsError(null);
-        }
-      } catch (error) {
-        // The last log stays on screen; the failure shows beside it in the Processing view.
-        if (!disposed) setLogsError(error);
-      } finally {
-        refreshRunning = false;
-        if (!disposed) {
-          setLogsLoaded(true);
-          setLogsRetrying(false);
-        }
-        if (refreshQueued && !disposed) scheduleRefresh();
-      }
-    };
-    void refresh();
-    refreshLogs.current = scheduleRefresh;
-    const progress = window.rolla.library.onProgress(scheduleRefresh);
-    const events = window.rolla.library.onJobEvent(scheduleRefresh);
-    return () => {
-      disposed = true;
-      refreshLogs.current = () => undefined;
-      if (refreshTimer !== undefined) window.clearTimeout(refreshTimer);
-      progress();
-      events();
-    };
-  }, []);
-  const phaseByInstructional = useMemo(() => {
-    const phases = new Map<string, LibraryPhase>();
-    for (const item of grouped) {
-      const phase = instructionalPhase(item.videos);
-      const download = downloadByInstructional.get(item.id);
-      // Still downloading counts as being processed, even before its first video is there.
-      phases.set(item.id, download && download.state !== "finished" && phase !== "attention" ? "processing" : phase);
-    }
-    return phases;
-  }, [grouped, downloadByInstructional]);
   const favourites = useFavouriteInstructionals();
   const favouriteCount = useMemo(() => grouped.filter((item) => favourites.has(item.id)).length, [grouped, favourites]);
-  const statusCounts = useMemo(() => {
-    const counts = { processing: 0, ready: 0, attention: 0, empty: 0 };
-    for (const itemPhase of phaseByInstructional.values())
-      counts[itemPhase] += 1;
-    return counts;
-  }, [phaseByInstructional]);
+  const emptyCount = useMemo(() => grouped.filter((item) => !item.videos.length).length, [grouped]);
   // What ordering and grouping read of each instructional.
   const entryById = useMemo(() => {
     const entries = new Map<string, LibraryEntry>();
@@ -326,7 +216,7 @@ export function Videos({
     const term = query.trim().toLocaleLowerCase();
     return grouped.filter(
       (item) =>
-        (view === "all" || view === "recent" || (view === "favourites" ? favourites.has(item.id) : phaseByInstructional.get(item.id) === view)) &&
+        (view === "all" || view === "recent" || (view === "favourites" ? favourites.has(item.id) : !item.videos.length)) &&
         (!term ||
           item.title.toLocaleLowerCase().includes(term) ||
           item.videos.some((video) =>
@@ -338,7 +228,7 @@ export function Videos({
             labels.byId.get(assignment.labelId)?.name.toLocaleLowerCase().includes(term),
           )),
     );
-  }, [grouped, view, favourites, phaseByInstructional, query, labels.applied, labels.byId]);
+  }, [grouped, view, favourites, query, labels.applied, labels.byId]);
   const passesLabels = useLabelFilter(labels, labelFilter);
   const filteredGrouped = useMemo(
     () =>
@@ -438,15 +328,12 @@ export function Videos({
         return;
       }
       if (!looseMedia) {
-        setImportError({
-          title: "No videos to add",
-          error: "No decodable video files were found in the selected items.",
-        });
+        notifyError("No videos to add", "No videos that Rolla can read were found in what you chose.");
         return;
       }
       setNameDialog(looseMedia);
     } catch (error) {
-      if (run === reviewRun.current) setImportError({ title: "Couldn’t review the selected media", error });
+      if (run === reviewRun.current) notifyError("Couldn’t review the selected media", error);
     } finally {
       if (run === reviewRun.current) {
         setImporting(null);
@@ -465,7 +352,7 @@ export function Videos({
       const paths = await window.rolla.library.chooseImportItems();
       if (paths.length) await importPaths(paths);
     } catch (error) {
-      setImportError({ title: "Couldn’t open the file picker", error });
+      notifyError("Couldn’t open the file picker", error);
     }
   };
   useEffect(() => {
@@ -484,7 +371,7 @@ export function Videos({
     try {
       await window.rolla.library.queueFolders(selected);
     } catch (error) {
-      setImportError({ title: "Couldn’t add the folders", error });
+      setImportError(`Couldn’t add the folders. ${errorText(error)}`);
       return;
     } finally {
       setImporting(null);
@@ -492,9 +379,9 @@ export function Videos({
     setFolderDialog(null);
     if (pendingLooseMedia) setNameDialog(pendingLooseMedia);
     setPendingLooseMedia(null);
-    // The folders are queued: the library and log catch up in the background.
     refreshLibrary();
-    refreshLogs.current();
+    // They join the library as their videos are found.
+    if (!pendingLooseMedia) onShowActivity();
   };
   const confirmName = async () => {
     if (!nameDialog?.title.trim()) return;
@@ -515,27 +402,13 @@ export function Videos({
       if (nameDialog.paths.length)
         await window.rolla.library.importFiles(createdId, nameDialog.paths);
     } catch (error) {
-      setImportError({
-        title: createdId ? "Couldn’t add the videos to it" : "Couldn’t create the instructional",
-        error,
-      });
+      setImportError(`${createdId ? "Couldn’t add the videos to it." : "Couldn’t create the instructional."} ${errorText(error)}`);
       return;
     } finally {
       setImporting(null);
     }
     setNameDialog(null);
     refreshLibrary();
-    refreshLogs.current();
-  };
-  const resumeImports = async () => {
-    setResumingImports(true);
-    try {
-      await window.rolla.library.resumeImports();
-    } catch (error) {
-      setImportError({ title: "Couldn’t retry the paused imports", error });
-    } finally {
-      setResumingImports(false);
-    }
   };
   // The import dialogs share one backdrop, so moving from one to the next swaps the card
   // instead of fading the whole screen out and in again. Reading the selected items only
@@ -550,15 +423,7 @@ export function Videos({
   const fanatics = usePresence(fanaticsOpen);
   const youtube = usePresence(youtubeSource !== null);
   const shownYoutubeSource = useLastDefined(youtubeSource);
-  const importErrorNotice = importError && (
-    <ErrorNotice compact className="import-notice" title={importError.title} error={importError.error} onRetry={importError.retry}>
-      {!importKind && (
-        <button type="button" className="import-notice-dismiss" onClick={() => setImportError(null)}>
-          Dismiss
-        </button>
-      )}
-    </ErrorNotice>
-  );
+  const importErrorNotice = importError && <FormError>{importError}</FormError>;
   // Instructionals already listed mean the listing has arrived, whatever the flag says.
   const libraryPending = !libraryLoaded && !grouped.length;
   const skeletonCount = layout === "list" ? 8 : Math.min(columns * 2, 12);
@@ -591,7 +456,7 @@ export function Videos({
           scope={searchedIds}
           total={grouped.length}
           favouriteCount={favouriteCount}
-          statusCounts={statusCounts}
+          emptyCount={emptyCount}
           view={view}
           onView={(next) => { setView(next); setTab("library"); }}
           selected={labelFilter}
@@ -636,7 +501,10 @@ export function Videos({
           source={shownYoutubeSource}
           onSource={setYoutubeSource}
           onClose={() => setYoutubeSource(null)}
-          onAdded={refreshLibrary}
+          onAdded={() => {
+            refreshLibrary();
+            onShowActivity();
+          }}
         />
       )}
       {fanatics.mounted && (
@@ -654,6 +522,17 @@ export function Videos({
         <button type="button" role="tab" aria-selected={tab === "labels"} className={tab === "labels" ? "selected" : ""} onClick={() => setTab("labels")}>
           <Tags size={16} /> Labels <span className="library-tab-count">{labelCount}</span>
         </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "activity"}
+          className={tab === "activity" ? "selected" : ""}
+          title={[ongoing ? `${ongoing} in progress` : "", problems ? `${problems} need${problems === 1 ? "s" : ""} attention` : ""].filter(Boolean).join(" · ") || undefined}
+          onClick={onShowActivity}
+        >
+          <span className="activity-icon"><ActivityIcon size={16} />{problems > 0 && <i />}</span> Activity
+          {ongoing > 0 && <span className="library-tab-count">{ongoing}</span>}
+        </button>
       </div>
       {tab === "labels" && (
         <div className="library-tab-panel" key="labels">
@@ -665,6 +544,11 @@ export function Videos({
               setTab("library");
             }}
           />
+        </div>
+      )}
+      {tab === "activity" && (
+        <div className="library-tab-panel" key="activity">
+          <ActivityPanel activity={activity} loaded={libraryLoaded} onOpen={onWatch} reload={reload} />
         </div>
       )}
       {tab === "library" && (<div className="library-tab-panel" key="library">
@@ -725,19 +609,6 @@ export function Videos({
         </div>
       )}
       <SelectedLabels state={labels} selected={labelFilter} onChange={onLabelFilterChange} />
-      {!importKind && importErrorNotice}
-      <YouTubeDownloads imports={youtubeImports} onChanged={refreshLibrary} />
-      {pausedImports.length > 0 && (
-        <div className="import-error import-paused" role="status">
-          {pausedImports.map((job) => (
-            <p key={job.id}><strong>{job.title}</strong> — {job.error || "Import paused."}</p>
-          ))}
-          <button type="button" onClick={() => void resumeImports()} disabled={resumingImports} aria-busy={resumingImports}>
-            {resumingImports && <LoaderCircle className="spin" size={14} />}
-            {resumingImports ? "Retrying…" : "Retry paused imports"}
-          </button>
-        </div>
-      )}
       {libraryPending && (
         <LoadingRegion label="Loading your library…" className="library-skeleton">
           <div className={layout === "list" ? "instructional-list" : "instructional-grid"}>
@@ -748,8 +619,11 @@ export function Videos({
       {!libraryPending && !grouped.length && (
         <div className="drop-empty rise-in">
           <Upload size={42} />
-          <h2>Add your first instructional</h2>
-          <p>Add videos, folders or a YouTube playlist, or drop files anywhere on this page.</p>
+          <h2>{arriving ? "Your first instructional is on its way" : "Add your first instructional"}</h2>
+          <p>
+            {arriving ? "It shows up here with its first video. " : "Add videos, folders or a YouTube playlist, or drop files anywhere on this page."}
+            {arriving > 0 && <button type="button" className="library-link" onClick={onShowActivity}>See how it’s going</button>}
+          </p>
           <div className="drop-empty-actions">
             <AddInstructionalButton
               className="new"
@@ -796,7 +670,6 @@ export function Videos({
             <InstructionalCard
               key={id}
               item={item}
-              download={downloadByInstructional.get(id) ?? null}
               layout={layout}
               subline={subline}
               onWatch={() => onWatch(id)}
@@ -880,35 +753,6 @@ export function Videos({
         >
           Showing {displayedEntries.length} of {sortedEntries.length}
         </div>
-      )}
-      {view === "processing" && logsError !== null && (
-        <ErrorNotice
-          compact
-          className="processing-log-notice"
-          title="Couldn’t load the processing activity"
-          error={logsError}
-          retrying={logsRetrying}
-          onRetry={() => {
-            setLogsRetrying(true);
-            refreshLogs.current();
-          }}
-        />
-      )}
-      {view === "processing" && !logsLoaded && (
-        <LoadingRegion label="Loading processing activity…" className="processing-log-loading">
-          <Skeleton height={38} radius={9} />
-        </LoadingRegion>
-      )}
-      {view === "processing" && logs.length > 0 && (
-        <details className="processing-log fade-in">
-          <summary>Processing activity</summary>
-          {logs.slice(0, 8).map((entry, index) => (
-            <div key={`${entry.at}-${index}`}>
-              <time>{entry.at}</time>
-              {entry.message}
-            </div>
-          ))}
-        </details>
       )}
       </div>)}
       {tab === "library" && editingLabels && (() => {
@@ -1163,18 +1007,8 @@ function InstructionalSkeleton({ row }: { row: boolean }): ReactElement {
     </div>
   );
 }
-const chipStage: Partial<Record<Video["stage"], string>> = {
-  queued: "Queued",
-  waiting_for_source: "Downloading",
-  inspecting: "Inspecting",
-  extracting_subtitles: "Reading subtitles",
-  extracting_audio: "Preparing audio",
-  transcribing: "Transcribing",
-  indexing: "Indexing",
-};
 function InstructionalCard({
   item,
-  download,
   onWatch,
   onAdd,
   onDelete,
@@ -1185,8 +1019,6 @@ function InstructionalCard({
   subline,
 }: {
   item: Instructional & { videos: Video[] };
-  /** Its videos are coming from YouTube. */
-  download: YouTubeImport | null;
   onWatch: () => void;
   /** Picks videos and adds them; rejects when that fails. */
   onAdd: () => Promise<unknown>;
@@ -1228,11 +1060,6 @@ function InstructionalCard({
     .map((label) => label!.name)
     .join(" & ") || null);
   const count = item.videos.length;
-  const ready = item.videos.filter((video) => video.stage === "ready").length;
-  const processingVideos = item.videos.filter(
-    (video) =>
-      !["ready", "warning", "failed", "cancelled"].includes(video.stage),
-  );
   // Videos whose processing failed, ended with a warning, or was cancelled: the ones retry runs again.
   const problemVideos = item.videos.filter((video) =>
     ["warning", "failed", "cancelled"].includes(video.stage),
@@ -1249,27 +1076,13 @@ function InstructionalCard({
   // How much of it has been watched in the player, over the length of all its videos.
   const watched = watchedPercent(item.videos, useWatched());
   const favourite = useFavouriteInstructionals().has(item.id);
-  const progress = count
-    ? item.videos.reduce(
-        (total, video) =>
-          total + (video.stage === "ready" ? 100 : video.progress),
-        0,
-      ) / count
-    : 0;
-  // One chip at most: what needs you first, then work in progress, then offline files.
-  const chip = problem
-    ? { kind: "attention", icon: <AlertTriangle aria-hidden="true" />, label: `${problem} need${problem === 1 ? "s" : ""} attention` }
-    : download?.state === "stopped"
-      ? { kind: "attention", icon: <AlertTriangle aria-hidden="true" />, label: "Download stopped" }
-    : download?.state === "waiting"
-      ? { kind: "offline", icon: <CloudOff aria-hidden="true" />, label: "Waiting for YouTube" }
-    : download && download.state !== "finished"
-      ? { kind: "processing", icon: <LoaderCircle aria-hidden="true" />, label: `Downloading ${Math.min(download.done + 1, download.total)}/${download.total}` }
-    : processingVideos.length
-      ? { kind: "processing", icon: <LoaderCircle aria-hidden="true" />, label: `${chipStage[processingVideos.find((video) => video.stage !== "queued")?.stage ?? "queued"] ?? "Processing"} ${ready}/${count}` }
-      : missing
-        ? { kind: "offline", icon: <CloudOff aria-hidden="true" />, label: `${missing} file${missing === 1 ? "" : "s"} offline` }
-        : null;
+  // Work in progress and its problems are in the Activity tab. This is about watching.
+  const chip = missing > 0 && (
+    <span className="instructional-chip offline">
+      <CloudOff aria-hidden="true" />
+      {missing} file{missing === 1 ? "" : "s"} offline
+    </span>
+  );
   // Labels come strongest first: the two techniques the instructional is most about.
   const techniques = labelAssignments
     .map((assignment) => labels.byId.get(assignment.labelId))
@@ -1278,15 +1091,7 @@ function InstructionalCard({
     .map((label) => label!.name)
     .join(" · ");
   const row = layout === "list";
-  // Before its first video arrives there is nothing to play, but its cover already shows.
-  const arriving = !count && download !== null && download.state !== "finished";
   const sub = row ? instructor : subline === "techniques" ? techniques || instructor : instructor || techniques;
-  const chipNode = chip && (
-    <span key={chip.kind} className={`instructional-chip ${chip.kind}`}>
-      {chip.icon}
-      {chip.label}
-    </span>
-  );
   const meta = [
     `${count} video${count === 1 ? "" : "s"}`,
     duration ? runtimeLabel(duration) : null,
@@ -1343,8 +1148,10 @@ function InstructionalCard({
       aria-label={item.title}
       aria-busy={pending}
     >
-      {count || arriving ? (
-        <div className={`instructional-cover-frame${landscape ? " landscape" : ""}${coverLoading ? " cover-loading" : ""}${arriving ? " arriving" : ""}`} onClick={count ? onWatch : undefined} title={count ? `Watch ${item.title}` : `${item.title} is downloading from YouTube`}>
+      {count ? (
+        <div className={`instructional-cover-frame${landscape ? " landscape" : ""}${coverLoading ? " cover-loading" : ""}`} onClick={onWatch} title={`Watch ${item.title}`}>
+          {/* A wide picture leaves room above and below it, which a blurred copy of it fills. */}
+          {coverSrc && landscape && !coverLoading && <img className="instructional-cover-fill" src={coverSrc} alt="" aria-hidden="true" decoding="async" />}
           {coverSrc ? (
             <img
               className={`instructional-cover${coverLoading ? "" : " loaded"}`}
@@ -1364,26 +1171,19 @@ function InstructionalCard({
               <span><ImageOff aria-hidden="true" /> No cover image</span>
             </div>
           )}
-          {!row && chipNode}
-          {processingVideos.length === 0 && watched > 0 && (
+          {!row && chip}
+          {watched > 0 && (
             <div className="instructional-watched" role="progressbar" aria-label={`Watched ${watched}% of ${item.title}`} aria-valuenow={watched} aria-valuemin={0} aria-valuemax={100}>
               <i style={{ width: `${watched}%` }} />
             </div>
           )}
-          {processingVideos.length === 0 && watched > 0 && !row && (
+          {watched > 0 && !row && (
             <span className="instructional-watched-label" aria-hidden="true">{watched === 100 ? "Watched" : `${watched}% watched`}</span>
           )}
-          {processingVideos.length > 0 && (
-            <div className="instructional-progress" role="progressbar" aria-label={`Processing progress for ${item.title}`} aria-valuenow={Math.round(progress)} aria-valuemin={0} aria-valuemax={100}>
-              <i style={{ width: `${progress}%` }} />
-            </div>
-          )}
           {/* Clicking anywhere on the cover plays it; this only says so. */}
-          {count > 0 && (
-            <div className="instructional-hover" aria-hidden="true">
-              <span className="instructional-play"><Play /></span>
-            </div>
-          )}
+          <div className="instructional-hover" aria-hidden="true">
+            <span className="instructional-play"><Play /></span>
+          </div>
         </div>
       ) : (
         <div className="instructional-cover-frame empty">
@@ -1454,7 +1254,7 @@ function InstructionalCard({
           </div>
         )}
       </div>
-      <button className="instructional-name" title={item.title} onClick={count ? onWatch : arriving ? undefined : add}>
+      <button className="instructional-name" title={item.title} onClick={count ? onWatch : add}>
         {title}
       </button>
       <p className="instructional-sub" title={sub ?? undefined}>{sub}</p>
@@ -1462,8 +1262,8 @@ function InstructionalCard({
       <p className="instructional-meta" title={meta}>{meta}</p>
       {row && (
         <div className="instructional-row-actions">
-          {chipNode}
-          {!count && !arriving && (
+          {chip}
+          {!count && (
             <button className="primary" onClick={add} disabled={pending}>
               {pending ? <LoaderCircle className="spin" size={14} /> : <Upload size={14} />} Add videos
             </button>

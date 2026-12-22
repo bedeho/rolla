@@ -83,7 +83,7 @@ On macOS, if your videos are in iCloud Drive, give your terminal access to it. F
 | The app won't start after an interrupted install or test run | `npm run rebuild`, then `npm run doctor`. |
 | A video fails with *Local transcription is not set up* | Run `npm run setup`, then click the video's retry button. |
 | `npm run setup` reports a checksum mismatch | Run it again. If it keeps failing, the upstream file changed, so please open an issue. |
-| *YouTube downloads have stopped working* | YouTube changed something. A Rolla release with a newer yt-dlp fixes it; from source, run `npm run ytdlp:update`, then `npm run setup`. |
+| *YouTube downloads have stopped* | YouTube changed something. A Rolla release with a newer yt-dlp fixes it; from source, run `npm run ytdlp:update`, then `npm run setup`. |
 | Chat says to set up AI access, or the key test fails | Open **AI access** from the top bar and use **Test key**; the message says whether the key was rejected, rate-limited, out of credit or lacks access to a model. |
 | Anything else | Run `npm run doctor` and include its output in an issue. |
 
