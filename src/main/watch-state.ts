@@ -15,10 +15,10 @@ export type ChangeOrigin = 'window' | 'phone'
 
 /**
  * At most one notice per instructional this often for what changes every few seconds while a video
- * plays, and for the library, which changes once per video as an import finishes.
+ * plays, and for the library and its labels, which change once per video as an import finishes.
  */
 export const CHANGE_INTERVAL_MS = 2000
-const FREQUENT: ReadonlySet<WatchChange['what']> = new Set(['watch', 'place', 'library'])
+const FREQUENT: ReadonlySet<WatchChange['what']> = new Set(['watch', 'place', 'library', 'labels'])
 
 /**
  * Passes changes on, but the frequent ones (what was watched and where it is, every few seconds while

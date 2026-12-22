@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { areaRelevance, buildShelves, runtimeLabel, sortEntries, type LibraryEntry } from '../src/shared/library-view'
+import { areaRelevance, buildShelves, labelGroups, runtimeLabel, sortEntries, type LibraryEntry } from '../src/shared/library-view'
 
 const instructor = (name: string) => ({ id: `instructor:${name.toLowerCase()}`, kind: 'instructor' as const, name, category: null, score: 100 })
 const academy = (name: string) => ({ id: `academy:${name.toLowerCase()}`, kind: 'academy' as const, name, category: null, score: 100 })
@@ -111,5 +111,20 @@ describe('runtime', () => {
     expect(runtimeLabel(45 * 60_000)).toBe('45m')
     expect(runtimeLabel(125 * 60_000)).toBe('2h 05m')
     expect(runtimeLabel(0)).toBe('0m')
+  })
+})
+
+describe('label groups', () => {
+  const own = (name: string) => ({ id: `custom:${name}`, kind: 'other' as const, name, category: null, score: 1000 })
+  const entries = [
+    entry('1', 'A', [instructor('Mikey'), technique('Knee cut', 'passing')]),
+    entry('2', 'B', [instructor('Mikey'), instructor('Adam'), own('Competition')]),
+    entry('3', 'C', [technique('My move', null)]),
+  ]
+  it('lists every instructor, the most used first, even with one instructional', () => {
+    expect(labelGroups(entries, 'instructor').map(group => [group.name, group.items])).toEqual([['Mikey', ['1', '2']], ['Adam', ['2']]])
+  })
+  it('counts people’s own labels and techniques outside every area as theirs', () => {
+    expect(labelGroups(entries, 'own').map(group => group.name)).toEqual(['Competition', 'My move'])
   })
 })

@@ -40,7 +40,16 @@ Android, at home or away, with nothing from an app store and nothing set up on t
    with the results and what to watch again). The computer writes and keeps the questions and
    answers, so the phone and Rolla's window share them. Turned sideways, or in full screen, it
    is the whole screen.
-8. There is one watch state, kept on the computer, and Rolla's window and every phone share it:
+8. The library has three pages. **Home** has what to carry on with (the chapter it was left at, and
+   how far into that video), favourites, what was watched and added lately, and the technique areas.
+   **Library** has the structure of Rolla's Instructionals page: instructors, techniques, academies
+   and people's own labels, each opening to a list that can be narrowed, filtered by progress and
+   sorted, and a search across all of it. **Favourites** has the starred instructionals and chapters.
+   Tapping an instructional opens the player where it was left off, at the next video if that one was
+   finished, or at the first one not watched yet, with its volumes and chapters below
+   (`src/shared/watch-next.ts`). This page is deployed apart from the app, so it also works with a
+   Rolla too old to send the labels: it then lists the library without them and says to update.
+9. There is one watch state, kept on the computer, and Rolla's window and every phone share it:
    what was watched, where each instructional was left off (so **Continue watching** carries on
    from another device), favourite instructionals, chapter stars and viewed marks, and the player's
    speed and subtitle settings (`src/main/watch-state.ts`). A change on any of them is sent to the

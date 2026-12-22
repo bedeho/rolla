@@ -22,9 +22,13 @@ on:
       - phone/**
       - src/renderer/src/phone-link.ts
       - src/shared/chapter-filter.ts
+      - src/shared/instructional-title.ts
+      - src/shared/library-view.ts
       - src/shared/phone-outcome.ts
       - src/shared/playback-quality.ts
       - src/shared/player.ts
+      - src/shared/watch-next.ts
+      - src/shared/watch-quiz.ts
       - src/shared/watch-ranges.ts
       - src/shared/worker-sentry.ts
       - .github/workflows/phone.yml
@@ -69,7 +73,7 @@ jobs:
           npx tsc -p tsconfig.json --noEmit
 
       - name: Tests
-        run: npm test -- tests/phone-link.test.ts tests/phone-home-screen.test.ts tests/phone-outcome.test.ts tests/playback-quality.test.ts tests/player.test.ts
+        run: npm test -- tests/phone-link.test.ts tests/phone-home-screen.test.ts tests/phone-outcome.test.ts tests/playback-quality.test.ts tests/player.test.ts tests/watch-next.test.ts tests/library-view.test.ts
 
   deploy:
     name: Deploy to Cloudflare
