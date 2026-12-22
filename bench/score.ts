@@ -26,6 +26,8 @@ export interface AnswerKey {
   annotated?: boolean
   /** The answer must contain a Mermaid diagram that passed the app's clip validation. */
   diagram?: boolean
+  /** The instructional is taught as sequences, so the answer must say so instead of drawing a chart. */
+  noDiagram?: boolean
   /** The question asks about something not in the library: the answer must say so and cite nothing. */
   absent?: { phrases: string[] }
 }
@@ -36,6 +38,8 @@ export interface Question {
   kind: string
   question: string
   key: AnswerKey
+  /** Asked in this instructional's own conversation, as on the Watch page, instead of about the whole library. */
+  instructionalId?: string
   /** Why the key says what it says, so it can be checked and corrected. */
   basis: string
 }
@@ -85,6 +89,9 @@ export function scoreAnswer(question: Question, answer: AnswerForScoring): { che
   }
   if (key.diagram) {
     checks.push({ name: 'valid diagram', pass: answer.diagramValid === true, detail: answer.diagramValid === null ? 'no diagram' : answer.diagramValid ? 'passed validation' : 'failed validation' })
+  }
+  if (key.noDiagram) {
+    checks.push({ name: 'draws no diagram', pass: answer.diagramValid === null, detail: answer.diagramValid === null ? 'no diagram' : 'drew a diagram' })
   }
   if (key.absent) {
     const said = key.absent.phrases.find(phrase => text.includes(fold(phrase)))

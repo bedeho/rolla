@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { makeFlowCharts } from '../src/main/flow-chart-maker'
 import { BudgetReached, SpendMeter, usageFromReply } from '../bench/meter'
 import { PRICES, requestCost } from '../bench/prices'
 import { scoreAnswer, type Question } from '../bench/score'
@@ -56,7 +57,50 @@ describe('benchmark spend meter', () => {
   })
 })
 
+describe('benchmark dry run of a chart', () => {
+  it('answers every step of the chart maker, so a practice round runs to its end', async () => {
+    const meter = new SpendMeter({ budgetUsd: 1, dry: true, fetch: async () => { throw new Error('called out') } })
+    meter.startQuestion('chart')
+    const line = { videoId: 'v', startMs: 0, endMs: 4_000, text: 'They open the guard and we climb to mount.' }
+    const result = await makeFlowCharts({
+      units: [{ title: 'Climbing', video: 'Volume 1', chapter: true, lines: [line] }],
+      ask: async ({ system, prompt }) => {
+        const reply = await meter.fetch('https://api.openai.com/v1/responses', { method: 'POST', body: JSON.stringify({ model: 'gpt-5.6-luna', input: [{ role: 'developer', content: system }, { role: 'user', content: prompt }] }) })
+        return ((await reply.json()) as { output: Array<{ content: Array<{ text: string }> }> }).output[0].content[0].text
+      },
+    })
+    expect(result.inOrder[0].steps).toHaveLength(4)
+  })
+})
+
+describe('benchmark rounds of charts', () => {
+  const ask = (text: string) => ['https://api.openai.com/v1/responses', { method: 'POST', body: JSON.stringify({ model: 'gpt-5.6-luna', input: text }) }] as const
+  const reply = (input: number) => new Response(JSON.stringify({ usage: { input_tokens: input, output_tokens: 0 } }))
+  it('gives an earlier reply again for free, and asks what is new', async () => {
+    const replies = new Map<string, string>(); let asked = 0
+    for (const words of [['same', 'old rule'], ['same', 'new rule']]) {
+      const meter = new SpendMeter({ budgetUsd: 1, dry: false, replies, fetch: async () => { asked++; return reply(1000) } })
+      for (const text of words) await (await meter.fetch(...ask(text))).text()
+      await meter.settle()
+    }
+    expect(asked).toBe(3)
+  })
+  it('keeps requests that run at the same time within the budget together', async () => {
+    let sent = 0
+    const meter = new SpendMeter({ budgetUsd: 0.02, dry: false, fetch: async () => { sent++; await new Promise(done => setTimeout(done, 20)); return reply(40_000) } })
+    const all = await Promise.allSettled([1, 2, 3].map(async number => (await meter.fetch(...ask(`${number}`))).text()))
+    expect(sent).toBe(2)
+    expect(all.filter(item => item.status === 'rejected')).toHaveLength(1)
+  })
+})
+
 describe('benchmark scoring', () => {
+  it('wants no chart of an instructional taught as sequences', () => {
+    const question: Question = { id: 'q', kind: 'chart', question: '', key: { noDiagram: true }, basis: '' }
+    const answer = { text: '', citations: [], instructionalOf: () => undefined }
+    expect(scoreAnswer(question, { ...answer, diagramValid: null }).score).toBe(1)
+    expect(scoreAnswer(question, { ...answer, diagramValid: true }).score).toBe(0)
+  })
   const moment = { videoId: 'v1', videoTitle: 'Part 1', startMs: 100_000, endMs: 120_000 }
   const question: Question = {
     id: 'q', kind: 'still', question: 'Show me', basis: '',

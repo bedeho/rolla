@@ -1,0 +1,18 @@
+{
+  "comment": "The instructionals every round of flow charts is judged on: one of each kind, so a rule that helps one and hurts another shows. noChart marks one taught as sequences, where the right answer draws nothing. heldOut are never tuned on; chart them now and then to check the rules carry over.",
+  "instructionals": [
+    { "key": "choi-bar", "id": "4ff4e1f3-f3e8-4f1f-b922-100421460c54", "title": "Choi Bar by Yongwon Choi", "why": "One submission system with many entries." },
+    { "key": "pin-escapes", "id": "6e990fe7-d7b5-40ee-b9c9-5915acb263b2", "title": "Adam Wardziński Pins And Dominant Position Escape Engineering", "why": "Escapes: several positions, each with its own options." },
+    { "key": "double-guard-pull", "id": "6fcbfb2b-b654-4e94-b3b6-f71301f8c778", "title": "The Double Guard Pull System by Tommi Pulkkanen", "why": "An open guard system." },
+    { "key": "closed-guard", "id": "0e263e94-6d3f-4efa-9728-e6b4b648bb02", "title": "Roger Gracie – The Closed Guard System", "why": "A classic position with many attacks." },
+    { "key": "headquarters-passing", "id": "4517a3c3-e58c-4d5d-be7c-82345eb3e02e", "title": "Headquarters Passing", "why": "Passing from one central position." },
+    { "key": "ankle-lock", "id": "f79a96f7-8594-4cad-9dac-01137814d6c7", "title": "Mikey Musumeci - The Straight Ankle Lock Butterfly Ashi Part 1_ Leglock System [8] Gi", "why": "Leg locks." },
+    { "key": "duck-under", "id": "fb8f7e0a-cb7e-47c5-9336-ac2cb55afb03", "title": "AOJ Duck Under Masterclass by Cole Abate", "why": "A short course on one takedown." },
+    { "key": "mobility-drills", "id": "ca58566c-cebb-48c6-96eb-552d9ad33ae3", "title": "CURATED 02 MOBILITY DRILLS FOR GUARD PASSING", "why": "Solo drills with no position to choose from.", "noChart": true }
+  ],
+  "heldOut": [
+    { "id": "a7efd5ac-4803-4b30-a32e-30fb62afee37", "title": "Roger Gracie - The Turtle Attack System" },
+    { "id": "1afb88e8-4110-40ef-969d-9ab84c52c514", "title": "The Sit Up Guard by Lucas Lepri" },
+    { "id": "3476246a-e8d6-4a50-b727-79c24bb7d62a", "title": "The São Paulo Passing System by Leonardo Nogueira" }
+  ]
+}

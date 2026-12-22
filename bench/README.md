@@ -33,3 +33,24 @@ Scores are mechanical: right part and moment shown, right sources, key terms sai
 annotated still when asked for, a diagram that passes validation, and admitting what is not in the
 library. They do not judge whether an explanation is good or whether annotation marks land on the
 right body part. Read the answers on the HTML page for that.
+
+## Flow charts
+
+`npm run bench -- charts …` judges the flow charts Rolla draws beside an instructional. It asks the
+Watch page's own first request ("map this instructional, then draw its main area") of the
+instructionals in `charts.json`, in each one's own conversation, with the same meter and budget.
+
+1. `charts snapshot` copies those instructionals from your library, and `charts import` adds the
+   charts already saved in Rolla's chats.
+2. `charts run --live --note "what changed"` makes a round (without `--live` nothing is spent). It
+   uses the same chart agent as the app (`src/main/flow-chart-*.ts`), so a change there shows in the
+   next round. Requests that are the same as in an earlier round are answered from that round and
+   cost nothing; `--fresh` asks everything again.
+3. `charts page` draws every chart so far, with the app's own renderer and stills, into
+   `~/Work/Data/rolla/benchmarks/charts/review`. A change to the drawing alone needs only this step.
+
+- `charts.ts`: the saved chart format, the import, and the drawing.
+- `chart-page/`: the review page, and `draw.ts`, which draws one chart as the chat does.
+
+The review page keeps its verdicts and comments in the database of the claude.ai page it is
+published to. The page holds stills from the instructionals, so keep it private.

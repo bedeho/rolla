@@ -4,8 +4,11 @@
 //   - refuses a request once the run's budget is spent, or when the last request of the
 //     question being asked shows that one more would go over it;
 //   - refuses any model it has no price for, since it could not keep to the budget;
+//   - for flow charts, keeps every reply and gives it again, for free, when exactly the same is
+//     asked in a later round, so a changed rule costs only the requests it changes;
 //   - in a dry run, answers every request itself with a short scripted reply, so the whole
 //     benchmark can be tested without a key and without spending anything.
+import { createHash } from 'node:crypto'
 import { PRICES, requestCost, type RequestUsage } from './prices'
 
 export interface MeteredRequest extends RequestUsage {
@@ -56,6 +59,19 @@ export function usageFromReply(body: string): RequestUsage | null {
   return found
 }
 
+/** A dry-run answer to any request of the flow-chart maker: one object with what each of its steps reads. */
+const dryChartAnswer = (survey: boolean): string => JSON.stringify({
+  positions: survey ? ['Dry run guard'] : [{ id: 'A', name: 'Dry run guard broken open', line: 0 }, { id: 'B', name: 'Dry run guard pulled low', line: 0 }, { id: 'C', name: 'Dry run mount', line: 0, ends: 'finish' }],
+  moves: survey ? [] : [{ from: 'M1', to: 'A', by: 'opponent', does: 'Open the guard', line: 0 }, { from: 'M1', to: 'B', by: 'opponent', does: 'Pull the guard low', line: 0 }, { from: 'A', to: 'C', by: 'you', does: 'Climb to mount', line: 0 }, { from: 'B', to: 'C', by: 'you', does: 'Roll over to mount', line: 0 }],
+  groups: [], starts: [], choices: [], lines: [], title: 'Dry run chart', scope: 'You are in the dry run.', systems: [],
+})
+/** A dry-run reply to a request that is not streamed. */
+const dryJsonReply = (model: string, index: number, text: string): Response => new Response(JSON.stringify({
+  id: `resp_dry_${index}`, object: 'response', created_at: 0, model, status: 'completed',
+  output: [{ id: 'msg_dry', type: 'message', status: 'completed', role: 'assistant', content: [{ type: 'output_text', text, annotations: [] }] }],
+  usage: { input_tokens: 1000, input_tokens_details: { cached_tokens: 0 }, output_tokens: 50, output_tokens_details: { reasoning_tokens: 20 }, total_tokens: 1050 },
+}), { headers: { 'Content-Type': 'application/json' } })
+
 /** A dry-run reply in the OpenAI Responses stream format: a tool call first, then an answer. */
 function dryReply(model: string, index: number): Response {
   const id = `resp_dry_${index}`
@@ -77,12 +93,23 @@ export interface MeterOptions {
   dry: boolean
   /** The fetch to send real requests with. Defaults to the global fetch at install time. */
   fetch?: Fetch
+  /** Keeps replies, to be given again when the same is asked. None are kept without it. */
+  replies?: { get(key: string): string | undefined; set(key: string, reply: string): void }
 }
+
+/**
+ * The most a request on its way is likely to cost, held back from the budget until its real cost is
+ * known, as several run at once: a token for every three characters sent, and a long answer.
+ */
+const likelyCost = (body: string, model: string): number => { const price = PRICES[model]; return price ? requestCost({ inputTokens: body.length / 3, cachedTokens: 0, outputTokens: 8_000 }, price) : 0 }
 
 export class SpendMeter {
   readonly requests: MeteredRequest[] = []
   private questionId = ''
   private pending: Promise<void>[] = []
+  private onTheWay = 0
+  /** Requests answered from an earlier round's reply, which cost nothing. */
+  reused = 0
   private readonly send: Fetch
 
   constructor(private options: MeterOptions) {
@@ -105,20 +132,31 @@ export class SpendMeter {
       return this.send(input, init)
     }
     const body = typeof init?.body === 'string' ? init.body : ''
-    let model = 'unknown'
-    try { model = String((JSON.parse(body) as { model?: unknown }).model ?? 'unknown') } catch { /* not JSON */ }
+    let model = 'unknown'; let streamed = false
+    try { const sent = JSON.parse(body) as { model?: unknown; stream?: unknown }; model = String(sent.model ?? 'unknown'); streamed = sent.stream === true } catch { /* not JSON */ }
+    const kept = this.options.replies && !this.options.dry && !streamed ? createHash('sha256').update(body).digest('hex').slice(0, 24) : null
+    const before = kept ? this.options.replies?.get(kept) : undefined
+    if (before) { this.reused++; return new Response(before, { headers: { 'Content-Type': 'application/json' } }) }
     if (!this.options.dry && !PRICES[model]) throw new BudgetReached(`No price for ${model} in bench/prices.ts, so the benchmark cannot keep to its budget.`)
     await this.settle()
     const mine = this.requests.filter(request => request.questionId === this.questionId)
     const last = mine.at(-1)?.costUsd ?? 0
     if (this.spentUsd >= this.options.budgetUsd) throw new BudgetReached(`Benchmark budget of $${this.options.budgetUsd.toFixed(2)} spent.`)
     if (this.spentUsd + last > this.options.budgetUsd) throw new BudgetReached(`Benchmark budget of $${this.options.budgetUsd.toFixed(2)} would be passed by the next request (the last one cost $${last.toFixed(3)}).`)
+    const held = likelyCost(body, model)
+    if (this.onTheWay && this.spentUsd + this.onTheWay + held > this.options.budgetUsd) throw new BudgetReached(`Benchmark budget of $${this.options.budgetUsd.toFixed(2)} might be passed by the requests on their way.`)
+    this.onTheWay += held
     const index = mine.length + 1
     const startedAt = new Date()
-    const response = this.options.dry ? dryReply(model, index) : await this.send(input, init)
+    let response: Response
+    try {
+      response = !this.options.dry ? await this.send(input, init)
+        : streamed || !body.includes('flow-chart data for Rolla') ? dryReply(model, index) : dryJsonReply(model, index, dryChartAnswer(body.includes(String.raw`{\"positions\":[\"`)))
+    } catch (error) { this.onTheWay -= held; throw error }
     const record = (usage: RequestUsage | null) => {
       const counted = usage ?? { inputTokens: 0, cachedTokens: 0, outputTokens: 0 }
       const price = PRICES[model]
+      this.onTheWay -= held
       this.requests.push({
         questionId: this.questionId, index, model, ...counted,
         costUsd: price ? requestCost(counted, price) : 0,
@@ -128,7 +166,10 @@ export class SpendMeter {
     }
     if (!response.body) { record(null); return response }
     const [forCaller, forMeter] = response.body.tee()
-    this.pending.push(new Response(forMeter).text().then(text => record(usageFromReply(text)), () => record(null)))
+    this.pending.push(new Response(forMeter).text().then(text => {
+      record(usageFromReply(text))
+      if (kept && response.ok && usageFromReply(text)) this.options.replies?.set(kept, text)
+    }, () => record(null)))
     return new Response(forCaller, { status: response.status, statusText: response.statusText, headers: response.headers })
   }
 }

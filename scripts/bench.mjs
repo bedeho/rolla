@@ -12,6 +12,17 @@
 //   npm run bench -- html [run...]            one HTML page comparing runs side by side; with no
 //                                             runs, the latest live run of each model and effort
 //
+// Flow charts, on the instructionals in bench/charts.json, mapped and charted as on the Watch page:
+//   npm run bench -- charts snapshot          copy those instructionals from your library
+//   npm run bench -- charts import            add the charts already saved in Rolla's chats, or with
+//                                             --from FOLDER --note NAME in another copy of Rolla
+//   npm run bench -- charts run [--live]      chart each one; takes the options below, and
+//                                             --note "what changed", shown on the review page,
+//                                             --fresh to ask everything again. Without it, requests
+//                                             that are the same as in an earlier round are answered
+//                                             from that round and cost nothing
+//   npm run bench -- charts page              draw every chart so far into a review page
+//
 // Options for run:
 //   --budget USD     stop once this much is spent (default 2). The run stops before a request
 //                    that the question's previous request shows would go over it.
@@ -21,6 +32,8 @@
 //   --effort LEVEL   default: the app's default reasoning effort
 //   --keychain-name NAME   the app name whose keychain entry protects the saved key (default
 //                    Rolla); a key saved before the rename needs bjj-instructional-analyser
+//   --key-from FOLDER   use the key saved in another copy of Rolla, given its data folder. One
+//                    started from the repo's own Electron needs --keychain-name Electron
 //
 // The OpenAI key for a live run comes from OPENAI_API_KEY when it is set, with no keychain prompt.
 // Without it, the run decrypts the key saved in Rolla, which makes macOS ask for your password.
@@ -32,13 +45,15 @@
 // with its tokens, cost and latency) and one JSON file per question with the full answer.
 // Comparison pages go to comparisons/.
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { ROOT, electronBinary } from './lib/common.mjs'
 
-const DATA_DIR = resolve(process.env.ROLLA_BENCH_DIR || join(homedir(), 'Work', 'Data', 'rolla', 'benchmarks'))
-const argv = process.argv.slice(2)
+const CHARTS = process.argv[2] === 'charts'
+const argv = process.argv.slice(CHARTS ? 3 : 2)
+const DATA_DIR = join(resolve(process.env.ROLLA_BENCH_DIR || join(homedir(), 'Work', 'Data', 'rolla', 'benchmarks')), CHARTS ? 'charts' : '')
+const LIBRARY = join(ROOT, 'bench', CHARTS ? 'charts.json' : 'library.json')
 const command = argv[0]
 const option = (name, fallback) => { const index = argv.indexOf(`--${name}`); return index >= 0 ? argv[index + 1] : fallback }
 const flag = name => argv.includes(`--${name}`)
@@ -62,6 +77,25 @@ async function buildHarness() {
   }
   await build({ entryPoints: [join(ROOT, 'bench', 'harness.ts')], outfile, bundle: true, platform: 'node', format: 'cjs', target: 'node22', packages: 'external', logLevel: 'warning', plugins: [raw] })
   return outfile
+}
+
+/** Bundles the page that draws charts, with the app's own renderer and fonts, into out/bench. */
+async function buildDrawPage() {
+  const { build } = await import('esbuild')
+  const outdir = join(ROOT, 'out', 'bench', 'draw')
+  await build({ entryPoints: [join(ROOT, 'bench', 'chart-page', 'draw.ts')], outdir, bundle: true, format: 'iife', target: 'chrome130', logLevel: 'warning', loader: { '.woff': 'dataurl', '.woff2': 'dataurl' } })
+  const file = join(outdir, 'draw.html')
+  writeFileSync(file, '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="draw.css"><body><script src="draw.js"></script></body>')
+  return file
+}
+
+/** The app's own first request for each instructional in bench/charts.json, as benchmark questions. */
+function chartQuestions() {
+  const { instructionals } = JSON.parse(readFileSync(LIBRARY, 'utf8'))
+  const questions = instructionals.map(item => ({ id: item.key, kind: 'chart', instructionalId: item.id, question: 'Map this instructional, then draw the flow chart of its main area.', key: item.noChart ? { noDiagram: true } : { diagram: true }, basis: item.why }))
+  const file = join(DATA_DIR, 'questions.json')
+  writeFileSync(file, JSON.stringify(questions, null, 2))
+  return file
 }
 
 async function runElectron(env) {
@@ -91,9 +125,9 @@ async function writeComparison(dirs) {
 if (!command || command === '--help' || command === 'help') usage()
 
 if (command === 'snapshot') {
-  process.exit(await runElectron({ BENCH_MODE: 'snapshot', BENCH_LIBRARY: join(ROOT, 'bench', 'library.json') }))
+  process.exit(await runElectron({ BENCH_MODE: 'snapshot', BENCH_LIBRARY: LIBRARY }))
 } else if (command === 'run') {
-  if (!existsSync(join(DATA_DIR, 'library-snapshot.sqlite'))) { console.error(`No library snapshot in ${DATA_DIR}. Run \`npm run bench -- snapshot\` first.`); process.exit(1) }
+  if (!existsSync(join(DATA_DIR, 'library-snapshot.sqlite'))) { console.error(`No library snapshot in ${DATA_DIR}. Run \`npm run bench --${CHARTS ? ' charts' : ''} snapshot\` first.`); process.exit(1) }
   const models = await import('../src/shared/models.ts')
   const chosen = option('model', models.DEFAULT_ANALYSIS_MODEL).split(',').filter(Boolean)
   const effort = option('effort', models.DEFAULT_REASONING_EFFORT)
@@ -110,10 +144,16 @@ if (command === 'snapshot') {
   const code = await runElectron({
     BENCH_MODE: 'run', BENCH_RUNS: JSON.stringify(runs), BENCH_DRY: live ? '0' : '1', BENCH_BUDGET_USD: String(budget),
     BENCH_EFFORT: effort, BENCH_ONLY: option('only', ''), BENCH_COMMIT: commit + dirty,
-    BENCH_QUESTIONS: join(ROOT, 'bench', 'questions.json'), BENCH_KEYCHAIN_NAME: option('keychain-name', 'Rolla'),
+    BENCH_QUESTIONS: CHARTS ? chartQuestions() : join(ROOT, 'bench', 'questions.json'), BENCH_CHARTS: CHARTS ? '1' : '0', BENCH_FRESH: flag('fresh') ? '1' : '0', BENCH_KEY_FROM: option('key-from', '') && resolve(option('key-from', '')), BENCH_NOTE: option('note', ''), BENCH_KEYCHAIN_NAME: option('keychain-name', 'Rolla'),
   })
   if (code !== 0) process.exit(code)
   if (runs.length > 1) console.log(`[bench] Comparison: ${await writeComparison(runs.map(run => run.runDir))}`)
+} else if (CHARTS && command === 'import') {
+  process.exit(await runElectron({ BENCH_MODE: 'import', BENCH_IMPORT_FROM: option('from', '') && resolve(option('from', '')), BENCH_NOTE: option('note', '') }))
+} else if (CHARTS && command === 'page') {
+  const code = await runElectron({ BENCH_MODE: 'page', BENCH_LIBRARY: LIBRARY, BENCH_DRAW_PAGE: await buildDrawPage() })
+  if (code === 0) for (const name of ['index.html', 'review.js', 'review.css']) copyFileSync(join(ROOT, 'bench', 'chart-page', name), join(DATA_DIR, 'review', name))
+  process.exit(code)
 } else if (command === 'compare') {
   const [before, after] = argv.slice(1, 3)
   if (!before || !after) usage(1)

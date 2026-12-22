@@ -13,6 +13,8 @@ export default tseslint.config(
   { files: ['src/renderer/**/*.tsx'], plugins: { 'react-refresh': reactRefresh }, rules: { 'react-refresh/only-export-components': ['error', { allowConstantExport: true }] } },
   // The website (site/) is plain browser JavaScript.
   { files: ['site/**/*.js'], languageOptions: { globals: globals.browser } },
+  // The chart review page, and the page that draws its charts.
+  { files: ['bench/chart-page/*.{ts,js}'], languageOptions: { globals: globals.browser } },
   // The phone viewer's page runs in the phone's browser, its server in a Cloudflare Worker.
   { files: ['phone/src/app.ts'], languageOptions: { globals: globals.browser } },
   { files: ['phone/src/worker.ts'], languageOptions: { globals: globals.serviceworker } },

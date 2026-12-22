@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Flow chart review</title>
+<meta name="claude:search" content="Review board for flow charts of Brazilian jiu-jitsu instructionals. Pick a chart, pan and zoom it, tap a box to comment on it, mark the chart good or needing work, and compare it with its earlier version. Dark green-black page with a chart list and a large canvas. Also: chart feedback, design review, before and after.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap">
+<link rel="stylesheet" href="review.css">
+</head>
+<body>
+<header>
+  <h1>Flow chart review</h1>
+  <p id="progress" role="status">Loading the charts…</p>
+</header>
+<div class="layout">
+  <nav id="list" aria-label="Charts"></nav>
+  <main id="main" hidden>
+    <div class="title">
+      <h2 id="name"></h2>
+      <p id="why"></p>
+    </div>
+    <div class="bar">
+      <label for="version">Version <select id="version"></select></label>
+      <button id="compare" type="button" aria-pressed="false">Compare with the one before</button>
+    </div>
+    <div class="views" id="views" role="group" aria-label="Part of the chart" hidden></div>
+    <div id="canvases"></div>
+    <section class="feedback" aria-labelledby="feedback-title">
+      <h3 id="feedback-title">Your verdict on this version</h3>
+      <div class="verdicts" role="group" aria-label="Verdict">
+        <button type="button" data-verdict="good" aria-pressed="false">Good as it is</button>
+        <button type="button" data-verdict="work" aria-pressed="false">Needs work</button>
+        <button type="button" data-verdict="none" aria-pressed="false">Shouldn’t be a chart</button>
+      </div>
+      <form id="form">
+        <div class="about"><span>About <strong id="about">the whole chart</strong></span><button id="inside" type="button" hidden>Go inside</button><button id="whole" type="button" hidden>Whole chart instead</button></div>
+        <label class="hide" for="comment">Comment</label>
+        <textarea id="comment" rows="3" placeholder="What is wrong, missing or good? Tap a box in the chart to comment on that box."></textarea>
+        <div class="send"><button class="primary" type="submit">Add comment</button><span id="status" role="status"></span></div>
+      </form>
+      <ul id="comments"></ul>
+    </section>
+    <details id="found">
+      <summary>What Rolla found in this instructional before drawing</summary>
+      <div id="map"></div>
+    </details>
+  </main>
+</div>
+<script src="review.js"></script>
+</body>
+</html>

@@ -9,6 +9,8 @@
 //                      the app's own AnalysisService, metering every model request. BENCH_RUNS lists
 //                      the models to run one after the other, each into its own folder, all in this
 //                      one process so the keychain is asked for each saved key at most once.
+// BENCH_MODE=import    copies the flow charts already saved in Rolla's chats into the chart folder.
+// BENCH_MODE=page      draws every chart there with the app's own renderer, for the review page.
 import { app, safeStorage } from 'electron'
 import Database from 'better-sqlite3'
 import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
@@ -21,6 +23,7 @@ import { renderAnnotatedFrame } from '../src/main/annotation-render'
 import type { AnalysisModel, ReasoningEffort } from '../src/shared/models'
 import { BudgetReached, SpendMeter } from './meter'
 import { scoreAnswer, type Question } from './score'
+import { copyLibrary, drawCharts, importSavedCharts, saveChart } from './charts'
 import { RESULTS_FORMAT, renderHtml, renderReport, type QuestionResult, type RunResults } from './report'
 
 const env = (name: string, fallback?: string): string => {
@@ -78,11 +81,8 @@ async function snapshot(): Promise<void> {
   const library = JSON.parse(readFileSync(env('BENCH_LIBRARY'), 'utf8')) as { instructionals: Array<{ id: string; title: string }> }
   const keep = library.instructionals.map(item => item.id)
   mkdirSync(dataDir, { recursive: true })
-  const source = new Database(join(ROLLA_DATA, 'library.sqlite'), { readonly: true, fileMustExist: true })
   const target = join(dataDir, SNAPSHOT_DB)
-  for (const suffix of ['', '-wal', '-shm']) rmSync(target + suffix, { force: true })
-  await source.backup(target)
-  source.close()
+  await copyLibrary(join(ROLLA_DATA, 'library.sqlite'), target)
   const db = new Database(target)
   const found = (db.prepare(`SELECT id FROM instructionals WHERE id IN (${keep.map(() => '?').join(',')})`).all(...keep) as Array<{ id: string }>).map(row => row.id)
   const missing = library.instructionals.filter(item => !found.includes(item.id))
@@ -105,14 +105,14 @@ let decrypted: string | null = null
 /**
  * The OpenAI key for a live run: OPENAI_API_KEY when set, so no keychain prompt appears (macOS asks
  * every time this development Electron reads an entry another build created). Otherwise the key
- * saved in Rolla's settings.
+ * saved in Rolla's settings, or in those of another copy of Rolla (--key-from).
  */
 async function savedKey(): Promise<string> {
   const fromEnv = process.env.OPENAI_API_KEY?.trim()
   if (fromEnv) return fromEnv
   if (decrypted !== null) return decrypted
   console.log('[bench] OPENAI_API_KEY is not set: decrypting the key saved in Rolla (macOS may ask for your password).')
-  const settings = JSON.parse(readFileSync(join(ROLLA_DATA, 'settings.json'), 'utf8')) as Record<string, unknown>
+  const settings = JSON.parse(readFileSync(join(env('BENCH_KEY_FROM', '') || ROLLA_DATA, 'settings.json'), 'utf8')) as Record<string, unknown>
   const encrypted = settings.apiKey
   if (typeof encrypted !== 'string' || !encrypted) throw new Error('Rolla has no saved OpenAI key.')
   try {
@@ -125,6 +125,15 @@ async function savedKey(): Promise<string> {
 
 /** The fetch of a real request, saved before any run's meter replaces the global one. */
 const realFetch = globalThis.fetch.bind(globalThis)
+
+/** The replies of earlier chart rounds, one file each. A fresh round reads none of them, and keeps its own. */
+function keptReplies(dir: string, fresh: boolean): { get(key: string): string | undefined; set(key: string, reply: string): void } {
+  const file = (key: string) => join(dir, `${key}.json`)
+  return {
+    get: key => (!fresh && existsSync(file(key)) ? readFileSync(file(key), 'utf8') : undefined),
+    set: (key, reply) => { mkdirSync(dir, { recursive: true }); writeFileSync(file(key), reply) },
+  }
+}
 
 async function run(model: AnalysisModel, runDir: string): Promise<void> {
   const dataDir = env('BENCH_DATA_DIR')
@@ -141,9 +150,14 @@ async function run(model: AnalysisModel, runDir: string): Promise<void> {
   const dbPath = join(runDir, 'library.sqlite')
   copyFileSync(join(dataDir, SNAPSHOT_DB), dbPath)
   const key = dry ? 'dry-run-key' : await savedKey()
-  const meter = new SpendMeter({ budgetUsd, dry, fetch: realFetch })
+  const charts = env('BENCH_CHARTS', '0') === '1'
+  const meter = new SpendMeter({ budgetUsd, dry, fetch: realFetch, replies: charts ? keptReplies(join(dataDir, 'replies'), env('BENCH_FRESH', '0') === '1') : undefined })
   globalThis.fetch = meter.fetch
 
+  if (charts) {
+    // Charts already made would be shown again instead of being made with the rules as they are now.
+    const raw = new Database(dbPath); if (raw.prepare("SELECT 1 FROM sqlite_master WHERE name='flow_charts'").get()) raw.prepare('DELETE FROM flow_charts').run(); raw.close()
+  }
   const db = new AppDatabase(dbPath)
   const access = new OpenAIAccess(() => key)
   // No store catalogue: the benchmark may refer to no instructional outside bench/library.json.
@@ -157,7 +171,7 @@ async function run(model: AnalysisModel, runDir: string): Promise<void> {
     if (stopped) { results.push({ id: question.id, kind: question.kind, question: question.question, status: 'skipped', ...empty }); continue }
     console.log(`[bench] ${question.id}: asking (spent so far $${meter.spentUsd.toFixed(3)})`)
     meter.startQuestion(question.id)
-    const session = db.createSession(`Benchmark ${question.id}`)
+    const session = db.createSession(`Benchmark ${question.id}`, question.instructionalId ?? null)
     const started = Date.now(); let firstText: number | null = null; let diagramRepaired = false
     const warnings: string[] = []; const warn = console.warn
     console.warn = (...args: unknown[]) => { warnings.push(args.map(String).join(' ')); warn(...args) }
@@ -198,6 +212,7 @@ async function run(model: AnalysisModel, runDir: string): Promise<void> {
     }
     results.push(result)
     writeFileSync(join(runDir, `${question.id}.json`), JSON.stringify({ ...result, citations: answer?.citations ?? [], requests: mine }, null, 2))
+    if (question.instructionalId && answer) saveChart(runDir, db, { instructionalId: question.instructionalId, question: question.question, text: answer.text, citations: answer.citations, at: new Date().toISOString(), label: env('BENCH_NOTE', '') || `Round of ${startedAt.slice(0, 10)}`, costUsd: result.costUsd })
     console.log(`[bench] ${question.id}: ${status}, score ${result.score === null ? '—' : Math.round(result.score * 100) + '%'}, $${result.costUsd.toFixed(3)}, ${mine.length} requests`)
   }
 
@@ -214,6 +229,7 @@ async function run(model: AnalysisModel, runDir: string): Promise<void> {
   writeFileSync(join(runDir, 'report.html'), renderHtml([runResults]))
   // The copy of the library is only needed while the run lasts.
   for (const suffix of ['', '-wal', '-shm']) rmSync(dbPath + suffix, { force: true })
+  if (meter.reused) console.log(`[bench] ${meter.reused} requests were the same as in an earlier round and cost nothing.`)
   console.log(`[bench] Done: ${dry ? 'nothing spent (dry run)' : `$${meter.spentUsd.toFixed(3)} spent`}. Report: ${join(runDir, 'report.md')}`)
 }
 
@@ -224,7 +240,10 @@ app.setPath('userData', join(env('BENCH_DATA_DIR'), 'electron-profile'))
 app.on('window-all-closed', () => { /* offscreen render windows come and go; keep running */ })
 app.whenReady().then(async () => {
   try {
-    if (env('BENCH_MODE') === 'snapshot') await snapshot()
+    const mode = env('BENCH_MODE')
+    if (mode === 'snapshot') await snapshot()
+    else if (mode === 'import') await importSavedCharts(join(env('BENCH_IMPORT_FROM', '') || ROLLA_DATA, 'library.sqlite'), env('BENCH_DATA_DIR'), env('BENCH_NOTE', ''))
+    else if (mode === 'page') await drawCharts(env('BENCH_DATA_DIR'), env('BENCH_DRAW_PAGE'), JSON.parse(readFileSync(env('BENCH_LIBRARY'), 'utf8')).instructionals)
     else {
       const runs = JSON.parse(env('BENCH_RUNS')) as Array<{ model: AnalysisModel; runDir: string }>
       for (const [index, { model, runDir }] of runs.entries()) {
