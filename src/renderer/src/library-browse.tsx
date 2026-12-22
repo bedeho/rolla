@@ -11,8 +11,11 @@ import type { LabelState } from "./label-state";
 import { Skeleton } from "./feedback-ui";
 import "./library-browse.css";
 
-/** What the page lists: everything, the newest first, the favourites, or those without videos. */
-export type LibraryView = "all" | "recent" | "favourites" | "empty";
+/**
+ * What the page lists: shelves for the person watching (home), everything, what was watched with the
+ * latest first, what is like it, the newest first, the favourites, or those without videos.
+ */
+export type LibraryView = "home" | "all" | "watched" | "suggested" | "recent" | "favourites" | "empty";
 
 const RAIL_ORDER_KEY = "rolla-library-rail";
 const SECTIONS = "sections";
@@ -96,11 +99,15 @@ function LabelRows({ list, labels, pinned, counts, selected, onToggle, limit, ne
   );
 }
 
-export function LibraryRail({ labels, scope, total, favouriteCount, emptyCount, view, onView, selected, onToggleLabel, area, onArea, onReset }: {
+export function LibraryRail({ labels, scope, total, watchedCount, suggestions, favouriteCount, emptyCount, view, onView, selected, onToggleLabel, area, onArea, onReset }: {
   labels: LabelState;
   /** Instructionals the search and view leave, for the counts. */
   scope: string[];
   total: number;
+  /** Instructionals opened or watched; with none there is no Home. */
+  watchedCount: number;
+  /** Whether there is anything to suggest. */
+  suggestions: boolean;
   favouriteCount: number;
   /** Instructionals without videos. */
   emptyCount: number;
@@ -281,7 +288,10 @@ export function LibraryRail({ labels, scope, total, favouriteCount, emptyCount, 
   return (
     <nav className="library-rail" aria-label="Browse instructionals">
       <h4>Library</h4>
+      {watchedCount > 0 && <Row name="Home" selected={view === "home"} title="What you’re watching, and what to watch next" onClick={() => onView("home")} />}
       <Row name="All instructionals" count={total} selected={unfiltered} onClick={onReset} />
+      {watchedCount > 0 && <Row name="Recently watched" count={watchedCount} selected={view === "watched"} onClick={() => onView(view === "watched" ? "all" : "watched")} />}
+      {suggestions && <Row name="Suggested" selected={view === "suggested"} title="Like what you’ve been watching" onClick={() => onView(view === "suggested" ? "all" : "suggested")} />}
       <Row name="Recently added" selected={view === "recent"} onClick={() => onView(view === "recent" ? "all" : "recent")} />
       <Row name="Favourites" count={favouriteCount} selected={view === "favourites"} title="The instructionals you starred" onClick={() => onView(view === "favourites" ? "all" : "favourites")} />
       {(emptyCount > 0 || view === "empty") && <Row name="Empty" count={emptyCount} selected={view === "empty"} onClick={() => onView(view === "empty" ? "all" : "empty")} />}

@@ -57,9 +57,34 @@
 .library-shelf-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 16px; }
 .library-shelf-head h2 { margin: 0; font-size: 18px; font-weight: 800; }
 .library-shelf-head span { color: #7f8c7c; font: 400 12px "DM Mono", monospace; }
-.library-shelf-head button { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; padding: 0; border: 0; background: none; color: #c8ed66; font: 700 13px Manrope, sans-serif; }
+.library-shelf-head button { display: inline-flex; align-items: center; align-self: center; gap: 4px; margin-left: auto; padding: 0; border: 0; background: none; color: #c8ed66; font: 700 13px Manrope, sans-serif; }
 .library-shelf-head button:hover { color: #e4ff91; }
 .library-flat { margin-top: 28px; }
+
+/* One row of a category: a carousel. It runs to the page's edges (44px beyond its column), and the
+   cards are a little narrower than in a grid, so part of the next one shows on either side of the
+   whole ones. The space above is for a card that lifts under the pointer. */
+.library-carousel-frame { --carousel-peek: 40px; --carousel-card: calc((100% - 2 * var(--carousel-peek) - (var(--carousel-columns, 5) - 1) * 20px) / var(--carousel-columns, 5)); position: relative; margin: -6px -44px; }
+.library-carousel { display: grid; grid-auto-flow: column; grid-auto-columns: var(--carousel-card); align-items: start; gap: 20px; padding: 6px 44px; overflow: auto hidden; overscroll-behavior-x: contain; scroll-snap-type: x proximity; scroll-padding: 0 calc(44px + var(--carousel-peek)); scrollbar-width: none; }
+.library-carousel::-webkit-scrollbar { display: none; }
+.library-carousel > * { scroll-snap-align: start; }
+.wide-cards > .library-carousel { align-items: stretch; }
+/* Those outer cards fade into the page, on a side with more to see. Drawn over the row rather than
+   as a mask on it, which would also cut off a card's open menu. */
+.library-carousel-frame::before, .library-carousel-frame::after { content: ""; position: absolute; top: 0; bottom: 0; z-index: 4; width: calc(24px + var(--carousel-peek)); pointer-events: none; transition: opacity var(--motion) var(--ease-out); }
+.library-carousel-frame::before { left: 0; background: linear-gradient(to right, #151a16, rgb(21 26 22 / 40%) 45%, transparent); }
+.library-carousel-frame::after { right: 0; background: linear-gradient(to left, #151a16, rgb(21 26 22 / 40%) 45%, transparent); }
+.library-carousel-frame.at-start::before, .library-carousel-frame.at-end::after { opacity: 0; }
+/* The arrows, on top of the outer cards. Their box is as high as a cover, to centre them on it. */
+.library-carousel-arrows { position: absolute; inset: 6px 44px auto; z-index: 5; pointer-events: none; }
+.library-carousel-arrows::before { content: ""; display: block; width: var(--carousel-card); aspect-ratio: 3 / 4; }
+.wide-cards > .library-carousel-arrows { bottom: 6px; }
+.wide-cards > .library-carousel-arrows::before { display: none; }
+.library-carousel-arrows button { position: absolute; top: calc(50% - 20px); left: -32px; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 1px solid #56644f; border-radius: 50%; background: rgb(13 18 14 / 88%); color: #f6f8f3; box-shadow: 0 4px 16px rgb(0 0 0 / 45%); pointer-events: auto; transition: opacity var(--motion) var(--ease-out), border-color 120ms ease; }
+.library-carousel-arrows button:last-child { right: -32px; left: auto; }
+.library-carousel-arrows button:hover { border-color: #b6dd66; color: #edffd0; }
+.library-carousel-arrows button:focus-visible { outline: 2px solid #b6dd66; outline-offset: 2px; }
+.library-carousel-arrows button:disabled { opacity: 0; pointer-events: none; }
 
 /* Card text under the cover */
 /* Beats `.instructional button { font: inherit }`, which left the title at body size and weight. */
@@ -90,6 +115,20 @@
 .instructional-row-actions .instructional-chip { position: static; max-width: none; }
 .instructional.row .instructional-menu { position: relative; top: auto; right: auto; grid-column: 8; grid-row: 1; }
 .instructional.row .instructional-menu-button { border-color: transparent; background: none; opacity: 1; }
+
+/* A card to carry on with: as wide as two others, with where it was left beside the cover. */
+.instructional.wide { content-visibility: visible; display: grid; grid-template-columns: 96px minmax(0, 1fr); grid-template-rows: auto auto 1fr; gap: 0 16px; padding: 12px; border: 1px solid #293129; border-radius: 14px; background: #171d17; }
+.instructional.wide:hover { border-color: #3b473a; background: #1a211a; }
+.instructional.wide .instructional-cover-frame { grid-row: 1 / -1; border-radius: 8px; }
+.instructional.wide:hover .instructional-cover-frame { transform: none; }
+.instructional.wide .instructional-cover.placeholder { padding: 10px; }
+.instructional.wide .instructional-cover.placeholder strong { font-size: 12px; }
+.instructional.wide .instructional-cover.placeholder span { display: none; }
+.instructional.wide .instructional-name { width: auto; margin: 4px 0 0; padding: 0; font-size: 15px; }
+.instructional.wide .instructional-sub { display: -webkit-box; margin: 6px 0 0; font-size: 13px; line-height: 1.35; white-space: normal; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.instructional.wide .instructional-meta { align-self: end; margin: 8px 0 2px; }
+/* The star and the menu are in the bottom corner, clear of the name. */
+.instructional.wide > :is(.instructional-favourite, .instructional-menu) { top: auto; bottom: 8px; }
 
 /* The favourite star: in the cover's top corner on a card, with the menu beside it on hover, and a
    column of its own in a row. It shows on hover, and stays once set. */
@@ -128,14 +167,14 @@
 /* Cards arriving (a new instructional, a filter, "Show all") rise in, a few at a time. Only the
    delay is filled, so a card keeps no transform once it's in place. */
 .library-main .instructional:not(.instructional-skeleton) { animation: ui-rise-in var(--motion) var(--ease-out) backwards; }
-.library-main :is(.instructional-grid, .instructional-list) > :nth-child(2) { animation-delay: 20ms; }
-.library-main :is(.instructional-grid, .instructional-list) > :nth-child(3) { animation-delay: 40ms; }
-.library-main :is(.instructional-grid, .instructional-list) > :nth-child(4) { animation-delay: 60ms; }
-.library-main :is(.instructional-grid, .instructional-list) > :nth-child(5) { animation-delay: 80ms; }
-.library-main :is(.instructional-grid, .instructional-list) > :nth-child(6) { animation-delay: 100ms; }
-.library-main :is(.instructional-grid, .instructional-list) > :nth-child(7) { animation-delay: 120ms; }
-.library-main :is(.instructional-grid, .instructional-list) > :nth-child(8) { animation-delay: 140ms; }
-.library-main :is(.instructional-grid, .instructional-list) > :nth-child(n + 9) { animation-delay: 160ms; }
+.library-main :is(.instructional-grid, .instructional-list, .library-carousel) > :nth-child(2) { animation-delay: 20ms; }
+.library-main :is(.instructional-grid, .instructional-list, .library-carousel) > :nth-child(3) { animation-delay: 40ms; }
+.library-main :is(.instructional-grid, .instructional-list, .library-carousel) > :nth-child(4) { animation-delay: 60ms; }
+.library-main :is(.instructional-grid, .instructional-list, .library-carousel) > :nth-child(5) { animation-delay: 80ms; }
+.library-main :is(.instructional-grid, .instructional-list, .library-carousel) > :nth-child(6) { animation-delay: 100ms; }
+.library-main :is(.instructional-grid, .instructional-list, .library-carousel) > :nth-child(7) { animation-delay: 120ms; }
+.library-main :is(.instructional-grid, .instructional-list, .library-carousel) > :nth-child(8) { animation-delay: 140ms; }
+.library-main :is(.instructional-grid, .instructional-list, .library-carousel) > :nth-child(n + 9) { animation-delay: 160ms; }
 /* A deleted card fades out before the list closes the gap. */
 .library-main .instructional.removing { animation: ui-pop-out 180ms var(--ease-in) forwards; pointer-events: none; }
 /* A card action is running: its menu button shows a spinner instead of hiding. */

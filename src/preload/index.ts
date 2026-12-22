@@ -46,6 +46,7 @@ const api: RollaApi = {
     setFavourite: (instructionalId, favourite) => ipcRenderer.invoke('watch:set-favourite', instructionalId, favourite),
     place: instructionalId => ipcRenderer.invoke('watch:place', instructionalId),
     places: () => ipcRenderer.invoke('watch:places'),
+    personal: () => ipcRenderer.invoke('watch:personal'),
     setPlace: (instructionalId, videoId, positionMs) => ipcRenderer.invoke('watch:set-place', instructionalId, videoId, positionMs),
     importPlaces: places => ipcRenderer.invoke('watch:import-places', places),
     preferences: () => ipcRenderer.invoke('watch:preferences'),

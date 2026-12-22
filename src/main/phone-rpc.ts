@@ -8,9 +8,9 @@
 import type { AppDatabase } from './database'
 import type { WatchState } from './watch-state'
 import type { WatchQuizService } from './watch-quiz-service'
-import type { Video, VideoChapter, WatchPlace } from '../shared/types'
+import { placeIn, watchProgress } from './personal-library'
+import type { VideoChapter } from '../shared/types'
 import type { LabelLibrary } from '../shared/labels'
-import { resumePoint } from '../shared/watch-next'
 import type { PlaybackOptions } from '../shared/playback-quality'
 import type { HostPlatform } from '../shared/phone-outcome'
 import { OLDEST_PHONE_PROTOCOL, PHONE_PROTOCOL } from '../shared/phone-pairing'
@@ -51,29 +51,12 @@ function time(params: Params, name: string): number {
 
 const byTitle = (a: { title: string }, b: { title: string }) => a.title.localeCompare(b.title, undefined, { numeric: true, sensitivity: 'base' })
 
-/** A place that still fits the instructional's videos, or null. */
-function placeIn(place: WatchPlace | null | undefined, videoIds: ReadonlySet<string>): WatchPlace | null {
-  return place && videoIds.has(place.videoId) ? place : null
-}
-
 /** Each video's chapters, every one sorted by start, as Rolla's outline shows them. */
 function chaptersByVideo(chapters: VideoChapter[]): Map<string, VideoChapter[]> {
   const map = new Map<string, VideoChapter[]>()
   for (const chapter of chapters) map.set(chapter.videoId, [...(map.get(chapter.videoId) ?? []), chapter])
   for (const list of map.values()) list.sort((a, b) => a.startMs - b.startMs)
   return map
-}
-
-/** Where to carry on in an instructional, named by its volume and chapter so a card can say so. */
-function resumeIn(db: AppDatabase, videos: Video[], place: WatchPlace | null) {
-  const point = resumePoint(videos, place)
-  const index = point ? videos.findIndex(video => video.id === point.videoId) : -1
-  if (!point || index < 0) return null
-  const chapters = db.videoChapters(point.videoId)
-  return {
-    ...point, durationMs: videos[index].durationMs, number: index + 1, label: chapters[0]?.volumeLabel || videos[index].title || null,
-    chapter: chapters.findLast(chapter => chapter.startMs <= point.positionMs)?.title ?? null,
-  }
 }
 
 export function phoneRpc(context: PhoneRpcContext, method: string, rawParams: unknown): unknown {
@@ -84,28 +67,13 @@ export function phoneRpc(context: PhoneRpcContext, method: string, rawParams: un
       return { protocol: PHONE_PROTOCOL, oldestPhone: OLDEST_PHONE_PROTOCOL, version: context.version, hostName: context.hostName, platform: context.platform }
     case 'library': {
       const favourites = new Set(db.favouriteInstructionals())
-      const watched = db.watchedByVideo()
-      const places = db.watchPlaces()
-      const lastWatched = db.lastWatchedByInstructional()
-      const byInstructional = new Map<string, { durationMs: number; watchedMs: number; videos: Video[] }>()
-      for (const video of db.listVideosInChapterOrder()) {
-        const entry = byInstructional.get(video.instructionalId) ?? { durationMs: 0, watchedMs: 0, videos: [] }
-        entry.durationMs += video.durationMs ?? 0
-        entry.watchedMs += watched[video.id] ?? 0
-        entry.videos.push(video)
-        byInstructional.set(video.instructionalId, entry)
-      }
+      const progress = watchProgress(db)
       const instructionals = db.listInstructionals()
-        .filter(item => byInstructional.has(item.id))
-        .map(item => {
-          const entry = byInstructional.get(item.id)!
-          const place = placeIn(places[item.id], new Set(entry.videos.map(video => video.id)))
-          return {
-            id: item.id, title: item.title, videoCount: entry.videos.length, durationMs: entry.durationMs, hasCover: Boolean(item.coverThumbnailPath ?? item.coverPath),
-            favourite: favourites.has(item.id), watchedMs: entry.watchedMs, place,
-            resume: resumeIn(db, entry.videos, place), lastWatchedAt: lastWatched[item.id] ?? null, addedAt: Date.parse(item.createdAt) || 0,
-          }
-        })
+        .filter(item => progress.has(item.id))
+        .map(item => ({
+          id: item.id, title: item.title, hasCover: Boolean(item.coverThumbnailPath ?? item.coverPath),
+          favourite: favourites.has(item.id), addedAt: Date.parse(item.createdAt) || 0, ...progress.get(item.id)!,
+        }))
         .sort((a, b) => Number(b.favourite) - Number(a.favourite) || byTitle(a, b))
       return { instructionals, hostName: context.hostName, platform: context.platform }
     }

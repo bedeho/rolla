@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -34,11 +35,14 @@ import {
 import type {
   FolderImportPreview,
   Instructional,
+  ResumePlace,
   Video,
+  WatchedInstructional,
 } from "../../shared/types";
 import { mediaUrl } from "../../shared/media-url";
 import { displayTitle } from "../../shared/instructional-title";
 import type { Activity } from "../../shared/activity";
+import type { Suggestion } from "../../shared/suggestions";
 import { ActivityPanel } from "./activity";
 import { LabelEditor, LabelsPage, SelectedLabels } from "./labels";
 import { useLabelFilter, type LabelState } from "./label-state";
@@ -61,6 +65,9 @@ import type { YouTubeSource } from "../../shared/youtube";
 import { SampleButton } from "./setup-checklist";
 import { clearWatched, setInstructionalFavourite, useFavouriteInstructionals, useWatched } from "./watch-progress";
 import { watchedPercent } from "../../shared/watch-ranges";
+import { lastWatched, watchShelves } from "../../shared/watch-next";
+import { usePersonalLibrary } from "./personal-library";
+import { LibraryShelf } from "./library-shelf";
 import { errorText, notifyError, useDelayedFlag, useLastDefined, usePresence } from "./feedback";
 import { FormError, LoadingRegion, Skeleton } from "./feedback-ui";
 
@@ -71,6 +78,8 @@ const CARD_MIN_WIDTH = 150;
 const CARD_GAP = 20;
 // Rows a shelf shows in list layout before "Show all".
 const LIST_SHELF_ROWS = 5;
+// Cards in a carousel whose "Show all" opens a page of its own.
+const HOME_SHELF_ITEMS = 24;
 const LIBRARY_PREFERENCES_KEY = "rolla-library-view";
 // Technique-area shelves keep a sort of their own, which starts as the most relevant first.
 const libraryPreferences = (): { groupBy: LibraryGroupBy; sort: LibrarySort; areaSort: LibraryAreaSort; layout: LibraryLayout } => {
@@ -103,6 +112,7 @@ export function Videos({
   labelFilter,
   onLabelFilterChange,
   onWatch,
+  visible,
   labelCount,
   libraryLoaded = true,
   arriving,
@@ -125,6 +135,8 @@ export function Videos({
   onLabelFilterChange: (next: string[]) => void;
   /** Open an instructional in its watch tab. */
   onWatch: (instructionalId: string) => void;
+  /** False while an instructional is being watched in front of this page. */
+  visible: boolean;
   /** How many labels the Labels tab lists at first, for its count. */
   labelCount: number;
   /** False until the library's first listing arrives: placeholders show instead of the empty state. */
@@ -149,7 +161,7 @@ export function Videos({
   const [emptySourcesOpen, setEmptySourcesOpen] = useState(false);
   const [youtubeSource, setYoutubeSource] = useState<YouTubeSource | null>(null);
   const [query, setQuery] = useState("");
-  const [view, setView] = useState<LibraryView>("all");
+  const [chosenView, setView] = useState<LibraryView>("home");
   // The technique area filter: a category id.
   const [area, setArea] = useState<string | null>(null);
   const [preferences, setPreferences] = useState(libraryPreferences);
@@ -193,6 +205,23 @@ export function Videos({
   }, [reload]);
   const favourites = useFavouriteInstructionals();
   const favouriteCount = useMemo(() => grouped.filter((item) => favourites.has(item.id)).length, [grouped, favourites]);
+  const personal = usePersonalLibrary(visible, grouped, labels.library);
+  // Deleted instructionals may still be in the last answer.
+  const watched = useMemo(() => {
+    const present = new Set(grouped.map((item) => item.id));
+    return (personal?.watched ?? []).filter((item) => present.has(item.id)).sort((a, b) => lastWatched(b) - lastWatched(a));
+  }, [personal, grouped]);
+  const suggested = useMemo(() => {
+    const present = new Set(grouped.map((item) => item.id));
+    return (personal?.suggested ?? []).filter((item) => present.has(item.id));
+  }, [personal, grouped]);
+  // Home is for browsing without a search or filters, which list the whole library, and needs
+  // something watched to go by. So does a list that has emptied.
+  const filtering = Boolean(query.trim() || labelFilter.length || area);
+  const view: LibraryView =
+    (chosenView === "home" && (filtering || (personal && !watched.length))) || (chosenView === "watched" && !watched.length) || (chosenView === "suggested" && !suggested.length)
+      ? "all"
+      : chosenView;
   const emptyCount = useMemo(() => grouped.filter((item) => !item.videos.length).length, [grouped]);
   // What ordering and grouping read of each instructional.
   const entryById = useMemo(() => {
@@ -214,9 +243,12 @@ export function Videos({
   // View and search, before labels: the rail counts within these.
   const searchedGrouped = useMemo(() => {
     const term = query.trim().toLocaleLowerCase();
+    const listed = view === "watched" || view === "suggested" ? new Set((view === "watched" ? watched : suggested).map((item) => item.id)) : null;
     return grouped.filter(
       (item) =>
-        (view === "all" || view === "recent" || (view === "favourites" ? favourites.has(item.id) : !item.videos.length)) &&
+        (!listed || listed.has(item.id)) &&
+        (view !== "favourites" || favourites.has(item.id)) &&
+        (view !== "empty" || !item.videos.length) &&
         (!term ||
           item.title.toLocaleLowerCase().includes(term) ||
           item.videos.some((video) =>
@@ -228,7 +260,7 @@ export function Videos({
             labels.byId.get(assignment.labelId)?.name.toLocaleLowerCase().includes(term),
           )),
     );
-  }, [grouped, view, favourites, query, labels.applied, labels.byId]);
+  }, [grouped, view, watched, suggested, favourites, query, labels.applied, labels.byId]);
   const passesLabels = useLabelFilter(labels, labelFilter);
   const filteredGrouped = useMemo(
     () =>
@@ -245,10 +277,13 @@ export function Videos({
   // "Recently added" is the whole list, newest first, whatever the saved order and grouping.
   const byArea = groupBy === "area" && view !== "recent";
   const activeSort: LibraryAreaSort = view === "recent" ? "recent" : byArea ? areaSort : sort;
-  const sortedEntries = useMemo(
-    () => sortEntries(filteredGrouped.flatMap((item) => entryById.get(item.id) ?? []), activeSort),
-    [filteredGrouped, entryById, activeSort],
-  );
+  const sortedEntries = useMemo(() => {
+    const entries = sortEntries(filteredGrouped.flatMap((item) => entryById.get(item.id) ?? []), activeSort);
+    // These two come in an order of their own.
+    if (view !== "watched" && view !== "suggested") return entries;
+    const order = new Map((view === "watched" ? watched : suggested).map((item, index): [string, number] => [item.id, index]));
+    return entries.sort((a, b) => order.get(a.id)! - order.get(b.id)!);
+  }, [filteredGrouped, entryById, activeSort, view, watched, suggested]);
   const shelves = useMemo(
     () => (view === "all" && !query.trim() ? buildShelves(sortedEntries, groupBy, labels.library?.categories ?? [], activeSort === "relevance") : []),
     [view, query, sortedEntries, groupBy, labels.library, activeSort],
@@ -260,9 +295,20 @@ export function Videos({
     [shelved, labelFilter, area, activeSort, sortedEntries],
   );
   const shelfLimit = layout === "list" ? LIST_SHELF_ROWS : columns;
+  const home = useMemo(() => {
+    if (view !== "home") return null;
+    const { continuing, recent } = watchShelves(watched);
+    const entries = [...entryById.values()];
+    return {
+      continuing,
+      recent: recent.map((item) => item.id),
+      favourites: sortEntries(entries.filter((entry) => favourites.has(entry.id)), "title").map((entry) => entry.id),
+      added: sortEntries(entries, "recent").map((entry) => entry.id),
+    };
+  }, [view, watched, entryById, favourites]);
   const displayedEntries = useMemo(
-    () => (shelved ? [] : sortedEntries.slice(0, visibleInstructionals)),
-    [shelved, sortedEntries, visibleInstructionals],
+    () => (shelved || view === "home" ? [] : sortedEntries.slice(0, visibleInstructionals)),
+    [shelved, view, sortedEntries, visibleInstructionals],
   );
   useEffect(() => {
     setVisibleInstructionals(INSTRUCTIONAL_PAGE_SIZE);
@@ -285,7 +331,7 @@ export function Videos({
   }, []);
   useEffect(() => {
     const sentinel = paginationSentinelRef.current;
-    if (!sentinel || displayedEntries.length >= sortedEntries.length) return;
+    if (!sentinel || view === "home" || displayedEntries.length >= sortedEntries.length) return;
     const observer = new IntersectionObserver(
       (entries) => {
         if (!entries.some((entry) => entry.isIntersecting)) return;
@@ -297,7 +343,7 @@ export function Videos({
     );
     observer.observe(sentinel);
     return () => observer.disconnect();
-  }, [displayedEntries.length, sortedEntries.length]);
+  }, [view, displayedEntries.length, sortedEntries.length]);
   const importPaths = async (paths: string[]) => {
     if (!paths.length) return;
     const run = ++reviewRun.current;
@@ -455,6 +501,8 @@ export function Videos({
           labels={labels}
           scope={searchedIds}
           total={grouped.length}
+          watchedCount={watched.length}
+          suggestions={suggested.length > 0}
           favouriteCount={favouriteCount}
           emptyCount={emptyCount}
           view={view}
@@ -571,6 +619,8 @@ export function Videos({
             </span>
           )}
           <div className="library-view-controls">
+          {/* Home, what was watched and what is suggested have an order of their own. */}
+          {view !== "home" && view !== "watched" && view !== "suggested" && (<>
           <label className="library-pick">
             <span>Group</span>
             <select
@@ -599,6 +649,7 @@ export function Videos({
             </select>
             <ChevronDown size={14} />
           </label>
+          </>)}
           <div className="library-layout" role="group" aria-label="Layout">
             <button type="button" className={layout === "grid" ? "selected" : ""} aria-pressed={layout === "grid"} aria-label="Grid" title="Grid" onClick={() => prefer({ layout: "grid" })}>
               <LayoutGrid size={16} />
@@ -665,15 +716,20 @@ export function Videos({
         </div>
       ))}
       {(() => {
-        const card = (id: string, subline: "instructor" | "techniques") => {
+        const card = (id: string, subline: "instructor" | "techniques", personalised: { resume?: WatchedInstructional; suggestion?: Suggestion } = {}) => {
           const item = itemById.get(id);
           if (!item) return null;
+          const like = personalised.suggestion && entryById.get(personalised.suggestion.because)?.title;
           return (
             <InstructionalCard
               key={id}
               item={item}
               layout={layout}
               subline={subline}
+              seen={watchedIds.has(id)}
+              wide={Boolean(personalised.resume)}
+              resume={personalised.resume?.resume ?? null}
+              suggestion={personalised.suggestion && { themes: personalised.suggestion.themes, like: like ?? null }}
               onWatch={() => onWatch(id)}
               onChanged={refreshLibrary}
               labels={labels}
@@ -683,71 +739,110 @@ export function Videos({
             />
           );
         };
+        const watchedIds = new Set(watched.map((entry) => entry.id));
+        const suggestionOf = new Map(suggested.map((entry) => [entry.id, entry]));
+        const showAll = (onClick: () => void) => (
+          <button type="button" onClick={onClick}>
+            Show all <ChevronRight size={15} />
+          </button>
+        );
         const listClass = layout === "list" ? "instructional-list" : "instructional-grid";
         // Filtered to one instructor, every card would repeat the name.
         const oneInstructor = labelFilter.filter((id) => labels.byId.get(id)?.kind === "instructor").length === 1;
+        // Until what was watched is known, there is nothing to choose between Home and the whole library by.
+        if (home && !personal) return null;
+        if (home) {
+          const shelf = (name: string, ids: string[], options: { note?: string; all: LibraryView; suggestions?: boolean }) =>
+            ids.length > 0 && (
+              <LibraryShelf
+                key={name}
+                name={name}
+                note={options.note}
+                action={ids.length > shelfLimit && showAll(() => setView(options.all))}
+                items={ids.slice(0, layout === "list" ? shelfLimit : HOME_SHELF_ITEMS)}
+                columns={columns}
+                card={(id) => card(id, "instructor", options.suggestions ? { suggestion: suggestionOf.get(id) } : {})}
+                plain={layout === "list" ? listClass : undefined}
+              />
+            );
+          // A card to carry on with is as wide as two others.
+          const wide = Math.max(1, Math.floor(columns / 2));
+          const continuing = new Map(home.continuing.map((entry) => [entry.id, entry]));
+          return (
+            <>
+              {continuing.size > 0 && (
+                <LibraryShelf
+                  key="Continue watching"
+                  name="Continue watching"
+                  action={continuing.size > wide && showAll(() => setView("watched"))}
+                  items={[...continuing.keys()].slice(0, HOME_SHELF_ITEMS)}
+                  columns={wide}
+                  card={(id) => card(id, "instructor", { resume: continuing.get(id) })}
+                  wide
+                />
+              )}
+              {shelf("Suggested", suggested.map((entry) => entry.id), { note: "Like what you’ve been watching", all: "suggested", suggestions: true })}
+              {shelf("Recently watched", home.recent, { all: "watched" })}
+              {shelf("Favourites", home.favourites, { all: "favourites" })}
+              {shelf("Recently added", home.added, { all: "recent" })}
+            </>
+          );
+        }
         if (!shelved)
           return (
             <div className={`${listClass} library-flat`}>
-              {displayedEntries.map((entry) => card(entry.id, oneInstructor ? "techniques" : "instructor"))}
+              {displayedEntries.map((entry) => card(entry.id, oneInstructor ? "techniques" : "instructor", view === "suggested" ? { suggestion: suggestionOf.get(entry.id) } : {}))}
             </div>
           );
         return (
           <>
             {newest.length > shelfLimit && (
-              <section className="library-shelf" aria-label="Recently added">
-                <div className="library-shelf-head">
-                  <h2>Recently added</h2>
-                  <button type="button" onClick={() => setView("recent")}>
-                    Show all <ChevronRight size={15} />
-                  </button>
-                </div>
-                <div className={listClass}>
-                  {newest.slice(0, shelfLimit).map((entry) => card(entry.id, "instructor"))}
-                </div>
-              </section>
+              <LibraryShelf
+                key="added"
+                name="Recently added"
+                action={showAll(() => setView("recent"))}
+                items={newest.slice(0, layout === "list" ? shelfLimit : HOME_SHELF_ITEMS).map((entry) => entry.id)}
+                columns={columns}
+                card={(id) => card(id, "instructor")}
+                plain={layout === "list" ? listClass : undefined}
+              />
             )}
             {shelves.map((shelf) => {
               const open = expandedShelves.has(shelf.id);
               const runtime = shelf.items.reduce((total, id) => total + (entryById.get(id)?.runtimeMs ?? 0), 0);
               return (
-                <section className="library-shelf" key={shelf.id} aria-label={shelf.name}>
-                  <div className="library-shelf-head">
-                    <h2>{shelf.name}</h2>
-                    <span>
-                      {shelf.items.length} instructional{shelf.items.length === 1 ? "" : "s"}
-                      {runtime >= 3_600_000 ? ` · ${Math.round(runtime / 3_600_000)}h` : ""}
-                    </span>
-                    {shelf.items.length > shelfLimit && (
-                      <button
-                        type="button"
-                        aria-expanded={open}
-                        onClick={() =>
-                          setExpandedShelves((current) => {
-                            const next = new Set(current);
-                            if (open) next.delete(shelf.id);
-                            else next.add(shelf.id);
-                            return next;
-                          })
-                        }
-                      >
-                        {open ? "Show fewer" : `Show all ${shelf.items.length}`}
-                        {open ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
-                      </button>
-                    )}
-                  </div>
-                  <div className={listClass}>
-                    {(open ? shelf.items : shelf.items.slice(0, shelfLimit)).map((id) =>
-                      card(id, groupBy === "instructor" && shelf.id !== "other" ? "techniques" : "instructor"),
-                    )}
-                  </div>
-                </section>
+                <LibraryShelf
+                  key={shelf.id}
+                  name={shelf.name}
+                  note={`${shelf.items.length} instructional${shelf.items.length === 1 ? "" : "s"}${runtime >= 3_600_000 ? ` · ${Math.round(runtime / 3_600_000)}h` : ""}`}
+                  action={shelf.items.length > shelfLimit && (
+                    <button
+                      type="button"
+                      aria-expanded={open}
+                      onClick={() =>
+                        setExpandedShelves((current) => {
+                          const next = new Set(current);
+                          if (open) next.delete(shelf.id);
+                          else next.add(shelf.id);
+                          return next;
+                        })
+                      }
+                    >
+                      {open ? "Show fewer" : `Show all ${shelf.items.length}`}
+                      {open ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
+                    </button>
+                  )}
+                  items={open || layout === "grid" ? shelf.items : shelf.items.slice(0, shelfLimit)}
+                  columns={columns}
+                  card={(id) => card(id, groupBy === "instructor" && shelf.id !== "other" ? "techniques" : "instructor")}
+                  plain={open || layout === "list" ? listClass : undefined}
+                />
               );
             })}
           </>
         );
       })()}
-      {!shelved && displayedEntries.length < sortedEntries.length && (
+      {!shelved && view !== "home" && displayedEntries.length < sortedEntries.length && (
         <div
           ref={paginationSentinelRef}
           className="instructional-pagination"
@@ -1019,6 +1114,10 @@ function InstructionalCard({
   onEditLabels,
   layout,
   subline,
+  seen,
+  wide,
+  resume,
+  suggestion,
 }: {
   item: Instructional & { videos: Video[] };
   onWatch: () => void;
@@ -1032,6 +1131,13 @@ function InstructionalCard({
   layout: LibraryLayout;
   /** The card's second line. A shelf that already names the instructor shows techniques instead. */
   subline: "instructor" | "techniques";
+  /** It was opened or watched, on any device. */
+  seen: boolean;
+  /** A card to carry on with, which says where it was left when that is known. */
+  wide: boolean;
+  resume: ResumePlace | null;
+  /** Set on a suggested card, which says what it has in common with what was watched. */
+  suggestion?: { themes: string[]; like: string | null };
 }): ReactElement {
   // A cover whose file can't be loaded falls back to the placeholder.
   const [failedCover, setFailedCover] = useState<string | null>(null);
@@ -1040,6 +1146,7 @@ function InstructionalCard({
   const [menuOpen, setMenuOpen] = useState(false);
   const menu = usePresence(menuOpen, 120);
   const menuRef = useRef<HTMLDivElement>(null);
+  const menuListRef = useRef<HTMLDivElement>(null);
   // An action from the menu is running: the menu button spins until it is done.
   const [pending, setPending] = useState(false);
   // Deleted: fades out before the list closes the gap.
@@ -1092,25 +1199,45 @@ function InstructionalCard({
     .slice(0, 2)
     .map((label) => label!.name)
     .join(" · ");
-  const row = layout === "list";
-  const sub = row ? instructor : subline === "techniques" ? techniques || instructor : instructor || techniques;
-  const meta = [
+  const row = layout === "list" && !wide;
+  const themes = suggestion?.themes.join(" · ");
+  const because = suggestion?.like ? `Like ${suggestion.like}${themes ? `: ${suggestion.themes.join(", ")}` : ""}` : undefined;
+  const sub = resume ? resume.chapter ?? resume.label ?? instructor : row ? instructor : suggestion ? instructor || themes : subline === "techniques" ? techniques || instructor : instructor || techniques;
+  const size = [
     `${count} video${count === 1 ? "" : "s"}`,
     duration ? runtimeLabel(duration) : null,
   ].filter(Boolean).join(" · ");
+  const meta = resume && count > 1 ? `Video ${resume.number} of ${count}` : !row && themes && instructor ? themes : size;
 
   useEffect(() => {
     if (!menuOpen) return;
     const close = (event: Event) => {
       if (event instanceof KeyboardEvent ? event.key === "Escape" : !menuRef.current?.contains(event.target as Node)) setMenuOpen(false);
     };
+    // The menu stays where it opened, so it closes when the card moves from under it.
+    const moved = () => setMenuOpen(false);
     document.addEventListener("mousedown", close);
     document.addEventListener("keydown", close);
+    document.addEventListener("scroll", moved, true);
+    window.addEventListener("resize", moved);
     return () => {
       document.removeEventListener("mousedown", close);
       document.removeEventListener("keydown", close);
+      document.removeEventListener("scroll", moved, true);
+      window.removeEventListener("resize", moved);
     };
   }, [menuOpen]);
+  // Placed on the window, not in the card, or a carousel would cut it off: under its button, or
+  // above it when there is no room.
+  useLayoutEffect(() => {
+    const list = menuListRef.current;
+    const button = menuRef.current?.getBoundingClientRect();
+    if (!menu.mounted || !list || !button) return;
+    const below = button.bottom + 6;
+    const above = button.top - 6 - list.offsetHeight;
+    list.style.top = `${below + list.offsetHeight > window.innerHeight - 8 && above > 8 ? above : below}px`;
+    list.style.left = `${Math.max(8, button.right - list.offsetWidth)}px`;
+  }, [menu.mounted]);
 
   const menuAction = (action: () => void) => () => { setMenuOpen(false); action(); };
   // Runs one card action at a time; a failure is reported, since the menu that started it has closed.
@@ -1144,7 +1271,7 @@ function InstructionalCard({
   });
   return (
     <section
-      className={`instructional${row ? " row" : ""}${menuOpen ? " menu-open" : ""}${pending ? " pending" : ""}${removing ? " removing" : ""}`}
+      className={`instructional${row ? " row" : ""}${wide ? " wide" : ""}${menuOpen ? " menu-open" : ""}${pending ? " pending" : ""}${removing ? " removing" : ""}`}
       aria-label={item.title}
       aria-busy={pending}
     >
@@ -1211,7 +1338,7 @@ function InstructionalCard({
           {pending ? <LoaderCircle className="spin" size={17} /> : <MoreHorizontal size={17} />}
         </button>
         {menu.mounted && (
-          <div className="instructional-menu-list" role="menu" data-presence={menu.state}>
+          <div className="instructional-menu-list" ref={menuListRef} role="menu" data-presence={menu.state}>
             <button role="menuitem" onClick={menuAction(add)}>
               <Upload size={15} /> Add videos
             </button>
@@ -1239,8 +1366,8 @@ function InstructionalCard({
                 <Languages size={15} /> Refresh transcripts
               </button>
             )}
-            {watched > 0 && (
-              <button role="menuitem" title="Forget what you have watched of it, so it shows 0% watched" onClick={menuAction(() => clearWatched(item.id, item.videos.map((video) => video.id)))}>
+            {(watched > 0 || seen) && (
+              <button role="menuitem" title="Forget what you have watched of it and where you left off" onClick={menuAction(() => clearWatched(item.id, item.videos.map((video) => video.id)))}>
                 <EyeOff size={15} /> Mark as unwatched
               </button>
             )}
@@ -1255,8 +1382,8 @@ function InstructionalCard({
         {title}
       </button>
       <p className="instructional-sub" title={sub ?? undefined}>{sub}</p>
-      {row && <p className="instructional-techniques" title={techniques}>{techniques}</p>}
-      <p className="instructional-meta" title={meta}>{meta}</p>
+      {row && <p className="instructional-techniques" title={because ?? techniques}>{themes || techniques}</p>}
+      <p className="instructional-meta" title={!row && because ? because : meta}>{meta}</p>
       {row && (
         <div className="instructional-row-actions">
           {chip}

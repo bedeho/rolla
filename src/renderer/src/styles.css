@@ -1417,7 +1417,7 @@ body,
 }
 /* content-visibility: auto clips paint to the card, so an open menu would be cut off at its edges;
    lift the card above its neighbours too, so the menu floats over them. */
-.instructional.menu-open { z-index: 5; content-visibility: visible; }
+.instructional.menu-open { z-index: 6; content-visibility: visible; }
 .instructional button { font: inherit; }
 .instructional-cover-frame {
   position: relative;
@@ -1558,9 +1558,7 @@ body,
 .instructional-menu-button:focus-visible,
 .instructional.menu-open .instructional-menu-button { opacity: 1; }
 .instructional-menu-list {
-  position: absolute;
-  top: 36px;
-  right: 0;
+  position: fixed; /* Placed under its button by InstructionalCard. */
   width: 210px;
   padding: 6px;
   border: 1px solid #485343;

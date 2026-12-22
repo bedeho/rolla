@@ -1,0 +1,67 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { AppDatabase } from '../src/main/database'
+import { LabelService } from '../src/main/labels'
+import { PersonalLibraryReader } from '../src/main/personal-library'
+import { removeTemp } from './helpers/temp'
+
+const roots: string[] = []
+afterEach(() => roots.splice(0).forEach(root => removeTemp(root)))
+async function setUp() {
+  const root = mkdtempSync(join(tmpdir(), 'rolla-personal-')); roots.push(root)
+  const db = new AppDatabase(join(root, 'library.sqlite'))
+  const add = (title: string) => {
+    const course = db.createInstructional(title)
+    const video = db.createVideo({ instructionalId: course.id, title: 'Part 1', sourcePath: `/tmp/${title}/1.mp4`, sourceSize: 1, sourceMtimeMs: 1 })
+    db.updateVideo(video.id, { durationMs: 600_000 })
+    return { id: course.id, videoId: video.id }
+  }
+  const labels = new LabelService(db, () => undefined)
+  const library = vi.fn(() => labels.library())
+  const courses = { first: add('Heel Hooks One'), second: add('Heel Hooks Two'), passing: add('Knee Cut Passing') }
+  const empty = db.createInstructional('Heel Hooks Empty')
+  await labels.refresh()
+  return { db, labels, library, add, empty, ...courses, reader: new PersonalLibraryReader(db, library) }
+}
+
+describe('the library as the person watching it sees it', () => {
+  it('has nothing to say before anything was watched', async () => {
+    const { reader } = await setUp()
+    expect(reader.read()).toEqual({ watched: [], suggested: [] })
+  })
+  it('lists what was watched with where to carry on, and suggests what is like it and has videos', async () => {
+    const { db, reader, first, second } = await setUp()
+    db.setWatchPlace(first.id, first.videoId, 120_000, 77)
+    const { watched, suggested } = reader.read()
+    expect(watched).toEqual([{ id: first.id, videoCount: 1, durationMs: 600_000, watchedMs: 0, place: { videoId: first.videoId, positionMs: 120_000, updatedAt: 77 }, resume: { videoId: first.videoId, positionMs: 120_000, durationMs: 600_000, number: 1, label: 'Part 1', chapter: null }, lastWatchedAt: null }])
+    expect(suggested.map(item => item.id)).toEqual([second.id])
+    expect(suggested[0]).toMatchObject({ because: first.id, themes: expect.arrayContaining(['Heel hook']) })
+  })
+  it('reads the labels again only when they or the library changed', async () => {
+    const { db, labels, library, reader, first, second, add } = await setUp()
+    db.recordWatched(first.videoId, 0, 300_000)
+    reader.read()
+    db.recordWatched(first.videoId, 300_000, 400_000)
+    reader.read()
+    expect(library).toHaveBeenCalledTimes(1)
+    const third = add('Heel Hooks Three')
+    await labels.refresh()
+    expect(reader.read().suggested.map(item => item.id).sort()).toEqual([second.id, third.id].sort())
+    for (const label of ['technique:heel-hook', 'technique:leg-locks']) labels.set(third.id, label, false)
+    expect(reader.read().suggested[0].id).toBe(second.id)
+    expect(library).toHaveBeenCalledTimes(3)
+  })
+  it('forgets an instructional marked as unwatched, and may suggest it again', async () => {
+    const { db, reader, first, second } = await setUp()
+    db.recordWatched(first.videoId, 0, 300_000)
+    db.setWatchPlace(first.id, first.videoId, 300_000)
+    db.setWatchPlace(second.id, second.videoId, 300_000)
+    expect(reader.read().suggested).toEqual([])
+    db.clearWatched(first.id)
+    const { watched, suggested } = reader.read()
+    expect(watched.map(item => item.id)).toEqual([second.id])
+    expect(suggested.map(item => item.id)).toEqual([first.id])
+  })
+})

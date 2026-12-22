@@ -270,6 +270,11 @@ export class AppDatabase {
   *transcriptLines(instructionalId: string): Generator<string> {
     for (const row of this.db.prepare('SELECT s.text FROM transcript_segments s JOIN videos v ON v.id=s.video_id WHERE v.instructional_id=?').iterate(instructionalId) as IterableIterator<{ text: string }>) yield row.text
   }
+  /** Changes whenever an instructional's labels, or anything they are read from (its title, videos and chapters), may have. */
+  labelsVersion(): string {
+    return JSON.stringify(this.db.prepare(`SELECT (SELECT count(*) FROM instructionals), (SELECT count(*) FROM videos), (SELECT max(updated_at) FROM label_runs),
+      (SELECT count(*) FROM instructional_labels), (SELECT max(updated_at) FROM instructional_labels), (SELECT group_concat(id || name, '|') FROM labels)`).raw().get())
+  }
   labelRuns(): Map<string, string> {
     return new Map((this.db.prepare('SELECT instructional_id,fingerprint FROM label_runs').all() as Array<{ instructional_id: string; fingerprint: string }>).map(row => [row.instructional_id, row.fingerprint]))
   }
@@ -671,9 +676,10 @@ export class AppDatabase {
     const rows = this.db.prepare('SELECT v.instructional_id as id, max(w.updated_at) as at FROM watch_ranges w JOIN videos v ON v.id=w.video_id GROUP BY v.instructional_id').all() as Array<{ id: string; at: string }>
     return Object.fromEntries(rows.map((row) => [row.id, Date.parse(row.at)]))
   }
-  /** Forget what has been watched of an instructional's videos. */
+  /** Forget what has been watched of an instructional's videos, and where it was left off. */
   clearWatched(instructionalId: string): void {
     this.db.transaction(() => {
+      this.db.prepare('DELETE FROM watch_places WHERE instructional_id=?').run(instructionalId)
       this.db.prepare('DELETE FROM watch_ranges WHERE video_id IN (SELECT id FROM videos WHERE instructional_id=?)').run(instructionalId)
       // Chapters marked viewed by hand go back to unviewed; favourites stay.
       this.db.prepare('UPDATE chapter_marks SET viewed=NULL WHERE video_id IN (SELECT id FROM videos WHERE instructional_id=?)').run(instructionalId)

@@ -783,10 +783,10 @@ function continueCard(entry: Entry): HTMLElement {
 }
 
 /** A row of cards to swipe through. */
-function shelf(title: string, cards: HTMLElement[], options: { all?: () => void; wide?: boolean } = {}): HTMLElement | null {
+function shelf(title: string, cards: HTMLElement[], options: { all?: () => void; allName?: string; wide?: boolean } = {}): HTMLElement | null {
   if (!cards.length) return null
   return h('section', { class: 'shelf' },
-    h('div', { class: 'shelf-head' }, h('h2', {}, title), options.all && h('button', { class: 'more', onclick: options.all }, 'See all')),
+    h('div', { class: 'shelf-head' }, h('h2', {}, title), options.all && h('button', { class: 'more', onclick: options.all }, options.allName ?? 'See all')),
     h('div', { class: `shelf-row${options.wide ? ' wide' : ''}`, 'data-shelf': title }, ...cards),
   )
 }
@@ -810,6 +810,16 @@ function groupRow(group: ReturnType<typeof groupsOf>[number]): HTMLElement {
     ),
     h('span', { class: 'chevron', 'aria-hidden': 'true' }, '›'),
   )
+}
+
+/** Each group as a row of its cards to swipe through; those with a single one share a list at the end. */
+function groupShelves(groups: ReturnType<typeof groupsOf>, redraw: () => void): Array<HTMLElement | null> {
+  const single = groups.filter(group => group.entries.length === 1)
+  return [
+    ...groups.filter(group => group.entries.length > 1).map(group =>
+      shelf(group.name, group.entries.slice(0, 12).map(entry => card(entry, redraw)), { all: () => go({ name: 'list', list: group.list }), allName: `See all ${group.entries.length}` })),
+    single.length > 0 ? h('div', { class: 'groups' }, ...single.map(groupRow)) : null,
+  ]
 }
 
 // ---------- A list with its filters ----------
@@ -1000,7 +1010,7 @@ function renderLibrary(): void {
       offered.length > 0 && h('div', { class: 'chips scroll', 'data-shelf': 'groupings' }, ...[...offered, { id: 'all' as const, name: 'All' }].map(item =>
         h('button', { class: `chip${item.id === (shown?.id ?? 'all') ? ' on' : ''}`, 'aria-pressed': String(item.id === (shown?.id ?? 'all')), onclick: () => choose(item.id) }, item.name))),
       catalogueUnsupported && h('p', { class: 'muted' }, `Update Rolla on ${computer()} to browse by instructor, technique and academy.`),
-      ...(shown ? [h('div', { class: 'groups' }, ...shown.groups.map(groupRow))] : filteredList('all', all, draw)))
+      ...(shown ? groupShelves(shown.groups, draw) : filteredList('all', all, draw)))
   }
   libraryPage('Library', undefined, [input, holder], draw)
 }

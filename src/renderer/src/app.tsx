@@ -1075,6 +1075,7 @@ export function App(): ReactElement {
             labelFilter={labelFilter}
             onLabelFilterChange={setLabelFilter}
             onWatch={openWatch}
+            visible={!watching}
             labelCount={labelCount}
             arriving={arriving}
             activity={activity}

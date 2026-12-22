@@ -8,6 +8,7 @@ import type { PlaybackQuality } from './playback-quality'
 import type { FailureCause, HostPlatform } from './phone-outcome'
 import type { PairingResult, PhoneKind } from './phone-pairing'
 import type { PlayerPreferences } from './player'
+import type { Suggestion } from './suggestions'
 import type { WatchQuizOverview, WatchQuizResult, WatchQuizResults, WatchQuizSetting, WatchQuizVideo } from './watch-quiz'
 export type { LabelAssignment, LabelDefinition, LabelInput, LabelKind, LabelLibrary, LabelStatus } from './labels'
 export type { StillAnnotation } from './still-annotations'
@@ -34,6 +35,12 @@ export type VideoFileState = 'local' | 'cloud' | 'missing'
 export interface ChapterMark { videoId: string; startMs: number; favourite: boolean; viewed: boolean | null }
 /** Where an instructional was left off, on Rolla's window or a phone. updatedAt: ms since 1970. */
 export interface WatchPlace { videoId: string; positionMs: number; updatedAt: number }
+/** A video to carry on with. number: from 1. chapter: the one at that position, or null if the video has none. */
+export interface ResumePlace { videoId: string; positionMs: number; durationMs: number | null; number: number; label: string | null; chapter: string | null }
+/** One instructional that was opened or watched, on any device; resume is null once it was finished. */
+export interface WatchedInstructional { id: string; videoCount: number; durationMs: number; watchedMs: number; place: WatchPlace | null; resume: ResumePlace | null; lastWatchedAt: number | null }
+/** The library as the person watching it sees it: what they watched, and what is like it (src/shared/suggestions.ts), the best first. */
+export interface PersonalLibrary { watched: WatchedInstructional[]; suggested: Suggestion[] }
 /**
  * Something in the shared watch state changed: what was watched, where an instructional was left
  * off, favourites, chapter marks or the player's settings ("library": instructionals came or went;
@@ -173,6 +180,8 @@ export interface RollaApi {
     /** Where an instructional was left off, on this computer or a phone. */
     place(instructionalId: string): Promise<WatchPlace | null>
     places(): Promise<Record<string, WatchPlace>>
+    /** What was watched and what is like it, for the Home view. */
+    personal(): Promise<PersonalLibrary>
     setPlace(instructionalId: string, videoId: string, positionMs: number): Promise<WatchPlace>
     /** Places this window kept before they were shared; each is saved only where none is yet. Returns how many were. */
     importPlaces(places: Array<{ instructionalId: string; videoId: string; positionMs: number; savedAt?: number }>): Promise<number>

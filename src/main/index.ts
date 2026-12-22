@@ -56,6 +56,7 @@ import type { YouTubeSource } from '../shared/youtube'
 import { catalogPath, StoreCatalog, STORES } from './store-catalog'
 import { localInstructionals } from './fanatics-match'
 import { LabelService } from './labels'
+import { PersonalLibraryReader } from './personal-library'
 import { createMainWindow, reopenMainWindow } from './main-window'
 import type { LabelInput } from '../shared/labels'
 import type { DownloadedVolume } from './fanatics-download'
@@ -709,6 +710,8 @@ async function bootstrap(): Promise<void> {
   ipcMain.handle('watch:clear', (_, instructionalId: string) => watchState.clearWatched(String(instructionalId), 'window'))
   ipcMain.handle('watch:place', (_, instructionalId: string) => watchState.place(String(instructionalId)))
   ipcMain.handle('watch:places', () => db.watchPlaces())
+  const personal = new PersonalLibraryReader(db, () => labels.library())
+  ipcMain.handle('watch:personal', () => personal.read())
   ipcMain.handle('watch:set-place', (_, instructionalId: string, videoId: string, positionMs: number) => watchState.setPlace(instructionalId, videoId, positionMs, 'window'))
   ipcMain.handle('watch:import-places', (_, places: unknown) => watchState.importPlaces(places))
   ipcMain.handle('watch:preferences', () => watchState.preferences())

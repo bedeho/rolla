@@ -17,6 +17,7 @@
 
 import { isPlaybackQuality, type PlaybackOptions, type PlaybackQuality } from '../../shared/playback-quality'
 import type { LabelKind } from '../../shared/labels'
+import type { ResumePlace } from '../../shared/types'
 import { networkOf, sdpCandidates, type HostPlatform } from '../../shared/phone-outcome'
 import { base64Url, fromBase64Url, type PairingResult, type PhoneKind } from '../../shared/phone-pairing'
 import type { WatchQuizMode, WatchQuizResult, WatchQuizResults, WatchQuizSetting, WatchQuizVideo } from '../../shared/watch-quiz'
@@ -185,8 +186,7 @@ export interface PhoneInstructional {
   /** When it was added to the library, in ms since 1970. */
   addedAt?: number
 }
-/** A video to carry on with. number: from 1. chapter: the one at that position, or null if the video has none. */
-export interface PhoneResume { videoId: string; positionMs: number; durationMs: number | null; number: number; label: string | null; chapter: string | null }
+export type PhoneResume = ResumePlace
 /**
  * How the library is sorted: its instructors, academies, techniques (by area) and people's own
  * labels. Only labels in use. applied: each instructional's labels, the strongest first, as [index
