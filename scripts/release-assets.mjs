@@ -8,7 +8,8 @@
 // one listing the Apple Silicon zip and the other the Intel zip, so they are merged into one that
 // lists both (electron-updater picks the file for its own architecture). Source archives that more
 // than one build published are kept once, and SHA256SUMS.txt covers everything.
-import { copyFileSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { copyFileSync, createReadStream, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import yaml from 'js-yaml'
@@ -24,6 +25,23 @@ export function mergeUpdateInfo(manifests) {
   }
   // `path` and `sha512` at the top level are for old updaters; any one of the files does.
   return merged
+}
+
+/**
+ * Rewrites a manifest's size and checksum for a file in its folder that changed after electron-builder
+ * wrote the manifest: stapling the notarization ticket to the .dmg does (scripts/dist.mjs).
+ */
+export async function refreshManifestEntry(manifestPath, filePath) {
+  const manifest = yaml.load(readFileSync(manifestPath, 'utf8'))
+  const entry = manifest.files.find(file => file.url === basename(filePath))
+  if (!entry) return
+  const hash = createHash('sha512')
+  for await (const chunk of createReadStream(filePath)) hash.update(chunk)
+  const old = entry.sha512
+  entry.sha512 = hash.digest('base64')
+  entry.size = statSync(filePath).size
+  if (manifest.path === entry.url && manifest.sha512 === old) manifest.sha512 = entry.sha512
+  writeFileSync(manifestPath, yaml.dump(manifest, { lineWidth: -1 }))
 }
 
 function walk(dir) {

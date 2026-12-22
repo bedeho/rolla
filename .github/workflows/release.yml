@@ -6,15 +6,14 @@
 #   4. Check the draft on GitHub and publish it. Installed copies of Rolla update themselves
 #      from published releases only, so nothing reaches users before you publish.
 #
-# Signing is optional and switched on by repository secrets (Settings → Secrets → Actions):
+# Releases are signed with repository secrets (Settings → Secrets → Actions):
 #   macOS     MAC_CERTIFICATE_P12 (base64 of a Developer ID Application .p12), MAC_CERTIFICATE_PASSWORD,
 #             APPLE_API_KEY_P8 (contents of an App Store Connect API key), APPLE_API_KEY_ID, APPLE_API_ISSUER
 #   Windows   AZURE_TENANT_ID, AZURE_CLIENT_ID, AZURE_CLIENT_SECRET, ROLLA_AZURE_ENDPOINT,
 #             ROLLA_AZURE_ACCOUNT, ROLLA_AZURE_PROFILE, ROLLA_AZURE_PUBLISHER (Azure Artifact Signing)
-# Without them the builds are unsigned: macOS and Windows warn people before opening the installers,
-# and unsigned Mac builds can only tell people about updates rather than install them. Each build
-# checks its installers the way macOS and Windows will (scripts/check-signatures.mjs), and a release
-# stops if they would warn. To release unsigned anyway, set the repository variable
+# Each build checks its installers the way macOS and Windows will (scripts/check-signatures.mjs), and a
+# release stops if they would warn people. On a Mac there is no way round that: macOS refuses to open
+# an app that isn't notarized. To release an unsigned Windows build anyway, set the repository variable
 # ROLLA_ALLOW_UNSIGNED to "true": the draft release then says which installers are unsigned.
 #
 # Crash reports (src/main/crash-reports.ts) are switched on by repository variables: ROLLA_SENTRY_DSN,
@@ -88,7 +87,8 @@ jobs:
   build:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
+    # Apple's notarization, on the Mac builds, usually takes minutes but can take an hour.
+    timeout-minutes: 180
     strategy:
       # A dry run carries on with the other platforms, so one run shows every problem.
       fail-fast: ${{ github.event_name != 'pull_request' }}
@@ -218,22 +218,24 @@ jobs:
           # Rendering the app icons runs Electron, which needs a display on Linux.
           ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}npm run dist
           # The same app under a higher version, for the installed app to update to (scripts/update-test.mjs).
-          # Signed the same way: Windows refuses an update signed differently from the installed app.
-          # An unsigned Mac only announces updates, so it needs none. It is never released, so it has no
-          # crash reports and uploads no source maps.
-          if [ "$RUNNER_OS" != macOS ]; then
+          # Signed the same way: Windows and macOS refuse an update signed differently from the installed
+          # app. An unsigned Mac build (a dry run) only announces updates, so it needs none. It is never
+          # released, so it has no crash reports, uploads no source maps and is not notarized.
+          if [ "$RUNNER_OS" != macOS ] || [ -n "${CSC_LINK:-}" ]; then
+            unset APPLE_API_KEY APPLE_API_KEY_ID APPLE_API_ISSUER
             MAIN_VITE_SENTRY_DSN= SENTRY_AUTH_TOKEN= ROLLA_VERSION=99.0.0 ROLLA_DIST_DIR=dist-update ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}npm run dist
           fi
 
       # CI installs from the command line, which skips the check macOS and Windows make before they
       # open a download, so an unsigned installer passes every test below. This makes that check
-      # (Linux has none). Dry runs are never signed, so they only report.
+      # (Linux has none). Dry runs are never signed, so they only report. ROLLA_ALLOW_UNSIGNED covers
+      # Windows alone: a Mac release is signed and notarized, or it stops here.
       - name: Check the installers open without a warning
         if: runner.os != 'Linux'
         env:
           ALLOW_UNSIGNED: ${{ vars.ROLLA_ALLOW_UNSIGNED }}
         run: |
-          mode=; if [ "$DRY_RUN" = true ] || [ "$ALLOW_UNSIGNED" = true ]; then mode=--report; fi
+          mode=; if [ "$DRY_RUN" = true ] || { [ "$RUNNER_OS" = Windows ] && [ "$ALLOW_UNSIGNED" = true ]; }; then mode=--report; fi
           if [ "$RUNNER_OS" = macOS ]; then files=(dist/Rolla-*-mac-*.dmg dist/Rolla-*-mac-*.zip); else files=(dist/Rolla-*-windows-x64-setup.exe dist/win-unpacked/Rolla.exe); fi
           node scripts/check-signatures.mjs $mode "${files[@]}" | tee signatures.log
           # What it found, for the draft release to list.
@@ -271,10 +273,16 @@ jobs:
           npm run smoke:app -- dist/Rolla-*-mac-*.dmg
           scripts/install-dmg.sh dist/Rolla-*-mac-*.dmg
           npm run smoke:app -- /Applications/Rolla.app --installed --library local-data/demo-library
-          # Unsigned, the installed app only announces a newer version: offer it one.
-          mkdir -p "$RUNNER_TEMP/feed"
-          sed 's/^version: .*/version: 99.0.0/' dist/latest-mac.yml > "$RUNNER_TEMP/feed/latest-mac.yml"
-          node scripts/update-test.mjs /Applications/Rolla.app --feed "$RUNNER_TEMP/feed"
+          if [ -n "${CSC_LINK:-}" ]; then
+            # Signed, the installed app updates itself, and the updated app still works.
+            node scripts/update-test.mjs /Applications/Rolla.app --feed dist-update
+            npm run smoke:app -- /Applications/Rolla.app --installed
+          else
+            # Unsigned (a dry run), it only announces a newer version: offer it one.
+            mkdir -p "$RUNNER_TEMP/feed"
+            sed 's/^version: .*/version: 99.0.0/' dist/latest-mac.yml > "$RUNNER_TEMP/feed/latest-mac.yml"
+            node scripts/update-test.mjs /Applications/Rolla.app --feed "$RUNNER_TEMP/feed"
+          fi
 
       - name: Install and test the .deb
         if: runner.os == 'Linux'
@@ -345,9 +353,12 @@ jobs:
                 *.pkg) sudo installer -pkg "$old" -target / ;;
                 *) scripts/install-dmg.sh "$old" ;;
               esac
-              # Unsigned, the older app only announces this build, so it needs only the manifest.
-              mkdir -p "$RUNNER_TEMP/previous-feed" && cp dist/latest-mac.yml "$RUNNER_TEMP/previous-feed/"
-              node scripts/update-test.mjs /Applications/Rolla.app --feed "$RUNNER_TEMP/previous-feed"
+              # A signed Rolla only installs an update signed the same way, which a dry run's is not.
+              if [ -z "${CSC_LINK:-}" ] && codesign -dv --verbose=2 /Applications/Rolla.app 2>&1 | grep '^Authority=Developer ID Application' > /dev/null; then
+                echo "Rolla on this Mac is signed and this build is not: skipping the update between them."; exit 0
+              fi
+              # Rolla 0.3.2 and older were unsigned, so they only announce this build.
+              node scripts/update-test.mjs /Applications/Rolla.app --feed dist
               ;;
             Linux)
               old=$(node scripts/previous-release.mjs deb "$RUNNER_TEMP/previous")
@@ -440,9 +451,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release view "$TAG" >/dev/null 2>&1 && { echo "::error::A release named $TAG already exists"; exit 1; }
-          # Only with ROLLA_ALLOW_UNSIGNED: otherwise an installer that would warn stopped the build.
+          # Only Windows, with ROLLA_ALLOW_UNSIGNED: otherwise an installer that would warn stopped the build.
           notes=
           if [ -s signatures/unsigned.txt ]; then
-            notes=$(printf '> [!WARNING]\n> Unsigned: macOS and Windows warn people before opening these.\n%s\n' "$(sed 's/^/> - /' signatures/unsigned.txt)")
+            notes=$(printf '> [!WARNING]\n> Unsigned: Windows warns people before opening these.\n%s\n' "$(sed 's/^/> - /' signatures/unsigned.txt)")
           fi
           gh release create "$TAG" release/* --draft --title "Rolla ${TAG#v}" --generate-notes --notes "$notes" --verify-tag

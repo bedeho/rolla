@@ -12,7 +12,7 @@
 //                  and ROLLA_DIST_DIR). An unsigned Mac build only announces an update, so for it
 //                  the folder needs only a latest-mac.yml with a higher version.
 //
-// Windows, the .deb and the AppImage must download the update and install it when Rolla quits;
+// Windows, a signed Mac app, the .deb and the AppImage must download the update and install it when Rolla quits;
 // the script then checks the installed version (or, for the AppImage, the new file). The
 // AppImage must download only what changed: the speech model inside it is the same.
 import { createHash } from 'node:crypto'
