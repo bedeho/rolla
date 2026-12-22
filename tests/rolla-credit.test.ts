@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { creditsServerUrl, RollaCredit } from '../src/main/rolla-credit'
 import type { CreditStatus } from '../src/shared/credit'
 import { apiAvailability, usableModel } from '../src/shared/api-key'
@@ -160,6 +160,9 @@ describe('free credit in what the app offers', () => {
 
   it('says when free credit that is on its way arrives, and offers the own key meanwhile', () => {
     const now = new Date(2026, 11, 21, 15, 0).getTime()
+    // apiAvailability reads the clock itself, so it has to stand at `now` too.
+    vi.useFakeTimers({ now, toFake: ['Date'] })
+    onTestFinished(() => { vi.useRealTimers() })
     const wait = (reason: FreeCreditWait['reason'], at: number) => ready(0, { grantedMicros: 0, usable: false, freeCreditWait: { reason, at } })
     const tomorrow = new Date(2026, 11, 22, 14, 17).getTime()
     expect(apiAvailability(noKey, wait('daily-budget', tomorrow))).toMatchObject({ usable: false, source: 'credit', fix: 'wait-for-credit', message: expect.stringContaining('Today’s free credit has all been given out. Yours arrives by itself after') })
