@@ -181,7 +181,8 @@
   async function start(kept) {
     try { state.charts = JSON.parse(await load('charts.json')) } catch { $('progress').textContent = 'The charts did not load. Reload the page to try again.'; return }
     if (!state.charts.length) { $('progress').textContent = 'There are no charts to review yet.'; return }
-    const chart = state.charts.find(item => item.id === kept?.chart) ?? state.charts[0]
+    // Opens on what was made last: the newest round is what there is to look at.
+    const chart = state.charts.find(item => item.id === kept?.chart) ?? state.charts.reduce((last, item) => (newest(item).at > newest(last).at ? item : last))
     open(chart, chart.versions.find(item => item.key === kept?.version))
     if (kept?.text) { $('comment').value = kept.text; if (kept.box) { state.box = kept.box; $('about').textContent = `“${kept.box}”`; $('whole').hidden = false } }
     window.claude?.hot?.snapshot?.(() => ({ chart: state.chart.id, version: state.version.key, box: state.box, text: $('comment').value }))
