@@ -95,11 +95,21 @@ const downloaded = served.get(updateFile.url) ?? 0
 ok(`Downloaded Rolla ${update.version}: ${formatBytes(downloaded)} of the ${formatBytes(size)} ${updateFile.url}`)
 if (appImage && !allowFullDownload && downloaded > size / 2) finish(1, `The AppImage update downloaded ${formatBytes(downloaded)} of ${formatBytes(size)}: it should fetch only the parts that changed, not the speech model again.`)
 
+// On a Mac the app says "ready" once it has the .zip, a few seconds before macOS's updater (Squirrel) has
+// unpacked and checked it. Quitting sooner leaves the update for the next time, so wait for that.
+if (process.platform === 'darwin') {
+  for (const started = Date.now(); !running.output().includes('nativeUpdater.update-downloaded'); await new Promise(r => setTimeout(r, 500))) {
+    if (Date.now() - started > 3 * 60_000) finish(1, 'macOS did not accept the downloaded update.')
+  }
+}
+
 // Quitting installs it, the way most people will get updates.
 quitting = true
 const exited = new Promise(resolveExit => running.child.exitCode === null ? running.child.on('exit', resolveExit) : resolveExit())
-await running.evaluate('setTimeout(() => window.close(), 100), true')
-await Promise.race([exited, new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 120_000))]).catch(() => finish(1, 'The app did not quit after its window closed.'))
+// On a Mac closing the window leaves the app running, so it is told to quit, as scripts/smoke-app.mjs does.
+if (process.platform === 'darwin') running.child.kill('SIGTERM')
+else await running.evaluate('setTimeout(() => window.close(), 100), true')
+await Promise.race([exited, new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 120_000))]).catch(() => finish(1, 'The app did not quit.'))
 info('The app quit; waiting for the update to install…')
 
 for (const started = Date.now(); Date.now() - started < 5 * 60_000; await new Promise(r => setTimeout(r, 2000))) {
