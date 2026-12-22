@@ -12,3 +12,12 @@
 .app-status + .setup-pill {
   margin-left: 8px;
 }
+/* Progress, not a button: quieter, and the figure keeps its width as it counts. */
+.app-status.downloading {
+  color: #9aa697;
+}
+.app-status-percent {
+  min-width: 4ch;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}

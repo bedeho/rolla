@@ -93,7 +93,11 @@ function FeedbackDialog({ presence, onClose }: { presence: PresenceState; onClos
             )}
             {error && <p key={error} className="feedback-error" role="alert">{error}</p>}
             <div className="feedback-actions">
-              <LegalLink className="feedback-legal">Licence and disclaimer</LegalLink>
+              <div className="feedback-legal">
+                <LegalLink>Licence and disclaimer</LegalLink>
+                {/* Windows shows no menu bar, so this is its way to Check for Updates. */}
+                <button type="button" className="legal-link" onClick={() => void window.rolla.app.checkForUpdates()}>Check for updates</button>
+              </div>
               <button type="button" className="key-test" onClick={onClose}>Cancel</button>
               <button type="button" className="new" disabled={!message.trim() || sending} onClick={() => void send()}>
                 {sending ? "Sending…" : "Send feedback"}

@@ -109,5 +109,7 @@ export class ProcessingJobManager {
     if (type === 'failed') { discardWhisperAudio(join(this.assetsRoot, video.id)); const raw = String(message.message ?? 'Unexpected worker failure.'); const [prefix, ...rest] = raw.split(':'); const code = /^[A-Z_]+$/.test(prefix) ? prefix : 'PROCESS_FAILED'; this.db.updateVideo(video.id, { stage: 'failed', error: raw }); this.db.updateJob(job.id, { status: 'failed', finishedAt: at, lastActivityAt: at, errorCode: code, errorMessage: rest.join(':').trim() || raw }); this.event(job.id, 'failure', raw, job.stage); this.finish(job.id) }
   }
   private finish(jobId: string): void { const active = this.active.get(jobId); const video = active && this.db.getVideo(active.job.videoId); if (video) this.onVideo(video); active?.worker.kill(); this.active.delete(jobId); void this.next() }
+  /** How many videos are being worked on now, not counting those waiting. */
+  activeCount(): number { return this.active.size }
   jobs(videoId?: string): ProcessingJob[] { return this.db.listJobs(videoId) }
 }

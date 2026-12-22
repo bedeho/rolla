@@ -2,8 +2,8 @@ import { EventEmitter } from 'node:events'
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
-import { AppUpdater, RELEASES_URL, testFeed, updateMode, type Updater } from '../src/main/updater'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { AppUpdater, CHECK_EVERY_MS, RELEASES_URL, RETRY_AFTER_ERROR_MS, testFeed, updateMode, type Updater, type UpdaterOptions } from '../src/main/updater'
 import type { UpdateStatus } from '../src/shared/types'
 import { removeTemp } from './helpers/temp'
 
@@ -14,23 +14,23 @@ class FakeUpdater extends EventEmitter {
 }
 const updaters: AppUpdater[] = []
 afterEach(() => { for (const updater of updaters.splice(0)) updater.stop() })
-function setup(mode: UpdateStatus['mode']) {
+function setup(mode: UpdateStatus['mode'], options: UpdaterOptions = {}) {
   const fake = new FakeUpdater(); const statuses: UpdateStatus[] = []; const opened: string[] = []
-  const updater = new AppUpdater(fake as unknown as Updater, mode, status => statuses.push({ ...status }), async url => { opened.push(url) })
+  const updater = new AppUpdater(fake as unknown as Updater, mode, status => statuses.push({ ...status }), async url => { opened.push(url) }, options)
   updaters.push(updater)
   return { fake, updater, statuses, opened }
 }
 
 describe('AppUpdater', () => {
-  it('downloads in the background and installs on restart', () => {
+  it('downloads in the background and installs on restart', async () => {
     const { fake, updater, statuses } = setup('install')
     expect(fake.autoDownload).toBe(true); expect(fake.autoInstallOnAppQuit).toBe(true)
     fake.emit('checking-for-update'); fake.emit('update-available', { version: '0.2.0' }); fake.emit('download-progress', { percent: 41.6 })
     expect(statuses.at(-1)).toEqual({ state: 'downloading', mode: 'install', version: '0.2.0', percent: 42 })
-    updater.install(); expect(fake.installs).toEqual([])
+    await updater.install(); expect(fake.installs).toEqual([])
     fake.emit('update-downloaded', { version: '0.2.0' })
     expect(updater.status()).toEqual({ state: 'ready', mode: 'install', version: '0.2.0', percent: 100 })
-    updater.install(); expect(fake.installs).toEqual([[false, true]])
+    await updater.install(); expect(fake.installs).toEqual([[false, true]])
   })
 
   it('only points to the release page when the build cannot install updates', async () => {
@@ -50,6 +50,75 @@ describe('AppUpdater', () => {
     expect(other.updater.status()).toMatchObject({ state: 'error', error: 'offline' })
     other.fake.emit('update-not-available')
     expect(other.updater.status()).toEqual({ state: 'idle', mode: 'install' })
+  })
+})
+
+describe('installing', () => {
+  it('ends background work before the installer starts, and only once', async () => {
+    const order: string[] = []
+    let finish = () => undefined as void
+    const { fake, updater } = setup('install', { prepare: () => new Promise(resolve => { finish = () => { order.push('stopped'); resolve() } }) })
+    fake.quitAndInstall = () => { order.push('installer') }
+    fake.emit('update-downloaded', { version: '0.2.0' })
+    const installing = updater.install()
+    void updater.install()
+    expect(updater.status().state).toBe('installing'); expect(order).toEqual([])
+    // A check now must not touch the update being installed.
+    await updater.check(); fake.emit('checking-for-update')
+    expect(fake.checks).toBe(0); expect(updater.status().state).toBe('installing')
+    finish(); await installing
+    expect(order).toEqual(['stopped', 'installer'])
+  })
+
+  it('starts Rolla again when the installer did not run', async () => {
+    const relaunch = vi.fn()
+    const { fake, updater } = setup('install', { prepare: async () => undefined, relaunch })
+    fake.quitAndInstall = () => { fake.emit('error', new Error('pkexec: dismissed')) }
+    fake.emit('update-downloaded', { version: '0.2.0' })
+    await updater.install()
+    expect(relaunch).toHaveBeenCalledOnce()
+    expect(fake.autoInstallOnAppQuit).toBe(false)
+  })
+
+  it('starts Rolla again when nothing happens for a minute', async () => {
+    vi.useFakeTimers()
+    try {
+      const relaunch = vi.fn()
+      const { fake, updater } = setup('install', { relaunch })
+      fake.emit('update-downloaded', { version: '0.2.0' })
+      await updater.install()
+      expect(relaunch).not.toHaveBeenCalled()
+      vi.advanceTimersByTime(60_000)
+      expect(relaunch).toHaveBeenCalledOnce()
+    } finally { vi.useRealTimers() }
+  })
+
+  it('is offered on a Mac only once macOS has accepted the download', async () => {
+    const native = new EventEmitter()
+    const { fake, updater } = setup('install', { native })
+    fake.emit('update-available', { version: '0.2.0' }); fake.emit('update-downloaded', { version: '0.2.0' })
+    expect(updater.status().state).toBe('downloading')
+    await updater.install(); expect(fake.installs).toEqual([])
+    native.emit('update-downloaded')
+    expect(updater.status()).toMatchObject({ state: 'ready', version: '0.2.0' })
+  })
+})
+
+describe('checking by itself', () => {
+  it('checks soon after starting, every hour by the clock, and sooner after an error', async () => {
+    vi.useFakeTimers()
+    try {
+      const { fake, updater } = setup('install')
+      updater.start()
+      await vi.advanceTimersByTimeAsync(15_000); expect(fake.checks).toBe(1)
+      fake.emit('update-not-available')
+      await vi.advanceTimersByTimeAsync(CHECK_EVERY_MS / 2); expect(fake.checks).toBe(1)
+      // Asleep: the clock moves on, the timers don't.
+      vi.setSystemTime(Date.now() + 8 * 60 * 60_000)
+      await vi.advanceTimersByTimeAsync(5 * 60_000); expect(fake.checks).toBe(2)
+      fake.emit('error', new Error('offline'))
+      await vi.advanceTimersByTimeAsync(RETRY_AFTER_ERROR_MS); expect(fake.checks).toBe(3)
+    } finally { vi.useRealTimers() }
   })
 })
 

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, net, powerMonitor, protocol, safeStorage, shell } from 'electron'
+import { app, autoUpdater as nativeUpdater, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, net, powerMonitor, protocol, safeStorage, shell } from 'electron'
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, statSync } from 'node:fs'
 import { extname, isAbsolute, join, relative, resolve } from 'node:path'
 import { AppDatabase } from './database'
@@ -39,6 +39,7 @@ import { keyFor } from '../shared/api-key-format'
 import { ffmpegPath } from './ffmpeg'
 import { installedModelDir, whisperMissing } from './whisper'
 import { AppUpdater, RELEASES_URL, testFeed, updateMode } from './updater'
+import { checkResult, restartWarnings } from './update-prompts'
 import { appMenuTemplate, windowFrameOptions, windowShortcut } from './window-frame'
 import { autoUpdater } from 'electron-updater'
 import { createSampleInstructional, SAMPLE_INSTRUCTIONAL_TITLE, sampleInstructionalFolder, sampleIsComplete } from './sample-library'
@@ -206,7 +207,7 @@ const ABOUT_LEGAL = 'Free and open source under the MIT License. Provided as is,
 function setUpWindowFrame(target: BrowserWindow): void {
   if (process.platform === 'darwin') app.setAboutPanelOptions({ credits: ABOUT_LEGAL })
   const showAbout = () => void dialog.showMessageBox(target, { type: 'info', title: 'About Rolla', message: `Rolla ${app.getVersion()}`, detail: `${ABOUT_LEGAL}\n\nElectron ${process.versions.electron} · ${process.platform} ${process.arch}` })
-  Menu.setApplicationMenu(Menu.buildFromTemplate(appMenuTemplate({ openReleaseNotes: () => void shell.openExternal(RELEASES_URL), showAbout, showLegal: () => sendToRenderer('legal:open') }, !app.isPackaged, process.platform)))
+  Menu.setApplicationMenu(Menu.buildFromTemplate(appMenuTemplate({ openReleaseNotes: () => void shell.openExternal(RELEASES_URL), showAbout, showLegal: () => sendToRenderer('legal:open'), checkForUpdates: () => void checkForUpdates() }, !app.isPackaged, process.platform)))
   if (process.platform !== 'win32') return
   target.webContents.on('before-input-event', (event, input) => {
     const shortcut = windowShortcut(input)
@@ -225,9 +226,58 @@ function startPackagedServices(): void {
   if (!process.env.ROLLA_DISABLE_UPDATES) {
     const feed = testFeed()
     if (feed) autoUpdater.setFeedURL(feed)
-    updater = new AppUpdater(autoUpdater, updateMode(app.getAppPath()), () => sendToRenderer('app:status', appStatus()), url => shell.openExternal(url))
+    const mode = updateMode(app.getAppPath())
+    updater = new AppUpdater(autoUpdater, mode, () => sendToRenderer('app:status', appStatus()), url => shell.openExternal(url), {
+      native: process.platform === 'darwin' && mode === 'install' ? nativeUpdater : undefined,
+      prepare: async () => { await stopWork(); quitting = true },
+      relaunch: () => { app.relaunch(); app.quit() }
+    })
     updater.start()
   }
+}
+// AI requests being answered. A restart loses them, unlike transcription and downloads, which continue.
+let aiRequests = 0
+function handleAiRequest(channel: string, listener: Parameters<typeof ipcMain.handle>[1]): void {
+  ipcMain.handle(channel, async (...args) => { aiRequests++; try { return await listener(...args) } finally { aiRequests-- } })
+}
+// A dialog over Rolla's window or, on a Mac whose window is closed, on its own.
+function showMessage(options: Electron.MessageBoxOptions): Promise<Electron.MessageBoxReturnValue> {
+  return window && !window.isDestroyed() ? dialog.showMessageBox(window, options) : dialog.showMessageBox(options)
+}
+// Whether a message, or anything else longer than a line, is typed and not sent.
+async function hasUnsentText(): Promise<boolean> {
+  if (!window || window.isDestroyed()) return false
+  try { return Boolean(await window.webContents.executeJavaScript("[...document.querySelectorAll('textarea')].some(field => field.value.trim() !== '')")) } catch { return false }
+}
+let askingAboutUpdate = false
+/** Restarts into the downloaded update, asking first when that would interrupt something. */
+async function installUpdate(): Promise<void> {
+  if (updater?.status().state !== 'ready' || askingAboutUpdate) return
+  askingAboutUpdate = true
+  try {
+    const warnings = restartWarnings({ aiRequests, transcribing: processor.activeCount(), fanaticsDownloads: fanatics?.activeCount() ?? 0, unsentText: await hasUnsentText() })
+    if (warnings.length) {
+      const { response } = await showMessage({ type: 'question', buttons: ['Restart Now', 'Later'], defaultId: 1, cancelId: 1, message: 'Restart Rolla to update now?', detail: `${warnings.join('\n\n')}\n\nIf you wait, the update installs when you quit Rolla.` })
+      if (response !== 0) return
+    }
+  } finally { askingAboutUpdate = false }
+  await updater.install()
+}
+let checkingForUpdates = false
+/** "Check for Updates…": unlike the checks Rolla makes by itself, this one always says what it found. */
+async function checkForUpdates(): Promise<void> {
+  if (checkingForUpdates) return
+  checkingForUpdates = true
+  let action: ReturnType<typeof checkResult>['action']
+  try {
+    await updater?.check()
+    const result = checkResult(updater?.status() ?? null, app.getVersion())
+    const buttons = result.action === 'restart' ? ['Restart to Update', 'Later'] : result.action === 'open-page' ? ['Open Download Page', 'Later'] : ['OK']
+    const { response } = await showMessage({ type: result.type, message: result.message, detail: result.detail, buttons, defaultId: 0, cancelId: buttons.length - 1 })
+    if (response === 0) action = result.action
+  } finally { checkingForUpdates = false }
+  if (action === 'restart') await installUpdate()
+  else if (action === 'open-page') await updater?.openPage()
 }
 // Opens Rolla's window. activate runs it again after the window was closed on macOS, so it holds only
 // what each window needs: one-time work (bootstrap, IPC handlers, services) stays out of it.
@@ -495,17 +545,17 @@ async function bootstrap(): Promise<void> {
   })
   ipcMain.handle('sessions:list', () => db.listSessions()); ipcMain.handle('sessions:create', (_, title?: string) => db.createSession(title)); ipcMain.handle('sessions:start', async (_, firstPrompt: string) => db.createSession(await sessionTitle(firstPrompt))); ipcMain.handle('sessions:for-instructional', (_, instructionalId: string) => { const instructional = db.listInstructionals().find(item => item.id === instructionalId); if (!instructional) throw new Error('This instructional is no longer in your library.'); const session = db.sessionForInstructional(instructional.id, instructional.title); const transcripts = db.transcriptFingerprint(instructional.id); return { ...session, mapDue: transcripts !== '' && db.instructionalMap(instructional.id)?.fingerprint !== transcripts } }); ipcMain.handle('sessions:delete', (_, id: string) => db.deleteSession(id)); ipcMain.handle('sessions:clear', (_, id: string) => db.clearSession(id)); ipcMain.handle('sessions:messages', (_, id: string) => db.messages(id)); ipcMain.handle('sessions:turns', (_, id: string) => db.turns(id)); ipcMain.handle('sessions:audit', (_, id: string) => db.audit(id))
   // retry: the question was sent before and got no answer, so it is saved only if it is not already the last message.
-  ipcMain.handle('sessions:send', async (_, sessionId: string, text: string, model: AnalysisModel = DEFAULT_ANALYSIS_MODEL, effort: ReasoningEffort = DEFAULT_REASONING_EFFORT, retry = false, context?: WatchContext | null) => { const send = (event: Omit<AnalysisEvent, 'sessionId'>) => sendAnalysisEvent({ ...event, sessionId }); if (!isAnalysisModel(model)) throw new Error('Unsupported analysis model.'); if (!isReasoningEffort(effort)) throw new Error('Unsupported reasoning effort.'); model = usableModel(model, await requireOpenAI()); const last = retry ? db.messages(sessionId).at(-1) : undefined; if (!(last?.role === 'user' && last.text === text)) db.addMessage(sessionId, 'user', text); try { const result = await analysis.answer(sessionId, text, value => send({ type: 'delta', text: value }), value => send({ type: 'tool', text: value }), value => send({ type: 'replace', text: value }), model, effort, watchContext(context)); const message = db.addMessage(sessionId, 'assistant', result.text, result.citations); send({ type: 'complete', message }) } catch (error) { send({ type: 'error', text: openai.failed(error) }) } })
+  handleAiRequest('sessions:send', async (_, sessionId: string, text: string, model: AnalysisModel = DEFAULT_ANALYSIS_MODEL, effort: ReasoningEffort = DEFAULT_REASONING_EFFORT, retry = false, context?: WatchContext | null) => { const send = (event: Omit<AnalysisEvent, 'sessionId'>) => sendAnalysisEvent({ ...event, sessionId }); if (!isAnalysisModel(model)) throw new Error('Unsupported analysis model.'); if (!isReasoningEffort(effort)) throw new Error('Unsupported reasoning effort.'); model = usableModel(model, await requireOpenAI()); const last = retry ? db.messages(sessionId).at(-1) : undefined; if (!(last?.role === 'user' && last.text === text)) db.addMessage(sessionId, 'user', text); try { const result = await analysis.answer(sessionId, text, value => send({ type: 'delta', text: value }), value => send({ type: 'tool', text: value }), value => send({ type: 'replace', text: value }), model, effort, watchContext(context)); const message = db.addMessage(sessionId, 'assistant', result.text, result.citations); send({ type: 'complete', message }) } catch (error) { send({ type: 'error', text: openai.failed(error) }) } })
   ipcMain.handle('quizzes:list', () => db.listQuizzes())
   ipcMain.handle('quizzes:get', (_, id: string) => db.getQuiz(id))
-  ipcMain.handle('quizzes:generate', async (_, input: QuizGenerationInput) => { const model = usableModel(QUIZ_MODEL, await requireOpenAI()); try { return await quizzes.generate(input, status => sendToRenderer('quiz:generation-event', { status }), model) } catch (error) { throw new Error(openai.failed(error), { cause: error }) } })
+  handleAiRequest('quizzes:generate', async (_, input: QuizGenerationInput) => { const model = usableModel(QUIZ_MODEL, await requireOpenAI()); try { return await quizzes.generate(input, status => sendToRenderer('quiz:generation-event', { status }), model) } catch (error) { throw new Error(openai.failed(error), { cause: error }) } })
   ipcMain.handle('quizzes:start-attempt', (_, quizId: string) => db.startQuizAttempt(quizId))
   ipcMain.handle('quizzes:submit-answer', (_, attemptId: string, questionId: string, optionId: string) => db.submitQuizAnswer(attemptId, questionId, optionId))
   ipcMain.handle('quizzes:attempts', (_, quizId: string) => db.quizAttempts(quizId))
   ipcMain.handle('quizzes:get-attempt', (_, id: string) => db.getQuizAttempt(id))
   ipcMain.handle('diagrams:list', (_, sessionId?: string) => db.listDiagrams(sessionId))
   ipcMain.handle('diagrams:get', (_, id: string) => { const diagram = db.getDiagram(id); return diagram ? { diagram, annotations: db.annotations(id) } : null })
-  ipcMain.handle('diagrams:create', async (_, input: { sessionId: string; title: string; kind: DiagramKind; instructionalIds: string[]; prompt: string; model?: AnalysisModel; effort?: ReasoningEffort }) => {
+  handleAiRequest('diagrams:create', async (_, input: { sessionId: string; title: string; kind: DiagramKind; instructionalIds: string[]; prompt: string; model?: AnalysisModel; effort?: ReasoningEffort }) => {
     const session = db.listSessions().find(item => item.id === input.sessionId)
     if (!session) throw new Error('Analysis session not found')
     const model = usableModel(isAnalysisModel(input.model) ? input.model : DEFAULT_ANALYSIS_MODEL, await requireOpenAI())
@@ -513,7 +563,7 @@ async function bootstrap(): Promise<void> {
     try { const graph = await diagrams.generate({ ...input, model, effort: input.effort ?? DEFAULT_REASONING_EFFORT }); return db.updateDiagram(diagram.id, { graph, status: 'ready', error: null }) }
     catch (error) { return db.updateDiagram(diagram.id, { status: 'failed', error: openai.failed(error) }) }
   })
-  ipcMain.handle('diagrams:revise', async (_, id: string, prompt: string, model: AnalysisModel = DEFAULT_ANALYSIS_MODEL, effort: ReasoningEffort = DEFAULT_REASONING_EFFORT) => {
+  handleAiRequest('diagrams:revise', async (_, id: string, prompt: string, model: AnalysisModel = DEFAULT_ANALYSIS_MODEL, effort: ReasoningEffort = DEFAULT_REASONING_EFFORT) => {
     const current = db.getDiagram(id); if (!current) throw new Error('Diagram not found'); model = usableModel(isAnalysisModel(model) ? model : DEFAULT_ANALYSIS_MODEL, await requireOpenAI()); db.updateDiagram(id, { prompt, status: 'generating', error: null })
     try { const graph = await diagrams.generate({ kind: current.kind, prompt, instructionalIds: current.instructionalIds, model, effort, current: current.graph }); db.reconcileDiagramAnnotations(id, graph); return db.updateDiagram(id, { graph, status: 'ready', error: null }) }
     catch (error) { return db.updateDiagram(id, { status: 'failed', error: openai.failed(error) }) }
@@ -536,7 +586,8 @@ async function bootstrap(): Promise<void> {
   ipcMain.handle('window:is-full-screen', () => window?.isFullScreen() ?? false)
   ipcMain.handle('feedback:send', (_, message: unknown, email: unknown) => credit.sendFeedback({ message: typeof message === 'string' ? message : '', email: typeof email === 'string' ? email : '', appVersion: app.getVersion(), platform: `${process.platform} ${process.arch}` }))
   ipcMain.handle('app:status', () => appStatus())
-  ipcMain.handle('app:install-update', () => updater?.install())
+  ipcMain.handle('app:check-for-updates', () => checkForUpdates())
+  ipcMain.handle('app:install-update', () => installUpdate())
   ipcMain.handle('app:open-update-page', () => updater?.openPage())
   ipcMain.handle('settings:crash-reports', () => crashReportsStatus(crashReportsOn))
   ipcMain.handle('settings:set-crash-reports', (_, enabled: unknown) => {
@@ -647,14 +698,24 @@ else {
   app.whenReady().then(async () => { const icon = appIconPath(); if (icon && process.platform === 'darwin') app.dock?.setIcon(icon); await bootstrap(); const rootArg = process.argv.find(value => value.startsWith('--import-instructionals-root=')); if (rootArg) { const root = rootArg.slice('--import-instructionals-root='.length); const imports = await importInstructionalRoot(root); console.info(`[import] Imported ${imports.length} instructionals from ${root}.`); app.quit(); return } createWindow(); backfillCoverThumbnails(); startPackagedServices(); labels.schedule(3000); const thumbnailRetry = setInterval(backfillCoverThumbnails, 5 * 60_000); thumbnailRetry.unref(); app.on('activate', () => reopenMainWindow(createWindow, open => phone?.isHostWindow(open) === true)) }).catch(error => { console.error('[import] Failed:', error instanceof Error ? error.message : error); app.exit(1) })
 }
 let quitting = false
+let stopping: Promise<void> | null = null
+const STOP_WORK_TIMEOUT_MS = 20_000
+/** Ends background work, saving what the next start continues. Runs once, whether for quitting or for an update. */
+function stopWork(): Promise<void> {
+  return stopping ??= (async () => {
+    stopPlaybackStreams()
+    fanatics?.shutdown()
+    updater?.stop()
+    const stopped = Promise.all([processor.shutdown(), folderImporter.shutdown(), youtube?.shutdown()]).then(() => true)
+    // Something that never ends must not keep Rolla from quitting, or an update from installing.
+    const finished = await Promise.race([stopped, new Promise<false>(resolve => setTimeout(() => resolve(false), STOP_WORK_TIMEOUT_MS))])
+    if (!finished) console.error('[shutdown] Background work did not stop in time; quitting anyway.')
+  })().catch(error => console.error('[shutdown] Failed to stop background work:', error instanceof Error ? error.message : error))
+}
 app.on('before-quit', event => {
   if (quitting) return
   event.preventDefault()
-  stopPlaybackStreams()
-  fanatics?.shutdown()
-  updater?.stop()
-  void Promise.all([processor.shutdown(), folderImporter.shutdown(), youtube?.shutdown()])
-    .catch(error => console.error('[shutdown] Failed to stop background work:', error instanceof Error ? error.message : error))
+  void stopWork()
     // Quit again on a later task. After SIGTERM or SIGINT, Electron emits before-quit from native code and runs promise
     // callbacks before its own quit returns; a quit started then is undone when the cancelled one finishes, leaving the app
     // running with no window.

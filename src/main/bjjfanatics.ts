@@ -275,6 +275,9 @@ export class FanaticsService {
     this.deps.emit({ ...failed, status: 'cancelled', step: 'Cancelled', error: null })
   }
   /** Stops downloads when the app quits; they show as interrupted and resume on Retry. */
+  /** How many downloads are running now. */
+  activeCount(): number { return this.downloads.size }
+
   shutdown(): void { for (const { controller } of this.downloads.values()) controller.abort('quit') }
 
   async reportBug(report: string): Promise<void> {

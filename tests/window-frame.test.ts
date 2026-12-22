@@ -10,7 +10,7 @@ describe('window frame', () => {
   })
 
   it("has Rolla's own menu, with the developer items only from source", () => {
-    const actions = { openReleaseNotes: vi.fn(), showAbout: vi.fn(), showLegal: vi.fn() }
+    const actions = { openReleaseNotes: vi.fn(), showAbout: vi.fn(), showLegal: vi.fn(), checkForUpdates: vi.fn() }
     const roles = (fromSource: boolean, platform: NodeJS.Platform) => appMenuTemplate(actions, fromSource, platform).flatMap(menu => ((menu.submenu ?? []) as { role?: string }[]).map(item => item.role).filter(Boolean))
     for (const platform of ['darwin', 'win32', 'linux'] as const) {
       for (const role of ['reload', 'forceReload', 'toggleDevTools']) expect(roles(false, platform)).not.toContain(role)
@@ -18,11 +18,16 @@ describe('window frame', () => {
       // The whole View menu Electron offers brings the reload items back.
       expect(appMenuTemplate(actions, false, platform).map(menu => menu.role)).not.toContain('viewMenu')
     }
-    expect(appMenuTemplate(actions, false, 'darwin').map(menu => menu.role ?? menu.label)).toEqual(['appMenu', 'fileMenu', 'editMenu', 'View', 'windowMenu', 'help'])
+    expect(appMenuTemplate(actions, false, 'darwin').map(menu => menu.role ?? menu.label)).toEqual(['Rolla', 'fileMenu', 'editMenu', 'View', 'windowMenu', 'help'])
     const help = appMenuTemplate(actions, false, 'win32').at(-1)!.submenu as { label?: string; click?: () => void }[]
     help.find(item => item.label === 'Release Notes')!.click!()
     help.find(item => item.label === 'About Rolla')!.click!()
     help.find(item => item.label === 'Licence and Disclaimer')!.click!()
+    for (const platform of ['darwin', 'win32', 'linux'] as const) {
+      const items = appMenuTemplate(actions, false, platform).flatMap(menu => (menu.submenu ?? []) as { label?: string; click?: () => void }[])
+      items.find(item => item.label === 'Check for Updates…')!.click!()
+    }
+    expect(actions.checkForUpdates).toHaveBeenCalledTimes(3)
     expect(actions.openReleaseNotes).toHaveBeenCalledOnce()
     expect(actions.showAbout).toHaveBeenCalledOnce()
     expect(actions.showLegal).toHaveBeenCalledOnce()

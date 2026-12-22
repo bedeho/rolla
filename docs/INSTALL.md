@@ -20,7 +20,9 @@ Rolla transcribes with a speech model (465 MB). The Mac app and the AppImage hav
 
 ## Updates
 
-Rolla checks for new versions by itself. It downloads them in the background and installs them the next time you quit; **Restart to update** in the top bar installs one at once.
+Rolla checks for new versions by itself, shortly after it opens and then every hour. It downloads them in the background, with the progress in the top bar, and installs them the next time you quit; **Restart to update** in the top bar installs one at once, and asks first if that would interrupt something.
+
+To check yourself, choose **Check for Updates…** in the Rolla menu on a Mac or the Help menu on Linux (press Alt to show it), or **Check for updates** under **Feedback** on any system.
 
 Rolla 0.3.2 and older can't update themselves on a Mac, because they weren't signed. There, **Rolla x.y.z is out** in the top bar opens the download page: download the new `.dmg` and drag Rolla into Applications, replacing the old one. Your library stays where it is, and later updates install by themselves.
 

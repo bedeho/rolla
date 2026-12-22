@@ -27,7 +27,7 @@ export function windowButtonSide(platform: NodeJS.Platform): 'left' | 'right' | 
   return platform === 'darwin' ? 'left' : platform === 'win32' ? 'right' : null
 }
 
-export interface MenuActions { openReleaseNotes: () => void; showAbout: () => void; showLegal: () => void }
+export interface MenuActions { openReleaseNotes: () => void; showAbout: () => void; showLegal: () => void; checkForUpdates: () => void }
 
 /**
  * Rolla's menu, in place of Electron's own, which has a web page's Reload and developer tools (and
@@ -42,12 +42,18 @@ export function appMenuTemplate(actions: MenuActions, fromSource: boolean, platf
   ]
   const help: MenuItemConstructorOptions[] = [{ label: 'Release Notes', click: actions.openReleaseNotes }, { label: 'Licence and Disclaimer', click: actions.showLegal }]
   // On macOS, About and Quit are in the app's own menu, and the Edit menu is the system's usual one.
-  if (platform === 'darwin') return [{ role: 'appMenu' }, { role: 'fileMenu' }, { role: 'editMenu' }, { label: 'View', submenu: view }, { role: 'windowMenu' }, { role: 'help', submenu: help }]
+  // Written out rather than `role: 'appMenu'`, to put Check for Updates where Mac apps have it.
+  const checkForUpdates: MenuItemConstructorOptions = { label: 'Check for Updates…', click: actions.checkForUpdates }
+  const appMenu: MenuItemConstructorOptions = { label: 'Rolla', submenu: [
+    { role: 'about' }, checkForUpdates, { type: 'separator' }, { role: 'services' }, { type: 'separator' },
+    { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit' }
+  ] }
+  if (platform === 'darwin') return [appMenu, { role: 'fileMenu' }, { role: 'editMenu' }, { label: 'View', submenu: view }, { role: 'windowMenu' }, { role: 'help', submenu: help }]
   return [
     { label: '&File', submenu: [{ role: 'quit' }] },
     { label: '&Edit', submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { type: 'separator' }, { role: 'selectAll' }] },
     { label: '&View', submenu: view },
-    { label: '&Help', submenu: [...help, { type: 'separator' }, { label: 'About Rolla', click: actions.showAbout }] }
+    { label: '&Help', submenu: [...help, { type: 'separator' }, checkForUpdates, { label: 'About Rolla', click: actions.showAbout }] }
   ]
 }
 
