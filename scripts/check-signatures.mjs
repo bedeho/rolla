@@ -17,7 +17,7 @@
 // Linux has no such check: an AppImage or .deb opens the same signed or not, so there's nothing
 // to run there. Each file that fails is listed and the script exits 1. With --report it lists them
 // as warnings and exits 0 (.github/workflows/release.yml uses that for dry runs, which are never
-// signed, and for releases when the repository variable ROLLA_ALLOW_UNSIGNED is "true").
+// signed, and for Windows releases when the repository variable ROLLA_ALLOW_UNSIGNED is "true").
 import { execFileSync, spawnSync } from 'node:child_process'
 import { mkdtempSync, readdirSync, rmSync, rmdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'

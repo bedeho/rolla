@@ -1,9 +1,10 @@
+import { createHash } from 'node:crypto'
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import yaml from 'js-yaml'
 import { afterEach, describe, expect, it } from 'vitest'
-import { gather, mergeUpdateInfo } from '../scripts/release-assets.mjs'
+import { gather, mergeUpdateInfo, refreshManifestEntry } from '../scripts/release-assets.mjs'
 import { removeTemp } from './helpers/temp'
 
 const temporary: string[] = []
@@ -29,6 +30,16 @@ describe('release assets', () => {
     expect(names).toEqual(['Rolla-0.2.0-mac-arm64.dmg', 'Rolla-0.2.0-mac-x64.dmg', 'Rolla-0.2.0-windows-x64-setup.exe', 'ffmpeg-9.0.3.tar.xz', 'latest-mac.yml', 'latest.yml', 'SHA256SUMS.txt'])
     expect((yaml.load(readFileSync(join(output, 'latest-mac.yml'), 'utf8')) as { files: unknown[] }).files).toHaveLength(2)
     expect(readFileSync(join(output, 'SHA256SUMS.txt'), 'utf8').trim().split('\n')).toHaveLength(6)
+  })
+
+  it('updates the manifest for a .dmg that changed when its notarization ticket was stapled', async () => {
+    const dir = folder(); const manifestPath = join(dir, 'latest-mac.yml'); const dmg = join(dir, 'Rolla-0.2.0-mac-arm64.dmg')
+    const manifest = mac('arm64')
+    writeFileSync(manifestPath, yaml.dump({ ...manifest, files: [...manifest.files, { url: 'Rolla-0.2.0-mac-arm64.dmg', sha512: 'before', size: 1 }] }))
+    writeFileSync(dmg, 'stapled')
+    await refreshManifestEntry(manifestPath, dmg)
+    const sha512 = createHash('sha512').update('stapled').digest('base64')
+    expect(yaml.load(readFileSync(manifestPath, 'utf8'))).toEqual({ ...manifest, files: [...manifest.files, { url: 'Rolla-0.2.0-mac-arm64.dmg', sha512, size: 7 }] })
   })
 
   it('refuses two different files with the same name', async () => {

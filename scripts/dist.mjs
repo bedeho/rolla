@@ -31,7 +31,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import yaml from 'js-yaml'
 import { buildFfmpeg } from './build-ffmpeg.mjs'
-import { mergeUpdateInfo } from './release-assets.mjs'
+import { mergeUpdateInfo, refreshManifestEntry } from './release-assets.mjs'
 import { TARGET, WHISPER_MODEL, WHISPER_STAMP, fail, formatBytes, hint, info, ok, pkg, platformSupport, sha256, whisperPaths, whisperRuns, ROOT } from './lib/common.mjs'
 import { readPin, ytdlpPaths, ytdlpReady } from './lib/ytdlp.mjs'
 import { debScripts, INSTALLER_LICENSE, installerLicenseText } from './lib/installer.mjs'
@@ -161,6 +161,10 @@ if (MAC) {
     const submitted = spawnSync('xcrun', ['notarytool', 'submit', dmg, ...credentials, '--wait'], { stdio: 'inherit' })
     if (submitted.status !== 0) die('Apple did not notarize the .dmg (xcrun notarytool submit failed; its output is above).')
     run('xcrun', ['stapler', 'staple', dmg])
+    // The ticket changed the .dmg, so what electron-builder worked out from it no longer fits: its
+    // entry in the update manifest, and its .blockmap, which nothing uses (updates use the .zip's).
+    await refreshManifestEntry(join(out, 'latest-mac.yml'), dmg)
+    rmSync(`${dmg}.blockmap`, { force: true })
     ok('The .dmg is notarized')
   } else if (signed) info('The .dmg is signed but not notarized: set APPLE_API_KEY, APPLE_API_KEY_ID and APPLE_API_ISSUER to notarize it.')
 }
