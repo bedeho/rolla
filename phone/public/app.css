@@ -196,3 +196,17 @@ mark { background: rgba(214, 255, 98, 0.25); color: inherit; border-radius: 2px;
 .icon .fill { fill: currentColor; stroke: none; }
 .ov-play .icon { width: 26px; height: 26px; }
 .ov-skip .icon { width: 18px; height: 18px; }
+
+/* Putting Rolla on the Home Screen: the library's card, and the steps for this browser. */
+.install-card { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 14px; padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--mat); }
+.install-card img { flex: none; width: 48px; height: 48px; border-radius: 11px; }
+.install-text { display: flex; flex: 1; flex-direction: column; align-items: flex-start; min-width: 0; }
+.install-text span { color: var(--soft); font-size: 13px; }
+.install-text .primary { margin: 10px 0 0; padding: 8px 14px; font-size: 14px; }
+.install-close { flex: none; width: 36px; height: 36px; margin: -6px -6px 0 0; color: var(--faint); font-size: 22px; line-height: 1; text-align: center; }
+.guide-backdrop { position: fixed; inset: 0; z-index: 30; background: rgba(6, 8, 6, 0.6); }
+.guide-steps { display: flex; flex-direction: column; gap: 12px; margin: 4px 0; padding: 0; list-style: none; }
+.guide-steps li { display: flex; align-items: center; gap: 12px; }
+.guide-icon { display: grid; flex: none; place-items: center; width: 38px; height: 38px; border-radius: 10px; background: var(--raised); color: var(--lime); font-weight: 700; }
+.icon.dots { stroke-width: 4; }
+.guide-hint { margin: 0; color: var(--faint); font-size: 13px; }

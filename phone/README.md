@@ -9,11 +9,12 @@ Android, at home or away, with nothing from an app store and nothing set up on t
 1. In Rolla on the computer, **Phone** in the top bar turns phone viewing on and shows a QR code.
    The code holds this server's address and a pairing secret, in the part after `#`, which browsers
    never send to a server.
-2. The phone opens the page in its browser and can keep it as an app: on iPhone with **Share → Add
-   to Home Screen**, on Android with the page's **Install** button (Chrome's install offer) or the
-   browser menu's **Install app**. The manifest has maskable icons for Android's icon shapes, and no
-   `start_url`: an iPhone Home Screen app has storage of its own, so it must start from the address
-   it was added from, which holds the pairing secret.
+2. The phone opens the page in its browser and can keep it as an app. The library shows how, for the
+   browser it is open in (`phone/src/home-screen.ts`): an **Install** button where the browser offers
+   to install (Chrome, Edge and Samsung Internet on Android), and otherwise the steps through that
+   browser's menu, as no iPhone browser lets a page do it. The manifest has maskable icons for
+   Android's icon shapes, and no `start_url`: an iPhone Home Screen app has storage of its own, so it
+   must start from the address it was added from, which holds the pairing secret.
 3. Both sides join a signaling room named after a hash of the secret, on this Worker. The room only
    passes a WebRTC offer and answer between them. Each side signs its own description with the
    secret, so neither the server nor anyone who learns the room's name can come between them.

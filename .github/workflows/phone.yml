@@ -69,7 +69,7 @@ jobs:
           npx tsc -p tsconfig.json --noEmit
 
       - name: Tests
-        run: npm test -- tests/phone-link.test.ts tests/phone-outcome.test.ts tests/playback-quality.test.ts tests/player.test.ts
+        run: npm test -- tests/phone-link.test.ts tests/phone-home-screen.test.ts tests/phone-outcome.test.ts tests/playback-quality.test.ts tests/player.test.ts
 
   deploy:
     name: Deploy to Cloudflare

@@ -86,8 +86,7 @@ function PhoneDialog({ presence, status, onChange, onClose }: { presence: Presen
               <ol>
                 <li>Point your phone&apos;s camera at the code and open the link.</li>
                 <li>
-                  Keep Rolla on your Home Screen. On iPhone, tap <strong>Share</strong>, then <strong>Add to Home Screen</strong>.
-                  On Android, tap <strong>Install</strong> in Rolla&apos;s top bar, or <strong>Install app</strong> in the browser&apos;s menu.
+                  Tap <strong>Show me how</strong> or <strong>Install</strong> on the page to put Rolla on your Home Screen, like an app.
                 </li>
               </ol>
             </div>

@@ -19,6 +19,7 @@ import {
   quizClock, quizNeedsAttention, quizResult, QuizScheduler, quizStatusText, quizStuckLabel, rewatchMs, shuffledChoices, withAnswer,
   type QuizSegmentResult, type WatchQuizMode, type WatchQuizQuestion, type WatchQuizSetting, type WatchQuizVideo,
 } from '../../src/shared/watch-quiz'
+import { homeScreenGuide, type GuideIcon } from './home-screen'
 
 // ---------- Small DOM helpers ----------
 
@@ -489,34 +490,98 @@ function routeLabel(): string {
   return `${kind}${route.rttMs !== null ? ` · ${route.rttMs} ms` : ''}`
 }
 
-// Android browsers (Chrome, Edge, Samsung Internet) offer to install the page as an app: keep their
-// offer and show an Install button in the library's bar. iPhone has no such offer; Rolla's dialog on
-// the computer says how to add it to the Home Screen there.
+// Keeping Rolla on the Home Screen. Some Android browsers (Chrome, Edge, Samsung Internet) offer to
+// install the page: their offer is kept for the Install button. Everywhere else the button opens the
+// steps for this browser (home-screen.ts). The library shows a card about it until it is closed or
+// Rolla is installed; after that, the bar keeps a button.
 interface InstallPrompt extends Event { prompt(): Promise<void>; userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }> }
+const INSTALL_KEY = 'rolla-home-screen'
+/** Opened from its icon, and so already there. */
+const fromHomeScreen = matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true
+const guide = fromHomeScreen ? null : homeScreenGuide(navigator.userAgent, navigator.maxTouchPoints)
 let installPrompt: InstallPrompt | null = null
+let installState = localStorage.getItem(INSTALL_KEY)
 const installListeners = new Set<() => void>()
+function installChanged(state?: 'closed' | 'installed'): void {
+  if (state) { installState = state; localStorage.setItem(INSTALL_KEY, state) }
+  for (const listener of installListeners) listener()
+}
 window.addEventListener('beforeinstallprompt', event => {
   event.preventDefault()
   installPrompt = event as InstallPrompt
-  for (const listener of installListeners) listener()
+  // Browsers only offer what isn't installed: the icon was removed.
+  installChanged(installState === 'installed' ? 'closed' : undefined)
 })
-window.addEventListener('appinstalled', () => {
-  installPrompt = null
-  for (const listener of installListeners) listener()
-})
+window.addEventListener('appinstalled', () => { installPrompt = null; installChanged('installed') })
 
+function install(): void {
+  const offer = installPrompt
+  if (!offer) { showGuide(); return }
+  // An offer can be used once. If it is turned down, the button shows the steps from then on.
+  installPrompt = null
+  void offer.prompt().then(() => offer.userChoice).catch(() => undefined).then(() => installChanged())
+}
+
+const GUIDE_ICONS: Record<GuideIcon, string> = {
+  lines: 'M4 7h16M4 12h16M4 17h10',
+  dots: 'M5 12h.01M12 12h.01M19 12h.01',
+  'dots-vertical': 'M12 5v.01M12 12v.01M12 19v.01',
+  share: 'M12 15V3M8 7l4-4 4 4M8 10H5v11h14V10h-3',
+  chevron: 'M5 9l7 7 7-7',
+  add: 'M4 4h16v16H4zM12 8v8M8 12h8',
+}
+function guideIcon(name: GuideIcon): Element {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+  svg.setAttribute('viewBox', '0 0 24 24')
+  svg.setAttribute('class', `icon${name.startsWith('dots') ? ' dots' : ''}`)
+  svg.setAttribute('aria-hidden', 'true')
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path')
+  path.setAttribute('d', GUIDE_ICONS[name])
+  svg.append(path)
+  return svg
+}
+/** Text with `**…**` in bold. */
+function withBold(text: string): Child[] { return text.split('**').map((part, index) => (index % 2 ? h('strong', {}, part) : part)) }
+
+function showGuide(): void {
+  if (!guide) return
+  const close = () => backdrop.remove()
+  const done = h('button', { class: 'chip', onclick: close }, 'Close')
+  const backdrop = h('div', { class: 'guide-backdrop', onclick: (event: Event) => { if (event.target === backdrop) close() } },
+    h('div', { class: 'sheet guide', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Put Rolla on your Home Screen', onkeydown: (event: KeyboardEvent) => { if (event.key === 'Escape') close() } },
+      h('div', { class: 'sheet-head' }, h('span', {}, guide.canAdd ? `Add Rolla from ${guide.browser}` : "This app can't add Rolla"), done),
+      h('ol', { class: 'guide-steps' }, ...guide.steps.map((step, index) => h('li', {},
+        h('span', { class: 'guide-icon' }, step.icon ? guideIcon(step.icon) as unknown as Node : String(index + 1)),
+        h('span', {}, ...withBold(step.text)),
+      ))),
+      guide.hint && h('p', { class: 'guide-hint' }, ...withBold(guide.hint)),
+    ))
+  app.append(backdrop)
+  done.focus({ preventScroll: true })
+}
+
+/** The bar's button: whenever the browser offers to install, or once the card has been closed. */
 function installButton(): HTMLElement {
-  const button = h('button', { class: 'install', hidden: !installPrompt }, 'Install')
-  button.addEventListener('click', () => {
-    const offer = installPrompt
-    if (!offer) return
-    installPrompt = null
-    button.hidden = true
-    void offer.prompt().then(() => offer.userChoice).catch(() => undefined)
-  })
-  installListeners.clear()
-  installListeners.add(() => { button.hidden = !installPrompt })
+  const button = h('button', { class: 'install', onclick: install }, 'Install')
+  const draw = () => { button.hidden = installState === 'installed' || !(installPrompt || (guide && installState === 'closed')) }
+  installListeners.add(draw)
+  draw()
   return button
+}
+
+/** The library's card about it, on phones only. */
+function installCard(): HTMLElement | null {
+  if (!guide) return null
+  const action = h('button', { class: 'primary', onclick: install })
+  const card = h('section', { class: 'install-card' },
+    h('img', { src: 'icon-192.png', alt: '' }),
+    h('div', { class: 'install-text' }, h('strong', {}, 'Put Rolla on your Home Screen'), h('span', {}, 'Open it from an icon, like an app.'), action),
+    h('button', { class: 'install-close', 'aria-label': 'Close', onclick: () => installChanged('closed') }, '×'),
+  )
+  const draw = () => { card.hidden = installState !== null; action.textContent = installPrompt ? 'Install' : 'Show me how' }
+  installListeners.add(draw)
+  draw()
+  return card
 }
 
 function header(title: string, back?: () => void): HTMLElement {
@@ -556,6 +621,7 @@ function render(next: Screen): void {
   document.body.dataset.screen = next.name
   stageListeners.clear()
   changeListeners.clear()
+  installListeners.clear()
   if (!secret) {
     show(h('div', { class: 'status' },
       h('img', { class: 'status-mark', src: 'icon.svg', alt: '' }),
@@ -623,7 +689,7 @@ function renderLibrary(): void {
     h('button', { class: `chip${favouritesOnly ? ' on' : ''}`, onclick: () => { favouritesOnly = true; drawFilters(); fill() } }, '★ Favourites'),
   )
   drawFilters()
-  show(header('Rolla'), h('main', { class: 'page' }, input, filters, shelf, list))
+  show(header('Rolla'), h('main', { class: 'page' }, installCard(), input, filters, shelf, list))
   fill()
   // Always ask again: favourites and progress may have changed on another device.
   const load = () => rpc('library', {}).then(
@@ -1466,7 +1532,9 @@ if ('serviceWorker' in navigator) void navigator.serviceWorker.getRegistrations(
 // player where the instructional was left off rather than where it was opened.
 const before = history.state as Screen | null
 if (before?.name === 'instructional' || before?.name === 'player') screen = before.name === 'player' ? { ...before, startMs: null } : before
-history.replaceState(screen, '')
+// The address always holds the pairing secret: an iPhone's Home Screen icon opens the address it was
+// added from, with none of what the browser has saved.
+history.replaceState(screen, '', secret ? `#k=${secret}` : undefined)
 render(screen)
 if (secret) {
   void roomForSecret(secret).then(room => connectSignaling(room))
