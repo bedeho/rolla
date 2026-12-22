@@ -1,0 +1,25 @@
+# Privacy and cost
+
+Your videos stay yours: Rolla never copies, uploads or changes your videos. It reads them where they are: on your computer, on an external or network drive, or in a cloud folder such as iCloud Drive, Dropbox, Google Drive or OneDrive.
+
+Transcripts are made on your computer, from the video's subtitles or with local speech recognition ([whisper.cpp](https://github.com/ggml-org/whisper.cpp)). That costs nothing and needs no internet.
+
+Only when you ask a question, make a quiz, draw a flow chart or play a video with its watch quiz on does Rolla send anything to an AI provider, OpenAI. The watch quiz is on until you turn it off in the player: the first time you play a video, Rolla sends that video's transcript and chapter titles once, to write its questions.
+
+| Stays on your computer | Sent to OpenAI (only for chat, quizzes and flow charts) |
+| --- | --- |
+| Your video and audio files | Your question and the conversation so far |
+| Transcripts and your library | Transcript excerpts relevant to the question |
+| Your API key (encrypted with your system's keychain) | Up to 3 still frames per request and 12 per answer, when Rolla needs to see the video |
+
+**Your own key:** with your own OpenAI key, OpenAI bills your account for each answer, quiz and flow chart at [their API prices](https://openai.com/api/pricing/). Requests with your own key go straight to OpenAI. Longer conversations and higher effort cost more.
+
+**Free credit:** builds of Rolla connected to a Rolla credits server give each new computer some free credit, so you can try chat, quizzes and flow charts without a key. On credit the server chooses the model and effort (now the cheapest model, Luna), so the app offers no model or effort choice until you add your own key. Requests then go through that server to OpenAI, which sees the same content as above. Once you save a key, your key is used instead and requests skip the server. Rolla works without the server too: with it down, your own key keeps working. The server keeps a hash that identifies the computer and what each request cost, never your questions or answers. A meter in the top bar shows what's left.
+
+**Rolla account:** in **AI access** you can sign in with your email and a code we send you. Your credit then goes with you to any computer you sign in on, and the Rolla team can reach you about your account. The server keeps your address, and uses it only for that.
+
+**Feedback:** the Feedback button sends what you write, the email you give (if any), and the app's version and platform to the Rolla team. Nothing else is attached.
+
+**Crash reports:** when something in Rolla breaks, it sends a report to the Rolla team through [Sentry](https://sentry.io), so the bug can be found and fixed. A report holds the error, where in Rolla's code it happened, the last few things the app did before it, and your app version, macOS version and type of Mac. Before it leaves your Mac, Rolla removes your home folder, user name, drive names, email addresses and API keys from it. Rolla also reports YouTube downloads that fail because of a problem in Rolla or a change at YouTube: what kind of problem it was and the downloader's error message, never which video or playlist. Reports never include your videos, questions, answers or transcripts, and no IP address is kept. To turn them off, open **Feedback** and untick **Send crash reports automatically**.
+
+**Phone:** when you watch on your phone, video goes from your computer straight to the phone, encrypted. Rolla's server only introduces the two and never sees the video.

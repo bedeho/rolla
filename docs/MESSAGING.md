@@ -14,7 +14,8 @@ What Rolla says about itself, written for a BJJ learner. Use it for the website,
 - Turn the instructionals you own into a training partner you can question.
 - Bought the instructional. Now actually learn it.
 - Every technique you own, one question away.
-- Stop scrubbing through 8-hour instructionals. Get more out of your instructional library. *(website headline; the README says "the ones you own")*
+- Stop scrubbing through 8-hour instructionals. Get more out of your instructional library. *(website headline)*
+- See the whole system inside the instructionals you own. *(README headline: leads with the flow chart)*
 
 ## Value proposition (5 lines)
 
@@ -40,7 +41,7 @@ Check new copy against these, so nothing promises more than the app does.
 
 ## Watch out for
 
-- **"Videos never leave your computer" is true, "nothing leaves your computer" is not.** For chat, quizzes and diagrams Rolla sends the question, relevant transcript excerpts and a few still frames to OpenAI. When space allows, use "Rolla never copies, uploads or changes your videos" and link to the privacy section of the README.
+- **"Videos never leave your computer" is true, "nothing leaves your computer" is not.** For chat, quizzes and diagrams Rolla sends the question, relevant transcript excerpts and a few still frames to OpenAI. When space allows, use "Rolla never copies, uploads or changes your videos" and link to [PRIVACY.md](PRIVACY.md).
 - **Platforms.** Rolla runs on Mac, Windows and Linux, so say "your computer", not "your Mac", unless the copy is only for Mac users.
 - **Cost.** New installs get some free credit when connected to the Rolla credits server; after that it's your own OpenAI key. Rolla uses OpenAI only; don't mention Claude or Anthropic. A paid Rolla plan is "coming soon" only, so don't promise one.
 - **Instructionals you own.** Rolla doesn't supply videos. Copy should always make clear it works on the user's own library.

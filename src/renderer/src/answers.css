@@ -671,7 +671,8 @@
 .diagram-modal-svg.dragging {
   transition: none;
 }
-.diagram-modal-svg svg {
+/* Only the drawing itself: the You and Opponent labels inside it hold small icons of their own. */
+.diagram-modal-svg > svg {
   display: block;
   width: 100%;
   height: auto;
