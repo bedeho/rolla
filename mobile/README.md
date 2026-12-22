@@ -1,12 +1,11 @@
 # Rolla for iPhone and Android
 
-The phone viewer ([phone/](../phone/README.md)) as an app. It is the same interface, built from the same
-code, shipped inside the app with [Capacitor](https://capacitorjs.com). Videos still come straight from
-the computer; everything that is remembered is remembered there.
+The only way to watch on a phone. The interface is in [phone/src/](../phone/README.md), shipped inside the
+app with [Capacitor](https://capacitorjs.com). Videos come straight from the computer; everything that is
+remembered is remembered there.
 
-What the app adds to the page:
 
-- It is on the Home Screen like any app, and stays paired. There is no address to lose.
+- It stays paired. There is no address to lose.
 - It opens at once with a copy of the library, and can be browsed while the computer is off.
 - It scans the pairing code itself, keeps its key in the Keychain or Keystore, turns the screen
   sideways for full screen, and keeps it on while a video plays.
@@ -15,6 +14,7 @@ What the app adds to the page:
 | Part | Where |
 |---|---|
 | The interface: screens, player, connection | `../phone/src/` |
+| Its styles | `assets/app.css` |
 | What the app gives it | `src/main.ts` |
 | The sample library, and its generated videos | `src/sample.ts`, `src/sample-content.json`, `sample-media.mjs` |
 | iPhone: Keychain, scanner, full screen | `ios/App/App/RollaNative.swift`, `ScannerViewController.swift`, `RollaViewController.swift` |

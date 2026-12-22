@@ -238,7 +238,7 @@ Settings, in `[vars]` in [phone/wrangler.toml](../phone/wrangler.toml). The firs
 | --- | --- |
 | `MAX_PHONES_PER_ROOM` | A whole number, 1 or more |
 | `MAX_MESSAGE_BYTES` | A whole number of bytes, 1 or more |
-| `IOS_APP_PAGE`, `ANDROID_APP_PAGE` | The `https://` address of the app in the App Store and on Google Play. Empty until it is there: the phone page then doesn't offer it |
+| `IOS_APP_PAGE`, `ANDROID_APP_PAGE` | The `https://` address of the app in the App Store and on Google Play. Empty until it is there: the page behind the QR code then says it isn't in the stores yet |
 | `RELAY_PAGE` | The `https://` address of a page about a relay. Empty while there is none |
 
 One secret, optional. Unlike the credits server's secrets it is kept only in Cloudflare: set it with

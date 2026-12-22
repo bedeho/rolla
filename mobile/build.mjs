@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Builds what goes inside the app into www/: the phone client with this app's entry (src/main.ts), the
-// phone page's styles, and the sample library's pictures and videos. Also draws the iPhone's app icon
+// Builds what goes inside the app into www/: the phone client with this app's entry (src/main.ts), its
+// styles (assets/), and the sample library's pictures and videos. Also draws the iPhone's app icon
 // from the brand artwork if it is missing. `npm run sync` then copies www/ into the iOS and Android projects.
 //
 // ROLLA_PHONE_URL: the phone server a typed code is for (a scanned code names its own server).
@@ -16,15 +16,15 @@ import { makeSampleMedia, readContent } from './sample-media.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const www = join(here, 'www')
-const page = join(ROOT, 'phone', 'public')
+const assets = join(here, 'assets')
 const { version } = JSON.parse(readFileSync(join(here, 'package.json'), 'utf8'))
 const server = process.env.ROLLA_PHONE_URL || 'https://rolla-phone.bedeho.workers.dev'
 const ffmpeg = process.env.ROLLA_FFMPEG || ffmpegBinary()
 if (!ffmpeg) throw new Error('ffmpeg is missing. Run `npm ci` in the repository first.')
 
 mkdirSync(www, { recursive: true })
-for (const file of ['app.css', 'icon.svg', 'chevron.svg']) cpSync(join(page, file), join(www, file))
-// Not the web page's own: nothing to install, and requests go to the phone server rather than to where the page is from.
+for (const file of ['app.css', 'chevron.svg']) cpSync(join(assets, file), join(www, file))
+cpSync(join(ROOT, 'phone/public/icon.svg'), join(www, 'icon.svg'))
 writeFileSync(join(www, 'index.html'), `<!doctype html>
 <html lang="en">
 <head>
@@ -50,7 +50,7 @@ await build({
   minify: process.env.NODE_ENV === 'production',
   logLevel: 'info',
 })
-makeSampleMedia({ content: readContent(join(here, 'src/sample-content.json')), mark: join(page, 'icon-512.png'), out: join(www, 'sample'), ffmpeg })
+makeSampleMedia({ content: readContent(join(here, 'src/sample-content.json')), mark: join(assets, 'icon-512.png'), out: join(www, 'sample'), ffmpeg })
 
 const icon = join(here, 'ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png')
 if (!process.env.ROLLA_SKIP_ICON && !existsSync(icon)) {

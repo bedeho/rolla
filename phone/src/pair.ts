@@ -1,7 +1,6 @@
 // The screens that pair this phone with a computer: scan the code Rolla shows there, or type it and
-// compare a number. In the app there is also a sample library, for anyone without a computer to hand.
+// compare a number. There is also a sample library, for anyone without a computer to hand.
 import { formatMatchingNumber, readPairingCode, readPairingLink, roomForSecret, type PairingLink } from '../../src/shared/phone-pairing'
-import { serverStatus } from './connection'
 import { h, link, show, type Child } from './dom'
 import { pairWith, type Paired } from './pair-link'
 import type { Platform } from './platform'
@@ -9,7 +8,7 @@ import type { Platform } from './platform'
 export interface PairScreens {
   /** What to do with a new pairing. */
   onPaired(paired: Paired): void
-  onSample?: () => void
+  onSample: () => void
   /** Leave, when there is something to go back to. */
   onCancel?: () => void
 }
@@ -26,7 +25,7 @@ export function pairScreen(platform: Platform, screens: PairScreens, problem = '
   document.body.dataset.screen = 'pair'
   const scan = async () => {
     try {
-      const result = await platform.scan!()
+      const result = await platform.scan()
       if ('text' in result) openPairingLink(platform, screens, result.text)
     } catch (error) { pairScreen(platform, screens, message(error)) }
   }
@@ -34,14 +33,14 @@ export function pairScreen(platform: Platform, screens: PairScreens, problem = '
     h('ol', { class: 'pair-steps' },
       h('li', {}, 'Open ', h('strong', {}, 'Rolla'), ' on your computer.'),
       h('li', {}, 'Click ', h('strong', {}, 'Phone'), ' in the top bar.'),
-      h('li', {}, platform.scan ? 'Scan the code it shows.' : 'Scan the code it shows with your camera.')),
+      h('li', {}, 'Scan the code it shows.')),
     problem && h('p', { class: 'error', role: 'alert' }, problem),
-    platform.scan && h('button', { class: 'primary', onclick: () => void scan() }, 'Scan the code'),
-    h('button', { class: platform.scan ? 'quiet' : 'primary', onclick: () => codeScreen(platform, screens) }, 'Type the code instead'),
+    h('button', { class: 'primary', onclick: () => void scan() }, 'Scan the code'),
+    h('button', { class: 'quiet', onclick: () => codeScreen(platform, screens) }, 'Type the code instead'),
     screens.onCancel && h('button', { class: 'quiet', onclick: screens.onCancel }, 'Cancel'),
     h('div', { class: 'pair-more' },
       h('p', {}, 'Rolla plays the instructionals on your own computer. ', link('Get Rolla for your computer', 'https://rolla.one'), '.'),
-      screens.onSample && h('button', { class: 'quiet', onclick: screens.onSample }, 'No computer nearby? Look around a sample library')),
+      h('button', { class: 'quiet', onclick: screens.onSample }, 'No computer nearby? Look around a sample library')),
   )
 }
 
@@ -73,9 +72,7 @@ export function openPairingLink(platform: Platform, screens: PairScreens, text: 
 
 export async function usePairingLink(platform: Platform, screens: PairScreens, read: PairingLink): Promise<void> {
   if (read.kind === 'pair') { await pair(platform, screens, read); return }
-  const pairing = read.kind === 'shared'
-    ? { server: read.server, room: await roomForSecret(read.secret), device: null, key: read.secret }
-    : { server: read.server, room: read.room, device: read.device, key: read.key }
+  const pairing = { server: read.server, room: await roomForSecret(read.secret), device: null, key: read.secret }
   screens.onPaired({ pairing, hostName: '', platform: null })
 }
 
@@ -95,17 +92,4 @@ async function pair(platform: Platform, screens: PairScreens, target: { server: 
   } catch (error) {
     if (own === running) pairScreen(platform, screens, message(error))
   }
-}
-
-/** On the web page, once the app is in this phone's store: the choice between the app and the browser. */
-export async function offerApp(platform: Platform, server: string, appLink: string, goOn: () => void): Promise<void> {
-  const os = /iPhone|iPad|iPod/.test(navigator.userAgent) ? 'ios' : /Android/.test(navigator.userAgent) ? 'android' : null
-  const store = os && platform.kind === 'web' ? (await serverStatus(server))?.app[os] : null
-  if (!store) { goOn(); return }
-  document.body.dataset.screen = 'pair'
-  page('Watch in the Rolla app',
-    h('p', {}, 'It keeps your library at hand and finds your computer by itself.'),
-    h('a', { class: 'primary', href: appLink }, 'Open in the app'),
-    h('a', { class: 'quiet', href: store }, 'Get the app'),
-    h('button', { class: 'quiet', onclick: goOn }, 'Go on in the browser'))
 }

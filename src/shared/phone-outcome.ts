@@ -90,11 +90,11 @@ export function diagnoseFailure(phone: Candidate[], host: Candidate[]): FailureC
 export type ConnectionOutcome = 'local-network' | 'direct' | 'relay' | 'failed' | 'computer-offline'
 export const CONNECTION_OUTCOMES: readonly ConnectionOutcome[] = ['local-network', 'direct', 'relay', 'failed', 'computer-offline']
 
-/** What the phone is on. Browsers mostly don't say. */
+/** What the phone is on. */
 export type PhoneNetwork = 'wifi' | 'mobile' | 'unknown'
 export const PHONE_NETWORKS: readonly PhoneNetwork[] = ['wifi', 'mobile', 'unknown']
 
-/** What a phone tells the phone server about one connection. client and network: absent from a page loaded before they were counted. */
+/** What a phone tells the phone server about one connection. client and network: absent from the web page that Rolla's phones used before the app. */
 export interface OutcomeReport { outcome: ConnectionOutcome; cause: FailureCause | null; host: HostPlatform; client?: PhoneKind; network?: PhoneNetwork }
 
 export function isOutcomeReport(value: unknown): value is OutcomeReport {

@@ -13,8 +13,6 @@ button { background: none; border: 0; padding: 0; cursor: pointer; text-align: l
 .bar { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 10px; padding: calc(var(--safe-top) + 10px) 16px 10px; background: rgba(17, 21, 18, 0.92); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-bottom: 1px solid var(--line); }
 .bar h1 { flex: 1; margin: 0; font-size: 17px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bar .back { font-size: 32px; line-height: 1; width: 28px; color: var(--lime); margin-top: -4px; }
-.bar .install { font-weight: 600; font-size: 13px; line-height: 1; color: var(--ink); background: var(--lime); border-radius: 999px; padding: 6px 12px; }
-.bar .install[hidden] { display: none; }
 .route { font: 500 11px/1 ui-monospace, "SF Mono", monospace; letter-spacing: 0.04em; color: var(--faint); white-space: nowrap; }
 .route-local-network, .route-direct { color: #c8ed66; }
 .route-relay { color: #ffd79a; }
@@ -71,11 +69,6 @@ body.full[data-screen="player"] { overflow: hidden; background: #000; }
 body.full[data-screen="player"] .bar, body.full[data-screen="player"] .player-page { display: none; }
 body.full[data-screen="player"] .player { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; }
 body.full[data-screen="player"] .video { width: 100%; height: 100dvh; aspect-ratio: auto; object-fit: contain; }
-/* Full screen (Android and computers): the same, whichever way the screen is turned. */
-html:fullscreen body[data-screen="player"] { overflow: hidden; background: #000; }
-html:fullscreen body[data-screen="player"] .bar, html:fullscreen body[data-screen="player"] .player-page { display: none; }
-html:fullscreen body[data-screen="player"] .player { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; }
-html:fullscreen body[data-screen="player"] .video { width: 100%; height: 100dvh; aspect-ratio: auto; object-fit: contain; }
 
 .status { min-height: 80dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 32px; gap: 6px; }
 .status-mark { width: 64px; height: 64px; margin-bottom: 12px; }
@@ -282,16 +275,6 @@ body:not([data-screen="player"]) .page { padding-bottom: 88px; }
 .ov-play .icon { width: 26px; height: 26px; }
 .ov-skip .icon { width: 18px; height: 18px; }
 
-/* Putting Rolla on the Home Screen: the library's card, and the steps for this browser. */
-.install-card { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 14px; padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--mat); }
-.install-card img { flex: none; width: 48px; height: 48px; border-radius: 11px; }
-.install-text { display: flex; flex: 1; flex-direction: column; align-items: flex-start; min-width: 0; }
-.install-text span { color: var(--soft); font-size: 13px; }
-.install-text .primary { margin: 10px 0 0; padding: 8px 14px; font-size: 14px; }
-.install-close { flex: none; width: 36px; height: 36px; margin: -6px -6px 0 0; color: var(--faint); font-size: 22px; line-height: 1; text-align: center; }
+/* A question over the page, such as whether to unpair. */
 .guide-backdrop { position: fixed; inset: 0; z-index: 30; background: rgba(6, 8, 6, 0.6); }
-.guide-steps { display: flex; flex-direction: column; gap: 12px; margin: 4px 0; padding: 0; list-style: none; }
-.guide-steps li { display: flex; align-items: center; gap: 12px; }
-.guide-icon { display: grid; flex: none; place-items: center; width: 38px; height: 38px; border-radius: 10px; background: var(--raised); color: var(--lime); font-weight: 700; }
-.icon.dots { stroke-width: 4; }
 .guide-hint { margin: 0; color: var(--faint); font-size: 13px; }

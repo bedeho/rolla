@@ -15,21 +15,21 @@
 //   trying until the numbers happen to agree: one try, one chance in a million.
 //
 // Either way the computer then sends the phone its key and the computer's room over the encrypted
-// connection, never through the server. Used by Rolla's main process, its hidden phone page, the
-// phone page and the phone app, so it uses Web Crypto only.
+// connection, never through the server. Used by Rolla's main process, its hidden phone page and
+// the phone app, so it uses Web Crypto only.
 
 /**
- * The version of what the two sides say to each other. The app, the phone page and Rolla on the
- * computer are updated apart, so each says its version ("hello") and copes with the other's.
+ * The version of what the two sides say to each other. The app and Rolla on the computer
+ * are updated apart, so each says its version ("hello") and copes with the other's.
  * 1: Rolla 0.3.6 and older, which don't know "hello". 2: pairing by code, a key for each phone.
  */
 export const PHONE_PROTOCOL = 2
 /** The oldest phone this Rolla can serve. Raise it only for a change an older phone can't live with. */
 export const OLDEST_PHONE_PROTOCOL = 1
 
-/** Which Rolla a paired phone uses: the app on an iPhone or Android phone, or the page in a browser. */
-export type PhoneKind = 'ios' | 'android' | 'web'
-export const PHONE_KINDS: readonly PhoneKind[] = ['ios', 'android', 'web']
+/** The kind of phone the app is on. */
+export type PhoneKind = 'ios' | 'android'
+export const PHONE_KINDS: readonly PhoneKind[] = ['ios', 'android']
 export const isPhoneKind = (value: unknown): value is PhoneKind => (PHONE_KINDS as readonly unknown[]).includes(value)
 
 /** How long a code works. */
@@ -129,16 +129,12 @@ export function readPairing(value: unknown): PhonePairing | null {
   return { server: saved.server, room: saved.room, device: saved.device, key: saved.key }
 }
 
-/** A pairing as the phone page keeps it in its address, whose fragment never reaches a server. */
-export const pairingFragment = (pairing: PhonePairing): string => (pairing.device ? `#d=${pairing.device}.${pairing.key}.${pairing.room}` : `#k=${pairing.key}`)
-
 // ---------- Links ----------
 
 /** What a QR code or link asks for: pairing by code (and token), or an older Rolla's shared link. */
 export type PairingLink =
   | { kind: 'pair'; server: string; code: string; token: string | null }
   | { kind: 'shared'; server: string; secret: string }
-  | { kind: 'device'; server: string; device: string; key: string; room: string }
 
 /** A phone server's address, or null: https, or http on this computer or a home network. */
 export function serverOrigin(text: string): string | null {
@@ -149,9 +145,9 @@ export function serverOrigin(text: string): string | null {
   return url.protocol === 'http:' && local ? url.origin : null
 }
 
-/** What the QR code holds: opened by a phone's camera it is the phone page, and the app reads it itself. */
+/** What the QR code holds. The app reads it itself. A phone's camera opens it as a page that opens or gets the app (phone/public/page.js); the fragment never reaches a server. */
 export const pairingLink = (phoneUrl: string, code: string, token: string): string => `${phoneUrl.replace(/\/+$/, '')}/#pair=${code}.${token}`
-/** The same, for the phone page to hand over to the app on that phone. */
+/** The same, as that page hands it over to the app. */
 export const appPairingLink = (server: string, code: string, token: string): string => `rolla://pair?server=${encodeURIComponent(server)}#pair=${code}.${token}`
 
 export function readPairingLink(text: string): PairingLink | null {
@@ -166,11 +162,6 @@ export function readPairingLink(text: string): PairingLink | null {
     const code = readPairingCode(typed)
     return code && (token === undefined || isKey(token)) ? { kind: 'pair', server, code, token: token ?? null } : null
   }
-  const device = fragment.get('d')
-  if (device) {
-    const [id, key, room] = device.split('.')
-    return isDeviceId(id) && isKey(key) && ROOM.test(room ?? '') ? { kind: 'device', server, device: id, key, room } : null
-  }
   const secret = fragment.get('k')
   return isKey(secret) ? { kind: 'shared', server, secret } : null
 }
@@ -179,7 +170,7 @@ export function readPairingLink(text: string): PairingLink | null {
 export function phoneName(name: unknown, kind: PhoneKind, taken: readonly string[]): string {
   // eslint-disable-next-line no-control-regex
   const said = typeof name === 'string' ? name.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, '').replace(/\s+/g, ' ').trim().slice(0, 40) : ''
-  const base = said || { ios: 'iPhone', android: 'Android phone', web: 'Phone browser' }[kind]
+  const base = said || { ios: 'iPhone', android: 'Android phone' }[kind]
   if (!taken.includes(base)) return base
   for (let number = 2; ; number++) if (!taken.includes(`${base} ${number}`)) return `${base} ${number}`
 }

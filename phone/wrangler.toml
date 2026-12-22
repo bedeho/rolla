@@ -1,5 +1,5 @@
-# Cloudflare Worker settings for Rolla's phone viewer: the phone page, the signaling rooms that
-# introduce a phone to the computer running Rolla, and the count of how those connections turn out.
+# Cloudflare Worker settings for Rolla's phone server: the signaling rooms that introduce a phone to
+# the computer running Rolla, the count of how those connections turn out, and the page behind the QR code.
 # See README.md.
 name = "rolla-phone"
 main = "src/worker.ts"
@@ -16,13 +16,9 @@ binding = "CF_VERSION_METADATA"
 [observability]
 enabled = true
 
-# The phone page. `node build.mjs` bundles phone/src/web.ts into public/app.js first.
-[build]
-command = "node build.mjs"
-
+# The page a phone's own camera opens from the QR code: it opens the app, or says where to get it.
 [assets]
 directory = "./public"
-not_found_handling = "single-page-application"
 run_worker_first = ["/signal/*", "/stats", "/status"]
 
 # One room per pairing. Free plans need SQLite-backed Durable Objects.
@@ -47,7 +43,7 @@ MAX_MESSAGE_BYTES = "65536"
 # What phones are told (GET /status), as https:// addresses. Empty until there is one.
 # Where to read about a relay: phones that asked to be told of one show it.
 RELAY_PAGE = ""
-# The phone app's pages in the App Store and on Google Play: the phone page then offers the app.
+# The phone app's pages in the App Store and on Google Play: the page behind the QR code then links to them.
 IOS_APP_PAGE = ""
 ANDROID_APP_PAGE = ""
 
