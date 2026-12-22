@@ -260,8 +260,7 @@
       primaryLabel.textContent = "Download Rolla";
       return;
     }
-    // A card's data-asset lists the file endings it accepts, the preferred first (Macs get a .dmg;
-    // releases up to 0.3.1 had a .pkg).
+    // A card's data-asset lists the file endings it accepts, the preferred first.
     const card = cards.find((c) => c.dataset.asset.split(" ")[0].startsWith(mine.key));
     card?.classList.add("is-recommended");
     if (card) primary.href = card.href;

@@ -15,14 +15,12 @@ Rolla transcribes with a speech model (465 MB). The Mac app and the AppImage hav
 
 ## Opening it the first time
 
-The downloads aren't signed yet, so your system warns about them the first time:
-
-- **macOS:** after dragging Rolla into Applications, open it and click **Done** when macOS says it can't verify Rolla. Then go to **System Settings → Privacy & Security**, scroll down to the message about Rolla, click **Open Anyway** and confirm. After that Rolla opens normally.
-- **Windows:** when SmartScreen says it protected your PC, click **More info**, then **Run anyway**.
+- **macOS:** after dragging Rolla into Applications, open it. macOS asks once whether to open an app downloaded from the internet: click **Open**. If it says it can't verify Rolla instead, you have version 0.3.2 or older: download the latest one.
+- **Windows:** the installer isn't signed yet, so SmartScreen says it protected your PC. Click **More info**, then **Run anyway**.
 
 ## Updates
 
-Rolla checks for new versions by itself. On Windows and Linux it downloads them in the background and installs them the next time you quit; **Restart to update** in the top bar installs one at once. On a Mac, **Rolla x.y.z is out** appears in the top bar instead and opens the download page (Macs only let signed apps update themselves).
+Rolla checks for new versions by itself. It downloads them in the background and installs them the next time you quit; **Restart to update** in the top bar installs one at once. On a Mac, version 0.3.2 and older can't do that: **Rolla x.y.z is out** in the top bar opens the download page, and once you have installed the new version by hand, later ones install themselves.
 
 ## Your first answer in five minutes
 

@@ -59,7 +59,7 @@ Rolla writes quizzes from your instructionals. Every answer comes with the clip 
 | **Windows** (10 or 11) | [Download the `.exe`](https://github.com/bedeho/rolla/releases/latest) |
 | **Linux** (x64) | [Download the `.AppImage` or `.deb`](https://github.com/bedeho/rolla/releases/latest) |
 
-Your system will warn you the first time, because the downloads aren't signed yet. The [install guide](docs/INSTALL.md) shows how to open Rolla and get your first answer in five minutes.
+Windows will warn you the first time, because its installer isn't signed yet. The [install guide](docs/INSTALL.md) shows how to open Rolla and get your first answer in five minutes.
 
 **Free to use.** New installs get some free credit for answers, quizzes and flow charts. After that, add your own OpenAI key and pay OpenAI for what you use. Watching never costs anything.
 

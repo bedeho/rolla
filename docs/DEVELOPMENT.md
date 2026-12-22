@@ -150,7 +150,7 @@ The workflow builds and tests all four platforms, with the store catalogue that 
 Releases are signed with repository secrets, which the workflow's header lists. A Mac release that isn't signed and notarized stops before it is drafted; an unsigned Windows build does too, unless `ROLLA_ALLOW_UNSIGNED` is `true`. Pull request builds are never signed, so signing is only exercised by a release or a local signed build.
 
 - **macOS:** a Developer ID Application certificate (signs the app and the `.dmg`) and an App Store Connect API key (notarizes both), from the Apple Developer Program ($99 a year). Signed Mac builds open without a warning and install their own updates.
-- **Windows:** an Azure Artifact Signing account (about $10 a month). Signed installers open without a SmartScreen warning.
+- **Windows:** an Azure Artifact Signing account (about $10 a month). SmartScreen still warns about a signed installer until enough people have installed it, but that reputation carries over to later versions.
 
 To sign a local build, set the same variables that [scripts/dist.mjs](../scripts/dist.mjs) lists before running `npm run dist`.
 
