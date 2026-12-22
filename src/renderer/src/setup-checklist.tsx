@@ -1,6 +1,6 @@
 import { type ReactElement, type ReactNode } from "react";
 import {
-  CircleCheck,
+  Check,
   KeyRound,
   Sparkles,
   LoaderCircle,
@@ -75,7 +75,11 @@ export function SetupChecklist({
   onSkip: () => void;
 }): ReactElement {
   const videosLabel = (count: number) =>
-    `${count} ${count === 1 ? "video" : "videos"}`;
+    `${count.toLocaleString("en-US")} ${count === 1 ? "video" : "videos"}`;
+  const readyLabel =
+    setup.ready === setup.total
+      ? `${videosLabel(setup.ready)} ready`
+      : `${setup.ready.toLocaleString("en-US")} of ${videosLabel(setup.total)} ready`;
   // A daily limit kept free credit back; it comes by itself (see creditWait).
   const creditOnItsWay = keyAction.fix === "wait-for-credit" && setup.keyProblem !== null;
   const steps: Array<{
@@ -92,7 +96,7 @@ export function SetupChecklist({
       title: "Add an instructional",
       detail:
         setup.total > 0
-          ? `${videosLabel(setup.total)} added.`
+          ? `${videosLabel(setup.total)} added`
           : samplePending
             ? "Creating a short sample instructional…"
             : "Choose a folder of videos you own. Rolla reads them where they are and never copies or uploads them. No videos to hand? Try the sample.",
@@ -116,16 +120,16 @@ export function SetupChecklist({
       detail: !setup.total
         ? "Rolla makes a timestamped transcript on this Mac, from the video’s subtitles or by listening to it. This is free and nothing is uploaded."
         : setup.ready
-          ? `${setup.ready} of ${videosLabel(setup.total)} ready.`
+          ? readyLabel
           : setup.processing
-            ? `${setup.ready} of ${videosLabel(setup.total)} ready. This runs on your Mac and can take a few minutes per video, so add your key meanwhile.`
+            ? `${readyLabel}. This runs on your Mac and can take a few minutes per video, so ${setup.hasKey ? "you can leave it running" : "turn on AI answers meanwhile"}.`
             : `${videosLabel(setup.attention)} could not be transcribed.`,
       progress:
-        setup.total > 0 && !setup.ready && setup.processing > 0 ? (
+        setup.processing > 0 ? (
           <ProgressBar
             value={(setup.ready / setup.total) * 100}
             label="Videos transcribed"
-            indeterminate
+            indeterminate={!setup.ready}
           />
         ) : undefined,
       action:
@@ -152,8 +156,8 @@ export function SetupChecklist({
           : setup.usingCredit && setup.hasKey
           ? "Rolla gives you free credit to ask questions, make quizzes and draw diagrams. When it runs low, you can switch to your own API key."
           : setup.hasKey
-            ? "Your API key is saved and working."
-            : "Questions, quizzes and diagrams use an AI model, and each answer costs a little. Use your own API key, and the AI company bills you for what you use. A Rolla plan with no key to manage is coming soon.",
+            ? "Your API key is saved and working"
+            : "Questions, quizzes and diagrams use an AI model. Add your own API key and the AI company bills you for what you use, a little per answer. A Rolla plan with no key to manage is coming soon.",
       // Credit on its way is not a problem: it is told in the step's own words.
       error: creditOnItsWay ? undefined : (setup.keyProblem ?? undefined),
       // Once it works, the same dialog is where the key or the credit is looked after.
@@ -168,26 +172,54 @@ export function SetupChecklist({
   ];
   const current = steps.findIndex((step) => !step.done);
   const finished = current === -1;
+  const doneCount = steps.filter((step) => step.done).length;
+  const heading = finished
+    ? "You’re all set"
+    : doneCount === 0
+      ? "Set up Rolla in three steps"
+      : doneCount === 1
+        ? "Two steps to go"
+        : "One step to go";
   return (
     <section className="setup" aria-labelledby="setup-title">
       <p className="eyebrow">GET STARTED</p>
       <h2 id="setup-title">
-        {finished ? "You’re all set" : "Set up Rolla in three steps"}
+        {heading}
       </h2>
       <p className="setup-intro">
         {finished ? "Now" : "Then"} ask anything about your instructionals.
         Every answer links to the exact moments in your videos.
       </p>
+      <div className="setup-progress">
+        <div
+          className="setup-progress-track"
+          role="progressbar"
+          aria-label="Setup progress"
+          aria-valuemin={0}
+          aria-valuemax={steps.length}
+          aria-valuenow={doneCount}
+          aria-valuetext={`${doneCount} of ${steps.length} steps done`}
+        >
+          {/* Filled from the left, whichever steps were done first: it counts them. */}
+          {steps.map((_, index) => (
+            <span key={index} className={index < doneCount ? "filled" : undefined} />
+          ))}
+        </div>
+        <span className="setup-progress-count" aria-hidden="true">
+          <strong>{doneCount}</strong> of {steps.length} done
+        </span>
+      </div>
       <ol className="setup-steps">
         {steps.map((step, index) => (
           <li
-            key={step.title}
+            key={index}
+            aria-current={index === current ? "step" : undefined}
             className={
               step.done ? "done" : index === current ? "current" : undefined
             }
           >
             <span className="setup-marker" aria-hidden="true">
-              {step.done ? <CircleCheck size={18} /> : index + 1}
+              {step.done ? <Check size={16} strokeWidth={3} /> : index + 1}
             </span>
             <div className="setup-body">
               <h3>
