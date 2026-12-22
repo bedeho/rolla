@@ -1,7 +1,7 @@
 {
   "name": "rolla",
   "productName": "Rolla",
-  "version": "0.3.3",
+  "version": "0.3.4",
   "description": "Rolla: local-first analysis of BJJ instructionals",
   "repository": {
     "type": "git",
