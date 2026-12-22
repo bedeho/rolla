@@ -1,0 +1,4 @@
+node_modules/
+www/
+# Drawn from resources/brand by build.mjs
+ios/App/App/Assets.xcassets/AppIcon.appiconset/*.png

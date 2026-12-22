@@ -16,14 +16,14 @@ binding = "CF_VERSION_METADATA"
 [observability]
 enabled = true
 
-# The phone page. `node build.mjs` bundles phone/src/app.ts into public/app.js first.
+# The phone page. `node build.mjs` bundles phone/src/web.ts into public/app.js first.
 [build]
 command = "node build.mjs"
 
 [assets]
 directory = "./public"
 not_found_handling = "single-page-application"
-run_worker_first = ["/signal/*", "/stats"]
+run_worker_first = ["/signal/*", "/stats", "/status"]
 
 # One room per pairing. Free plans need SQLite-backed Durable Objects.
 [[durable_objects.bindings]]
@@ -44,6 +44,12 @@ new_sqlite_classes = ["SignalRoom", "ConnectionStats"]
 MAX_PHONES_PER_ROOM = "4"
 # The largest signaling message accepted, in bytes. An offer or answer is a few kilobytes.
 MAX_MESSAGE_BYTES = "65536"
+# What phones are told (GET /status), as https:// addresses. Empty until there is one.
+# Where to read about a relay: phones that asked to be told of one show it.
+RELAY_PAGE = ""
+# The phone app's pages in the App Store and on Google Play: the phone page then offers the app.
+IOS_APP_PAGE = ""
+ANDROID_APP_PAGE = ""
 
 # Secrets, set with `npx wrangler secret put <name>` (and in .dev.vars for `wrangler dev`):
 # STATS_TOKEN: the bearer token GET /stats needs. Without it, /stats is not served.

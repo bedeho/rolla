@@ -74,6 +74,13 @@ describe('outcome reports', () => {
     expect(isOutcomeReport('direct')).toBe(false)
   })
 
+  it('takes the kind of phone and network, from phones that say it', () => {
+    expect(isOutcomeReport({ outcome: 'direct', cause: null, host: 'mac', client: 'ios', network: 'mobile' })).toBe(true)
+    expect(isOutcomeReport({ outcome: 'computer-offline', cause: null, host: 'other', client: 'web', network: 'unknown' })).toBe(true)
+    expect(isOutcomeReport({ outcome: 'direct', cause: null, host: 'mac', client: 'toaster', network: 'wifi' })).toBe(false)
+    expect(isOutcomeReport({ outcome: 'direct', cause: null, host: 'mac', client: 'ios', network: 'Home Wi-Fi 5G' })).toBe(false)
+  })
+
   it('knows every kind of computer Rolla runs on', () => {
     expect(['darwin', 'win32', 'linux', 'freebsd'].map(hostPlatform)).toEqual(['mac', 'windows', 'linux', 'other'])
   })

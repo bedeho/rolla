@@ -232,12 +232,14 @@ The file also holds the database's id (`database_id` under `[[d1_databases]]`), 
 
 ## Phone viewer
 
-Settings, in `[vars]` in [phone/wrangler.toml](../phone/wrangler.toml). Both are required.
+Settings, in `[vars]` in [phone/wrangler.toml](../phone/wrangler.toml). The first two are required.
 
 | Setting | Valid values |
 | --- | --- |
 | `MAX_PHONES_PER_ROOM` | A whole number, 1 or more |
 | `MAX_MESSAGE_BYTES` | A whole number of bytes, 1 or more |
+| `IOS_APP_PAGE`, `ANDROID_APP_PAGE` | The `https://` address of the app in the App Store and on Google Play. Empty until it is there: the phone page then doesn't offer it |
+| `RELAY_PAGE` | The `https://` address of a page about a relay. Empty while there is none |
 
 One secret, optional. Unlike the credits server's secrets it is kept only in Cloudflare: set it with
 `cd phone && npx wrangler secret put STATS_TOKEN`, and no deploy changes it. For `wrangler dev`, put
@@ -249,6 +251,16 @@ it in `phone/.dev.vars`.
 
 `SENTRY_DSN` (optional) is not set this way: each deploy sets it from the GitHub secret of the same
 name, as for the credits server. Its reports tag each with `worker: phone` and leave room names out.
+
+## Phone app
+
+Read when the app's interface is built (`npm run build` in [mobile/](../mobile/README.md)).
+
+| Variable | Valid values | Without it |
+| --- | --- | --- |
+| `ROLLA_PHONE_URL` | The address of a phone viewer: where a typed code is looked up. A scanned code names its own | Rolla's own server |
+| `ROLLA_FFMPEG` | An ffmpeg to make the sample library's videos with | The one `npm ci` installs |
+| `ROLLA_SKIP_ICON` | `1` leaves the iPhone icon alone, where there is no display to draw it with | The icon is drawn if missing |
 
 ## GitHub
 

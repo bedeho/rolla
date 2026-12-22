@@ -1,33 +1,33 @@
 import { describe, expect, it } from 'vitest'
-import { isPairingSecret, isPrivateAddress, sameNetwork, mediaLabel, newPairingSecret, pairingUrl, parseMediaLabel, roomForSecret, sdpFingerprints, signalUrl, signDescription, verifyDescription } from '../src/renderer/src/phone-link'
+import { isPrivateAddress, sameNetwork, mediaLabel, parseMediaLabel, sdpFingerprints, signalUrl, signDescription, verifyDescription } from '../src/renderer/src/phone-link'
+import { isKey, newKey, roomForSecret } from '../src/shared/phone-pairing'
 
 const sdp = (print: string) => `v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\na=fingerprint:sha-256 ${print}\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n`
 const PHONE = 'AA:BB:CC:DD'
 const OTHER = '11:22:33:44'
 
 describe('phone pairing', () => {
-  it('makes secrets that only the QR code carries, and rooms the server cannot reverse', async () => {
-    const secret = newPairingSecret()
-    expect(isPairingSecret(secret)).toBe(true)
-    expect(isPairingSecret('short')).toBe(false)
+  it('makes keys, and rooms the server cannot reverse', async () => {
+    const secret = newKey()
+    expect(isKey(secret)).toBe(true)
+    expect(isKey('short')).toBe(false)
     const room = await roomForSecret(secret)
     expect(room).toMatch(/^[A-Za-z0-9_-]{32}$/)
     expect(room).not.toContain(secret.slice(0, 8))
     expect(await roomForSecret(secret)).toBe(room)
-    expect(await roomForSecret(newPairingSecret())).not.toBe(room)
-    expect(pairingUrl('https://phone.example/', secret)).toBe(`https://phone.example/#k=${secret}`)
+    expect(await roomForSecret(newKey())).not.toBe(room)
     expect(signalUrl('https://phone.example/#k=x', room, 'host')).toBe(`wss://phone.example/signal/${room}?role=host`)
     expect(signalUrl('http://127.0.0.1:8787', room, 'phone')).toBe(`ws://127.0.0.1:8787/signal/${room}?role=phone`)
   })
 
   it('accepts a description signed with the secret, and nothing else', async () => {
-    const secret = newPairingSecret()
+    const secret = newKey()
     const proof = await signDescription(secret, 'phone', sdp(PHONE))
     expect(await verifyDescription(secret, 'phone', sdp(PHONE), proof)).toBe(true)
     // Another certificate (someone in the middle), the other role, another secret, or no proof.
     expect(await verifyDescription(secret, 'phone', sdp(OTHER), proof)).toBe(false)
     expect(await verifyDescription(secret, 'host', sdp(PHONE), proof)).toBe(false)
-    expect(await verifyDescription(newPairingSecret(), 'phone', sdp(PHONE), proof)).toBe(false)
+    expect(await verifyDescription(newKey(), 'phone', sdp(PHONE), proof)).toBe(false)
     expect(await verifyDescription(secret, 'phone', sdp(PHONE), undefined)).toBe(false)
     await expect(signDescription(secret, 'phone', 'v=0\r\n')).rejects.toThrow(/fingerprint/)
   })

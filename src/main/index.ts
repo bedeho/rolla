@@ -445,6 +445,7 @@ async function bootstrap(): Promise<void> {
     quiz: () => watchQuiz,
     labels: () => labels.library(),
     phoneUrl: PHONE_URL,
+    version: app.getVersion(),
     playback: playbackResponse,
     playbackOptions: async videoId => {
       const video = db.getVideo(videoId)
@@ -464,6 +465,10 @@ async function bootstrap(): Promise<void> {
   ipcMain.handle('phone:status', () => viewer.status())
   ipcMain.handle('phone:set-enabled', (_, enabled: unknown) => viewer.setEnabled(enabled === true))
   ipcMain.handle('phone:set-keep-awake', (_, keepAwake: unknown) => viewer.setKeepAwake(keepAwake === true))
+  ipcMain.handle('phone:start-pairing', () => viewer.startPairing())
+  ipcMain.handle('phone:stop-pairing', () => viewer.stopPairing())
+  ipcMain.handle('phone:confirm-pairing', (_, accept: unknown) => viewer.confirmPairing(accept === true))
+  ipcMain.handle('phone:remove-device', (_, id: unknown) => viewer.removeDevice(String(id)))
   ipcMain.handle('phone:reset-pairing', () => viewer.resetPairing())
   fanatics = new FanaticsService({ db, downloadsRoot: () => join(dataRoot(), 'bjjfanatics'), ffmpeg: ffmpegPath, appVersion: app.getVersion(), parentWindow: () => window, log, emit: download => sendToRenderer('fanatics:download', download), importDownload: importFanaticsDownload })
   const youtubeReporter = new YouTubeReporter(reportYouTubeProblem)

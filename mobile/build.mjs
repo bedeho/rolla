@@ -1,0 +1,65 @@
+#!/usr/bin/env node
+// Builds what goes inside the app into www/: the phone client with this app's entry (src/main.ts), the
+// phone page's styles, and the sample library's pictures and videos. Also draws the iPhone's app icon
+// from the brand artwork if it is missing. `npm run sync` then copies www/ into the iOS and Android projects.
+//
+// ROLLA_PHONE_URL: the phone server a typed code is for (a scanned code names its own server).
+// ROLLA_SKIP_ICON: leaves the iPhone icon alone. Drawing it opens Electron, which needs a display.
+import { build } from 'esbuild'
+import { execFileSync } from 'node:child_process'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { electronBinary, ffmpegBinary, ROOT } from '../scripts/lib/common.mjs'
+import { makeSampleMedia, readContent } from './sample-media.mjs'
+
+const here = dirname(fileURLToPath(import.meta.url))
+const www = join(here, 'www')
+const page = join(ROOT, 'phone', 'public')
+const { version } = JSON.parse(readFileSync(join(here, 'package.json'), 'utf8'))
+const server = process.env.ROLLA_PHONE_URL || 'https://rolla-phone.bedeho.workers.dev'
+const ffmpeg = process.env.ROLLA_FFMPEG || ffmpegBinary()
+if (!ffmpeg) throw new Error('ffmpeg is missing. Run `npm ci` in the repository first.')
+
+mkdirSync(www, { recursive: true })
+for (const file of ['app.css', 'icon.svg', 'chevron.svg']) cpSync(join(page, file), join(www, file))
+// Not the web page's own: nothing to install, and requests go to the phone server rather than to where the page is from.
+writeFileSync(join(www, 'index.html'), `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; media-src 'self' blob:; connect-src 'self' ws: wss: http: https:; object-src 'none'; base-uri 'none'; form-action 'none'" />
+  <link rel="stylesheet" href="app.css" />
+  <title>Rolla</title>
+</head>
+<body>
+  <div id="app"></div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
+`)
+await build({
+  entryPoints: [join(here, 'src/main.ts')],
+  outfile: join(www, 'app.js'),
+  bundle: true,
+  format: 'esm',
+  target: ['safari17', 'chrome110'],
+  define: { ROLLA_VERSION: JSON.stringify(version), ROLLA_PHONE_URL: JSON.stringify(new URL(server).origin) },
+  minify: process.env.NODE_ENV === 'production',
+  logLevel: 'info',
+})
+makeSampleMedia({ content: readContent(join(here, 'src/sample-content.json')), mark: join(page, 'icon-512.png'), out: join(www, 'sample'), ffmpeg })
+
+const icon = join(here, 'ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png')
+if (!process.env.ROLLA_SKIP_ICON && !existsSync(icon)) {
+  const work = mkdtempSync(join(tmpdir(), 'rolla-mobile-icon-'))
+  try {
+    const drawn = join(work, 'icon.png')
+    execFileSync(electronBinary(), [join(ROOT, 'scripts/brand-render.cjs'), join(ROOT, 'resources/brand/rolla-discord-icon.svg'), drawn, '1024'], { stdio: 'inherit', timeout: 120_000, env: { ...process.env, ROLLA_RENDER_PROFILE: mkdtempSync(join(work, 'profile-')) } })
+    // The App Store turns down icons with transparency.
+    execFileSync(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-y', '-i', drawn, '-pix_fmt', 'rgb24', icon])
+  } finally { rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 }) }
+}
+console.log(`Built the app's interface ${version} for ${new URL(server).origin}`)

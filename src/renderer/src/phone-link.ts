@@ -1,22 +1,24 @@
 // What the computer running Rolla (the host) and a paired phone say to each other when the phone
 // watches the computer's library.
 //
-// Pairing: the host makes a random secret and shows it in a QR code, as the fragment of the phone
-// page's address (a fragment never reaches a server). Both sides derive the signaling room from the
-// secret, so the signaling server only ever sees the room's name, never the secret.
+// Pairing gives each phone a key of its own (src/shared/phone-pairing.ts). Phones paired with Rolla
+// 0.3.6 or older share one secret instead, which the QR code held then and still works. The host
+// waits in a signaling room named after a hash of that shared secret, so the signaling server only
+// ever sees the room's name, never a secret or a key.
 //
 // Connecting: the phone and the host swap a WebRTC offer and answer through the signaling server
-// (phone/src/worker.ts). Each signs the DTLS fingerprint in its own description with the secret.
+// (phone/src/worker.ts). Each signs the DTLS fingerprint in its own description with the phone's key.
 // The other side checks the signature before it connects, so the signaling server, or anyone else
 // who learns the room's name, cannot put itself between them. After that, everything travels over
 // the encrypted WebRTC connection, directly between the two whenever the networks allow it.
 //
-// Used by the host's hidden page (phone-host.ts, beside this file) and the phone page
-// (phone/src/app.ts), both in browsers, so it uses Web Crypto only.
+// Used by the host's hidden page (phone-host.ts, beside this file), and by the phone page and the
+// phone app (phone/src/app.ts), all in browsers, so it uses Web Crypto only.
 
 import { isPlaybackQuality, type PlaybackOptions, type PlaybackQuality } from '../../shared/playback-quality'
 import type { LabelKind } from '../../shared/labels'
 import { networkOf, sdpCandidates, type HostPlatform } from '../../shared/phone-outcome'
+import { base64Url, fromBase64Url, type PairingResult, type PhoneKind } from '../../shared/phone-pairing'
 import type { WatchQuizMode, WatchQuizResult, WatchQuizResults, WatchQuizSetting, WatchQuizVideo } from '../../shared/watch-quiz'
 
 /** STUN servers: they only tell each side its public address, and carry no video. */
@@ -29,37 +31,6 @@ export const RPC_CHANNEL = 'rpc'
 export const MEDIA_CHUNK_BYTES = 16 * 1024
 
 const encoder = new TextEncoder()
-
-export function base64Url(bytes: Uint8Array): string {
-  let text = ''
-  for (const byte of bytes) text += String.fromCharCode(byte)
-  return btoa(text).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
-}
-
-export function fromBase64Url(text: string): Uint8Array {
-  const plain = atob(text.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(text.length / 4) * 4, '='))
-  return Uint8Array.from(plain, char => char.charCodeAt(0))
-}
-
-/** A new pairing secret: 32 random bytes. */
-export function newPairingSecret(): string {
-  return base64Url(crypto.getRandomValues(new Uint8Array(32)))
-}
-
-export function isPairingSecret(text: unknown): text is string {
-  return typeof text === 'string' && /^[A-Za-z0-9_-]{43}$/.test(text)
-}
-
-/** The signaling room for a secret: a hash of it, so the server can't work the secret out. */
-export async function roomForSecret(secret: string): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', encoder.encode(`rolla-phone-room|${secret}`))
-  return base64Url(new Uint8Array(digest)).slice(0, 32)
-}
-
-/** The phone page's address for a secret, as the QR code holds it. */
-export function pairingUrl(phoneUrl: string, secret: string): string {
-  return `${phoneUrl.replace(/\/+$/, '')}/#k=${secret}`
-}
 
 /** The WebSocket address of a room on the signaling server. */
 export function signalUrl(phoneUrl: string, room: string, role: 'host' | 'phone'): string {
@@ -108,9 +79,10 @@ export function iceGatheringDone(connection: RTCPeerConnection, timeoutMs = ICE_
 
 /** Messages through the signaling server. The server wraps each one with who it is from or for. */
 export type SignalMessage =
-  | { type: 'offer'; sdp: string; proof: string }
+  /** device: the phone's id, once it has a key of its own. proof: null from a phone pairing by a typed code, which has nothing to sign with yet. */
+  | { type: 'offer'; sdp: string; proof: string | null; device?: string }
   /** platform: the kind of computer answering, so the phone can give advice that fits it. */
-  | { type: 'answer'; sdp: string; proof: string; platform?: HostPlatform }
+  | { type: 'answer'; sdp: string; proof: string | null; platform?: HostPlatform }
   | { type: 'refused'; reason: string }
 
 /** From the server: to a phone, whether the host is connected to the room; to the host, that a phone left. */
@@ -239,6 +211,10 @@ export interface PlayerPreferences { rate: number; subtitles: boolean; subtitleS
 
 /** Requests on the rpc channel, and what each returns. */
 export interface PhoneRpc {
+  /** The first request: which versions the two sides are. Unknown to Rolla 0.3.6 and older (protocol 1). */
+  hello: { params: { protocol: number; kind: PhoneKind; version: string }; result: { protocol: number; oldestPhone: number; version: string; hostName: string; platform: HostPlatform } }
+  /** The person unpaired this phone on the phone: the computer forgets it. */
+  unpair: { params: Record<string, never>; result: { ok: true } }
   library: { params: Record<string, never>; result: { instructionals: PhoneInstructional[]; hostName: string; platform: HostPlatform } }
   instructional: { params: { id: string }; result: PhoneInstructionalDetail }
   /** Unknown to Rolla 0.3.5 and older, as is favouriteChapters: they answer with an error. */
@@ -271,6 +247,16 @@ export interface PhoneRpc {
  * it shows of that.
  */
 export type PhoneEvent = { event: 'changed'; what: 'library' | 'labels' | 'watch' | 'favourites' | 'marks' | 'place' | 'preferences' | 'quiz'; instructionalId?: string }
+/**
+ * The requests on the rpc channel of a connection made in a pairing room, which serves nothing else.
+ * After scanning: "scanned". After typing the code: "start", then "reveal", whose answer comes once
+ * the person has confirmed the number on the computer.
+ */
+export interface PairingRpc {
+  scanned: { params: { name: string; kind: PhoneKind }; result: PairingResult }
+  start: { params: { commitment: string; name: string; kind: PhoneKind }; result: { nonce: string } }
+  reveal: { params: { nonce: string }; result: PairingResult }
+}
 export type PhoneRpcMethod = keyof PhoneRpc
 export type PhoneRpcRequest = { [M in PhoneRpcMethod]: { id: number; method: M; params: PhoneRpc[M]['params'] } }[PhoneRpcMethod]
 export type PhoneRpcReply = { id: number; result: unknown } | { id: number; error: string }

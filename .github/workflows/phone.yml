@@ -5,7 +5,7 @@ name: Phone
 # which bundles the page first (phone/build.mjs). Nothing else deploys it.
 #
 # The phone page is built from Rolla's own code as well as phone/, so a change to any of the shared
-# files listed under `paths` deploys it too. Keep that list in step with phone/src/app.ts's imports.
+# files listed under `paths` deploys it too. Keep that list in step with what phone/src imports.
 #
 # It runs in the "server" environment, the same Cloudflare account as the credits server, and uses
 # the same secrets: CLOUDFLARE_API_TOKEN (repository) and CLOUDFLARE_ACCOUNT_ID (environment). The
@@ -25,6 +25,7 @@ on:
       - src/shared/instructional-title.ts
       - src/shared/library-view.ts
       - src/shared/phone-outcome.ts
+      - src/shared/phone-pairing.ts
       - src/shared/playback-quality.ts
       - src/shared/player.ts
       - src/shared/watch-next.ts
@@ -73,7 +74,7 @@ jobs:
           npx tsc -p tsconfig.json --noEmit
 
       - name: Tests
-        run: npm test -- tests/phone-link.test.ts tests/phone-home-screen.test.ts tests/phone-outcome.test.ts tests/playback-quality.test.ts tests/player.test.ts tests/watch-next.test.ts tests/library-view.test.ts
+        run: npm test -- tests/phone-link.test.ts tests/phone-home-screen.test.ts tests/phone-outcome.test.ts tests/phone-pairing.test.ts tests/playback-quality.test.ts tests/player.test.ts tests/watch-next.test.ts tests/library-view.test.ts
 
   deploy:
     name: Deploy to Cloudflare

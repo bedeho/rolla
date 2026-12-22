@@ -1,14 +1,16 @@
 /* Rolla on a phone. Colours from docs/BRAND.md. */
-:root { color-scheme: dark; --ink: #111512; --mat: #161c15; --raised: #1a201b; --line: #2c362c; --moss: #71816d; --sage: #93a37f; --lime: #d6ff62; --bone: #eff1ed; --soft: #c8d3c6; --faint: #8e9b8c; }
+:root { color-scheme: dark; --ink: #111512; --mat: #161c15; --raised: #1a201b; --line: #2c362c; --moss: #71816d; --sage: #93a37f; --lime: #d6ff62; --bone: #eff1ed; --soft: #c8d3c6; --faint: #8e9b8c;
+  /* Clear of the notch and the system's bars. The Android app says where those are in --safe-area-inset-*. */
+  --safe-top: var(--safe-area-inset-top, env(safe-area-inset-top)); --safe-right: var(--safe-area-inset-right, env(safe-area-inset-right)); --safe-bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom)); --safe-left: var(--safe-area-inset-left, env(safe-area-inset-left)); }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html { touch-action: manipulation; }
 html, body { margin: 0; background: var(--ink); color: var(--bone); font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif; -webkit-text-size-adjust: 100%; }
-body { min-height: 100dvh; padding-bottom: env(safe-area-inset-bottom); }
+body { min-height: 100dvh; padding-bottom: var(--safe-bottom); }
 button, input, select { font: inherit; color: inherit; }
 button { background: none; border: 0; padding: 0; cursor: pointer; text-align: left; -webkit-tap-highlight-color: transparent; }
 
-.bar { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 10px; padding: calc(env(safe-area-inset-top) + 10px) 16px 10px; background: rgba(17, 21, 18, 0.92); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-bottom: 1px solid var(--line); }
+.bar { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 10px; padding: calc(var(--safe-top) + 10px) 16px 10px; background: rgba(17, 21, 18, 0.92); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-bottom: 1px solid var(--line); }
 .bar h1 { flex: 1; margin: 0; font-size: 17px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bar .back { font-size: 32px; line-height: 1; width: 28px; color: var(--lime); margin-top: -4px; }
 .bar .install { font-weight: 600; font-size: 13px; line-height: 1; color: var(--ink); background: var(--lime); border-radius: 999px; padding: 6px 12px; }
@@ -48,7 +50,7 @@ button { background: none; border: 0; padding: 0; cursor: pointer; text-align: l
 .chapters { list-style: none; margin: 4px 0 0; padding: 0; }
 .chapters .time { flex: none; min-width: 52px; font: 12px/1.9 ui-monospace, "SF Mono", monospace; color: var(--faint); font-variant-numeric: tabular-nums; }
 
-.player { position: sticky; top: calc(env(safe-area-inset-top) + 51px); z-index: 5; background: #000; }
+.player { position: sticky; top: calc(var(--safe-top) + 51px); z-index: 5; background: #000; }
 .video { display: block; width: 100%; aspect-ratio: 16 / 9; background: #000; }
 .player-page { padding-top: 12px; }
 .video-title { margin: 0; font-size: 17px; }
@@ -62,8 +64,13 @@ button { background: none; border: 0; padding: 0; cursor: pointer; text-align: l
   body[data-screen="player"] .bar, body[data-screen="player"] .player-page { display: none; }
   body[data-screen="player"] .player { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; }
   body[data-screen="player"] .video { width: 100%; height: 100dvh; aspect-ratio: auto; object-fit: contain; }
-  body[data-screen="player"] .ov-top, body[data-screen="player"] .ov-bottom { padding-left: max(14px, env(safe-area-inset-left)); padding-right: max(14px, env(safe-area-inset-right)); }
+  body[data-screen="player"] .ov-top, body[data-screen="player"] .ov-bottom { padding-left: max(14px, var(--safe-left)); padding-right: max(14px, var(--safe-right)); }
 }
+/* Full screen in the phone app, which hides the phone's own bars too. */
+body.full[data-screen="player"] { overflow: hidden; background: #000; }
+body.full[data-screen="player"] .bar, body.full[data-screen="player"] .player-page { display: none; }
+body.full[data-screen="player"] .player { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; }
+body.full[data-screen="player"] .video { width: 100%; height: 100dvh; aspect-ratio: auto; object-fit: contain; }
 /* Full screen (Android and computers): the same, whichever way the screen is turned. */
 html:fullscreen body[data-screen="player"] { overflow: hidden; background: #000; }
 html:fullscreen body[data-screen="player"] .bar, html:fullscreen body[data-screen="player"] .player-page { display: none; }
@@ -74,6 +81,39 @@ html:fullscreen body[data-screen="player"] .video { width: 100%; height: 100dvh;
 .status-mark { width: 64px; height: 64px; margin-bottom: 12px; }
 .status h2 { margin: 0; font-size: 20px; }
 .status p { margin: 0 0 8px; max-width: 32ch; color: var(--soft); }
+
+.link { color: var(--lime); }
+.quiet { display: inline-block; padding: 11px 18px; border: 1px solid var(--line); border-radius: 10px; color: var(--soft); font-weight: 600; text-decoration: none; }
+a.primary { text-decoration: none; }
+.gear { display: grid; flex: none; place-items: center; width: 36px; height: 36px; margin: -6px -8px -6px 0; color: var(--soft); }
+.status .error { color: #ffb6a8; }
+
+/* Pairing. */
+.pair-steps { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 14px; padding-left: 22px; color: var(--soft); text-align: left; }
+.pair-steps strong { color: var(--bone); }
+.pair .primary, .pair .quiet, .status .primary, .status .quiet { min-width: 220px; margin: 4px 0; text-align: center; }
+.pair-form { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.code-input { width: 260px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--mat); font: 500 24px/1.2 ui-monospace, "SF Mono", monospace; letter-spacing: 0.08em; text-align: center; text-transform: uppercase; }
+.code-input:focus { outline: none; border-color: var(--sage); }
+.code-input::placeholder { color: var(--line); }
+.pair-number { margin: 10px 0; color: var(--lime); font: 500 46px/1.1 ui-monospace, "SF Mono", monospace; letter-spacing: 0.05em; }
+.pair-more { display: flex; flex-direction: column; align-items: center; gap: 4px; margin-top: 28px; font-size: 13px; }
+.relay { display: flex; flex-direction: column; align-items: center; max-width: 320px; margin-top: 14px; font-size: 13px; }
+
+/* The phone's copy of the library, while the computer is away. */
+.offline { display: flex; flex-direction: column; width: 100%; padding: 8px 16px; border-bottom: 1px solid var(--line); background: var(--raised); color: var(--soft); font-size: 12px; }
+.offline strong { color: #ffd79a; font-size: 13px; }
+
+.settings { display: flex; flex-direction: column; gap: 22px; }
+.settings section { display: flex; flex-direction: column; align-items: flex-start; }
+.settings section:empty { display: none; }
+.settings .settings-box { gap: 6px; padding: 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--mat); }
+.settings-box p { margin: 0; color: var(--soft); }
+.settings-box .relay { align-items: flex-start; }
+.settings-row { width: 100%; min-height: 48px; border-bottom: 1px solid var(--line); font-weight: 600; }
+.settings-about p { margin: 0 0 10px; }
+
+.toast { position: fixed; right: 16px; bottom: calc(76px + var(--safe-bottom)); left: 16px; z-index: 50; width: fit-content; max-width: 420px; margin: 0 auto; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--raised); color: var(--bone); font-size: 14px; }
 
 /* The library: rows of cards, groups, filters, and the bar at the bottom. */
 body:not([data-screen="player"]) .page { padding-bottom: 88px; }
@@ -111,7 +151,7 @@ body:not([data-screen="player"]) .page { padding-bottom: 88px; }
 .list-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; }
 .list-bar .meta { flex: 1; }
 .select { min-width: 0; max-width: 40%; padding: 7px 26px 7px 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--mat) url(chevron.svg) right 8px center / 12px no-repeat; color: var(--soft); font-size: 13px; text-overflow: ellipsis; -webkit-appearance: none; appearance: none; }
-.tabs { position: fixed; right: 0; bottom: 0; left: 0; z-index: 10; display: flex; padding: 6px max(8px, env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)); border-top: 1px solid var(--line); background: rgba(17, 21, 18, 0.94); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+.tabs { position: fixed; right: 0; bottom: 0; left: 0; z-index: 10; display: flex; padding: 6px max(8px, var(--safe-right)) calc(6px + var(--safe-bottom)) max(8px, var(--safe-left)); border-top: 1px solid var(--line); background: rgba(17, 21, 18, 0.94); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
 .tab { display: flex; flex: 1; flex-direction: column; align-items: center; gap: 3px; min-height: 44px; padding-top: 3px; color: var(--faint); font-size: 11px; font-weight: 600; }
 .tab.on { color: var(--lime); }
 .card { cursor: pointer; -webkit-tap-highlight-color: transparent; }
@@ -182,7 +222,7 @@ body:not([data-screen="player"]) .page { padding-bottom: 88px; }
 .ov-button.cc.on { background: var(--lime); color: var(--ink); }
 .flash { position: absolute; left: 50%; top: 24%; padding: 6px 12px; border-radius: 8px; background: rgba(17, 21, 18, 0.78); font-weight: 700; transform: translateX(-50%); pointer-events: none; }
 /* Settings: a sheet from the bottom of the screen, as the picture is too short for it upright. */
-.sheet { position: fixed; right: 0; bottom: 0; left: 0; z-index: 30; display: flex; flex-direction: column; gap: 10px; max-width: 520px; max-height: 75dvh; margin: 0 auto; padding: 12px 16px calc(14px + env(safe-area-inset-bottom)); overflow: auto; border: 1px solid var(--line); border-bottom: 0; border-radius: 16px 16px 0 0; background: rgba(22, 28, 21, 0.98); box-shadow: 0 -8px 30px rgba(0, 0, 0, 0.5); color: var(--bone); }
+.sheet { position: fixed; right: 0; bottom: 0; left: 0; z-index: 30; display: flex; flex-direction: column; gap: 10px; max-width: 520px; max-height: 75dvh; margin: 0 auto; padding: 12px 16px calc(14px + var(--safe-bottom)); overflow: auto; border: 1px solid var(--line); border-bottom: 0; border-radius: 16px 16px 0 0; background: rgba(22, 28, 21, 0.98); box-shadow: 0 -8px 30px rgba(0, 0, 0, 0.5); color: var(--bone); }
 .sheet-head { display: flex; align-items: center; justify-content: space-between; font-weight: 700; }
 .sheet-row { display: flex; align-items: flex-start; gap: 10px; }
 .sheet-label { flex: none; width: 66px; padding-top: 5px; color: var(--faint); font-size: 12px; }
@@ -190,7 +230,7 @@ body:not([data-screen="player"]) .page { padding-bottom: 88px; }
 .sheet .chip { padding: 5px 10px; font-size: 12px; }
 
 /* Quizzes while watching: a question, or the results, over the whole page with the video paused. */
-.quiz-modal { position: fixed; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center; padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); background: rgba(6, 8, 6, 0.8); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
+.quiz-modal { position: fixed; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center; padding: max(12px, var(--safe-top)) max(12px, var(--safe-right)) max(12px, var(--safe-bottom)) max(12px, var(--safe-left)); background: rgba(6, 8, 6, 0.8); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
 .quiz-card { display: flex; flex-direction: column; gap: 10px; width: 100%; max-width: 540px; max-height: 100%; overflow: auto; padding: 16px; border: 1px solid var(--line); border-radius: 16px; background: var(--mat); box-shadow: 0 16px 50px rgba(0, 0, 0, 0.6); }
 .quiz-head { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
 .quiz-kicker { flex: none; color: var(--lime); font: 600 11px/1 ui-monospace, "SF Mono", monospace; letter-spacing: 0.08em; text-transform: uppercase; }

@@ -20,3 +20,7 @@ the folder Rolla is installed to).
 When you run Rolla from source instead, `npm ci` downloads a development copy of ffmpeg
 through the `ffmpeg-static` package. That build is only for use on your own machine; it is
 never included in the packaged app.
+
+The phone app (`mobile/`) is packaged apart and has none of the above in it. It contains
+[Capacitor](https://capacitorjs.com) (MIT) and, on Android, AndroidX (Apache 2.0) and Google's code
+scanner, part of Google Play services under Google's own terms.

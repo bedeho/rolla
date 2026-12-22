@@ -6,6 +6,7 @@ import type { StoreCatalogStatus, StoreProductView } from './store-catalog'
 import type { LabelDefinition, LabelInput, LabelLibrary } from './labels'
 import type { PlaybackQuality } from './playback-quality'
 import type { FailureCause, HostPlatform } from './phone-outcome'
+import type { PairingResult, PhoneKind } from './phone-pairing'
 import type { PlayerPreferences } from './player'
 import type { WatchQuizOverview, WatchQuizResult, WatchQuizResults, WatchQuizSetting, WatchQuizVideo } from './watch-quiz'
 export type { LabelAssignment, LabelDefinition, LabelInput, LabelKind, LabelLibrary, LabelStatus } from './labels'
@@ -199,6 +200,14 @@ export interface RollaApi {
     status(): Promise<PhoneViewerStatus>
     setEnabled(enabled: boolean): Promise<PhoneViewerStatus>
     setKeepAwake(keepAwake: boolean): Promise<PhoneViewerStatus>
+    /** Shows a new code to pair a phone with. */
+    startPairing(): Promise<PhoneViewerStatus>
+    /** Takes the code away: the dialog closed. */
+    stopPairing(): Promise<PhoneViewerStatus>
+    /** The person's answer to whether the phone shows the same number. */
+    confirmPairing(accept: boolean): Promise<PhoneViewerStatus>
+    removeDevice(id: string): Promise<PhoneViewerStatus>
+    /** Forgets every phone, those paired by an older Rolla's link too. */
     resetPairing(): Promise<PhoneViewerStatus>
     onStatus(listener: (status: PhoneViewerStatus) => void): () => void
   }
@@ -208,8 +217,12 @@ export interface RollaApi {
 
 /** How a phone is connected to this computer: on the same network, directly over the internet, or through a relay. */
 export type PhoneRouteKind = 'local-network' | 'direct' | 'relay' | 'unknown'
-/** One phone. cause: why it couldn't connect, once it has failed. */
-export interface PhoneConnection { id: string; state: string; route: PhoneRouteKind; rttMs: number | null; cause: FailureCause | null }
+/** One phone's connection. device: which paired phone it is, or null for one paired by an older Rolla's link. cause: why it couldn't connect, once it has failed. */
+export interface PhoneConnection { id: string; device: string | null; state: string; route: PhoneRouteKind; rttMs: number | null; cause: FailureCause | null }
+/** A phone paired with this computer. Times in ms since 1970. */
+export interface PhoneDevice { id: string; name: string; kind: PhoneKind; pairedAt: number; lastSeenAt: number | null }
+/** The code on show in the Phone dialog. request: a phone that typed the code, waiting for the person to compare numbers. */
+export interface PhonePairingStatus { code: string; link: string; expiresAt: number; request: { name: string; number: string } | null }
 /** What the hidden phone connection page reports. */
 export interface PhoneHostReport { signaling: 'connecting' | 'online' | 'offline'; phones: PhoneConnection[]; error: string | null }
 export interface PhoneViewerStatus {
@@ -220,19 +233,37 @@ export interface PhoneViewerStatus {
   keepAwake: boolean
   /** Whether the computer is being kept awake now. */
   awake: boolean
-  /** The address the QR code holds: the phone page, with the pairing secret. */
-  pairingUrl: string | null
+  /** The paired phones, the latest paired first. */
+  devices: PhoneDevice[]
+  /** Whether phones paired by the link of Rolla 0.3.6 or older may still connect. */
+  sharedLink: boolean
+  pairing: PhonePairingStatus | null
+  /** The phone that was just paired, until the next code. */
+  paired: PhoneDevice | null
   signaling: PhoneHostReport['signaling'] | 'off'
   phones: PhoneConnection[]
   error: string | null
 }
-/** What the hidden phone connection page needs to start. */
-export interface PhoneHostConfig { phoneUrl: string; secret: string; hostName: string; platform: HostPlatform }
+/** What the hidden phone connection page needs to start. secret names its room, and signs for phones paired by an older Rolla's link while sharedLink is on. */
+export interface PhoneHostConfig { phoneUrl: string; secret: string; sharedLink: boolean; platform: HostPlatform }
+/** The code a phone may pair with now. */
+export interface PhoneHostPairing { code: string; token: string }
 /** The hidden phone connection page's bridge to Rolla (src/preload/phone-host.ts). */
 export interface PhoneHostApi {
   config(): Promise<PhoneHostConfig | null>
   report(report: PhoneHostReport): Promise<void>
-  rpc(method: string, params: unknown): Promise<unknown>
+  /** device: the paired phone that asks, or null. */
+  rpc(device: string | null, method: string, params: unknown): Promise<unknown>
+  /** A paired phone's key, or null if this computer doesn't know the phone (any more). */
+  deviceKey(device: string): Promise<string | null>
+  pairing(): Promise<PhoneHostPairing | null>
+  onPairing(listener: (pairing: PhoneHostPairing | null) => void): () => void
+  /** Pairs a phone. number null: it scanned the QR code. Otherwise the person is asked first, and the answer waits for them. */
+  pair(phone: { name: string; kind: PhoneKind; number: string | null }): Promise<PairingResult>
+  /** The phone that was waiting for an answer has gone. */
+  pairLeft(): Promise<void>
+  /** A phone was removed: end its connections. */
+  onRemoved(listener: (device: string) => void): () => void
   /** Opens a video or cover. A video says where it really starts and at what quality, which may differ from what was asked. */
   open(request: { kind: 'play'; videoId: string; startMs: number; quality?: PlaybackQuality } | { kind: 'cover'; instructionalId: string }): Promise<{ id: number; startMs?: number; quality?: PlaybackQuality } | { error: string; retryAfterMs?: number }>
   read(id: number): Promise<Uint8Array | null>

@@ -3,11 +3,14 @@
 // A phone reaches the computer directly whenever the two networks allow it. When they don't, only a
 // relay (TURN) server could carry the video, which costs bandwidth. To learn how often that happens,
 // the phone sends the phone server one anonymous outcome per connection: how it connected or why
-// it couldn't, and which kind of computer it was. No addresses, names or library details.
+// it couldn't, which kind of computer and Rolla it was, and whether the phone was on Wi-Fi or
+// mobile data. No addresses, names or library details.
 //
 // The cause of a failure is worked out from the network addresses each side found (its ICE
 // candidates), which both already have: the phone's own, and the computer's from its answer.
 // Pure functions only: used by the phone page, the hidden host page and the Worker.
+
+import { isPhoneKind, type PhoneKind } from './phone-pairing'
 
 /** The kind of computer Rolla runs on. */
 export type HostPlatform = 'mac' | 'windows' | 'linux' | 'other'
@@ -83,18 +86,24 @@ export function diagnoseFailure(phone: Candidate[], host: Candidate[]): FailureC
   return 'no-reply'
 }
 
-/** How a connection turned out. */
-export type ConnectionOutcome = 'local-network' | 'direct' | 'relay' | 'failed'
-export const CONNECTION_OUTCOMES: readonly ConnectionOutcome[] = ['local-network', 'direct', 'relay', 'failed']
+/** How a connection turned out. computer-offline: Rolla wasn't open on the computer, or it was asleep. */
+export type ConnectionOutcome = 'local-network' | 'direct' | 'relay' | 'failed' | 'computer-offline'
+export const CONNECTION_OUTCOMES: readonly ConnectionOutcome[] = ['local-network', 'direct', 'relay', 'failed', 'computer-offline']
 
-/** What a phone tells the phone server about one connection. */
-export interface OutcomeReport { outcome: ConnectionOutcome; cause: FailureCause | null; host: HostPlatform }
+/** What the phone is on. Browsers mostly don't say. */
+export type PhoneNetwork = 'wifi' | 'mobile' | 'unknown'
+export const PHONE_NETWORKS: readonly PhoneNetwork[] = ['wifi', 'mobile', 'unknown']
+
+/** What a phone tells the phone server about one connection. client and network: absent from a page loaded before they were counted. */
+export interface OutcomeReport { outcome: ConnectionOutcome; cause: FailureCause | null; host: HostPlatform; client?: PhoneKind; network?: PhoneNetwork }
 
 export function isOutcomeReport(value: unknown): value is OutcomeReport {
   if (typeof value !== 'object' || value === null) return false
   const report = value as Record<string, unknown>
-  if (Object.keys(report).some(key => !['outcome', 'cause', 'host'].includes(key))) return false
+  if (Object.keys(report).some(key => !['outcome', 'cause', 'host', 'client', 'network'].includes(key))) return false
   if (!CONNECTION_OUTCOMES.includes(report.outcome as ConnectionOutcome) || !HOST_PLATFORMS.includes(report.host as HostPlatform)) return false
+  if (report.client !== undefined && !isPhoneKind(report.client)) return false
+  if (report.network !== undefined && !PHONE_NETWORKS.includes(report.network as PhoneNetwork)) return false
   return report.outcome === 'failed' ? FAILURE_CAUSES.includes(report.cause as FailureCause) : report.cause === null
 }
 
