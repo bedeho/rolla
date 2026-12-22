@@ -49,6 +49,10 @@ describe('explaining a failure', () => {
     ['ERROR: [youtube] x: The uploader has not made this video available in your country', 'unavailable'],
     ['ERROR: [youtube] x: This live event will begin in 3 hours.', 'unavailable'],
     ["ERROR: [youtube] x: Unable to download webpage: <urlopen error [Errno 8] nodename nor servname provided, or not known>", 'offline'],
+    // Windows, in English and in Norwegian.
+    ["ERROR: [generic] video: Unable to download webpage: HTTPConnection(host='127.0.0.1', port=9): Failed to establish a new connection: [WinError 10061] No connection could be made because the target machine actively refused it", 'offline'],
+    ['ERROR: unable to download video data: [WinError 10054] En eksisterende tilkobling ble tvangslukket av den eksterne verten', 'offline'],
+    ['ERROR: unable to open for writing: [WinError 1005] The volume does not contain a recognized file system', 'files'],
     ['ERROR: [download] Got error: 1048576 bytes read, 5242880 more expected. Giving up after 3 retries', 'offline'],
     ['ERROR: unable to download video data: HTTP Error 503: Service Unavailable', 'offline'],
     ['ERROR: unable to download video data: HTTP Error 403: Forbidden', 'outdated'],

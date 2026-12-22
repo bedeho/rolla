@@ -47,6 +47,7 @@ const MESSAGES = {
 
 // In order: the first that matches decides. YouTube wraps rate limits and age checks in the same
 // words it uses for missing videos, and yt-dlp asks for a bug report even when the line is down.
+// Windows words its connection errors in its own language, so those are known by their numbers.
 const RULES: Array<[RegExp, YouTubeFailureKind, keyof typeof MESSAGES]> = [
   [/HTTP Error 429|Too Many Requests|rate-limited|try again later/i, 'limited', 'limited'],
   [/not a bot|unusual traffic|captcha/i, 'limited', 'limited'],
@@ -59,7 +60,7 @@ const RULES: Array<[RegExp, YouTubeFailureKind, keyof typeof MESSAGES]> = [
   [/live event will begin|Premieres? (?:in|will)|does not pass filter|live stream recording is not available|This live (?:event|stream)/i, 'unavailable', 'live'],
   [/playlist does not exist|playlist type is unviewable|The playlist (?:is|does)|\[youtube:tab\].*HTTP Error 40[04]/i, 'unavailable', 'playlist'],
   [/Video unavailable|video is (?:unavailable|not available|no longer available)|has been removed|account.{0,40}terminated|content isn.t available/i, 'unavailable', 'gone'],
-  [/getaddrinfo|Failed to resolve|nodename nor servname|Temporary failure in name resolution|Name or service not known|Unable to connect to proxy|Network is (?:unreachable|down)|No route to host|Connection (?:refused|reset|aborted)|RemoteDisconnected|timed out|Timeout|IncompleteRead|bytes read, .* more expected|NewConnectionError|EOF occurred|certificate verify failed|HTTP Error 5\d\d|curl: \((?:6|7|28|35|56)\)/i, 'offline', 'offline'],
+  [/getaddrinfo|Failed to resolve|nodename nor servname|Temporary failure in name resolution|Name or service not known|Unable to connect to proxy|Network is (?:unreachable|down)|No route to host|Connection (?:refused|reset|aborted)|RemoteDisconnected|timed out|Timeout|IncompleteRead|bytes read, .* more expected|NewConnectionError|Failed to establish a new connection|(?:WinError|Errno) (?:1005[0-4]|1006[0145]|1100[1-4])\b|EOF occurred|certificate verify failed|HTTP Error 5\d\d|curl: \((?:6|7|28|35|56)\)/i, 'offline', 'offline'],
   [/HTTP Error 403|Requested format is not available|Only images are available|Unable to extract|Failed to extract|(?:nsig|signature|challenge).{0,40}fail|Could not (?:find|parse)|No video formats found|please report this issue/i, 'outdated', 'outdated'],
 ]
 

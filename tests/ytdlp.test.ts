@@ -135,7 +135,8 @@ describe.skipIf(!existsSync(program) && !process.env.CI)('the bundled yt-dlp', {
       ytdlp({ url: () => 'http://127.0.0.1:9/video.mp4' }).download('x', folder('unreachable'), () => undefined, never),
       ytdlp().download('refused.mp4', folder('refused'), () => undefined, never),
     ])
-    expect(unreachable).toMatchObject({ status: 'rejected', reason: { kind: 'offline' } })
+    // What yt-dlp printed is shown when this fails: each system words a lost connection its own way.
+    expect(unreachable, String((unreachable as PromiseRejectedResult).reason?.output)).toMatchObject({ status: 'rejected', reason: { kind: 'offline' } })
     expect(refused).toMatchObject({ status: 'rejected', reason: { kind: 'outdated' } })
   })
 
