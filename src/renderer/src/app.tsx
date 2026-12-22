@@ -368,6 +368,14 @@ export function App(): ReactElement {
   }, [instructionals, videos]);
   // What runs in the background, and the library without what hasn't arrived yet.
   const { activity, library: libraryItems, arriving } = useActivity(grouped, load, showActivity);
+  // The Processing tab is only there while it has something to list. What was just added takes a
+  // moment to be listed, so an empty tab is left after a moment rather than at once.
+  const idle = !activity.problems.length && !activity.working.length && !activity.waiting.length;
+  useEffect(() => {
+    if (libraryTab !== "activity" || !idle) return;
+    const timer = window.setTimeout(() => setLibraryTab("library"), 2000);
+    return () => window.clearTimeout(timer);
+  }, [libraryTab, idle]);
   const clipSource = useMemo(() => {
     const titles = new Map(instructionals.map((item) => [item.id, item.title]));
     const sources = new Map<string, ClipSource>();

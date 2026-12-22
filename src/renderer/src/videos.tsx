@@ -131,9 +131,9 @@ export function Videos({
   libraryLoaded?: boolean;
   /** How many instructionals are on their way, without a video to watch yet. */
   arriving: number;
-  /** What runs in the background, for the Activity tab. */
+  /** What runs in the background, for the Processing tab. */
   activity: Activity;
-  /** Kept by the app, which opens the Activity tab from elsewhere too. */
+  /** Kept by the app, which opens the Processing tab from elsewhere too. */
   tab: LibraryTab;
   onTab: (tab: LibraryTab) => void;
 }): ReactElement {
@@ -522,17 +522,19 @@ export function Videos({
         <button type="button" role="tab" aria-selected={tab === "labels"} className={tab === "labels" ? "selected" : ""} onClick={() => setTab("labels")}>
           <Tags size={16} /> Labels <span className="library-tab-count">{labelCount}</span>
         </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "activity"}
-          className={tab === "activity" ? "selected" : ""}
-          title={[ongoing ? `${ongoing} in progress` : "", problems ? `${problems} need${problems === 1 ? "s" : ""} attention` : ""].filter(Boolean).join(" · ") || undefined}
-          onClick={onShowActivity}
-        >
-          <span className="activity-icon"><ActivityIcon size={16} />{problems > 0 && <i />}</span> Activity
-          {ongoing > 0 && <span className="library-tab-count">{ongoing}</span>}
-        </button>
+        {(ongoing > 0 || problems > 0 || tab === "activity") && (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "activity"}
+            className={tab === "activity" ? "selected" : ""}
+            title={[ongoing ? `${ongoing} in progress` : "", problems ? `${problems} need${problems === 1 ? "s" : ""} attention` : ""].filter(Boolean).join(" · ") || undefined}
+            onClick={onShowActivity}
+          >
+            <span className="activity-icon"><ActivityIcon size={16} />{problems > 0 && <i />}</span> Processing
+            {ongoing > 0 && <span className="library-tab-count">{ongoing}</span>}
+          </button>
+        )}
       </div>
       {tab === "labels" && (
         <div className="library-tab-panel" key="labels">
@@ -548,7 +550,7 @@ export function Videos({
       )}
       {tab === "activity" && (
         <div className="library-tab-panel" key="activity">
-          <ActivityPanel activity={activity} loaded={libraryLoaded} onOpen={onWatch} reload={reload} />
+          <ActivityPanel activity={activity} onOpen={onWatch} reload={reload} />
         </div>
       )}
       {tab === "library" && (<div className="library-tab-panel" key="library">
@@ -1076,7 +1078,7 @@ function InstructionalCard({
   // How much of it has been watched in the player, over the length of all its videos.
   const watched = watchedPercent(item.videos, useWatched());
   const favourite = useFavouriteInstructionals().has(item.id);
-  // Work in progress and its problems are in the Activity tab. This is about watching.
+  // Work in progress and its problems are in the Processing tab. This is about watching.
   const chip = missing > 0 && (
     <span className="instructional-chip offline">
       <CloudOff aria-hidden="true" />

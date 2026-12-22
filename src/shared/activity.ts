@@ -1,4 +1,4 @@
-// What the Activity tab lists: everything Rolla is working on in the background (downloads, folders
+// What the Processing tab lists: everything Rolla is working on in the background (downloads, folders
 // being read, transcription), and what stopped and needs someone. One row per piece of work, built
 // here from what each part of the app reports, so they all look and read the same.
 import type { FanaticsDownload } from './bjjfanatics'
@@ -73,7 +73,7 @@ function byReason(items: Array<{ title: string; message: string }>): ActivityPro
   return [...reasons].map(([message, videos]) => ({ message, videos })).sort((a, b) => b.videos.length - a.videos.length)
 }
 
-/** Its videos are on their way, or failed to come, and none is there: the Activity tab's business, not the library's. */
+/** Its videos are on their way, or failed to come, and none is there: the Processing tab's business, not the library's. */
 export function isArriving(instructional: { id: string; videos: unknown[] }, youtube: YouTubeImport[], folders: FolderImportJob[]): boolean {
   return !instructional.videos.length && (youtube.some(item => item.instructionalId === instructional.id) || folders.some(job => job.instructionalId === instructional.id && job.status !== 'completed'))
 }

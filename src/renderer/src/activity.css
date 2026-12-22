@@ -1,4 +1,4 @@
-/* The Activity tab of the Instructionals page, and its button. */
+/* The Processing tab of the Instructionals page, and its button. */
 .activity-icon { position: relative; display: inline-flex; }
 /* Something needs you: a dot on the icon, next to the count of what is going on. */
 .activity-icon i { position: absolute; top: -4px; right: -5px; width: 7px; height: 7px; border: 2px solid #111512; border-radius: 50%; background: #f0b45a; box-sizing: content-box; }
@@ -46,11 +46,6 @@ button.activity-title:hover { color: #d6ff62; }
 .activity-reasons { grid-column: 2 / -1; display: grid; gap: 14px; max-height: 260px; margin-top: 10px; overflow-y: auto; color: #a7b49f; font-size: 13px; line-height: 1.5; animation: ui-expand-in var(--motion) var(--ease-out); }
 .activity-reasons p { margin: 0 0 3px; color: #e3e9df; overflow-wrap: anywhere; }
 .activity-reasons li { padding: 2px 0; }
-
-.activity-empty { display: grid; justify-items: center; padding: 12vh 0 60px; color: #92a08f; text-align: center; }
-.activity-empty svg { color: #5f6d5b; }
-.activity-empty h2 { margin: 16px 0 6px; color: #f2f5ef; font-size: 19px; }
-.activity-empty p { margin: 0; font-size: 14px; }
 
 .activity-log { margin-top: 40px; color: #92a08f; font-size: 12.5px; }
 .activity-log summary { width: max-content; }

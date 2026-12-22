@@ -1,4 +1,4 @@
-// How the downloads from YouTube are going, kept for the whole window: the Activity tab lists them,
+// How the downloads from YouTube are going, kept for the whole window: the Processing tab lists them,
 // and a problem that needs someone is told on whatever page is open.
 import { useEffect, useRef, useState } from "react";
 import type { UpdateStatus } from "../../shared/types";
@@ -31,7 +31,7 @@ export function useYouTubeImports(onShow: () => void): YouTubeImport[] {
     const unsubscribe = window.rolla.youtube.onChange((next) => { changed = true; receive(next); });
     void window.rolla.youtube.imports().then(
       (first) => {
-        // Problems from before are in the Activity tab; opening Rolla doesn't announce them again.
+        // Problems from before are in the Processing tab; opening Rolla doesn't announce them again.
         for (const item of first) told.current.failed.set(item.id, item.failed.length);
         if (!changed) receive(first);
       },

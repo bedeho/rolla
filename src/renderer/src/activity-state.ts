@@ -1,4 +1,4 @@
-// What Rolla is working on in the background, gathered for the whole window: the Activity tab lists
+// What Rolla is working on in the background, gathered for the whole window: the Processing tab lists
 // it, and its button in the top bar counts it, whatever page is open.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FanaticsDownload } from "../../shared/bjjfanatics";
