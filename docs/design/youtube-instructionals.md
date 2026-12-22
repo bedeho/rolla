@@ -9,7 +9,7 @@ How Rolla adds YouTube playlists and videos. For the release job and commands, s
 - A playlist is one instructional, with its videos in the playlist's order. A single video is one too.
 - The link is looked up first: title, channel, videos, length and size, and how many videos can't be had.
 - Downloads run in the background, one video at a time. Each video is processed like any other as soon as it is there, with its YouTube chapters. The cover is YouTube's.
-- The **Activity** tab of the Instructionals page, next to Library and Labels, lists the downloads with all other background work: folders being read, BJJ Fanatics downloads and transcription. An instructional joins the library with its first video.
+- The **Processing** tab of the Instructionals page, next to Library and Labels, is only there while there is something in it. It lists the downloads with all other background work: folders being read, BJJ Fanatics downloads and transcription. An instructional joins the library with its first video.
 - Adding the same playlist again gets only the videos that are missing.
 
 ## Why the files are downloaded

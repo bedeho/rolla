@@ -1,7 +1,7 @@
-// The Activity tab of the Instructionals page: what needs you, what Rolla is working on, and what waits its turn. Every piece
+// The Processing tab of the Instructionals page: what needs you, what Rolla is working on, and what waits its turn. Every piece
 // of work is a row of the same shape, and a problem is a state of its row rather than an alert.
 import { useEffect, useState, type ReactElement, type ReactNode } from "react";
-import { ChevronDown, CircleCheck, Download, Film, LoaderCircle, RefreshCw, TriangleAlert } from "lucide-react";
+import { ChevronDown, Download, Film, LoaderCircle, RefreshCw, TriangleAlert } from "lucide-react";
 import type { ProcessingLogEntry } from "../../shared/types";
 import { mediaUrl } from "../../shared/media-url";
 import { untilRetry, type Activity, type ActivityProblem, type ActivityWork } from "../../shared/activity";
@@ -12,10 +12,8 @@ import "./activity.css";
 
 type Actions = ReturnType<typeof useActivityActions>;
 
-export function ActivityPanel({ activity, loaded, onOpen, reload }: {
+export function ActivityPanel({ activity, onOpen, reload }: {
   activity: Activity;
-  /** False until the library's first listing arrives. */
-  loaded: boolean;
   /** Open an instructional to watch it. */
   onOpen: (instructionalId: string) => void;
   reload: () => Promise<unknown>;
@@ -23,16 +21,8 @@ export function ActivityPanel({ activity, loaded, onOpen, reload }: {
   const actions = useActivityActions(reload);
   const { problems, working, waiting } = activity;
   const now = useNow([...problems, ...waiting].some((item) => item.retryAt !== null));
-  const nothing = !problems.length && !working.length && !waiting.length;
   return (
     <div className="activity-panel">
-      {nothing && loaded && (
-        <div className="activity-empty fade-in">
-          <CircleCheck size={36} aria-hidden="true" />
-          <h2>Nothing in progress</h2>
-          <p>Downloads and transcriptions show here while Rolla works on them.</p>
-        </div>
-      )}
       <Section name="Needs attention" count={problems.length}>
         {problems.map((item) => <ProblemRow key={item.id} item={item} now={now} actions={actions} onOpen={onOpen} />)}
       </Section>

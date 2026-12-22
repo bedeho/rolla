@@ -1,5 +1,5 @@
 // Adding instructionals from YouTube: the choice of source under "Add instructional", and the dialog
-// that looks a link up. The downloads themselves show in the Activity tab (activity.tsx).
+// that looks a link up. The downloads themselves show in the Processing tab (activity.tsx).
 import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
 import { CircleCheck, Download, FolderOpen, Link2, ListVideo, LoaderCircle, SquarePlay, Upload, X } from "lucide-react";
 import { resolveYouTubeLink, type YouTubeFailure, type YouTubePreview, type YouTubeSource } from "../../shared/youtube";
