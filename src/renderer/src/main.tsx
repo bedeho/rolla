@@ -8,6 +8,7 @@ import "./watch-view.css";
 import "./labels.css";
 import "./library-browse.css";
 import "./fanatics-panel.css";
+import "./youtube-panel.css";
 import "./entity-cards.css";
 import "./styles.css";
 import "./answers.css";

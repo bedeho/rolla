@@ -51,6 +51,8 @@ Rolla labels every instructional with its instructor, its academy or platform, a
 
 Bought it on BJJ Fanatics? Sign in to your account from Rolla and it lists everything you bought. Pick one and Rolla downloads it and adds it to your library, with every chapter in place. You sign in on BJJ Fanatics' own page, so your password goes only to them. Rolla isn't affiliated with BJJ Fanatics.
 
+You can add a YouTube playlist or a single video the same way: paste its link, and Rolla downloads it as one instructional, with YouTube's cover and chapters. Downloads run in the background and carry on where they were after a lost connection or a restart. Only add videos you have permission to download.
+
 ### Your library on your phone
 
 Turn on **Phone** in Rolla and scan the code. Your phone plays straight from your computer, with the same chapters, subtitles and speeds, and it picks up where you stopped. There is nothing to install from an app store, on iPhone or Android. Your computer has to be on with Rolla open.
@@ -117,7 +119,7 @@ Only when you ask a question, make a quiz, draw a flow chart or play a video wit
 
 **Feedback:** the Feedback button sends what you write, the email you give (if any), and the app's version and platform to the Rolla team. Nothing else is attached.
 
-**Crash reports:** when something in Rolla breaks, it sends a report to the Rolla team through [Sentry](https://sentry.io), so the bug can be found and fixed. A report holds the error, where in Rolla's code it happened, the last few things the app did before it, and your app version, macOS version and type of Mac. Before it leaves your Mac, Rolla removes your home folder, user name, drive names, email addresses and API keys from it. Reports never include your videos, questions, answers or transcripts, and no IP address is kept. To turn them off, open **Feedback** and untick **Send crash reports automatically**.
+**Crash reports:** when something in Rolla breaks, it sends a report to the Rolla team through [Sentry](https://sentry.io), so the bug can be found and fixed. A report holds the error, where in Rolla's code it happened, the last few things the app did before it, and your app version, macOS version and type of Mac. Before it leaves your Mac, Rolla removes your home folder, user name, drive names, email addresses and API keys from it. Rolla also reports YouTube downloads that fail because of a problem in Rolla or a change at YouTube: what kind of problem it was and the downloader's error message, never which video or playlist. Reports never include your videos, questions, answers or transcripts, and no IP address is kept. To turn them off, open **Feedback** and untick **Send crash reports automatically**.
 
 **Phone:** when you watch on your phone, video goes from your computer straight to the phone, encrypted. Rolla's server only introduces the two and never sees the video.
 

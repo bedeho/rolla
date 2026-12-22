@@ -6,6 +6,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
 import { WHISPER, WHISPER_STAMP, electronBinary, fail, ffmpegBinary, formatBytes, hint, nodeVersionProblem, ok, pkg, platformSupport, runInElectron, sha256, sqliteLoadsInElectron, warn, whisperPaths, whisperRuns, ROOT } from './lib/common.mjs'
+import { readPin, ytdlpPaths, ytdlpVersion } from './lib/ytdlp.mjs'
 
 const full = process.argv.includes('--full')
 let problems = 0
@@ -52,6 +53,10 @@ if (!existsSync(paths.model)) {
   if ((await sha256(paths.model)) === WHISPER.modelSha256) ok('Whisper model checksum verified')
   else warn('The Whisper model checksum does not match. Run `npm run setup` to download it again.')
 } else ok(`Whisper model present: ${paths.model}`)
+
+const ytdlp = ytdlpVersion(ytdlpPaths().binary)
+if (ytdlp === readPin().version) ok(`yt-dlp ${ytdlp} runs`)
+else { warn(ytdlp ? `yt-dlp is ${ytdlp}, but this checkout uses ${readPin().version}.` : 'yt-dlp is not set up, so YouTube videos cannot be added.'); hint('Run `npm run setup`.') }
 
 if (existsSync(join(ROOT, 'out', 'main', 'index.js'))) ok('Production build present (out/)')
 else hint('No production build yet; `npm run dev` does not need one, `npm run build` creates it.')

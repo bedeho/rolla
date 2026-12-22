@@ -99,7 +99,7 @@ export function SetupChecklist({
           ? `${videosLabel(setup.total)} added`
           : samplePending
             ? "Creating a short sample instructional…"
-            : "Choose a folder of videos you own. Rolla reads them where they are and never copies or uploads them. No videos to hand? Try the sample.",
+            : "Choose a folder of videos you own, which Rolla reads where they are, or add a playlist or video from YouTube. Nothing is uploaded. No videos to hand? Try the sample.",
       error: setup.total > 0 ? undefined : sampleError || undefined,
       secondary:
         setup.total > 0 ? undefined : (

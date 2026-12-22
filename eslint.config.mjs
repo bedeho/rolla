@@ -5,7 +5,7 @@ import reactHooks from 'eslint-plugin-react-hooks'
 import reactRefresh from 'eslint-plugin-react-refresh'
 
 export default tseslint.config(
-  { ignores: ['out', 'node_modules', 'resources/whisper', '.claude', '**/.wrangler', 'phone/public/app.js', 'phone/worker-configuration.d.ts'] },
+  { ignores: ['out', 'node_modules', 'resources/whisper', 'resources/yt-dlp', '.claude', '**/.wrangler', 'phone/public/app.js', 'phone/worker-configuration.d.ts'] },
   { extends: [js.configs.recommended, ...tseslint.configs.recommended], languageOptions: { globals: globals.node } },
   { files: ['src/renderer/**/*.{ts,tsx}'], languageOptions: { globals: globals.browser }, plugins: { 'react-hooks': reactHooks }, rules: { ...reactHooks.configs.recommended.rules, 'react-hooks/exhaustive-deps': 'off' } },
   // A renderer .tsx module that exports anything but components can't be updated in place by

@@ -32,7 +32,8 @@
     "bench": "node --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/bench.mjs",
     "brand": "node scripts/brand.mjs",
     "dist": "node scripts/dist.mjs",
-    "catalog": "node scripts/catalog.mjs"
+    "catalog": "node scripts/catalog.mjs",
+    "ytdlp:update": "node scripts/update-ytdlp.mjs"
   },
   "engines": {
     "node": ">=22.12 <23"

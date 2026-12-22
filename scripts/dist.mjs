@@ -33,6 +33,7 @@ import yaml from 'js-yaml'
 import { buildFfmpeg } from './build-ffmpeg.mjs'
 import { mergeUpdateInfo, refreshManifestEntry } from './release-assets.mjs'
 import { TARGET, WHISPER_MODEL, WHISPER_STAMP, fail, formatBytes, hint, info, ok, pkg, platformSupport, sha256, whisperPaths, whisperRuns, ROOT } from './lib/common.mjs'
+import { readPin, ytdlpPaths, ytdlpReady } from './lib/ytdlp.mjs'
 import { debScripts, INSTALLER_LICENSE, installerLicenseText } from './lib/installer.mjs'
 
 function die(message, ...hints) { fail(message); for (const line of hints) hint(line); process.exit(1) }
@@ -70,6 +71,11 @@ if ((MAC || LINUX) && !(existsSync(whisper.model) && statSync(whisper.model).siz
 const catalog = join(ROOT, 'resources', 'catalog', 'store-catalog.sqlite')
 if (!existsSync(catalog)) die('The store catalogue is missing.', 'It is part of the repository: restore it with `git checkout -- resources/catalog`, then try again.')
 ok(`Store catalogue (${formatBytes(statSync(catalog).size)})`)
+
+// yt-dlp, which downloads YouTube videos.
+const ytdlp = ytdlpPaths()
+if (!ytdlpReady()) die(`yt-dlp ${readPin().version} is not set up.`, 'Run `npm run setup`, then try again.')
+ok(`yt-dlp ${readPin().version}`)
 
 const ffmpeg = await buildFfmpeg()
 
@@ -164,11 +170,12 @@ if (MAC) {
 }
 
 // Everything to upload: the installers, the auto-updater's files and, for the GPL, the exact
-// ffmpeg and x264 sources (and zlib's, and the NVENC and AMF headers, where the build uses them).
+// ffmpeg and x264 sources (and zlib's, and the NVENC and AMF headers, where the build uses them)
+// and yt-dlp's.
 const prefix = `Rolla-${version}-`
 const published = readdirSync(out).filter(name => (name.startsWith(prefix) && !name.endsWith('.yaml')) || /^latest.*\.yml$/.test(name))
 if (!published.some(name => /\.(dmg|exe|AppImage)$/.test(name))) die(`electron-builder finished, but no installer is in ${out}.`)
-for (const name of readdirSync(ffmpeg.sources)) { copyFileSync(join(ffmpeg.sources, name), join(out, name)); published.push(name) }
+for (const folder of [ffmpeg.sources, ytdlp.sources]) for (const name of readdirSync(folder)) { copyFileSync(join(folder, name), join(out, name)); published.push(name) }
 const sums = []
 for (const name of published) sums.push(`${await sha256(join(out, name))}  ${name}`)
 writeFileSync(join(out, `SHA256SUMS-${TARGET}.txt`), `${sums.join('\n')}\n`)

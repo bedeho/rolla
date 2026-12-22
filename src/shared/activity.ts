@@ -1,0 +1,177 @@
+// What the Activity tab lists: everything Rolla is working on in the background (downloads, folders
+// being read, transcription), and what stopped and needs someone. One row per piece of work, built
+// here from what each part of the app reports, so they all look and read the same.
+import type { FanaticsDownload } from './bjjfanatics'
+import { displayTitle } from './instructional-title'
+import type { FolderImportJob, Instructional, ProcessingStage, Video } from './types'
+import type { YouTubeImport } from './youtube'
+
+/** What a row's button does; the window carries it out. */
+export type ActivityAction =
+  | { do: 'retry-youtube' | 'cancel-youtube' | 'dismiss-youtube'; id: string }
+  | { do: 'retry-fanatics' | 'cancel-fanatics'; id: string }
+  | { do: 'retry-import'; id: string }
+  | { do: 'delete-instructional'; id: string }
+  | { do: 'retry-videos'; ids: string[] }
+
+interface Row {
+  id: string
+  title: string
+  coverPath: string | null
+  /** The instructional to open: only one with videos to watch. */
+  instructionalId: string | null
+}
+export interface ActivityWork extends Row {
+  /** Being worked on now, rather than waiting for its turn. */
+  active: boolean
+  status: string
+  /** The video being worked on. */
+  current: string | null
+  /** 0–1, or null when there is no telling. */
+  progress: number | null
+  bytesPerSecond: number | null
+  /** When something that is waiting is tried again, in milliseconds since 1970. */
+  retryAt: number | null
+  retry: ActivityAction | null
+  cancel: ActivityAction | null
+}
+export interface ActivityProblem extends Row {
+  summary: string
+  /** Why, and for which videos: one entry per reason. */
+  reasons: Array<{ message: string; videos: string[] }>
+  retryAt: number | null
+  retry: ActivityAction | null
+  dismiss: { label: string; action: ActivityAction } | null
+  /** A newer Rolla is what fixes it. */
+  needsUpdate: boolean
+}
+export interface Activity { problems: ActivityProblem[]; working: ActivityWork[]; waiting: ActivityWork[] }
+
+export interface ActivitySources {
+  instructionals: Array<Instructional & { videos: Video[] }>
+  youtube: YouTubeImport[]
+  folders: FolderImportJob[]
+  fanatics: FanaticsDownload[]
+}
+
+const VERBS: Partial<Record<ProcessingStage, string>> = {
+  waiting_for_source: 'Fetching from cloud storage',
+  inspecting: 'Checking',
+  extracting_subtitles: 'Reading subtitles',
+  extracting_audio: 'Transcribing',
+  transcribing: 'Transcribing',
+  indexing: 'Transcribing',
+}
+const STOPPED: ReadonlySet<ProcessingStage> = new Set(['warning', 'failed', 'cancelled'])
+const count = (number: number) => `${number.toLocaleString('en-US')} video${number === 1 ? '' : 's'}`
+const share = (part: number, total: number) => (total === 1 ? 'The video' : part === total ? (total === 2 ? 'Both videos' : `All ${count(total)}`) : `${part.toLocaleString('en-US')} of ${count(total)}`)
+const position = (verb: string, at: number, total: number) => (total === 1 ? verb : `${verb} ${Math.min(at, total).toLocaleString('en-US')} of ${total.toLocaleString('en-US')}`)
+
+function byReason(items: Array<{ title: string; message: string }>): ActivityProblem['reasons'] {
+  const reasons = new Map<string, string[]>()
+  for (const { title, message } of items) reasons.set(message, [...(reasons.get(message) ?? []), title])
+  return [...reasons].map(([message, videos]) => ({ message, videos })).sort((a, b) => b.videos.length - a.videos.length)
+}
+
+/** Its videos are on their way, or failed to come, and none is there: the Activity tab's business, not the library's. */
+export function isArriving(instructional: { id: string; videos: unknown[] }, youtube: YouTubeImport[], folders: FolderImportJob[]): boolean {
+  return !instructional.videos.length && (youtube.some(item => item.instructionalId === instructional.id) || folders.some(job => job.instructionalId === instructional.id && job.status !== 'completed'))
+}
+
+export function buildActivity({ instructionals, youtube, folders, fanatics }: ActivitySources): Activity {
+  const problems: ActivityProblem[] = []
+  const work: ActivityWork[] = []
+
+  // One problem stops every YouTube download, so it is said once.
+  const stopped = youtube.find(item => item.state === 'stopped' && item.problem)
+  if (stopped?.problem) problems.push({
+    id: 'youtube', title: 'YouTube downloads have stopped', coverPath: null, instructionalId: null,
+    summary: stopped.problem.message, reasons: [], retryAt: stopped.retryAt,
+    retry: { do: 'retry-youtube', id: stopped.id }, dismiss: null, needsUpdate: stopped.problem.kind === 'outdated',
+  })
+
+  for (const download of fanatics) {
+    const row = { id: `fanatics:${download.productId}`, title: displayTitle(download.title).title, coverPath: null, instructionalId: null }
+    if (download.status === 'downloading') work.push({ ...row, active: true, status: download.step || 'Downloading', current: null, progress: download.progress, bytesPerSecond: null, retryAt: null, retry: null, cancel: { do: 'cancel-fanatics', id: download.productId } })
+    if (download.status === 'failed') problems.push({
+      ...row, summary: download.error?.message ?? 'The download from BJJ Fanatics didn’t work.', reasons: [], retryAt: null,
+      retry: { do: 'retry-fanatics', id: download.productId }, dismiss: { label: 'Dismiss', action: { do: 'cancel-fanatics', id: download.productId } }, needsUpdate: false,
+    })
+  }
+
+  const downloads = new Map(youtube.map(item => [item.instructionalId, item]))
+  const jobs = new Map<string, FolderImportJob[]>()
+  for (const job of folders) if (job.status !== 'completed') jobs.set(job.instructionalId, [...(jobs.get(job.instructionalId) ?? []), job])
+
+  for (const { id, title: fullTitle, coverThumbnailPath, videos } of instructionals) {
+    const row = { title: displayTitle(fullTitle).title, coverPath: coverThumbnailPath, instructionalId: videos.length ? id : null }
+    const download = downloads.get(id)
+    const failed = download?.failed ?? []
+    if (download && failed.length) problems.push({
+      ...row, id: `download:${id}`, summary: `${share(failed.length, download.total)} couldn’t be downloaded`,
+      reasons: byReason(failed.map(item => ({ title: item.title, message: item.problem.message }))), retryAt: null,
+      retry: { do: 'retry-youtube', id: download.id }, dismiss: { label: 'Dismiss', action: { do: 'dismiss-youtube', id: download.id } },
+      needsUpdate: failed.some(item => item.problem.kind === 'outdated'),
+    })
+    const broken = videos.filter(video => STOPPED.has(video.stage))
+    if (broken.length) problems.push({
+      ...row, id: `videos:${id}`, summary: `${share(broken.length, videos.length)} couldn’t be transcribed`,
+      reasons: byReason(broken.map(video => ({ title: video.title, message: video.error || 'It was stopped before it was done.' }))), retryAt: null,
+      retry: { do: 'retry-videos', ids: broken.map(video => video.id) }, dismiss: null, needsUpdate: false,
+    })
+    const reading = jobs.get(id) ?? []
+    for (const job of reading) {
+      // A folder that failed after some of its videos were added has nothing left to say.
+      if (job.status !== 'paused' && !(job.status === 'failed' && !videos.length)) continue
+      problems.push({
+        ...row, id: `folder:${job.id}`, summary: job.error || 'Reading its folder was interrupted.', reasons: [], retryAt: null,
+        retry: { do: 'retry-import', id: job.id }, dismiss: videos.length ? null : { label: 'Remove', action: { do: 'delete-instructional', id } }, needsUpdate: false,
+      })
+    }
+
+    const arriving = download && download.state !== 'finished' ? download : null
+    const folder = reading.find(job => job.status === 'running') ?? reading.find(job => job.status === 'queued')
+    const processing = videos.filter(video => video.stage !== 'ready' && !STOPPED.has(video.stage))
+    if (!arriving && !folder && !processing.length) continue
+
+    const total = Math.max(videos.length, arriving ? arriving.total - failed.length : 0)
+    const now = processing.find(video => video.stage !== 'queued')
+    const parts: string[] = []
+    if (arriving) {
+      const { done, total: wanted, current, state, problem } = arriving
+      const soFar = done ? ` · ${done.toLocaleString('en-US')} of ${count(wanted)} downloaded` : ''
+      if (state === 'downloading') parts.push(current?.step === 'finishing' ? position('Finishing', done + failed.length + 1, wanted) : position('Downloading', done + failed.length + 1, wanted))
+      else if (state === 'waiting') parts.push((problem?.kind === 'limited' ? 'Waiting: YouTube is limiting downloads for now' : 'Waiting for the internet') + soFar)
+      else if (state === 'stopped') parts.push(`Paused${soFar}`)
+      else parts.push(wanted === 1 ? 'Waiting to download' : `${count(wanted - done - failed.length)} waiting to download`)
+    }
+    if (folder) parts.push(folder.status === 'running' ? (folder.discoveredFiles ? `Reading the folder: ${folder.completedFiles.toLocaleString('en-US')} of ${folder.discoveredFiles.toLocaleString('en-US')} files` : 'Reading the folder') : 'Waiting to read the folder')
+    if (now) parts.push(position(VERBS[now.stage] ?? 'Transcribing', videos.length - processing.length + 1, total))
+    // Beside a download or a folder being read, this says nothing new.
+    else if (processing.length && !parts.length) parts.push(processing.length === 1 ? 'Waiting to be transcribed' : `${count(processing.length)} waiting to be transcribed`)
+
+    // A downloaded video still has to be transcribed, so each half counts for half.
+    const processed = videos.reduce((sum, video) => sum + (video.stage === 'ready' || STOPPED.has(video.stage) ? 1 : arriving ? 0.5 + video.progress / 200 : video.progress / 100), 0)
+    const onItsWay = arriving?.current ? (arriving.current.progress ?? (arriving.current.step === 'finishing' ? 1 : 0)) / 2 : 0
+    const waitingForYouTube = arriving?.state === 'waiting' ? arriving : null
+    work.push({
+      ...row, id: `work:${id}`,
+      active: arriving?.state === 'downloading' || folder?.status === 'running' || now !== undefined,
+      status: parts.join(' · '),
+      current: arriving?.current?.title ?? now?.title ?? null,
+      progress: total ? Math.min(1, (processed + onItsWay) / total) : folder?.discoveredFiles ? folder.completedFiles / folder.discoveredFiles : null,
+      bytesPerSecond: arriving?.current?.bytesPerSecond ?? null,
+      // The connection coming back is noticed at once, so only YouTube's own limit has a time to tell.
+      retryAt: waitingForYouTube?.problem?.kind === 'limited' ? waitingForYouTube.retryAt : null,
+      retry: waitingForYouTube ? { do: 'retry-youtube', id: waitingForYouTube.id } : null,
+      cancel: arriving ? { do: 'cancel-youtube', id: arriving.id } : null,
+    })
+  }
+  return { problems, working: work.filter(item => item.active), waiting: work.filter(item => !item.active) }
+}
+
+/** "in 14 minutes", for something that is tried again by itself. */
+export function untilRetry(retryAt: number, now: number): string {
+  const minutes = Math.ceil((retryAt - now) / 60_000)
+  return minutes > 90 ? `in about ${Math.round(minutes / 60)} hours` : minutes > 1 ? `in ${minutes} minutes` : 'in a moment'
+}

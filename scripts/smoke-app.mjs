@@ -27,6 +27,7 @@ import { existsSync } from 'node:fs'
 import { WHISPER_MODEL, fail, ok, info, whisperPaths } from './lib/common.mjs'
 import { installedModelDir } from './lib/installer.mjs'
 import { appExecutable, launchApp, readAsarFile } from './lib/app-driver.mjs'
+import { YTDLP_PROGRAMS, ytdlpVersion } from './lib/ytdlp.mjs'
 import disclaimer from './lib/disclaimer.cjs'
 
 const argv = process.argv.slice(2)
@@ -132,6 +133,13 @@ if (installed) {
   info(`No installed speech model on this computer, so the app uses ${whisperPaths().model} (npm run setup).`)
   env.WHISPER_CPP_MODEL = whisperPaths().model
 }
+// yt-dlp, which downloads YouTube videos, must start from inside the app.
+const ytdlp = join(resourcesDir, 'yt-dlp', YTDLP_PROGRAMS[process.platform])
+if (existsSync(ytdlp)) {
+  const version = ytdlpVersion(ytdlp)
+  if (!version) finish(1, 'The yt-dlp inside the app does not run.')
+  ok(`yt-dlp ${version} runs from inside the app`)
+} else finish(1, `The app is missing ${ytdlp}.`)
 let evaluate, rendererErrors, output
 try {
   ({ child, evaluate, rendererErrors, output } = await launchApp(executable, env, { onExit: code => finish(1, `The app exited early (code ${code}).`) }))

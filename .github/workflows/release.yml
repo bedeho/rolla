@@ -46,6 +46,8 @@ on:
       - scripts/install-dmg.sh
       - scripts/lib/common.mjs
       - scripts/lib/installer.mjs
+      - scripts/lib/ytdlp.mjs
+      - scripts/yt-dlp.json
       - scripts/lib/disclaimer.cjs
       - scripts/lib/app-driver.mjs
       - scripts/lib/update-feed.mjs
@@ -437,11 +439,11 @@ jobs:
       - name: Check the update manifests
         run: node scripts/check-release.mjs --folder release --version "$(node -p "require('./package.json').version")"
 
-      # The GPL needs the exact ffmpeg sources next to the downloads, so a missing one stops the release.
+      # The GPL needs the exact ffmpeg (and yt-dlp) sources next to the downloads, so a missing one stops the release.
       - name: List the release files
         run: |
           ls -l release
-          for archive in 'ffmpeg-*.tar.xz' 'x264-*.tar' 'zlib-*.tar.gz' 'nv-codec-headers-*.tar.gz' 'AMF-headers-*.tar.gz'; do
+          for archive in 'ffmpeg-*.tar.xz' 'x264-*.tar' 'zlib-*.tar.gz' 'nv-codec-headers-*.tar.gz' 'AMF-headers-*.tar.gz' 'yt-dlp-*.tar.gz'; do
             compgen -G "release/$archive" > /dev/null || { echo "::error::The release has no $archive source archive"; exit 1; }
           done
 

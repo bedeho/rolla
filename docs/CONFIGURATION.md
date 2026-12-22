@@ -62,6 +62,7 @@ Set in the environment of `npm run dev` or of the app itself. All are optional.
 | `WHISPER_CPP_BIN` | The path of a whisper.cpp `main` or `whisper-cli` binary | Transcribes with that binary. `npm run setup` then builds none | The one `npm run setup` built |
 | `WHISPER_CPP_MODEL` | The path of a ggml model file | Transcribes with that model. `npm run setup` then downloads none | The model `npm run setup` or the installer downloaded |
 | `WHISPER_CPP_ROOT` | A folder containing `source/` and `models/` | Looks for the binary and the model there | `resources/whisper/` |
+| `ROLLA_YTDLP_BIN` | The path of a yt-dlp program | Downloads YouTube videos with that program | The one in the app, or `resources/yt-dlp/` from `npm run setup` |
 
 The app sets two more by itself. Do not set them: `ROLLA_CRASH_REPORTS` (tells its helper processes
 that crash reports are on) and `ROLLA_WHISPER_MODEL_DIR` (where an installed app's installer put the
@@ -270,6 +271,7 @@ variables > Actions. A workflow that runs in the `server` environment reads both
 | `APPLE_API_KEY_P8`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER` | Secrets | Repository | Release: notarize the Mac app. `APPLE_API_KEY_P8` is the text of the `.p8` file | Yes. Without them the Mac app and `.dmg` are not notarized, and the release stops |
 | `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`, `ROLLA_AZURE_ENDPOINT`, `ROLLA_AZURE_ACCOUNT`, `ROLLA_AZURE_PROFILE`, `ROLLA_AZURE_PUBLISHER` | Secrets | Repository | Release: sign the Windows app | Yes, unless `ROLLA_ALLOW_UNSIGNED` is `true`. Without all seven, the Windows app is unsigned |
 | `ROLLA_ALLOW_UNSIGNED` | Variable | Repository | Release: `true` lets a release go ahead when Windows would warn before opening its installer ([scripts/check-signatures.mjs](../scripts/check-signatures.mjs)); the draft release lists them | No. Without it, a release whose Windows installer would warn stops before it is drafted. Mac releases always stop |
+| `ROLLA_YTDLP_AUTO_PUBLISH` | Variable | Repository | yt-dlp: `true` publishes the releases that only bring a newer YouTube downloader, once their build and tests pass ([.github/workflows/yt-dlp.yml](../.github/workflows/yt-dlp.yml)) | No. Without it, they wait as drafts and an issue says so |
 
 Released apps send crash reports to the Sentry project in `ROLLA_SENTRY_DSN`. To create the
 token for source maps, use an organization token in Sentry (Settings > Developer Settings >

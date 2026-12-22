@@ -96,7 +96,7 @@ export class FolderImportManager {
     }
     if (type === 'completed') {
       const job = this.db.getFolderImport(id)
-      this.db.updateFolderImport(id, job?.videoFiles ? { status: 'completed', stage: 'completed', error: null } : { status: 'failed', error: 'No decodable video files were found in this folder.' })
+      this.db.updateFolderImport(id, job?.videoFiles ? { status: 'completed', stage: 'completed', error: null } : { status: 'failed', error: 'No videos that Rolla can read were found in this folder.' })
       this.emit(id)
       this.finish(id)
       return
@@ -127,7 +127,9 @@ export class FolderImportManager {
     void this.next()
   }
   private emit(id: string): void { const job = this.db.getFolderImport(id); if (job) this.onUpdate(job) }
-  resume(): void {
+  /** Tries one import again, or all that are paused. */
+  resume(id?: string): void {
+    if (id) { this.enqueue(id); return }
     for (const job of this.db.listFolderImports(false)) {
       if (job.status === 'paused' || job.status === 'queued') this.enqueue(job.id)
     }

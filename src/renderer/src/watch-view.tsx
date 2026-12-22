@@ -592,7 +592,7 @@ function WatchOutline({ instructionalId, hidden, active, videos, chapters, chapt
           <span>
             {videos.length} video{videos.length === 1 ? "" : "s"}
             {chapters !== null && (chapterCount ? ` · ${chapterCount} chapters` : "")}
-            {source && <span title={source}> · from BJJ Fanatics</span>}
+            {source && <span title={source}> · from {source.includes("youtube.com/") ? "YouTube" : "BJJ Fanatics"}</span>}
           </span>
           {withChapters.length > 0 && !filtering && (
             <button

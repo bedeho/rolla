@@ -10,6 +10,10 @@ resources/catalog/*
 !resources/catalog/store-catalog.sqlite
 resources/ffmpeg/
 resources/ffmpeg-sources/
+# yt-dlp, unpacked by `npm run setup` (scripts/lib/ytdlp.mjs)
+resources/yt-dlp/
+resources/yt-dlp-sources/
+resources/.yt-dlp-*/
 # The installers' licence page, written by `npm run dist` from DISCLAIMER.md and LICENSE
 resources/installer/license.txt
 artifacts/
