@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { appMenuTemplate, windowButtonSide, windowFrameOptions, windowShortcut } from '../src/main/window-frame'
+import { appMenuTemplate, textFieldMenuTemplate, windowButtonSide, windowFrameOptions, windowShortcut } from '../src/main/window-frame'
 
 describe('window frame', () => {
   it('hides the title bar on macOS and Windows, and keeps it on Linux', () => {
@@ -11,16 +11,34 @@ describe('window frame', () => {
 
   it("has Rolla's own menu, with the developer items only from source", () => {
     const actions = { openReleaseNotes: vi.fn(), showAbout: vi.fn(), showLegal: vi.fn() }
-    const roles = (fromSource: boolean) => appMenuTemplate(actions, fromSource).flatMap(menu => (menu.submenu as { role?: string }[]).map(item => item.role).filter(Boolean))
-    expect(roles(false)).not.toContain('toggleDevTools')
-    expect(roles(true)).toEqual(expect.arrayContaining(['reload', 'toggleDevTools']))
-    const help = appMenuTemplate(actions, false).at(-1)!.submenu as { label?: string; click?: () => void }[]
+    const roles = (fromSource: boolean, platform: NodeJS.Platform) => appMenuTemplate(actions, fromSource, platform).flatMap(menu => ((menu.submenu ?? []) as { role?: string }[]).map(item => item.role).filter(Boolean))
+    for (const platform of ['darwin', 'win32', 'linux'] as const) {
+      for (const role of ['reload', 'forceReload', 'toggleDevTools']) expect(roles(false, platform)).not.toContain(role)
+      expect(roles(true, platform)).toEqual(expect.arrayContaining(['reload', 'toggleDevTools']))
+      // The whole View menu Electron offers brings the reload items back.
+      expect(appMenuTemplate(actions, false, platform).map(menu => menu.role)).not.toContain('viewMenu')
+    }
+    expect(appMenuTemplate(actions, false, 'darwin').map(menu => menu.role ?? menu.label)).toEqual(['appMenu', 'fileMenu', 'editMenu', 'View', 'windowMenu', 'help'])
+    const help = appMenuTemplate(actions, false, 'win32').at(-1)!.submenu as { label?: string; click?: () => void }[]
     help.find(item => item.label === 'Release Notes')!.click!()
     help.find(item => item.label === 'About Rolla')!.click!()
     help.find(item => item.label === 'Licence and Disclaimer')!.click!()
     expect(actions.openReleaseNotes).toHaveBeenCalledOnce()
     expect(actions.showAbout).toHaveBeenCalledOnce()
     expect(actions.showLegal).toHaveBeenCalledOnce()
+  })
+
+  it('has a right-click menu in text fields only, with spelling suggestions', () => {
+    const editFlags = { canUndo: false, canRedo: false, canCut: false, canCopy: false, canPaste: true, canDelete: false, canSelectAll: true, canEditRichly: false }
+    const replace = vi.fn()
+    expect(textFieldMenuTemplate({ isEditable: false, editFlags, misspelledWord: '', dictionarySuggestions: [] }, replace)).toBeNull()
+    const plain = textFieldMenuTemplate({ isEditable: true, editFlags, misspelledWord: '', dictionarySuggestions: [] }, replace)!
+    expect(plain[0]).toEqual({ role: 'undo', enabled: false })
+    expect(plain.find(item => item.role === 'paste')).toEqual({ role: 'paste', enabled: true })
+    const [first] = textFieldMenuTemplate({ isEditable: true, editFlags, misspelledWord: 'gaurd', dictionarySuggestions: ['guard'] }, replace)! as { label?: string; click?: () => void }[]
+    expect(first.label).toBe('guard')
+    first.click!()
+    expect(replace).toHaveBeenCalledWith('guard')
   })
 
   it("handles the View menu's shortcuts itself", () => {

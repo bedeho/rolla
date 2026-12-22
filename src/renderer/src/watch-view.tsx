@@ -207,6 +207,7 @@ export function InstructionalWatch({ instructional, videos, active, request, cha
   const body = useRef<HTMLDivElement | null>(null);
   // The conversation is made the first time its tab is opened, and then stays as it is behind the outline.
   const [side, setSide] = useState<Side>("outline");
+  const [sideTools, setSideTools] = useState<HTMLElement | null>(null);
   const [conversationOpened, setConversationOpened] = useState(false);
   const showSide = (next: Side) => {
     if (next === "conversation") {
@@ -408,13 +409,16 @@ export function InstructionalWatch({ instructional, videos, active, request, cha
         </div>
         {!wide && <OutlineSplitter body={body} width={outlineWidth} onResize={setOutlineWidth} />}
         <div className="watch-side" hidden={wide}>
-          <div className="watch-side-tabs" role="tablist" aria-label="Beside the player">
-            <button role="tab" aria-selected={side === "outline"} className={side === "outline" ? "selected" : ""} onClick={() => showSide("outline")}>
-              <ListVideo size={14} /> Outline
-            </button>
-            <button role="tab" aria-selected={side === "conversation"} className={side === "conversation" ? "selected" : ""} onClick={() => showSide("conversation")} title="Ask about this instructional. Pauses the video.">
-              <MessageSquare size={14} /> Conversation
-            </button>
+          <div className="watch-side-tabs">
+            <div role="tablist" aria-label="Beside the player">
+              <button role="tab" aria-selected={side === "outline"} className={side === "outline" ? "selected" : ""} onClick={() => showSide("outline")}>
+                <ListVideo size={14} /> Outline
+              </button>
+              <button role="tab" aria-selected={side === "conversation"} className={side === "conversation" ? "selected" : ""} onClick={() => showSide("conversation")} title="Ask about this instructional. Pauses the video.">
+                <MessageSquare size={14} /> Conversation
+              </button>
+            </div>
+            <div className="watch-side-tools" ref={setSideTools} />
           </div>
         <WatchOutline
           instructionalId={instructional.id}
@@ -435,6 +439,7 @@ export function InstructionalWatch({ instructional, videos, active, request, cha
               instructional={instructional}
               videos={videos}
               hidden={side !== "conversation"}
+              tools={sideTools}
               settings={chat}
               place={watchPlace}
               onOpenClip={openClip}

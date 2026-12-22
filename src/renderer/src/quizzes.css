@@ -30,7 +30,6 @@
   font: inherit;
   font-size: 14px;
   font-weight: 600;
-  cursor: pointer;
   transition: border-color 140ms ease, background-color 140ms ease;
 }
 .quiz-secondary:hover { border-color: #71816d; background: #1a201b; }
@@ -56,7 +55,6 @@
   color: inherit;
   text-align: left;
   font: inherit;
-  cursor: pointer;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -108,6 +106,7 @@
 .quiz-wizard input::placeholder, .quiz-wizard textarea::placeholder { color: #71816d; }
 .quiz-wizard textarea { min-height: 120px; }
 .quiz-wizard input:focus, .quiz-wizard textarea:focus { outline: none; border-color: #93a37f; }
+.quiz-goal-hint { margin: 0; color: #aeb9aa; font-size: 13px; }
 .quiz-wizard input[type="number"] { width: 110px; font-family: "DM Mono", monospace; }
 .quiz-wizard form > .new { justify-self: end; }
 .quiz-wizard-step { animation: ui-rise-in var(--motion) var(--ease-out) backwards; }
@@ -117,7 +116,7 @@
 .quiz-error p { margin: 4px 0 0; line-height: 1.5; font-size: 14px; }
 .quiz-suggestions { display: grid; gap: 8px; animation: ui-rise-in var(--motion) var(--ease-out) 60ms backwards; }
 .quiz-suggestions strong { color: #8e9b8c; font: 400 11px "DM Mono", monospace; letter-spacing: 0.08em; text-transform: uppercase; }
-.quiz-suggestions button { border: 1px solid #303831; border-radius: 8px; background: #111512; color: #c8d3c6; padding: 11px 14px; text-align: left; font: inherit; font-size: 14px; line-height: 1.45; cursor: pointer; transition: border-color 140ms ease, color 140ms ease; }
+.quiz-suggestions button { border: 1px solid #303831; border-radius: 8px; background: #111512; color: #c8d3c6; padding: 11px 14px; text-align: left; font: inherit; font-size: 14px; line-height: 1.45; transition: border-color 140ms ease, color 140ms ease; }
 .quiz-suggestions button:hover { border-color: #93a37f; color: #eff1ed; }
 .quiz-review-request .eyebrow { margin: 22px 0 7px; }
 .quiz-review-request .eyebrow:first-child { margin-top: 0; }
@@ -174,7 +173,7 @@
   border-radius: 14px;
   background: #151a16;
 }
-.quiz-attempts button { color: inherit; text-align: left; font: inherit; cursor: pointer; transition: border-color 140ms ease, background-color 140ms ease; }
+.quiz-attempts button { color: inherit; text-align: left; font: inherit; transition: border-color 140ms ease, background-color 140ms ease; }
 .quiz-attempts button span { color: #eff1ed; font: 500 14px "DM Mono", monospace; }
 .quiz-attempts button:hover { border-color: #71816d; background: #1a201b; }
 .quiz-attempts button:disabled { cursor: default; opacity: 0.7; }
@@ -219,7 +218,6 @@
   font: inherit;
   font-size: 15px;
   line-height: 1.45;
-  cursor: pointer;
   transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
 }
 .quiz-options button > span { display: grid; width: 28px; height: 28px; place-items: center; border-radius: 6px; background: #1a201b; color: #aeb7ad; font: 500 12px "DM Mono", monospace; transition: background-color 140ms ease, color 140ms ease; }

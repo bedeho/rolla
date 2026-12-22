@@ -176,6 +176,7 @@ export function PlanCard(): ReactElement {
         open && (
           <form
             className="key-form rise-in"
+            noValidate
             onSubmit={(event) => {
               event.preventDefault();
               void ask();

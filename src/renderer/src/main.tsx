@@ -25,6 +25,9 @@ import { DisclaimerGate, LegalDialogHost } from "./legal";
 // reports are on (src/main/crash-reports.ts).
 if (window.rolla.community.crashReports.active) initCrashReports();
 
+// A middle click over something that scrolls starts the browser's autoscroll on Windows and Linux.
+window.addEventListener("mousedown", (event) => { if (event.button === 1) event.preventDefault(); });
+
 // A crash anywhere in the UI shows what failed and a way back, not a blank window. The app opens only
 // once the disclaimer is agreed to (legal.tsx).
 createRoot(document.getElementById("root")!).render(

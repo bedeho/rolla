@@ -323,7 +323,6 @@ function decorateDiagramCitations(svg: string): string {
     link.setAttribute("data-rolla-citation", id);
     link.setAttribute("role", "button");
     link.setAttribute("tabindex", "0");
-    link.style.setProperty("cursor", "pointer");
     decorated = true;
   }
 
@@ -342,7 +341,6 @@ function decorateDiagramCitations(svg: string): string {
     element.setAttribute("data-rolla-citation-token", "true");
     element.setAttribute("role", "button");
     element.setAttribute("tabindex", "0");
-    element.style.setProperty("cursor", "pointer");
     // A state with a clip plays it from anywhere on its card, not only from its text.
     const state = element.closest("g.node");
     if (state && !state.hasAttribute("data-rolla-citation")) {

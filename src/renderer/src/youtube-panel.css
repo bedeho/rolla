@@ -8,7 +8,7 @@
 /* The first-run buttons are one row: same height, same weight. */
 .drop-empty-actions > button, .drop-empty-actions .new { height: 44px; padding-block: 0; font-size: 14px; font-weight: 700; }
 .drop-empty-actions .add-instructional-menu { right: auto; left: 0; }
-.add-instructional-menu button { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px; border: 0; border-radius: 8px; background: none; color: #e8efe3; font-family: Manrope, sans-serif; text-align: left; cursor: pointer; }
+.add-instructional-menu button { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px; border: 0; border-radius: 8px; background: none; color: #e8efe3; font-family: Manrope, sans-serif; text-align: left; }
 .add-instructional-menu button:hover, .add-instructional-menu button:focus-visible { background: #2a332a; outline: none; }
 .add-instructional-menu svg { flex: none; color: #b6dd66; }
 .add-instructional-menu span { display: flex; flex-direction: column; gap: 2px; }
@@ -19,10 +19,10 @@
 .modal.youtube-modal { width: min(620px, calc(100vw - 36px)); max-height: min(760px, calc(100vh - 36px)); padding: 22px 24px 18px; gap: 14px; align-items: stretch; }
 .modal.youtube-modal > header { display: flex; align-items: center; justify-content: space-between; height: auto; min-height: 0; padding: 0; border: 0; background: none; }
 .youtube-modal h2 { margin: 0; font-size: 20px; }
-.youtube-close { display: grid; place-items: center; width: 32px; height: 32px; border: 1px solid #3a4537; border-radius: 8px; background: #171d18; color: #c8d3c6; cursor: pointer; }
+.youtube-close { display: grid; place-items: center; width: 32px; height: 32px; border: 1px solid #3a4537; border-radius: 8px; background: #171d18; color: #c8d3c6; }
 .youtube-close:hover { background: #293129; color: #fff; }
 .youtube-sources { display: flex; gap: 4px; padding: 4px; border: 1px solid #3a4537; border-radius: 10px; background: #171d18; }
-.youtube-sources button { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 8px; border: 0; border-radius: 7px; background: none; color: #a7b49f; font: 700 13px Manrope, sans-serif; cursor: pointer; }
+.youtube-sources button { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 8px; border: 0; border-radius: 7px; background: none; color: #a7b49f; font: 700 13px Manrope, sans-serif; }
 .youtube-sources button:hover { color: #eff7e6; }
 .youtube-sources button.selected { background: #354331; color: #eff7e6; }
 .youtube-link { display: flex; align-items: center; gap: 8px; padding: 0 6px 0 11px; border: 1px solid #4a5747; border-radius: 9px; background: #151a16; color: #9eaa9a; }
@@ -30,7 +30,7 @@
 .modal .youtube-link input { flex: 1; min-width: 0; padding: 11px 0; border: 0; background: transparent; outline: none; font: 500 13.5px Manrope, sans-serif; text-overflow: ellipsis; }
 .youtube-link button {
   display: inline-flex; align-items: center; gap: 6px; padding: 7px 11px; border: 1px solid #485343; border-radius: 8px;
-  background: #283226; color: #eff7e6; font: 700 12px Manrope, sans-serif; white-space: nowrap; cursor: pointer;
+  background: #283226; color: #eff7e6; font: 700 12px Manrope, sans-serif; white-space: nowrap;
 }
 .youtube-link button:hover { border-color: #b6dd66; background: #354331; }
 .youtube-link button:disabled { opacity: .6; cursor: default; }

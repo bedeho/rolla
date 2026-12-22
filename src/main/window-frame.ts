@@ -1,4 +1,4 @@
-// How Rolla's window looks on each system, and the menu it has outside macOS.
+// How Rolla's window looks on each system, and its menus.
 //
 // macOS: no title bar. Rolla's own top bar takes its place, with the window buttons drawn over its
 // left end, centred in its height (styles.css --topbar-height, .window-buttons-left).
@@ -7,7 +7,7 @@
 // (.window-buttons-right). Hovering over maximise still offers Windows 11's snap layouts.
 // Linux: the desktop's own title bar, told that Rolla is dark (index.ts sets nativeTheme), because
 // buttons drawn by the app would not match the desktop's, and some window managers do not want them.
-import type { BrowserWindowConstructorOptions, Input, MenuItemConstructorOptions } from 'electron'
+import type { BrowserWindowConstructorOptions, ContextMenuParams, Input, MenuItemConstructorOptions } from 'electron'
 
 export const TOP_BAR_COLOUR = '#101410'
 /** The colour of the window buttons' symbols on Windows: that of the top bar's page buttons. */
@@ -30,20 +30,37 @@ export function windowButtonSide(platform: NodeJS.Platform): 'left' | 'right' | 
 export interface MenuActions { openReleaseNotes: () => void; showAbout: () => void; showLegal: () => void }
 
 /**
- * The menu on Windows and Linux, in place of Electron's own, whose Help menu points at Electron's
- * website. macOS keeps Electron's menu, which names Rolla. Copy, paste and the like work in the
- * page without a menu; the menu lists them so they can be found. Reloading and the developer
- * tools are there only when running from source.
+ * Rolla's menu, in place of Electron's own, which has a web page's Reload and developer tools (and
+ * on Windows and Linux a Help menu that points at Electron's website). Copy, paste and the like
+ * need the Edit menu on macOS; elsewhere they work without it, and it lists them so they can be
+ * found. Reloading and the developer tools are there only when running from source.
  */
-export function appMenuTemplate(actions: MenuActions, fromSource: boolean): MenuItemConstructorOptions[] {
+export function appMenuTemplate(actions: MenuActions, fromSource: boolean, platform: NodeJS.Platform): MenuItemConstructorOptions[] {
+  const view: MenuItemConstructorOptions[] = [
+    ...(fromSource ? [{ role: 'reload' }, { role: 'toggleDevTools' }, { type: 'separator' }] as MenuItemConstructorOptions[] : []),
+    { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { type: 'separator' }, { role: 'togglefullscreen' }
+  ]
+  const help: MenuItemConstructorOptions[] = [{ label: 'Release Notes', click: actions.openReleaseNotes }, { label: 'Licence and Disclaimer', click: actions.showLegal }]
+  // On macOS, About and Quit are in the app's own menu, and the Edit menu is the system's usual one.
+  if (platform === 'darwin') return [{ role: 'appMenu' }, { role: 'fileMenu' }, { role: 'editMenu' }, { label: 'View', submenu: view }, { role: 'windowMenu' }, { role: 'help', submenu: help }]
   return [
     { label: '&File', submenu: [{ role: 'quit' }] },
     { label: '&Edit', submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { type: 'separator' }, { role: 'selectAll' }] },
-    { label: '&View', submenu: [
-      ...(fromSource ? [{ role: 'reload' }, { role: 'toggleDevTools' }, { type: 'separator' }] as MenuItemConstructorOptions[] : []),
-      { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { type: 'separator' }, { role: 'togglefullscreen' }
-    ] },
-    { label: '&Help', submenu: [{ label: 'Release Notes', click: actions.openReleaseNotes }, { label: 'Licence and Disclaimer', click: actions.showLegal }, { type: 'separator' }, { label: 'About Rolla', click: actions.showAbout }] }
+    { label: '&View', submenu: view },
+    { label: '&Help', submenu: [...help, { type: 'separator' }, { label: 'About Rolla', click: actions.showAbout }] }
+  ]
+}
+
+/** The right-click menu of a text field, with spelling suggestions first; null anywhere else. */
+export function textFieldMenuTemplate(params: Pick<ContextMenuParams, 'isEditable' | 'editFlags' | 'misspelledWord' | 'dictionarySuggestions'>, replaceMisspelling: (word: string) => void): MenuItemConstructorOptions[] | null {
+  if (!params.isEditable) return null
+  const { canUndo, canRedo, canCut, canCopy, canPaste, canSelectAll } = params.editFlags
+  const suggestions: MenuItemConstructorOptions[] = params.misspelledWord ? params.dictionarySuggestions.map(word => ({ label: word, click: () => replaceMisspelling(word) })) : []
+  return [
+    ...suggestions, ...(suggestions.length ? [{ type: 'separator' }] as MenuItemConstructorOptions[] : []),
+    { role: 'undo', enabled: canUndo }, { role: 'redo', enabled: canRedo }, { type: 'separator' },
+    { role: 'cut', enabled: canCut }, { role: 'copy', enabled: canCopy }, { role: 'paste', enabled: canPaste }, { type: 'separator' },
+    { role: 'selectAll', enabled: canSelectAll }
   ]
 }
 

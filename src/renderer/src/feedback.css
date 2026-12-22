@@ -94,7 +94,6 @@
   font: inherit;
   font-size: 12px;
   font-weight: 700;
-  cursor: pointer;
   transition: background-color var(--motion-fast) ease, border-color var(--motion-fast) ease;
 }
 .error-notice-retry:hover:not(:disabled),
@@ -192,7 +191,6 @@
   color: #d6ff62;
   font: inherit;
   font-weight: 700;
-  cursor: pointer;
 }
 .toast-close {
   display: grid;
@@ -203,7 +201,6 @@
   border-radius: 5px;
   background: none;
   color: #aeb7ad;
-  cursor: pointer;
   transition: background-color var(--motion-fast) ease, color var(--motion-fast) ease;
 }
 .toast-close:hover {

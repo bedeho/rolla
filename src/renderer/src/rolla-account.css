@@ -41,7 +41,6 @@
   color: #b9cdf5;
   font: inherit;
   font-size: 13px;
-  cursor: pointer;
 }
 .rolla-account button.quiet:disabled { opacity: 0.6; cursor: default; }
 /* The email and code steps rise in as they replace each other (rise-in, feedback.css). */

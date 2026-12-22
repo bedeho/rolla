@@ -11,7 +11,6 @@
   text-decoration: underline;
   text-decoration-color: #71816d;
   text-underline-offset: 3px;
-  cursor: pointer;
   transition: color var(--motion-fast) var(--ease-out), text-decoration-color var(--motion-fast) var(--ease-out);
 }
 .legal-link:hover { color: #eff1ed; text-decoration-color: #93a37f; }
@@ -27,7 +26,6 @@
   background: transparent;
   color: #aeb7ad;
   font: 600 13px Manrope, sans-serif;
-  cursor: pointer;
   transition: background var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out);
 }
 .legal-tabs button:hover { color: #eff1ed; }
@@ -120,7 +118,6 @@
   background: none;
   color: #c8d3c6;
   font: 600 13px Manrope, sans-serif;
-  cursor: pointer;
   transition: color var(--motion-fast) var(--ease-out);
 }
 .first-run-more:hover { color: #eff1ed; }

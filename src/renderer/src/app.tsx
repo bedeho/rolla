@@ -825,8 +825,9 @@ export function App(): ReactElement {
             <section
               className={`chat${active ? "" : " new-analysis"}${startingAnalysis ? " starting-analysis" : ""}${enteringAnalysis ? " entering-analysis" : ""}`}
             >
-              {active && (chat.messages.length > 0 || diagramCount > 0) && (
-                <div className="chat-tools">
+              {active && (
+                <div className="chat-bar">
+                  <span className="chat-bar-title">{sessions.find((item) => item.id === active)?.title}</span>
                   {chat.messages.length > 0 && (
                     <button
                       type="button"
@@ -1111,6 +1112,7 @@ export function App(): ReactElement {
           instructionals={instructionals}
           model={model}
           effort={effort}
+          onOpenEvidence={setPlayingCitation}
           onClose={() => setDiagramDrawerOpen(false)}
         />
       )}

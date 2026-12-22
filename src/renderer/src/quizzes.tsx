@@ -266,6 +266,15 @@ export function Quizzes({
     <ErrorNotice compact className="quiz-step-error" title={stepError.title} error={stepError.error} onRetry={stepError.retry} retrying={starting || submittingAnswer || advancing} />
   );
 
+  const topicReady = topic.trim().length >= 3;
+  const learningGoalReady = learningGoal.trim().length >= 10;
+  const countReady = Number.isInteger(questionCount) && questionCount >= 5 && questionCount <= 20;
+  const goalReady = topicReady && learningGoalReady && countReady;
+  // What still needs changing, once something has been typed there.
+  const goalHint = topic && !topicReady ? "Use at least 3 characters for the topic."
+    : learningGoal && !learningGoalReady ? "Describe the learning goal in at least 10 characters."
+    : !countReady ? "Choose between 5 and 20 questions." : null;
+
   if (page === "create") return (
     <section key="create" className="quiz-workspace view-enter">
       <header className="quiz-header">
@@ -275,14 +284,15 @@ export function Quizzes({
       <div className="quiz-wizard">
         <div className="quiz-steps"><span className={wizardStep === 1 ? "active" : "done"}>1 · Goal</span><span className={wizardStep === 2 ? "active" : ""}>2 · Review</span></div>
         {wizardStep === 1 ? (
-          <form key="goal" className="quiz-wizard-step" onSubmit={event => { event.preventDefault(); setError(""); setGenerateError(null); setSuggestions([]); setWizardStep(2); }}>
-            <label>Topic<input value={topic} onChange={event => setTopic(event.target.value)} minLength={3} maxLength={160} required placeholder="Example: knee-cut passing" /></label>
-            <label>Narrow learning goal<textarea value={learningGoal} onChange={event => setLearningGoal(event.target.value)} minLength={10} maxLength={500} required placeholder="Example: Recognize when to switch from the knee cut to a back step based on the bottom player's knee position." /></label>
-            <label>Number of questions<input type="number" value={questionCount} onChange={event => setQuestionCount(Number(event.target.value))} min={5} max={20} step={1} required /></label>
+          <form key="goal" noValidate className="quiz-wizard-step" onSubmit={event => { event.preventDefault(); setError(""); setGenerateError(null); setSuggestions([]); setWizardStep(2); }}>
+            <label>Topic<input value={topic} onChange={event => setTopic(event.target.value)} maxLength={160} placeholder="Example: knee-cut passing" /></label>
+            <label>Narrow learning goal<textarea value={learningGoal} onChange={event => setLearningGoal(event.target.value)} maxLength={500} placeholder="Example: Recognize when to switch from the knee cut to a back step based on the bottom player's knee position." /></label>
+            <label>Number of questions<input type="number" value={questionCount} onChange={event => setQuestionCount(Number(event.target.value))} min={5} max={20} step={1} /></label>
             {blocker && <QuizBlocker blocker={blocker} />}
             {error && <div className="quiz-error" role="alert"><AlertTriangle size={18} /><div><strong>That quiz cannot be created yet.</strong><p>{error}</p></div></div>}
             {suggestions.length > 0 && <div className="quiz-suggestions"><strong>Try a supported, narrower goal</strong>{suggestions.map(suggestion => <button type="button" key={suggestion} onClick={() => { setLearningGoal(suggestion); setError(""); setSuggestions([]); }}>{suggestion}</button>)}</div>}
-            <button className="new" type="submit">Review request</button>
+            {goalHint && <p className="quiz-goal-hint" role="status">{goalHint}</p>}
+            <button className="new" type="submit" disabled={!goalReady}>Review request</button>
           </form>
         ) : (
           <div key="review" className="quiz-review-request quiz-wizard-step">

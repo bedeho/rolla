@@ -4,7 +4,7 @@
 .library-rail { flex: none; width: 244px; padding: 26px 14px 40px; overflow-y: auto; border-right: 1px solid #293129; background: #121712; }
 .library-rail h4 { display: flex; justify-content: space-between; margin: 26px 10px 8px; color: #7f8c7c; font: 500 11px "DM Mono", monospace; letter-spacing: 0.08em; text-transform: uppercase; }
 .library-rail > h4:first-child { margin-top: 0; }
-.rail-row { position: relative; display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 10px; border: 0; border-radius: 8px; background: none; color: #c3cdbf; font: 500 13.5px Manrope, sans-serif; text-align: left; cursor: pointer; }
+.rail-row { position: relative; display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 10px; border: 0; border-radius: 8px; background: none; color: #c3cdbf; font: 500 13.5px Manrope, sans-serif; text-align: left; }
 .rail-row span { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .rail-row b { flex: none; color: #7f8c7c; font: 400 11px "DM Mono", monospace; }
 .rail-row svg { flex: none; margin: 0 -2px 0 -4px; color: #7f8c7c; }
@@ -12,7 +12,7 @@
 .rail-row.selected { background: #252d25; color: #f6f8f3; font-weight: 700; }
 .rail-row.selected b, .rail-row.selected svg { color: #d6ff62; }
 .rail-row.nested { padding-left: 27px; font-size: 13px; }
-.rail-more { display: block; padding: 6px 10px; border: 0; background: none; color: #8e9b8c; font: 500 12.5px Manrope, sans-serif; cursor: pointer; }
+.rail-more { display: block; padding: 6px 10px; border: 0; background: none; color: #8e9b8c; font: 500 12.5px Manrope, sans-serif; }
 .rail-more.nested { padding-left: 27px; }
 .rail-more:hover { color: #edffd0; }
 .rail-row:focus-visible, .rail-more:focus-visible, .rail-reset:focus-visible, .rail-section h4:focus-visible { outline: 2px solid #b6dd66; outline-offset: -2px; }
@@ -29,7 +29,7 @@
 .rail-row.drop-after { box-shadow: inset 0 -2px 0 #d6ff62; }
 .rail-section.drop-before { box-shadow: 0 -13px 0 -11px #d6ff62; }
 .rail-section.drop-after { box-shadow: 0 13px 0 -11px #d6ff62; }
-.rail-reset { display: block; margin: 26px 10px 0; padding: 0; border: 0; background: none; color: #8e9b8c; font: 500 12.5px Manrope, sans-serif; text-decoration: underline; cursor: pointer; }
+.rail-reset { display: block; margin: 26px 10px 0; padding: 0; border: 0; background: none; color: #8e9b8c; font: 500 12.5px Manrope, sans-serif; text-decoration: underline; }
 .rail-reset:hover { color: #edffd0; }
 
 /* Main column */
@@ -42,13 +42,13 @@
 .library-view-controls { display: flex; align-items: center; gap: 10px; margin-left: auto; }
 .library-pick { position: relative; display: inline-flex; align-items: center; border: 1px solid #3b473a; border-radius: 9px; background: #192019; color: #8e9b8c; font: 500 13px Manrope, sans-serif; white-space: nowrap; }
 .library-pick > span { padding-left: 12px; pointer-events: none; }
-.library-pick select { appearance: none; padding: 10px 30px 10px 7px; border: 0; background: none; color: #dfe7dc; font: 600 13px Manrope, sans-serif; cursor: pointer; }
+.library-pick select { appearance: none; padding: 10px 30px 10px 7px; border: 0; background: none; color: #dfe7dc; font: 600 13px Manrope, sans-serif; }
 .library-pick select:focus { outline: none; }
 .library-pick select:disabled { color: #8e9b8c; cursor: default; }
 .library-pick > svg { position: absolute; right: 10px; pointer-events: none; }
 .library-pick:hover, .library-pick:focus-within { border-color: #b6dd66; }
 .library-layout { display: inline-flex; overflow: hidden; border: 1px solid #3b473a; border-radius: 9px; }
-.library-layout button { display: grid; place-items: center; width: 38px; height: 38px; border: 0; background: #192019; color: #8e9b8c; cursor: pointer; }
+.library-layout button { display: grid; place-items: center; width: 38px; height: 38px; border: 0; background: #192019; color: #8e9b8c; }
 .library-layout button:hover { color: #edffd0; }
 .library-layout button.selected { background: #33402d; color: #edffd0; }
 
@@ -57,7 +57,7 @@
 .library-shelf-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 16px; }
 .library-shelf-head h2 { margin: 0; font-size: 18px; font-weight: 800; }
 .library-shelf-head span { color: #7f8c7c; font: 400 12px "DM Mono", monospace; }
-.library-shelf-head button { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; padding: 0; border: 0; background: none; color: #c8ed66; font: 700 13px Manrope, sans-serif; cursor: pointer; }
+.library-shelf-head button { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; padding: 0; border: 0; background: none; color: #c8ed66; font: 700 13px Manrope, sans-serif; }
 .library-shelf-head button:hover { color: #e4ff91; }
 .library-flat { margin-top: 28px; }
 
@@ -94,7 +94,7 @@
 /* The favourite star: in the cover's top corner on a card, with the menu beside it on hover, and a
    column of its own in a row. It shows on hover, and stays once set. */
 .instructional:not(.row) > .instructional-menu { right: 44px; }
-.instructional-favourite { position: absolute; top: 8px; right: 8px; z-index: 3; display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 1px solid #3a4537; border-radius: 8px; background: rgb(13 18 14 / 80%); color: #e8efe3; opacity: 0; cursor: pointer; transition: opacity 120ms ease, color 120ms ease; }
+.instructional-favourite { position: absolute; top: 8px; right: 8px; z-index: 3; display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 1px solid #3a4537; border-radius: 8px; background: rgb(13 18 14 / 80%); color: #e8efe3; opacity: 0; transition: opacity 120ms ease, color 120ms ease; }
 .instructional:hover .instructional-favourite, .instructional-favourite:focus-visible, .instructional-favourite.on { opacity: 1; }
 .instructional-favourite:hover { border-color: #56644f; color: #fff; }
 .instructional-favourite.on, .instructional-favourite.on:hover { color: #e8b84a; }
@@ -103,7 +103,7 @@
 
 /* The page's tabs under its header: the instructionals, or the labels they're sorted by. */
 .library-tabs { display: flex; gap: 26px; margin-top: 18px; border-bottom: 1px solid #293129; }
-.library-tabs button { display: inline-flex; align-items: center; gap: 8px; margin-bottom: -1px; padding: 10px 2px 11px; border: 0; border-bottom: 2px solid transparent; background: none; color: #8e9b8c; font: 700 14px Manrope, sans-serif; cursor: pointer; }
+.library-tabs button { display: inline-flex; align-items: center; gap: 8px; margin-bottom: -1px; padding: 10px 2px 11px; border: 0; border-bottom: 2px solid transparent; background: none; color: #8e9b8c; font: 700 14px Manrope, sans-serif; }
 .library-tabs button:hover { color: #f6f8f3; }
 .library-tabs button.selected { border-bottom-color: #d6ff62; color: #f6f8f3; }
 .library-tabs button:focus-visible { outline: 2px solid #b6dd66; outline-offset: 2px; border-radius: 4px; }
@@ -174,4 +174,4 @@
 .rail-chevron { transition: transform var(--motion-fast) var(--ease-out); }
 .rail-chevron.open { transform: rotate(90deg); }
 .rail-section { transition: box-shadow var(--motion-fast) ease, opacity var(--motion-fast) ease; }
-.library-link { padding: 0; border: 0; background: none; color: #c8ed66; font: inherit; font-weight: 700; cursor: pointer; }
+.library-link { padding: 0; border: 0; background: none; color: #c8ed66; font: inherit; font-weight: 700; }

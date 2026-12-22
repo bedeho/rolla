@@ -2,6 +2,7 @@
 // kept for this instructional and reaching it alone. Its clips open as clip tabs in the player
 // beside it instead of in players of their own.
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
+import { createPortal } from "react-dom";
 import { Bot, Eraser, Map as MapIcon } from "lucide-react";
 import type { AnalysisModel } from "../../shared/models";
 import type { Citation, Instructional, ReasoningEffort, Video, WatchContext } from "../../shared/types";
@@ -29,10 +30,12 @@ const SETTLED = new Set(["ready", "warning", "failed", "cancelled"]);
 /** Where a clip's video starts: a little before its citation, as the clip players do. */
 const clipStartMs = (citation: Citation) => Math.max(0, citation.startMs - 3000);
 
-export function WatchConversation({ instructional, videos, hidden, settings, place, onOpenClip }: {
+export function WatchConversation({ instructional, videos, hidden, tools, settings, place, onOpenClip }: {
   instructional: Instructional;
   videos: Video[];
   hidden: boolean;
+  /** The end of the tabs' row above, where the clear button goes: it would cover the messages here. */
+  tools: HTMLElement | null;
   settings: WatchChatSettings;
   /** Where the clip in front is, sent with each question. */
   place: () => WatchContext | null;
@@ -96,10 +99,11 @@ export function WatchConversation({ instructional, videos, hidden, settings, pla
     <WatchOpenerContext.Provider value={opener}>
       <ClipTabContext.Provider value={openCitation}>
         <section className="chat watch-chat" aria-label={`Conversation about ${instructional.title}`} hidden={hidden}>
-          {chat.messages.length > 0 && (
+          {tools && !hidden && chat.messages.length > 0 && createPortal(
             <button type="button" className="chat-clear" onClick={() => void chat.clear(`the conversation about “${instructional.title}”`)} disabled={busy || chat.clearing} aria-label="Clear this conversation" title={busy ? "Wait for the answer before clearing" : "Clear this conversation. The instructional’s map is kept."}>
               <Eraser size={14} />
-            </button>
+            </button>,
+            tools,
           )}
           {session.error !== null && !sessionId ? (
             <div className="messages">

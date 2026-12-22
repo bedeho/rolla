@@ -379,6 +379,7 @@ function FloatingVideoPlayer({
             className={readyUrl === url ? "ready" : undefined}
             src={url}
             controls
+            controlsList="nodownload noremoteplayback"
             autoPlay
             preload="auto"
             onLoadedData={() => setReadyUrl(url)}
@@ -624,6 +625,7 @@ export function VideoPlayerOverlay({
               className={readyUrl === url ? "ready" : undefined}
               src={url}
               controls
+              controlsList="nodownload noremoteplayback"
               autoPlay
               preload="auto"
               onLoadedData={() => setReadyUrl(url)}

@@ -4,11 +4,11 @@
 .instructional-tab { position: relative; display: flex; flex: 0 1 250px; align-items: center; min-width: 185px; margin-bottom: -1px; border: 1px solid #1a201a; border-bottom-color: #2c362c; border-radius: 10px 10px 0 0; background: #111611; color: #8f9b8c; transition: background .12s, color .12s; }
 .instructional-tab:hover { background: #171e17; color: #e6ede1; }
 /* Back to the page a clip was left from, such as the chat, before the tabs. */
-.watch-back { flex: none; display: inline-flex; align-items: center; gap: 6px; align-self: center; margin: 0 8px 8px 0; padding: 6px 11px 6px 8px; border: 1px solid #344033; border-radius: 8px; background: #111611; color: #d6ff62; font-family: inherit; font-size: 12px; font-weight: 600; line-height: 1; cursor: pointer; transition: background .12s, color .12s; }
+.watch-back { flex: none; display: inline-flex; align-items: center; gap: 6px; align-self: center; margin: 0 8px 8px 0; padding: 6px 11px 6px 8px; border: 1px solid #344033; border-radius: 8px; background: #111611; color: #d6ff62; font-family: inherit; font-size: 12px; font-weight: 600; line-height: 1; transition: background .12s, color .12s; }
 .watch-back:hover { background: #1e291e; color: #e8ff9e; }
 .watch-back:focus-visible { outline: 2px solid rgba(255, 255, 255, .6); outline-offset: 2px; }
 .instructional-tab.selected { border-color: #344033; border-bottom-color: #171e17; background: #171e17; color: #fff; }
-.instructional-tab > button { border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.instructional-tab > button { border: 0; background: none; color: inherit; font: inherit; }
 .instructional-tab > button[role="tab"] { display: flex; flex: 1; align-items: center; gap: 10px; min-width: 0; padding: 8px 8px 8px 9px; font-size: 14px; font-weight: 600; text-align: left; }
 .instructional-tab > button[role="tab"]:focus-visible { outline: 2px solid rgba(255, 255, 255, .6); outline-offset: -2px; border-radius: 9px 9px 0 0; }
 .instructional-tab img, .instructional-tab svg[aria-hidden] { flex: none; width: 26px; height: 34px; border-radius: 5px; object-fit: cover; opacity: .6; }
@@ -24,7 +24,7 @@
 .watch-empty-page svg { color: #8e9b8c; margin-bottom: 4px; }
 .watch-empty-page strong { font-size: 17px; }
 .watch-empty-page span { max-width: 380px; color: #8e9b8c; font-size: 13.5px; line-height: 1.5; }
-.watch-empty-page button { display: inline-flex; align-items: center; gap: 8px; margin-top: 10px; padding: 9px 16px; border: 1px solid #3a4639; border-radius: 9px; background: #1b221b; color: #fff; font: 600 13.5px inherit; cursor: pointer; }
+.watch-empty-page button { display: inline-flex; align-items: center; gap: 8px; margin-top: 10px; padding: 9px 16px; border: 1px solid #3a4639; border-radius: 9px; background: #1b221b; color: #fff; font: 600 13.5px inherit; }
 .watch-empty-page button:hover { background: #263026; }
 
 /* The Watch page, laid over the app's other pages below the top bar. Those stay where they
@@ -55,7 +55,7 @@
 .watch-part { position: relative; display: flex; flex: 0 1 260px; align-items: center; min-width: 150px; border: 1px solid transparent; border-radius: 9px; color: #9aa697; transition: background .12s, color .12s; }
 .watch-part:hover { background: rgba(255, 255, 255, .06); color: #e6ede1; }
 .watch-part.selected { border-color: #435142; background: #2c362b; color: #fff; }
-.watch-part > button { border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.watch-part > button { border: 0; background: none; color: inherit; font: inherit; }
 .watch-part > button[role="tab"] { display: grid; flex: 1; gap: 1px; min-width: 0; padding: 6px 14px; text-align: left; }
 /* The close button keeps the room on the right; without one the title keeps its own. */
 .watch-part:has(.watch-part-close) > button[role="tab"] { padding-right: 6px; }
@@ -76,7 +76,7 @@
 .player.fullscreen { border-radius: 0; }
 /* The video fades in over its placeholder once its first frame is ready. It sits on a layer of its
    own, so the placeholder, which animates its opacity, can never paint over it. */
-.player video { position: relative; z-index: 1; width: 100%; height: 100%; object-fit: contain; cursor: pointer; opacity: 0; transition: opacity var(--motion) var(--ease-out); }
+.player video { position: relative; z-index: 1; width: 100%; height: 100%; object-fit: contain; opacity: 0; transition: opacity var(--motion) var(--ease-out); }
 .player video.ready { opacity: 1; }
 .player:not(.controls-shown) { cursor: none; }
 .player:not(.controls-shown) video { cursor: none; }
@@ -88,7 +88,7 @@
 .watch-downloading svg { color: #e6ede1; animation: watch-pulse 1.6s ease-in-out infinite; }
 .watch-downloading span { color: #8e9b8c; font-size: 13px; }
 .watch-downloading-slow { display: flex; flex-direction: column; align-items: center; gap: 10px; margin-top: 6px; animation: ui-fade-in var(--motion) var(--ease-out) both; }
-.watch-downloading-slow button { padding: 7px 14px; border: 1px solid #3a4639; border-radius: 8px; background: #1b221b; color: #fff; font: 600 13px inherit; cursor: pointer; }
+.watch-downloading-slow button { padding: 7px 14px; border: 1px solid #3a4639; border-radius: 8px; background: #1b221b; color: #fff; font: 600 13px inherit; }
 .watch-downloading-slow button:hover { background: #263026; }
 @keyframes watch-pulse { 50% { opacity: .45; } }
 
@@ -103,7 +103,7 @@
 .player.fullscreen .player-controls { padding: 60px 24px 16px; }
 
 /* The timeline: played, loaded, chapter breaks, and a tip naming the time and chapter under the pointer. */
-.player-timeline { position: relative; height: 18px; margin: 0 6px 2px; cursor: pointer; touch-action: none; }
+.player-timeline { position: relative; height: 18px; margin: 0 6px 2px; touch-action: none; }
 .player-timeline[aria-disabled="true"] { cursor: default; }
 .player-track { position: absolute; left: 0; right: 0; top: 7px; height: 4px; overflow: hidden; border-radius: 3px; background: rgba(255, 255, 255, .22); transition: top .12s, height .12s; }
 .player-timeline:hover .player-track, .player-timeline.scrubbing .player-track { top: 6px; height: 6px; }
@@ -118,7 +118,7 @@
 .player-tip time { color: #c8d3c6; font: 500 12px "DM Mono", monospace; }
 
 .player-buttons { display: flex; align-items: center; gap: 2px; min-width: 0; }
-.player-buttons button, .player-volume button { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 4px; min-width: 36px; height: 36px; padding: 0 8px; border: 0; border-radius: 8px; background: transparent; color: #eef3ea; font: inherit; cursor: pointer; }
+.player-buttons button, .player-volume button { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 4px; min-width: 36px; height: 36px; padding: 0 8px; border: 0; border-radius: 8px; background: transparent; color: #eef3ea; font: inherit; }
 .player-buttons button:hover:not(:disabled) { background: rgba(255, 255, 255, .13); }
 .player-buttons button:focus-visible { outline: 2px solid rgba(255, 255, 255, .6); outline-offset: -2px; }
 .player-buttons button:disabled { cursor: default; opacity: .4; }
@@ -131,7 +131,7 @@
 
 /* Volume: the slider opens out from the speaker while the pointer is over it. */
 .player-volume { display: flex; align-items: center; }
-.player-volume input { width: 0; height: 4px; margin: 0; border-radius: 2px; background: linear-gradient(90deg, #f3f6f0 var(--level), rgba(255, 255, 255, .28) var(--level)); opacity: 0; appearance: none; cursor: pointer; transition: width .16s, opacity .16s, margin .16s; }
+.player-volume input { width: 0; height: 4px; margin: 0; border-radius: 2px; background: linear-gradient(90deg, #f3f6f0 var(--level), rgba(255, 255, 255, .28) var(--level)); opacity: 0; appearance: none; transition: width .16s, opacity .16s, margin .16s; }
 .player-volume:hover input, .player-volume:focus-within input { width: 76px; margin: 0 8px 0 2px; opacity: 1; }
 .player-volume input::-webkit-slider-thumb { width: 12px; height: 12px; border-radius: 50%; background: #fff; appearance: none; }
 
@@ -166,7 +166,7 @@
 .player-help { position: absolute; inset: 0; z-index: 4; display: grid; place-items: center; background: rgba(0, 0, 0, .62); }
 .player-help > div { width: min(460px, 90%); max-height: 86%; overflow-y: auto; padding: 16px 18px 12px; border: 1px solid #2d372d; border-radius: 14px; background: #111611; }
 .player-help header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
-.player-help header button { display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 7px; background: transparent; color: #c8d3c6; cursor: pointer; }
+.player-help header button { display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 7px; background: transparent; color: #c8d3c6; }
 .player-help header button:hover { background: #222a22; }
 .player-help dl { display: grid; gap: 2px; margin: 0; }
 .player-help dl > div { display: grid; grid-template-columns: 170px 1fr; gap: 12px; padding: 5px 2px; border-top: 1px solid #1c231c; font-size: 13px; }
@@ -177,23 +177,25 @@
 .watch-side { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: #171e17; }
 .watch-side[hidden] { display: none; }
 /* The outline and the conversation share the panel beside the player; these pick which one shows. */
+.watch-side-tabs > [role="tablist"] { display: flex; gap: 2px; }
 .watch-side-tabs { flex: none; display: flex; gap: 2px; padding: 8px 10px 0 12px; border-bottom: 1px solid #263027; }
-.watch-side-tabs button { display: inline-flex; align-items: center; gap: 6px; height: 32px; margin-bottom: -1px; padding: 0 12px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: #8e9b8c; font: 600 11.5px "DM Mono", monospace; letter-spacing: .08em; text-transform: uppercase; cursor: pointer; transition: color 120ms ease, border-color 120ms ease; }
-.watch-side-tabs button:hover { color: #dce5d8; }
-.watch-side-tabs button.selected { border-bottom-color: #d6ff62; color: #f2f5ef; }
-.watch-side-tabs button:focus-visible { outline: 1px solid #8e9b8c; outline-offset: -3px; border-radius: 6px; }
+/* What can be done to the conversation, at the end of the tabs' row (watch-conversation.tsx). */
+.watch-side-tools { display: flex; align-items: center; margin-left: auto; padding-bottom: 6px; }
+.watch-side-tools .chat-clear { width: 26px; height: 26px; }
+.watch-side-tabs [role="tab"] { display: inline-flex; align-items: center; gap: 6px; height: 32px; margin-bottom: -1px; padding: 0 12px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: #8e9b8c; font: 600 11.5px "DM Mono", monospace; letter-spacing: .08em; text-transform: uppercase; transition: color 120ms ease, border-color 120ms ease; }
+.watch-side-tabs [role="tab"]:hover { color: #dce5d8; }
+.watch-side-tabs [role="tab"].selected { border-bottom-color: #d6ff62; color: #f2f5ef; }
+.watch-side-tabs [role="tab"]:focus-visible { outline: 1px solid #8e9b8c; outline-offset: -3px; border-radius: 6px; }
 /* The same chat as the Conversations page, fitted to the panel. */
 .watch-chat { min-width: 0; background: #151a16; }
 .watch-chat[hidden] { display: none; }
-/* Room at the top for the clear button, which floats over the corner. */
-.watch-chat .messages { --chat-gutter: 18px; padding-top: 44px; padding-bottom: 20px; }
+.watch-chat .messages { --chat-gutter: 18px; padding-top: 20px; padding-bottom: 20px; }
 .watch-chat .composer, .watch-chat .composer-blocker { width: calc(100% - 28px); }
 .watch-chat .composer { margin-bottom: 14px; }
 .watch-chat .message.user { max-width: 92%; }
 .watch-chat .empty { max-width: 340px; margin: 8vh auto 0; }
 .watch-chat .empty h2 { font-size: 18px; }
-.watch-chat > .chat-clear { position: absolute; top: 8px; right: 16px; z-index: 2; }
-.watch-chat-map { display: inline-flex; align-items: center; gap: 6px; margin-top: 12px; padding: 8px 13px; border: 1px solid #475445; border-radius: 8px; background: #1b221c; color: #dce5d8; font: inherit; font-size: 13px; cursor: pointer; }
+.watch-chat-map { display: inline-flex; align-items: center; gap: 6px; margin-top: 12px; padding: 8px 13px; border: 1px solid #475445; border-radius: 8px; background: #1b221c; color: #dce5d8; font: inherit; font-size: 13px; }
 .watch-chat-map:hover { border-color: #b6dd66; }
 .watch-outline { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: #171e17; }
 .watch-outline[hidden] { display: none; }
@@ -202,7 +204,7 @@
 .watch-outline-title { display: flex; align-items: center; gap: 10px; min-height: 30px; }
 .watch-outline-title strong { flex: none; color: #dce5d8; font: 600 11.5px "DM Mono", monospace; letter-spacing: .08em; text-transform: uppercase; }
 .watch-outline-title > span { flex: 1; min-width: 0; overflow: hidden; color: #7f8b7c; font: 500 11.5px "DM Mono", monospace; white-space: nowrap; text-overflow: ellipsis; }
-.watch-outline-title button { display: inline-flex; flex: none; align-items: center; gap: 5px; height: 28px; padding: 0 10px; border: 1px solid #2c362c; border-radius: 7px; background: transparent; color: #b4c0b1; font-family: inherit; font-size: 12.5px; cursor: pointer; }
+.watch-outline-title button { display: inline-flex; flex: none; align-items: center; gap: 5px; height: 28px; padding: 0 10px; border: 1px solid #2c362c; border-radius: 7px; background: transparent; color: #b4c0b1; font-family: inherit; font-size: 12.5px; }
 .watch-outline-title button:hover { border-color: #3b4a39; background: #222a22; color: #fff; }
 .watch-filter { display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 6px 0 11px; border: 1px solid #2c362c; border-radius: 9px; background: #0f140f; color: #7f8b7c; cursor: text; }
 .watch-filter:focus-within { border-color: #6f7c6d; color: #dce5d8; }
@@ -210,7 +212,7 @@
 .watch-filter input::placeholder { color: #6f7c6d; }
 .watch-filter input::-webkit-search-cancel-button { display: none; appearance: none; }
 .watch-filter small { color: #8e9b8c; font: 500 12px "DM Mono", monospace; }
-.watch-filter button { display: grid; flex: none; place-items: center; width: 26px; height: 26px; border: 0; border-radius: 6px; background: transparent; color: #b4c0b1; cursor: pointer; }
+.watch-filter button { display: grid; flex: none; place-items: center; width: 26px; height: 26px; border: 0; border-radius: 6px; background: transparent; color: #b4c0b1; }
 .watch-filter button:hover { background: #263027; color: #fff; }
 .watch-filter kbd { margin-right: 4px; padding: 0 7px; border: 1px solid #2c362c; border-radius: 5px; color: #7f8b7c; font: 500 11.5px/20px "DM Mono", monospace; }
 .watch-outline-list { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 8px 28px; scrollbar-width: thin; scrollbar-color: #2c362c transparent; }
@@ -219,8 +221,8 @@
 
 .watch-volume { margin-bottom: 4px; border-radius: 10px; }
 .watch-volume.open { background: #131913; }
-.watch-volume button { width: 100%; border: 0; background: transparent; color: inherit; text-align: left; cursor: pointer; font: inherit; }
-.watch-volume button:disabled { cursor: not-allowed; opacity: .45; }
+.watch-volume button { width: 100%; border: 0; background: transparent; color: inherit; text-align: left; font: inherit; }
+.watch-volume button:disabled { opacity: .45; }
 .watch-volume-head { display: flex; align-items: center; gap: 2px; border-radius: 9px; }
 .watch-volume-head:hover { background: #222a22; }
 .watch-volume-head.active { background: #2a3429; }
@@ -345,7 +347,7 @@
 /* A newly drawn diagram fades in; one that can't be drawn still shows its source. */
 .diagram-drawn { animation: ui-fade-in var(--motion) var(--ease-out) both; }
 .diagram-source { margin-top: 8px; }
-.diagram-source summary { width: max-content; color: #d6ff62; font-size: 12px; cursor: pointer; }
+.diagram-source summary { width: max-content; color: #d6ff62; font-size: 12px; }
 .diagram-source pre { max-height: 240px; margin: 6px 0 0; padding: 10px; overflow: auto; border: 1px solid #354035; border-radius: 6px; background: #0d120d; color: #c8d3c6; font: 12px/1.45 "DM Mono", monospace; white-space: pre-wrap; cursor: text; -webkit-user-select: text; user-select: text; }
 /* The full-screen view fades in and out. */
 .diagram-modal[data-presence="entering"] { animation: ui-fade-in var(--motion) var(--ease-out) both; }

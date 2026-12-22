@@ -6,7 +6,7 @@
 .fanatics-header > div { flex: 1; }
 .fanatics-header h2 { margin: 0 0 4px; font-size: 20px; }
 .fanatics-header p { margin: 0; }
-.fanatics-icon-button { display: grid; place-items: center; width: 32px; height: 32px; border: 1px solid #3a4537; border-radius: 8px; background: #171d18; color: #c8d3c6; cursor: pointer; }
+.fanatics-icon-button { display: grid; place-items: center; width: 32px; height: 32px; border: 1px solid #3a4537; border-radius: 8px; background: #171d18; color: #c8d3c6; }
 .fanatics-icon-button:hover { background: #293129; color: #fff; }
 .fanatics-center { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; min-height: 180px; color: #c8d3c6; text-align: center; }
 .fanatics-center > svg { color: #d6ff62; }
@@ -17,7 +17,7 @@
 .fanatics-link:focus-within { border-color: #b6dd66; }
 .modal .fanatics-link input { flex: 1; min-width: 0; padding: 10px 0; border: 0; background: transparent; outline: none; }
 .fanatics-link button, .fanatics-refresh, .fanatics-problem-actions button, .fanatics-row-action button:not(.new), .fanatics-confirm-actions button:not(.new), .fanatics-confirm li button, .fanatics-footer button {
-  display: inline-flex; align-items: center; gap: 6px; border: 1px solid #485343; border-radius: 8px; background: #283226; color: #eff7e6; padding: 7px 11px; font: 700 12px Manrope, sans-serif; cursor: pointer; white-space: nowrap;
+  display: inline-flex; align-items: center; gap: 6px; border: 1px solid #485343; border-radius: 8px; background: #283226; color: #eff7e6; padding: 7px 11px; font: 700 12px Manrope, sans-serif; white-space: nowrap;
 }
 .fanatics-link button:hover, .fanatics-refresh:hover, .fanatics-problem-actions button:hover, .fanatics-row-action button:not(.new):hover, .fanatics-confirm-actions button:not(.new):hover, .fanatics-confirm li button:hover { border-color: #b6dd66; background: #354331; }
 .fanatics-link button:disabled, .fanatics-refresh:disabled { opacity: .6; cursor: default; }

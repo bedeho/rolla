@@ -20,7 +20,7 @@
 .phone-list svg { width: 15px; height: 15px; color: #93a37f; }
 
 /* The keep-awake switch: a checkbox with its explanation beside it, like the crash reports one. */
-.phone-keep-awake { display: flex; align-items: flex-start; gap: 9px; color: #dfe7da; font-size: 13px; cursor: pointer; }
+.phone-keep-awake { display: flex; align-items: flex-start; gap: 9px; color: #dfe7da; font-size: 13px; }
 .phone-keep-awake input { width: auto; margin: 2px 0 0; padding: 0; accent-color: #b6dd66; flex: none; }
 .phone-keep-awake small { display: block; margin-top: 2px; color: #9aa697; font-size: 12px; line-height: 1.4; }
 

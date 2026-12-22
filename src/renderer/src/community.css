@@ -23,7 +23,7 @@
 .feedback-modal textarea:focus,
 .feedback-modal input:focus { outline: none; border-color: #b6dd66; }
 /* The crash reports switch: a checkbox with its explanation beside it. */
-.feedback-crash-reports { display: flex; align-items: flex-start; gap: 9px; color: #dfe7da; font-size: 13px; cursor: pointer; }
+.feedback-crash-reports { display: flex; align-items: flex-start; gap: 9px; color: #dfe7da; font-size: 13px; }
 .feedback-modal .feedback-crash-reports input { width: auto; margin: 2px 0 0; padding: 0; accent-color: #b6dd66; flex: none; }
 .feedback-crash-reports small { display: block; margin-top: 2px; color: #9aa697; font-size: 12px; line-height: 1.4; }
 .feedback-actions { display: flex; justify-content: flex-end; align-items: center; gap: 8px; }

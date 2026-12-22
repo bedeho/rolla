@@ -6,7 +6,6 @@
 .label-chip.kind-other { --chip: #8ec5e8; --chip-bg: #1a2530; --chip-border: #2f4558; }
 .label-chip.kind-academy { --chip: #c4a2ee; --chip-bg: #251f30; --chip-border: #47395c; }
 .label-chip > button, .label-chip > span { display: inline-flex; align-items: center; gap: 4px; min-width: 0; padding: 5px 9px; border: 0; background: none; color: inherit; font: inherit; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.label-chip > button { cursor: pointer; }
 .label-chip > button:hover { color: #fff; }
 .label-chip svg { width: 11px; height: 11px; flex: none; color: var(--chip); }
 .label-chip.selected { border-color: var(--chip); box-shadow: 0 0 0 1px var(--chip) inset; color: #fff; }
@@ -18,7 +17,7 @@
 
 .selected-labels { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 14px 0 0; }
 .selected-labels .label-chip { font-size: 12px; }
-.selected-labels-clear { border: 0; background: none; color: #9eaa9a; font: 600 12px Manrope, sans-serif; cursor: pointer; text-decoration: underline; }
+.selected-labels-clear { border: 0; background: none; color: #9eaa9a; font: 600 12px Manrope, sans-serif; text-decoration: underline; }
 .selected-labels-clear:hover { color: #edffd0; }
 
 /* Shared search field */
@@ -26,10 +25,10 @@
 .label-search:focus-within { border-color: #b6dd66; color: #d6ff62; }
 .label-search input, .modal .label-search input { flex: 1; width: auto; min-width: 0; padding: 0; border: 0; outline: 0; background: transparent; color: #f2f5ef; font: 400 13px Manrope, sans-serif; }
 
-.label-icon-button { display: grid; place-items: center; width: 30px; height: 30px; border: 1px solid #3a4537; border-radius: 8px; background: #171d18; color: #c8d3c6; cursor: pointer; }
+.label-icon-button { display: grid; place-items: center; width: 30px; height: 30px; border: 1px solid #3a4537; border-radius: 8px; background: #171d18; color: #c8d3c6; }
 .label-icon-button:hover { background: #293129; color: #fff; }
 .label-icon-button.danger:hover { border-color: #7a4a3f; color: #f08a7e; }
-.label-secondary { display: inline-flex; align-items: center; gap: 7px; padding: 10px 13px; border: 1px solid #485343; border-radius: 9px; background: #222a21; color: #e8efe3; font: 700 13px Manrope, sans-serif; cursor: pointer; }
+.label-secondary { display: inline-flex; align-items: center; gap: 7px; padding: 10px 13px; border: 1px solid #485343; border-radius: 9px; background: #222a21; color: #e8efe3; font: 700 13px Manrope, sans-serif; }
 .label-secondary:hover { border-color: #b6dd66; }
 .label-secondary:disabled { opacity: .6; cursor: default; }
 .label-error { margin: 0; padding: 8px 10px; border: 1px solid #7a4a3f; border-radius: 8px; background: #2a1d1a; color: #f2c9c0; font-size: 12px; }
@@ -44,7 +43,7 @@
 .modal .label-editor-header p { margin: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .label-editor-add { display: flex; flex-direction: column; gap: 6px; }
 .label-editor-results { display: flex; flex-direction: column; gap: 2px; max-height: 280px; overflow: auto; padding: 4px; border: 1px solid #3a4537; border-radius: 10px; background: #171d18; }
-.label-editor-results > button { display: grid; grid-template-columns: auto 1fr; gap: 1px 8px; padding: 7px 8px; border: 0; border-radius: 7px; background: none; color: #e8efe3; text-align: left; cursor: pointer; font-family: Manrope, sans-serif; }
+.label-editor-results > button { display: grid; grid-template-columns: auto 1fr; gap: 1px 8px; padding: 7px 8px; border: 0; border-radius: 7px; background: none; color: #e8efe3; text-align: left; font-family: Manrope, sans-serif; }
 .label-editor-results > button:hover { background: #2a332a; }
 .label-editor-results strong { font-size: 13px; }
 .label-editor-results small { align-self: center; color: #8e9b8c; font-size: 11px; }
@@ -54,9 +53,9 @@
 .label-editor-applied { display: flex; flex-direction: column; gap: 12px; }
 .label-editor-applied section > div { display: flex; flex-wrap: wrap; gap: 6px; }
 .label-editor-applied .label-chip { font-size: 12px; }
-.label-editor-removed summary { color: #9eaa9a; font-size: 12px; cursor: pointer; }
+.label-editor-removed summary { color: #9eaa9a; font-size: 12px; }
 .label-editor-removed > div { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-.label-editor-removed button { display: inline-flex; align-items: center; gap: 5px; padding: 5px 9px; border: 1px dashed #4a5747; border-radius: 999px; background: none; color: #aeb9aa; font: 600 11px Manrope, sans-serif; cursor: pointer; }
+.label-editor-removed button { display: inline-flex; align-items: center; gap: 5px; padding: 5px 9px; border: 1px dashed #4a5747; border-radius: 999px; background: none; color: #aeb9aa; font: 600 11px Manrope, sans-serif; }
 .label-editor-removed button:hover { border-color: #b6dd66; color: #edffd0; }
 .modal .label-editor-footnote { margin: 0; color: #8e9b8c; font-size: 11px; }
 .label-editor-footnote svg { vertical-align: -2px; color: #9fc25a; }
@@ -70,7 +69,7 @@
 .labels-header-actions { display: flex; gap: 10px; flex: none; }
 .labels-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; padding: 14px 0; border-top: 1px solid #303831; border-bottom: 1px solid #303831; }
 .labels-page-search { width: min(340px, 100%); padding: 10px 12px; background: #192019; }
-.labels-used-toggle { display: inline-flex; align-items: center; gap: 7px; margin-left: auto; color: #aeb9aa; font-size: 12px; cursor: pointer; }
+.labels-used-toggle { display: inline-flex; align-items: center; gap: 7px; margin-left: auto; color: #aeb9aa; font-size: 12px; }
 .labels-used-toggle input { accent-color: #b6dd66; }
 .labels-categories { margin-top: 12px; }
 .labels-groups { display: flex; flex-direction: column; gap: 26px; margin-top: 22px; }
@@ -87,7 +86,7 @@
 .label-card p { margin: 0; color: #a9b4a6; font-size: 12px; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .label-card .label-card-aliases { color: #7f8c7d; font-size: 11px; -webkit-line-clamp: 1; }
 .label-card footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: auto; padding-top: 4px; }
-.label-card-count { padding: 0; border: 0; background: none; color: #c8ed66; font: 700 12px Manrope, sans-serif; cursor: pointer; }
+.label-card-count { padding: 0; border: 0; background: none; color: #c8ed66; font: 700 12px Manrope, sans-serif; }
 .label-card-count:hover:not(:disabled) { text-decoration: underline; }
 .label-card-count:disabled { color: #6f7b6d; font-weight: 500; cursor: default; }
 .label-card-actions { display: flex; gap: 6px; }
@@ -104,7 +103,7 @@
 
 /* The kind and category filters on the Labels page. */
 .phase-filters { display: flex; flex-wrap: wrap; gap: 6px; }
-.phase-filters button { border: 1px solid #3b473a; border-radius: 999px; padding: 7px 10px; background: #1b221b; color: #aeb9aa; font: 600 11px Manrope, sans-serif; cursor: pointer; }
+.phase-filters button { border: 1px solid #3b473a; border-radius: 999px; padding: 7px 10px; background: #1b221b; color: #aeb9aa; font: 600 11px Manrope, sans-serif; }
 .phase-filters button:hover, .phase-filters button.selected { border-color: #b6dd66; background: #33402d; color: #edffd0; }
 
 /* As a tab of the Instructionals page, the Labels page sits in that page's own column and header. */

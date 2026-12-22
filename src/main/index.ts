@@ -200,13 +200,13 @@ const CREDITS_URL = creditsServerUrl(process.env.ROLLA_CREDITS_URL, import.meta.
 const PHONE_URL = process.env.ROLLA_PHONE_URL || import.meta.env.MAIN_VITE_ROLLA_PHONE_URL || null
 // What the About box says under the version, on every platform.
 const ABOUT_LEGAL = 'Free and open source under the MIT License. Provided as is, without warranty: you use Rolla at your own risk.'
-// Outside macOS: Rolla's own menu, and on Windows, where the window has no menu bar, the View
-// menu's shortcuts (see window-frame.ts). The system's title bar on Linux, and the dialogs and
-// menus everywhere, are told that Rolla is dark (nativeTheme, set before the window opens).
+// Rolla's own menu, and on Windows, where the window has no menu bar, the View menu's shortcuts
+// (see window-frame.ts). The system's title bar on Linux, and the dialogs and menus everywhere,
+// are told that Rolla is dark (nativeTheme, set before the window opens).
 function setUpWindowFrame(target: BrowserWindow): void {
-  if (process.platform === 'darwin') return app.setAboutPanelOptions({ credits: ABOUT_LEGAL })
+  if (process.platform === 'darwin') app.setAboutPanelOptions({ credits: ABOUT_LEGAL })
   const showAbout = () => void dialog.showMessageBox(target, { type: 'info', title: 'About Rolla', message: `Rolla ${app.getVersion()}`, detail: `${ABOUT_LEGAL}\n\nElectron ${process.versions.electron} · ${process.platform} ${process.arch}` })
-  Menu.setApplicationMenu(Menu.buildFromTemplate(appMenuTemplate({ openReleaseNotes: () => void shell.openExternal(RELEASES_URL), showAbout, showLegal: () => sendToRenderer('legal:open') }, !app.isPackaged)))
+  Menu.setApplicationMenu(Menu.buildFromTemplate(appMenuTemplate({ openReleaseNotes: () => void shell.openExternal(RELEASES_URL), showAbout, showLegal: () => sendToRenderer('legal:open') }, !app.isPackaged, process.platform)))
   if (process.platform !== 'win32') return
   target.webContents.on('before-input-event', (event, input) => {
     const shortcut = windowShortcut(input)

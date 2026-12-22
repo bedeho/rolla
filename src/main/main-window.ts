@@ -1,5 +1,6 @@
-import { BrowserWindow } from 'electron'
+import { BrowserWindow, Menu } from 'electron'
 import { pathToFileURL } from 'node:url'
+import { textFieldMenuTemplate } from './window-frame'
 
 export interface MainWindowOptions {
   constructorOptions: Electron.BrowserWindowConstructorOptions
@@ -17,15 +18,13 @@ export interface MainWindowOptions {
 const EXTERNAL = new Set(['https:', 'http:', 'mailto:'])
 
 /**
- * What to do when Rolla's page asks for a new window. A link in an answer comes from the model, so
- * its page is never shown inside Rolla, where it would have no address bar and could pass for part
- * of the app: web and mail addresses go to the person's browser. A clip of their own library
- * (rolla-media:) opens in a plain window with none of Rolla's own access. Anything else is refused.
+ * What to do when Rolla's page asks for a new window: never open one. A link in an answer comes from
+ * the model, so its page is never shown inside Rolla, where it would have no address bar and could
+ * pass for part of the app: web and mail addresses go to the person's browser. Anything else is refused.
  */
-export function windowOpenAction(url: string, openExternal: (url: string) => void): { action: 'deny' } | { action: 'allow'; overrideBrowserWindowOptions: Electron.BrowserWindowConstructorOptions } {
+export function windowOpenAction(url: string, openExternal: (url: string) => void): { action: 'deny' } {
   let protocol = ''
   try { protocol = new URL(url).protocol } catch { /* Refused below. */ }
-  if (protocol === 'rolla-media:') return { action: 'allow', overrideBrowserWindowOptions: { autoHideMenuBar: true, webPreferences: { preload: undefined, sandbox: true, contextIsolation: true, nodeIntegration: false } } }
   if (EXTERNAL.has(protocol)) openExternal(url)
   return { action: 'deny' }
 }
@@ -52,6 +51,11 @@ export function createMainWindow(options: MainWindowOptions): BrowserWindow {
     if (isOwnPage(url, options.page)) return
     event.preventDefault()
     try { if (EXTERNAL.has(new URL(url).protocol)) options.openExternal(url) } catch { /* Not an address: nothing to open. */ }
+  })
+  // Electron shows no menu on a right click; a text field in any other app has one.
+  window.webContents.on('context-menu', (_event, params) => {
+    const template = textFieldMenuTemplate(params, word => window.webContents.replaceMisspelling(word))
+    if (template) Menu.buildFromTemplate(template).popup({ window })
   })
   window.once('closed', () => options.onClosed(window))
   window.on('enter-full-screen', () => options.onFullScreen(true))

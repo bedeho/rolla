@@ -13,7 +13,6 @@
   background: #141a14;
   font: inherit;
   text-align: left;
-  cursor: pointer;
   transition: border-color 140ms ease, transform 140ms ease;
 }
 button.entity-card:hover,
@@ -84,7 +83,6 @@ button.entity-card:focus-visible {
   background: #3a2622;
   color: #ffd9d0;
   font: 700 12px Manrope, sans-serif;
-  cursor: pointer;
 }
 .entity-card-retry:hover { border-color: #8a5a4e; background: #4a302a; }
 .entity-card-retry svg { width: 13px; height: 13px; }

@@ -112,7 +112,6 @@
   font-size: 13px;
   font-weight: 700;
   white-space: nowrap;
-  cursor: pointer;
 }
 .access-button:hover:not(:disabled) { background: #2a332a; }
 .access-button.primary { border-color: #d6ff62; background: #d6ff62; color: #172008; }
@@ -143,7 +142,6 @@
 .provider-page { white-space: nowrap; color: #c8d3c6; }
 /* What leaves the computer: one line, with the rest behind it. */
 .access-privacy { padding-top: 14px; border-top: 1px solid #323c31; font-size: 12px; color: #889285; }
-.access-privacy summary { cursor: pointer; }
 .access-privacy summary:hover { color: #adb7aa; }
 .modal .access-privacy p { margin: 8px 0 0; font-size: 12px; color: #889285; }
 

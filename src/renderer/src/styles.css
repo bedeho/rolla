@@ -38,7 +38,6 @@
   border-radius: 6px;
   background: transparent;
   color: #aeb7ad;
-  cursor: pointer;
   opacity: 0;
   pointer-events: none;
   transition: opacity 120ms ease;
@@ -67,6 +66,27 @@
 }
 * {
   box-sizing: border-box;
+}
+/* Rolla is an app, not a web page: text is selectable only where it is typed, the pointer stays an
+   arrow over buttons, and pictures and links are not dragged out of the window. Reordering in the
+   library rail still drags, through its own draggable elements. A link that opens the browser keeps
+   the hand. */
+html {
+  cursor: default;
+  user-select: none;
+  overscroll-behavior: none;
+}
+input,
+textarea {
+  user-select: text;
+}
+img,
+a {
+  -webkit-user-drag: none;
+}
+/* Over React Flow's own hand and grab pointers. */
+.diagram-editor :is(.react-flow__node, .react-flow__edge, .react-flow__controls-button) {
+  cursor: default;
 }
 /* Use the app's moss-and-lime palette for every scrollable surface. */
 *::-webkit-scrollbar {
@@ -132,7 +152,6 @@ body,
   color: #aeb7ad;
   text-align: left;
   font: inherit;
-  cursor: pointer;
 }
 .nav {
   padding: 11px 16px;
@@ -213,7 +232,6 @@ body,
   color: #dfe7dc;
   font-weight: 700;
   padding: 11px 14px;
-  cursor: pointer;
 }
 .modal .key-status {
   margin: 0;
@@ -227,7 +245,6 @@ body,
   font: inherit;
   font-size: 13px;
   text-decoration: underline;
-  cursor: pointer;
 }
 .key-remove-confirm {
   align-self: stretch;
@@ -248,7 +265,6 @@ body,
   color: #33231f;
   font-weight: 700;
   padding: 11px 14px;
-  cursor: pointer;
 }
 .modal .key-status.ok {
   color: #b8f07a;
@@ -310,7 +326,6 @@ body,
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  cursor: pointer;
   font: inherit;
 }
 .new svg {
@@ -458,15 +473,25 @@ body,
   }
   .progress-bar.indeterminate > span { animation: none; }
 }
-/* What can be done to the conversation shown, floating over its top corner. */
-.chat-tools {
-  position: absolute;
-  z-index: 4;
-  top: 14px;
-  right: 22px;
+/* The conversation's name and what can be done to it, in a bar above the messages. */
+.chat-bar {
   display: flex;
+  flex: none;
   align-items: center;
   gap: 8px;
+  height: 46px;
+  padding: 0 16px 0 24px;
+  border-bottom: 1px solid #293129;
+}
+.chat-bar-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: #aeb7ad;
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .chat-clear {
   display: grid;
@@ -478,24 +503,21 @@ body,
   border-radius: 8px;
   background: #1b221c;
   color: #8e9b8c;
-  cursor: pointer;
   transition: color 120ms ease, border-color 120ms ease;
 }
-.chat-tools .chat-clear { width: 34px; height: 34px; border-color: #475445; background: #1d251d; }
 .chat-clear:hover:not(:disabled) { border-color: #475445; color: #f2f5ef; }
-.chat-tools .chat-clear:hover:not(:disabled) { border-color: #93a37f; }
 .chat-clear:disabled { cursor: default; opacity: 0.5; }
 .chat-diagram-toggle {
   display: inline-flex;
   align-items: center;
   gap: 7px;
+  height: 28px;
   border: 1px solid #475445;
   border-radius: 8px;
-  padding: 8px 10px;
+  padding: 0 10px;
   background: #1d251d;
   color: #dce4d6;
   font: 700 12px Manrope, sans-serif;
-  cursor: pointer;
 }
 .chat-diagram-toggle:hover { border-color: #93a37f; color: #fff; }
 .chat-diagram-toggle span {
@@ -606,13 +628,13 @@ body,
 .diagram-source-picker { display: flex; flex-wrap: wrap; gap: 8px 18px; color: #dce4d6; }
 .diagram-source-picker label { display: flex; gap: 6px; align-items: center; }
 .diagram-library { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 12px; }
-.diagram-card { display: flex; align-items: center; gap: 11px; text-align: left; padding: 14px; border: 1px solid #354035; border-radius: 9px; background: #161d16; color: #eef4e9; cursor: pointer; }
+.diagram-card { display: flex; align-items: center; gap: 11px; text-align: left; padding: 14px; border: 1px solid #354035; border-radius: 9px; background: #161d16; color: #eef4e9; }
 .diagram-card:hover { border-color: #93a37f; }
 .diagram-card > svg { color: #d6ff62; flex: none; }.diagram-card span { display: grid; gap: 4px; min-width: 0; }.diagram-card small { color: #aab5a2; }.diagram-card em { margin-left: auto; font-size: 11px; font-style: normal; text-transform: capitalize; }.diagram-status.failed { color: #ff9d94; }.diagram-status.generating { color: #ffd678; }
-.diagram-editor { display: flex; flex-direction: column; min-height: calc(100vh - var(--topbar-height) - 52px); }.back-link { display: inline-flex; align-items: center; padding: 0; border: 0; background: transparent; color: #d6ff62; cursor: pointer; font: inherit; }.back-link svg { width: 16px; }
-.diagram-breadcrumb { display: flex; gap: 5px; align-items: center; margin-bottom: 10px; }.diagram-breadcrumb button { border: 0; background: transparent; padding: 3px; color: #d6ff62; cursor: pointer; }
+.diagram-editor { display: flex; flex-direction: column; min-height: calc(100vh - var(--topbar-height) - 52px); }.back-link { display: inline-flex; align-items: center; padding: 0; border: 0; background: transparent; color: #d6ff62; font: inherit; }.back-link svg { width: 16px; }
+.diagram-breadcrumb { display: flex; gap: 5px; align-items: center; margin-bottom: 10px; }.diagram-breadcrumb button { border: 0; background: transparent; padding: 3px; color: #d6ff62; }
 .diagram-toolbar { display: flex; gap: 9px; margin-bottom: 10px; }.diagram-toolbar label { position: relative; flex: 1; }.diagram-toolbar label svg { position: absolute; left: 8px; top: 9px; color: #93a37f; }.diagram-toolbar input { padding-left: 28px; }.diagram-toolbar select { width: 150px; }
-.diagram-canvas-layout { display: grid; grid-template-columns: minmax(0, 1fr) 270px; min-height: 590px; border: 1px solid #354035; border-radius: 10px; overflow: hidden; background: #101610; }.diagram-flow { min-width: 0; height: 590px; }.diagram-detail { padding: 15px; overflow: auto; border-left: 1px solid #354035; background: #171e17; }.diagram-detail h2 { margin: 0 0 10px; font-size: 17px; }.diagram-detail h3 { margin: 20px 0 7px; font-size: 13px; text-transform: uppercase; color: #aab5a2; }.diagram-detail p { color: #ccd5c6; }.diagram-detail dl { display: grid; grid-template-columns: 70px 1fr; gap: 7px; font-size: 13px; }.diagram-detail dt { color: #aab5a2; }.diagram-detail dd { margin: 0; }.diagram-detail label { display: grid; gap: 5px; margin: 12px 0; font-size: 12px; color: #bfc9b9; }.diagram-detail button { border: 1px solid #475445; border-radius: 5px; padding: 6px 8px; background: #202720; color: #e8eee4; cursor: pointer; }.review-item { border-left: 2px solid #ffd678; padding-left: 7px; font-size: 12px; }
+.diagram-canvas-layout { display: grid; grid-template-columns: minmax(0, 1fr) 270px; min-height: 590px; border: 1px solid #354035; border-radius: 10px; overflow: hidden; background: #101610; }.diagram-flow { min-width: 0; height: 590px; }.diagram-detail { padding: 15px; overflow: auto; border-left: 1px solid #354035; background: #171e17; }.diagram-detail h2 { margin: 0 0 10px; font-size: 17px; }.diagram-detail h3 { margin: 20px 0 7px; font-size: 13px; text-transform: uppercase; color: #aab5a2; }.diagram-detail p { color: #ccd5c6; }.diagram-detail dl { display: grid; grid-template-columns: 70px 1fr; gap: 7px; font-size: 13px; }.diagram-detail dt { color: #aab5a2; }.diagram-detail dd { margin: 0; }.diagram-detail label { display: grid; gap: 5px; margin: 12px 0; font-size: 12px; color: #bfc9b9; }.diagram-detail button { border: 1px solid #475445; border-radius: 5px; padding: 6px 8px; background: #202720; color: #e8eee4; }.review-item { border-left: 2px solid #ffd678; padding-left: 7px; font-size: 12px; }
 .diagram-revise { display: flex; gap: 10px; margin-top: 12px; }.diagram-revise textarea { min-height: 44px; }.diagram-revise .new { align-self: stretch; white-space: nowrap; }
 .flow-node { position: relative; width: 215px; min-height: 64px; padding: 10px 18px; border: 1px solid #65855d; border-radius: 8px; background: #202c20; color: #f0f5ed; box-shadow: 0 4px 12px rgb(0 0 0 / 25%); }.flow-node.subsystem { border-color: #d6ff62; background: #273523; }.flow-node strong { display: block; font-size: 13px; }.flow-node small { display: block; max-height: 31px; margin-top: 4px; overflow: hidden; color: #c4d0be; font-size: 11px; }.flow-node em { display: block; margin-top: 6px; color: #d6ff62; font-size: 10px; font-style: normal; }.flow-node > svg { position: absolute; right: 6px; top: 6px; color: #ffd678; }
 .diagram-workspace-error { margin: 0 0 12px; color: #ff9d94; }.icon-button.danger { color: #ff9d94; }
@@ -654,7 +676,6 @@ body,
   color: #697467;
   font: 400 10px "DM Mono", monospace;
   opacity: 0.55;
-  cursor: pointer;
 }
 .session-id:hover,
 .session-id:focus-visible {
@@ -680,7 +701,6 @@ body,
   border-radius: 8px;
   background: #d6ff62;
   color: #16200a;
-  cursor: pointer;
   transition: transform 120ms ease, background 120ms ease;
 }
 .composer button:not(:disabled):hover {
@@ -703,7 +723,6 @@ body,
   border: 1px solid transparent;
   border-radius: 8px;
   color: #7f8c7c;
-  cursor: pointer;
 }
 .composer-setting:hover,
 .composer-setting:focus-within {
@@ -726,7 +745,6 @@ body,
   color: #eff1ed;
   padding: 0 14px 0 0;
   font: 700 12px Manrope, sans-serif;
-  cursor: pointer;
 }
 /* What pays for answers; opens AI access. */
 .composer button.composer-access {
@@ -766,7 +784,6 @@ body,
   white-space: nowrap;
 }
 .composer-settings select:disabled {
-  cursor: not-allowed;
   opacity: 0.5;
 }
 .context {
@@ -850,7 +867,6 @@ body,
   align-items: center;
   gap: 8px;
   font: 700 13px Manrope, sans-serif;
-  cursor: pointer;
   white-space: nowrap;
 }
 .import-media:hover { border-color: #b6dd66; background: #354331; }
@@ -981,7 +997,6 @@ body,
   border: 1px solid #485343;
   border-radius: 9px;
   background: #171d18;
-  cursor: pointer;
 }
 .folder-import-row.unchecked { opacity: .5; }
 .folder-import-row > input { width: 16px; height: 16px; accent-color: #c8ed66; }
@@ -1006,7 +1021,6 @@ body,
   border: 0;
   color: white;
   font-size: 24px;
-  cursor: pointer;
 }
 .videos-page.dragging::after {
   position: fixed;
@@ -1270,7 +1284,6 @@ body,
   color: #dfe5dc;
   font: inherit;
   font-weight: 700;
-  cursor: pointer;
 }
 .setup-secondary:hover {
   background: #252e26;
@@ -1301,7 +1314,6 @@ body,
   color: #cfd7cc;
   font: inherit;
   font-size: 13px;
-  cursor: pointer;
   transition: border-color 120ms ease, background 120ms ease;
 }
 .example-prompts button:hover {
@@ -1333,10 +1345,8 @@ body,
   color: #2a2417;
   font: inherit;
   font-weight: 700;
-  cursor: pointer;
 }
 .composer textarea:disabled {
-  cursor: not-allowed;
   color: #7f8c7c;
 }
 .setup-actions {
@@ -1393,7 +1403,6 @@ body,
   font-size: 13px;
   text-decoration: underline;
   text-underline-offset: 3px;
-  cursor: pointer;
 }
 .setup-skip:hover {
   color: #dfe5dc;
@@ -1409,7 +1418,7 @@ body,
 /* content-visibility: auto clips paint to the card, so an open menu would be cut off at its edges;
    lift the card above its neighbours too, so the menu floats over them. */
 .instructional.menu-open { z-index: 5; content-visibility: visible; }
-.instructional button { font: inherit; cursor: pointer; }
+.instructional button { font: inherit; }
 .instructional-cover-frame {
   position: relative;
   aspect-ratio: 3 / 4;
@@ -1417,7 +1426,6 @@ body,
   border: 1px solid #303831;
   border-radius: 10px;
   background: #202820;
-  cursor: pointer;
   transition: border-color 150ms ease, transform 150ms ease;
 }
 .instructional:hover .instructional-cover-frame { border-color: #53624f; transform: translateY(-2px); }

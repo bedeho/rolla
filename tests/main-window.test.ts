@@ -87,15 +87,10 @@ describe('main window', () => {
     expect(openExternal.mock.calls).toEqual([['https://example.com/page'], ['mailto:someone@example.com']])
   })
 
-  it('opens nothing for addresses that are neither the web, mail nor a clip of the library', () => {
+  it('opens nothing for addresses that are neither the web nor mail', () => {
     const opened = vi.fn()
-    for (const url of ['file:///etc/passwd', 'javascript:alert(1)', 'smb://server/share', 'not an address', 'data:text/html,<p>hi']) expect(windowOpenAction(url, opened)).toEqual({ action: 'deny' })
+    for (const url of ['file:///etc/passwd', 'javascript:alert(1)', 'smb://server/share', 'not an address', 'data:text/html,<p>hi', 'rolla-media://local/%2Fdata%2Fclip.mp4']) expect(windowOpenAction(url, opened)).toEqual({ action: 'deny' })
     expect(opened).not.toHaveBeenCalled()
-  })
-
-  it('opens a clip of the library in a plain window, without Rolla\'s access', () => {
-    const action = windowOpenAction('rolla-media://local/%2Fdata%2Fclip.mp4', vi.fn())
-    expect(action).toMatchObject({ action: 'allow', overrideBrowserWindowOptions: { webPreferences: { preload: undefined, sandbox: true, contextIsolation: true, nodeIntegration: false } } })
   })
 
   it('keeps the window on Rolla\'s own page', () => {

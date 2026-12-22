@@ -86,6 +86,7 @@ export function RollaAccount({ status }: { status: CreditStatus }): ReactElement
         <form
           key="email"
           className="rolla-account-form rise-in"
+          noValidate
           onSubmit={(event) => {
             event.preventDefault();
             void sendCode(email);
