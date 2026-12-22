@@ -605,18 +605,24 @@ em { font-style: normal; color: var(--bone); }
 .sync-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 16px; padding: 14px 24px; border-top: 1px solid var(--border); background: var(--surface-1); font-size: 12px; color: var(--text-4); }
 
 /* ---------- On your phone ---------- */
-.phone-band { display: grid; grid-template-columns: minmax(0, 600px) minmax(0, 520px); justify-content: space-between; align-items: center; gap: 48px; }
-.phone-band .checks { margin-top: 24px; }
-.phones { position: relative; height: 720px; }
-.phones-glow { position: absolute; inset: 12% 8% 6% 18%; border-radius: 50%; background: radial-gradient(closest-side, rgba(214, 255, 98, 0.16), transparent); filter: blur(20px); pointer-events: none; }
+.phone-head { display: grid; grid-template-columns: minmax(0, 600px) minmax(0, 520px); justify-content: space-between; align-items: end; gap: 32px 48px; }
+.phone-head .checks { margin-top: 0; }
+.phone-row { position: relative; display: grid; grid-template-columns: repeat(3, minmax(0, 312px)); justify-content: space-between; gap: 32px; max-width: 1120px; margin: clamp(48px, 6vw, 80px) auto 0; }
+.phone-row:focus-visible { outline: 2px solid var(--lime); outline-offset: 12px; border-radius: 24px; }
+.phone-shot { margin: 0; }
+.phone-shot:nth-child(2) { margin-top: 56px; }
+.phone-shot .phone { position: relative; box-shadow: 0 32px 70px rgba(0, 0, 0, 0.5), inset 0 0 0 2px #1c231c; }
+.phone-shot .phone-screen { aspect-ratio: 690 / 1501; height: auto; }
+.phone-shot img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.phone-shot .phone-island { top: 1.7%; left: 38.2%; width: 23.6%; height: 4.1%; }
+.phone-shot figcaption { margin: 24px 6px 0; font-size: 15px; line-height: 23px; color: var(--text-3); }
+.phone-shot figcaption strong { display: block; margin-bottom: 2px; font-size: 17px; color: var(--bone); }
+.phone-note { max-width: 760px; margin: 48px auto 0; text-align: center; }
 .phone { position: absolute; padding: 9px; border: 1px solid var(--border-strong); border-radius: 46px; background: #070907; box-shadow: 0 40px 90px rgba(0, 0, 0, 0.6), inset 0 0 0 2px #1c231c; }
 .phone-screen { position: relative; height: 100%; overflow: hidden; border-radius: 37px; background: var(--ink); }
 .phone-island { position: absolute; z-index: 3; border-radius: 999px; background: #000; }
 .phone-tall { top: 0; right: 24px; width: 304px; height: 640px; }
 .phone-tall .phone-island { top: 10px; left: 50%; width: 92px; height: 26px; transform: translateX(-50%); }
-.phone-wide { left: 0; bottom: 0; z-index: 2; width: 432px; height: 214px; border-radius: 40px; }
-.phone-wide .phone-screen { border-radius: 31px; background: #000; }
-.phone-wide .phone-island { top: 50%; left: 10px; width: 24px; height: 76px; transform: translateY(-50%); }
 
 .pm-status { display: flex; justify-content: space-between; align-items: center; height: 46px; padding: 4px 28px 0 34px; font-size: 13px; font-weight: 700; color: var(--bone); }
 .pm-status-icons { display: flex; gap: 4px; }
@@ -628,14 +634,14 @@ em { font-style: normal; color: var(--bone); }
 .pm-route { font-family: var(--mono); font-size: 9px; color: var(--lime-quiet); white-space: nowrap; }
 
 .pm-video { position: relative; aspect-ratio: 16 / 9; overflow: hidden; background: #000; }
-.pm-video img, .pw-picture { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.pm-video::after, .pw-over::before { content: ""; position: absolute; inset: 0; background: linear-gradient(rgba(0, 0, 0, 0.55), transparent 34%, transparent 58%, rgba(0, 0, 0, 0.72)); pointer-events: none; }
+.pm-video img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.pm-video::after { content: ""; position: absolute; inset: 0; background: linear-gradient(rgba(0, 0, 0, 0.55), transparent 34%, transparent 58%, rgba(0, 0, 0, 0.72)); pointer-events: none; }
 .pm-over { position: absolute; z-index: 1; top: 8px; left: 10px; right: 10px; }
 .pm-chapter { font-size: 11px; line-height: 1.3; font-weight: 700; color: #fff; text-shadow: 0 1px 3px #000; }
 .pm-volume { font-size: 8.5px; line-height: 1.4; color: #d9e0d6; text-shadow: 0 1px 3px #000; }
-.pm-sub, .pw-sub { position: absolute; z-index: 1; left: 6%; right: 6%; text-align: center; line-height: 1.35; color: #fff; }
+.pm-sub { position: absolute; z-index: 1; left: 6%; right: 6%; text-align: center; line-height: 1.35; color: #fff; }
 .pm-sub { bottom: 22px; font-size: 9.5px; }
-.pm-sub span, .pw-sub span { padding: 1px 5px; border-radius: 3px; background: rgba(0, 0, 0, 0.72); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.pm-sub span { padding: 1px 5px; border-radius: 3px; background: rgba(0, 0, 0, 0.72); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 .pm-timeline { position: absolute; z-index: 1; left: 10px; right: 10px; bottom: 9px; height: 3px; border-radius: 2px; background: rgba(255, 255, 255, 0.22); }
 .pm-buffered, .pm-played { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 2px; }
 .pm-buffered { width: 52%; background: rgba(255, 255, 255, 0.4); }
@@ -659,19 +665,7 @@ em { font-style: normal; color: var(--bone); }
 .pm-ring.is-done { background: var(--lime); }
 .pm-ring.is-done::before { display: none; }
 
-.pw-over { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: space-between; }
-.pw-top, .pw-bottom { position: relative; z-index: 1; }
-.pw-top { padding: 10px 16px 0 44px; }
-.pw-sub { bottom: 44px; font-size: 12px; }
-.pw-bottom { padding: 0 16px 10px 44px; }
-.pw-bottom .pm-timeline { position: relative; left: 0; right: 0; bottom: 0; }
-.pw-row { display: flex; align-items: center; gap: 6px; margin-top: 9px; }
-.pw-time { flex: 1; font-family: var(--mono); font-size: 9px; color: #fff; }
-.pw-chip { padding: 2px 6px; border-radius: 5px; font-size: 9px; font-weight: 700; color: #fff; }
-.pw-chip.is-on { background: var(--lime); color: var(--ink); }
 
-.phones-tag { position: absolute; z-index: 3; top: 104px; left: 34px; display: flex; align-items: center; gap: 8px; max-width: 250px; padding: 10px 14px; border: 1px solid var(--border-strong); border-radius: 12px; background: rgba(26, 32, 27, 0.94); box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45); font-size: 13px; line-height: 1.35; font-weight: 600; color: var(--bone); }
-.phones-tag svg { flex: none; width: 16px; height: 16px; fill: none; stroke: var(--lime); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
 /* ---------- Tick list ---------- */
 .checks { list-style: none; margin: 28px 0 0; padding: 0; display: grid; gap: 12px; }
@@ -832,9 +826,7 @@ em { font-style: normal; color: var(--bone); }
 
 @media (max-width: 1080px) {
   .platforms { grid-template-columns: repeat(3, 1fr); }
-  .map-head, .ask, .quiz, .sync, .phone-band { grid-template-columns: minmax(0, 1fr); }
-  .phone-band .band-copy { order: -1; }
-  .phones { width: 100%; max-width: 600px; margin: 0 auto; }
+  .map-head, .ask, .quiz, .sync, .phone-head { grid-template-columns: minmax(0, 1fr); }
   .map-ask { padding-top: 0; }
   .map-hint { margin-top: 32px; }
   .flow { --flow-gap: 20px; }
@@ -946,10 +938,9 @@ em { font-style: normal; color: var(--bone); }
   .js .reveal { opacity: 1; transform: none; }
 }
 
-/* On a phone: just the upright phone, centred, with the tag over its foot. */
+/* On a phone: the three screens become a strip that swipes, the next one showing at the edge. */
 @media (max-width: 640px) {
-  .phones { height: 600px; }
-  .phone-wide { display: none; }
-  .phone-tall { right: 50%; transform: translateX(50%); width: 286px; height: 590px; }
-  .phones-tag { top: auto; bottom: -6px; left: 50%; transform: translateX(-50%); width: max-content; max-width: 92%; }
+  .phone-row { display: flex; gap: 20px; margin-inline: calc(var(--gutter) * -1); padding: 8px var(--gutter) 28px; overflow-x: auto; scroll-snap-type: x mandatory; scroll-padding-inline: var(--gutter); scrollbar-width: none; }
+  .phone-row::-webkit-scrollbar { display: none; }
+  .phone-shot, .phone-shot:nth-child(2) { flex: 0 0 min(72vw, 280px); margin-top: 0; scroll-snap-align: start; }
 }

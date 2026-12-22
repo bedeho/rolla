@@ -63,7 +63,7 @@
         <figure class="frame">
           <img src="assets/shots/watch.webp" width="1440" height="900" alt="Rolla's Watch view: The Double Guard Pull System playing with subtitles, its chapters listed beside it, and four more instructionals open in tabs" fetchpriority="high">
         </figure>
-        <!-- The phone viewer beside the app: the same upright phone as in "On your phone" below. -->
+        <!-- The phone viewer beside the app, drawn in HTML so it shows the same video and chapter. -->
         <div class="hero-phone-slot" role="img" aria-label="Rolla on a phone, in front of the app window: the same instructional, The Double Guard Pull System, playing at the same chapter with its outline below">
           <div class="phone phone-tall hero-phone">
             <div class="phone-screen">
@@ -577,84 +577,55 @@
       </div>
     </section>
 
-    <!-- On your phone: the phone viewer, drawn in HTML after the phone page itself (phone/). -->
+    <!-- On your phone: real screens of the phone viewer (phone/), its library cut down to BJJ Fanatics
+         instructionals. A row of three; on small screens a strip that swipes. -->
     <section class="section section-phone" id="phone">
-      <div class="wrap-wide phone-band">
-        <div class="phones reveal" role="img" aria-label="Rolla on two phones. Upright: The Berimbolo System Part 1 playing with its chapter outline below, chapters starred and marked as viewed. Sideways: the same video full screen with subtitles, the chapter's name and the player's controls. A tag says it picked up at 16:27, where it was left off on the computer.">
-          <div class="phones-glow" aria-hidden="true"></div>
-
-          <div class="phone phone-tall">
-            <div class="phone-screen">
-              <span class="phone-island" aria-hidden="true"></span>
-              <div class="pm-status"><span>9:41</span><span class="pm-status-icons"><i></i><i></i><i></i></span></div>
-              <div class="pm-bar">
-                <span class="pm-back">‹</span>
-                <span class="pm-title">The Berimbolo System Part 1</span>
-                <span class="pm-route">Same network · 2 ms</span>
-              </div>
-              <div class="pm-video">
-                <img src="assets/library/moment-2.webp" alt="" width="480" height="270" loading="lazy" decoding="async">
-                <div class="pm-over">
-                  <p class="pm-chapter">The double pull starts it all</p>
-                  <p class="pm-volume">Volume 1 · The Berimbolo System Part 1</p>
-                </div>
-                <p class="pm-sub"><span>Why the whole system starts from the double pull.</span></p>
-                <div class="pm-timeline" aria-hidden="true">
-                  <span class="pm-buffered"></span><span class="pm-played"></span>
-                  <i style="left: 14%"></i><i style="left: 27%"></i><i style="left: 34%"></i><i style="left: 52%"></i><i style="left: 71%"></i><i style="left: 86%"></i>
-                </div>
-              </div>
-              <div class="pm-page">
-                <p class="pm-volume-name">Volume 1</p>
-                <p class="pm-meta">48 min · viewed 3/7 · 41% watched</p>
-                <ol class="pm-chapters">
-                  <li class="is-viewed"><span class="pm-time">0:00</span><span class="pm-name">Introduction</span><span class="pm-star">☆</span><span class="pm-ring is-done">✓</span></li>
-                  <li class="is-viewed"><span class="pm-time">6:41</span><span class="pm-name">Sitting to the double pull</span><span class="pm-star is-on">★</span><span class="pm-ring is-done">✓</span></li>
-                  <li class="is-viewed"><span class="pm-time">12:58</span><span class="pm-name">Winning the race to the hook</span><span class="pm-star">☆</span><span class="pm-ring is-done">✓</span></li>
-                  <li class="is-current"><span class="pm-time">16:27</span><span class="pm-name">The double pull starts it all</span><span class="pm-star is-on">★</span><span class="pm-ring" style="--share: 40"></span></li>
-                  <li><span class="pm-time">24:50</span><span class="pm-name">Inverting under the near leg</span><span class="pm-star">☆</span><span class="pm-ring"></span></li>
-                  <li><span class="pm-time">33:12</span><span class="pm-name">When they post the far hand</span><span class="pm-star">☆</span><span class="pm-ring"></span></li>
-                </ol>
-              </div>
-            </div>
+      <div class="wrap-wide">
+        <div class="phone-head reveal">
+          <div>
+            <p class="label">On your phone</p>
+            <h2 class="band-title">Your whole library, on your phone.</h2>
+            <p class="band-text">Turn on Phone in Rolla and scan the code. Your phone plays straight from your computer, with the same chapters, subtitles and speeds as Rolla itself. Nothing to install from an app store, and nothing uploaded anywhere.</p>
           </div>
-
-          <div class="phone phone-wide">
-            <div class="phone-screen">
-              <span class="phone-island" aria-hidden="true"></span>
-              <img class="pw-picture" src="assets/library/moment-2.webp" alt="" width="480" height="270" loading="lazy" decoding="async">
-              <div class="pw-over">
-                <div class="pw-top">
-                  <p class="pm-chapter">The double pull starts it all</p>
-                  <p class="pm-volume">Volume 1 · The Berimbolo System Part 1</p>
-                </div>
-                <p class="pw-sub"><span>Both sit down at the same time, and now it's a race.</span></p>
-                <div class="pw-bottom">
-                  <div class="pm-timeline" aria-hidden="true">
-                    <span class="pm-buffered"></span><span class="pm-played"></span>
-                    <i style="left: 14%"></i><i style="left: 27%"></i><i style="left: 34%"></i><i style="left: 52%"></i><i style="left: 71%"></i><i style="left: 86%"></i>
-                  </div>
-                  <div class="pw-row"><span class="pw-time">16:27 / 48:05</span><span class="pw-chip is-on">CC</span><span class="pw-chip">1.25×</span></div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <p class="phones-tag"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.9-3M4 4v4h4M4 13a8 8 0 0 0 14.9 3M20 20v-4h-4"/></svg>Picked up at 16:27, where you stopped on your computer</p>
-        </div>
-
-        <div class="band-copy reveal">
-          <p class="label">On your phone</p>
-          <h2 class="band-title">Your whole library, on your phone.</h2>
-          <p class="band-text">Turn on Phone in Rolla and scan the code. Your phone plays straight from your computer, with the same chapters, subtitles and speeds as Rolla itself. Nothing to install from an app store, and nothing uploaded anywhere.</p>
           <ul class="checks">
             <li>iPhone and Android: keep it on your Home Screen like an app</li>
             <li>Turn the phone sideways and the video fills the screen</li>
             <li>One place to carry on, one set of favourites and chapter stars, shared with Rolla on your computer</li>
             <li>Video goes straight from your computer to your phone, encrypted end to end</li>
           </ul>
-          <p class="sync-note">Your computer has to be on with Rolla open; Rolla can keep it awake while Phone is on. Away from home it works when both networks allow a direct connection, and Rolla tells you if they don't.</p>
         </div>
+
+        <div class="phone-row reveal" role="group" aria-label="Rolla on a phone" tabindex="0">
+          <figure class="phone-shot">
+            <div class="phone">
+              <div class="phone-screen">
+                <img src="assets/phone/home.webp" width="690" height="1501" loading="lazy" decoding="async" alt="Rolla's home page on a phone. Continue watching: The Double Guard Pull System, 30 minutes left. Below it, rows of favourites and recently watched instructionals with how much of each is watched.">
+                <span class="phone-island" aria-hidden="true"></span>
+              </div>
+            </div>
+            <figcaption><strong>Carry on</strong> What you're in the middle of comes first, then your favourites.</figcaption>
+          </figure>
+          <figure class="phone-shot">
+            <div class="phone">
+              <div class="phone-screen">
+                <img src="assets/phone/library.webp" width="690" height="1501" loading="lazy" decoding="async" alt="The library on a phone, browsed by technique: guards, guard passing, sweeps, positions and pins, the back, chokes, and arm and shoulder locks, each with its number of instructionals.">
+                <span class="phone-island" aria-hidden="true"></span>
+              </div>
+            </div>
+            <figcaption><strong>Find anything</strong> Browse by technique, instructor or academy, or just search.</figcaption>
+          </figure>
+          <figure class="phone-shot">
+            <div class="phone">
+              <div class="phone-screen">
+                <img src="assets/phone/player.webp" width="690" height="1501" loading="lazy" decoding="async" alt="The Double Guard Pull System playing on a phone with subtitles, at a finished back take. Below the video: 79% watched, its two volumes, and the chapters of volume 2 ticked off as viewed.">
+                <span class="phone-island" aria-hidden="true"></span>
+              </div>
+            </div>
+            <figcaption><strong>Press play</strong> One tap and it plays, from where you stopped on your computer.</figcaption>
+          </figure>
+        </div>
+
+        <p class="sync-note phone-note reveal">Your computer has to be on with Rolla open; Rolla can keep it awake while Phone is on. Away from home it works when both networks allow a direct connection, and Rolla tells you if they don't.</p>
       </div>
     </section>
 
