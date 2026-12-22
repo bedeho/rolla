@@ -11,6 +11,9 @@
   onScroll();
   window.addEventListener("scroll", onScroll, { passive: true });
 
+  // The phone app isn't in the stores yet: its buttons lead nowhere, so they don't jump to the top.
+  for (const link of document.querySelectorAll("[data-soon]")) link.addEventListener("click", (event) => event.preventDefault());
+
   // The live flow chart is the app's own, and much larger than the rest of the page together, so
   // it is fetched when the reader gets near it.
   const chart = document.querySelector("[data-chart]");
