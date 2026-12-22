@@ -73,6 +73,9 @@
 .instructional.row:hover { background: #1a211a; }
 .instructional.row .instructional-cover-frame { grid-column: 1; border-radius: 6px; }
 .instructional.row:hover .instructional-cover-frame { transform: none; }
+/* Too small for a whole wide picture: its middle fills the frame. */
+.instructional.row .instructional-cover-frame.landscape .instructional-cover { object-fit: cover; }
+.instructional.row .instructional-cover-fill { display: none; }
 .instructional.row .instructional-cover-frame.empty > *, .instructional.row .instructional-hover, .instructional.row .instructional-cover.placeholder > *, .instructional.row .instructional-cover.placeholder::after { display: none; }
 .instructional.row .instructional-name { grid-column: 2; margin: 0; padding: 0; font-size: 14.5px; font-weight: 600; -webkit-line-clamp: 1; }
 .instructional.row .instructional-sub { grid-column: 3; margin: 0; font-size: 13px; }
@@ -84,7 +87,7 @@
 .instructional.row .instructional-row-actions button:hover { background: #263026; }
 .instructional.row .instructional-row-actions .primary { border-color: #c8ed66; background: #c8ed66; color: #16200d; }
 .instructional.row .instructional-row-actions .primary:hover { background: #d6f483; }
-.instructional-row-actions .instructional-chip { position: static; }
+.instructional-row-actions .instructional-chip { position: static; max-width: none; }
 .instructional.row .instructional-menu { position: relative; top: auto; right: auto; grid-column: 8; grid-row: 1; }
 .instructional.row .instructional-menu-button { border-color: transparent; background: none; opacity: 1; }
 
@@ -147,13 +150,11 @@
 .library-main img.instructional-cover { opacity: 0; transition: opacity var(--motion) var(--ease-out); }
 .library-main img.instructional-cover.loaded { opacity: 1; }
 
-/* Status chips and progress bars fade in when they appear, and bars slide to their new width. */
+/* The offline chip and the watched bar fade in when they appear, and the bar slides to its new width. */
 .library-main .instructional-chip,
-.library-main .instructional-progress,
 .library-main .instructional-watched,
 .library-main .instructional-watched-label { animation: ui-fade-in var(--motion) var(--ease-out); }
 .library-main .instructional-watched i { transition: width var(--motion-slow) var(--ease-out); }
-.library-main .instructional-progress i { transition: width var(--motion-slow) var(--ease-out); }
 
 /* The card's menu drops down from its button, and fades away when closed. */
 .instructional-menu-list { transform-origin: top right; }
@@ -167,20 +168,10 @@
 /* Import: the dialogs share a backdrop, so going from one to the next swaps only the card. */
 .import-backdrop > .modal { animation: ui-pop-in var(--motion-slow) var(--ease-out) both; }
 .folder-import-row.import-review-row { cursor: default; }
-.library-main .import-notice { margin-top: 14px; }
-.modal .import-notice { margin-top: 0; align-self: stretch; }
-.import-notice-dismiss { align-self: flex-start; margin-top: 4px; padding: 0; border: 0; background: none; color: #ffd9d0; font: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; }
-.import-paused { animation: ui-rise-in var(--motion) var(--ease-out); }
-.import-paused button { display: inline-flex; align-items: center; gap: 6px; }
-.import-paused button:disabled { cursor: progress; opacity: 0.7; }
-
-/* The processing activity: its loading bar and failure take its place, and its rows unfold when opened. */
-.library-main .processing-log-notice,
-.library-main .processing-log-loading { margin-top: 22px; }
-.processing-log[open] > div { animation: ui-expand-in var(--motion) var(--ease-out); }
 
 /* Rail: rows a "Show all" or an opened area reveals slide in; the area chevron turns. */
 .rail-row.appear { animation: ui-expand-in var(--motion) var(--ease-out); }
 .rail-chevron { transition: transform var(--motion-fast) var(--ease-out); }
 .rail-chevron.open { transform: rotate(90deg); }
 .rail-section { transition: box-shadow var(--motion-fast) ease, opacity var(--motion-fast) ease; }
+.library-link { padding: 0; border: 0; background: none; color: #c8ed66; font: inherit; font-weight: 700; cursor: pointer; }

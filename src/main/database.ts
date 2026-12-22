@@ -6,6 +6,7 @@ import { mkdirSync } from 'node:fs'
 import { dirname, sep } from 'node:path'
 import { RE2 } from 're2-wasm'
 import type { AnalysisToolCall, AnalysisTurn, ChapterMark, ChatMessage, ChatSession, Citation, FolderImportItem, FolderImportItemKind, FolderImportJob, FolderImportStage, FolderImportStatus, Instructional, JobStatus, ProcessingEvent, ProcessingEventType, ProcessingJob, ProcessingStage, QuizAnswerFeedback, QuizAttempt, QuizDetail, QuizQuestion, QuizSummary, TranscriptCatalogueItem, TranscriptOrigin, TranscriptReadPage, TranscriptSearchPage, TranscriptSegment, Video, VideoChapter, VideoInspection, VisualFrame, WatchPlace } from '../shared/types'
+import type { YouTubeFailure, YouTubeSource } from '../shared/youtube'
 import type { Diagram, DiagramAnnotation, DiagramGraph, DiagramKind, DiagramStatus, TerminologyReviewItem } from '../shared/types'
 import { validateDiagramGraph } from '../shared/diagram'
 import { BJJ_TERMS, findTermMatches, TERMINOLOGY_VERSION, expandBjjQuery } from '../shared/terminology'
@@ -17,6 +18,11 @@ import { addWatchRange, parseWatchRanges, watchedTotal, type WatchRange } from '
 
 const now = () => new Date().toISOString()
 /** `status` is 'downloading', 'failed', 'imported' or 'linked'; `error` holds a FanaticsFailure as JSON. */
+/** A YouTube playlist or video in the library; `folder` is its folder's name in the downloads folder, `covers` its cover's addresses. */
+export interface YouTubeImportRow { id: string; instructionalId: string; source: YouTubeSource; sourceId: string; title: string; folder: string; covers: string[] }
+/** `skipped`: left out by hand, by cancelling or dismissing. `downloader` is the yt-dlp version that failed. */
+export type YouTubeItemStatus = 'queued' | 'done' | 'failed' | 'skipped'
+export interface YouTubeItemRow { importId: string; youtubeId: string; position: number; title: string; durationMs: number | null; status: YouTubeItemStatus; problem: YouTubeFailure | null; downloader: string | null; videoId: string | null }
 export interface FanaticsLinkRow { productId: string; instructionalId: string | null; title: string; status: string; error: string | null; updatedAt: string }
 // Per-transcript totals, stored on the transcripts row so the source catalogue
 // does not rescan every segment in the library each time a tool runs.
@@ -106,6 +112,12 @@ export class AppDatabase {
     `)
     // BJJ Fanatics products downloaded into (or linked to) an instructional; see src/main/bjjfanatics.ts.
     this.db.exec('CREATE TABLE IF NOT EXISTS fanatics_links (product_id TEXT PRIMARY KEY, instructional_id TEXT, title TEXT NOT NULL, status TEXT NOT NULL, error TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)')
+    // Playlists and videos added from YouTube, and each one's videos; see src/main/youtube.ts. No
+    // row says "downloading": whatever isn't done or failed is still to do, however Rolla ended.
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS youtube_imports (id TEXT PRIMARY KEY, instructional_id TEXT NOT NULL UNIQUE, source TEXT NOT NULL, source_id TEXT NOT NULL, title TEXT NOT NULL, folder TEXT NOT NULL, covers TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE (source, source_id));
+      CREATE TABLE IF NOT EXISTS youtube_items (import_id TEXT NOT NULL, youtube_id TEXT NOT NULL, position INTEGER NOT NULL, title TEXT NOT NULL, duration_ms INTEGER, status TEXT NOT NULL, problem TEXT, downloader TEXT, video_id TEXT, updated_at TEXT NOT NULL, PRIMARY KEY (import_id, youtube_id));
+    `)
     // The stretches of each video that have been watched in the player; see src/shared/watch-ranges.ts.
     this.db.exec('CREATE TABLE IF NOT EXISTS watch_ranges (video_id TEXT PRIMARY KEY, ranges TEXT NOT NULL, watched_ms INTEGER NOT NULL, updated_at TEXT NOT NULL)')
     // Marks on chapters: a favourite, and viewed or unviewed set by hand (null leaves it to how much
@@ -203,7 +215,7 @@ export class AppDatabase {
     const videoIds = (this.db.prepare('SELECT id FROM videos WHERE instructional_id=?').all(id) as Array<{ id: string }>).map(video => video.id)
     const tx = this.db.transaction(() => {
       for (const videoId of videoIds) { this.db.prepare('DELETE FROM chapter_marks WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM video_chapters WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM transcript_fts WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM transcript_segments WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM transcripts WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM derivatives WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM visual_frames WHERE video_id=?').run(videoId); this.deleteWatchQuiz(videoId) }
-      this.db.prepare('DELETE FROM videos WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM folder_import_items WHERE import_id IN (SELECT id FROM folder_import_jobs WHERE instructional_id=?)').run(id); this.db.prepare('DELETE FROM folder_import_jobs WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM instructional_labels WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM label_runs WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM instructional_favourites WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM watch_places WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM watch_quiz_settings WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM instructionals WHERE id=?').run(id)
+      this.db.prepare('DELETE FROM videos WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM folder_import_items WHERE import_id IN (SELECT id FROM folder_import_jobs WHERE instructional_id=?)').run(id); this.db.prepare('DELETE FROM folder_import_jobs WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM instructional_labels WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM label_runs WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM instructional_favourites WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM watch_places WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM watch_quiz_settings WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM youtube_items WHERE import_id IN (SELECT id FROM youtube_imports WHERE instructional_id=?)').run(id); this.db.prepare('DELETE FROM youtube_imports WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM instructionals WHERE id=?').run(id)
     }); tx(); return videoIds
   }
   /** Labels people made; the built-in ones are in src/shared/labels. */
@@ -284,6 +296,42 @@ export class AppDatabase {
   fanaticsLinks(): FanaticsLinkRow[] { return this.db.prepare('SELECT f.product_id as productId,f.instructional_id as instructionalId,f.title,f.status,f.error,f.updated_at as updatedAt FROM fanatics_links f WHERE f.instructional_id IS NULL OR f.instructional_id IN (SELECT id FROM instructionals)').all() as FanaticsLinkRow[] }
   saveFanaticsLink(row: Omit<FanaticsLinkRow, 'updatedAt'>): void { const at = now(); this.db.prepare('INSERT INTO fanatics_links (product_id,instructional_id,title,status,error,created_at,updated_at) VALUES (?,?,?,?,?,?,?) ON CONFLICT(product_id) DO UPDATE SET instructional_id=excluded.instructional_id,title=excluded.title,status=excluded.status,error=excluded.error,updated_at=excluded.updated_at').run(row.productId, row.instructionalId, row.title, row.status, row.error, at, at) }
   deleteFanaticsLink(productId: string): void { this.db.prepare('DELETE FROM fanatics_links WHERE product_id=?').run(productId) }
+  // ---------- YouTube (src/main/youtube.ts) ----------
+  /** In the order they were added, which is the order they are downloaded in. */
+  youtubeImports(): YouTubeImportRow[] {
+    return (this.db.prepare('SELECT id,instructional_id as instructionalId,source,source_id as sourceId,title,folder,covers FROM youtube_imports ORDER BY created_at,rowid').all() as Array<Omit<YouTubeImportRow, 'covers'> & { covers: string }>).map(row => ({ ...row, covers: JSON.parse(row.covers) as string[] }))
+  }
+  youtubeItems(importId: string): YouTubeItemRow[] {
+    return (this.db.prepare('SELECT import_id as importId,youtube_id as youtubeId,position,title,duration_ms as durationMs,status,problem,downloader,video_id as videoId FROM youtube_items WHERE import_id=? ORDER BY position,rowid').all(importId) as Array<Omit<YouTubeItemRow, 'problem'> & { problem: string | null }>).map(row => ({ ...row, problem: row.problem ? JSON.parse(row.problem) as YouTubeFailure : null }))
+  }
+  /** Adds an instructional with its videos to download, all or nothing. */
+  createYouTubeImport(input: { source: YouTubeSource; sourceId: string; title: string; folder: string; covers: string[]; videos: Array<{ id: string; title: string; durationMs: number | null }> }): YouTubeImportRow {
+    return this.db.transaction(() => {
+      const row: YouTubeImportRow = { id: randomUUID(), instructionalId: this.createInstructional(input.title).id, source: input.source, sourceId: input.sourceId, title: input.title, folder: input.folder, covers: input.covers }
+      this.db.prepare('INSERT INTO youtube_imports (id,instructional_id,source,source_id,title,folder,covers,created_at) VALUES (@id,@instructionalId,@source,@sourceId,@title,@folder,@covers,@createdAt)').run({ ...row, covers: JSON.stringify(row.covers), createdAt: now() })
+      this.queueYouTubeVideos(row.id, input.videos)
+      return row
+    })()
+  }
+  /** Queues a playlist's videos as it is now: new ones are added, and ones not downloaded are tried again. */
+  queueYouTubeVideos(importId: string, videos: Array<{ id: string; title: string; durationMs: number | null }>): void {
+    this.db.transaction(() => {
+      const add = this.db.prepare("INSERT INTO youtube_items (import_id,youtube_id,position,title,duration_ms,status,updated_at) VALUES (?,?,?,?,?,'queued',?) ON CONFLICT(import_id,youtube_id) DO UPDATE SET status='queued',problem=NULL,downloader=NULL,updated_at=excluded.updated_at WHERE status<>'done'")
+      videos.forEach((video, index) => add.run(importId, video.id, index + 1, video.title, video.durationMs, now()))
+    })()
+  }
+  updateYouTubeItem(importId: string, youtubeId: string, status: YouTubeItemStatus, problem: YouTubeFailure | null = null, downloader: string | null = null): void {
+    this.db.prepare('UPDATE youtube_items SET status=?,problem=?,downloader=?,updated_at=? WHERE import_id=? AND youtube_id=?').run(status, problem && JSON.stringify(problem), downloader, now(), importId, youtubeId)
+  }
+  /** Adds a downloaded video to its instructional and marks it done, all or nothing, so it is never added twice. */
+  importYouTubeVideo(row: YouTubeImportRow, youtubeId: string, file: { title: string; path: string; size: number; mtimeMs: number; chapters: Array<{ title: string; startMs: number }>; url: string }): Video {
+    return this.db.transaction(() => {
+      const video = this.createVideo({ instructionalId: row.instructionalId, title: file.title, sourcePath: file.path, sourceSize: file.size, sourceMtimeMs: file.mtimeMs })
+      if (file.chapters.length) this.replaceVideoChapters(video.id, 'youtube', file.chapters, { sourceUrl: file.url })
+      this.db.prepare("UPDATE youtube_items SET status='done',problem=NULL,downloader=NULL,video_id=?,updated_at=? WHERE import_id=? AND youtube_id=?").run(video.id, now(), row.id, youtubeId)
+      return video
+    })()
+  }
   updateInstructionalCover(id: string, coverPath: string | null): void { this.db.prepare('UPDATE instructionals SET cover_path=? WHERE id=?').run(coverPath, id) }
   updateInstructionalCoverThumbnail(id: string, coverThumbnailPath: string | null): void { this.db.prepare('UPDATE instructionals SET cover_thumbnail_path=? WHERE id=?').run(coverThumbnailPath, id) }
   createFolderImport(folder: string, title: string): FolderImportJob {

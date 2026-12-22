@@ -5,6 +5,7 @@ import * as Sentry from '@sentry/electron/main'
 import { app } from 'electron'
 import { homedir, userInfo } from 'node:os'
 import { scrubDeep, scrubText } from './crash-scrub'
+import { YOUTUBE, type YouTubeProblemReport } from './youtube-report'
 import type { CrashReportsStatus } from '../shared/types'
 
 const DSN = import.meta.env.MAIN_VITE_SENTRY_DSN?.trim() || undefined
@@ -35,12 +36,24 @@ export function startCrashReports(enabled: () => boolean): boolean {
     // The values of local variables could hold a key, a question or a transcript.
     integrations: defaults => defaults.filter(integration => !integration.name.startsWith('LocalVariables')),
     // Turning reports off applies at once (see stopCrashReports): nothing more is sent in this run.
-    beforeSend: event => (enabled() ? scrubDeep(event, scrub) : null),
-    beforeBreadcrumb: breadcrumb => scrubDeep(breadcrumb, scrub)
+    beforeSend: event => {
+      if (!enabled()) return null
+      // What was clicked and logged before a YouTube problem would name the video.
+      if (event.tags?.feature === YOUTUBE) delete event.breadcrumbs
+      return scrubDeep(event, scrub)
+    },
+    // Rolla's log says which video it is about; a report about something else must not.
+    beforeBreadcrumb: breadcrumb => (breadcrumb.message?.startsWith('[youtube]') ? null : scrubDeep(breadcrumb, scrub))
   })
   process.env[CRASH_REPORTS_ENV] = '1'
   active = true
   return true
+}
+
+/** Reports a YouTube problem that Rolla handled, so it never shows up as a crash. Follows the same setting as crash reports. */
+export function reportYouTubeProblem({ message, level, fingerprint, tags, details }: YouTubeProblemReport): void {
+  if (!active) return
+  Sentry.captureEvent({ message, level, fingerprint, tags, extra: { details } })
 }
 
 /** Stops sending anything, the session counts Sentry keeps included, until Rolla next opens with reports on. */

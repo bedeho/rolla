@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, protocol, safeStorage, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, net, powerMonitor, protocol, safeStorage, shell } from 'electron'
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, statSync } from 'node:fs'
 import { extname, isAbsolute, join, relative, resolve } from 'node:path'
 import { AppDatabase } from './database'
@@ -21,7 +21,7 @@ import { ProcessingJobManager } from './job-manager'
 import { FolderImportManager } from './folder-import-manager'
 import { migrateLegacyDataFolder, rebaseLegacyDataPaths } from './legacy-data'
 import { captureConsole, fileLog } from './main-log'
-import { crashReportsStatus, startCrashReports, stopCrashReports } from './crash-reports'
+import { crashReportsStatus, reportYouTubeProblem, startCrashReports, stopCrashReports } from './crash-reports'
 import type { AnalysisEvent, AppStatus, AnalysisModel, Diagram, DiagramAnnotation, DiagramKind, FolderImportJob, FolderImportPreview, Instructional, ProcessingLogEntry, QuizGenerationInput, ReasoningEffort, Video, WatchContext } from '../shared/types'
 import { mediaPathFromUrl, mediaUrl } from '../shared/media-url'
 import { diagramBoxes, mermaidPdfHtml } from '../shared/diagram-pdf'
@@ -43,6 +43,10 @@ import { appMenuTemplate, windowFrameOptions, windowShortcut } from './window-fr
 import { autoUpdater } from 'electron-updater'
 import { createSampleInstructional, SAMPLE_INSTRUCTIONAL_TITLE, sampleInstructionalFolder, sampleIsComplete } from './sample-library'
 import { FanaticsService } from './bjjfanatics'
+import { YouTubeService } from './youtube'
+import { YouTubeReporter } from './youtube-report'
+import { Ytdlp, ytdlpPath } from './ytdlp'
+import type { YouTubeSource } from '../shared/youtube'
 import { catalogPath, StoreCatalog, STORES } from './store-catalog'
 import { localInstructionals } from './fanatics-match'
 import { LabelService } from './labels'
@@ -51,6 +55,7 @@ import type { LabelInput } from '../shared/labels'
 import type { DownloadedVolume } from './fanatics-download'
 
 let fanatics: FanaticsService
+let youtube: YouTubeService | undefined
 let storeCatalog: StoreCatalog
 let labels: LabelService
 let keyMonitor: ApiKeyMonitor
@@ -398,6 +403,34 @@ async function bootstrap(): Promise<void> {
   ipcMain.handle('phone:set-keep-awake', (_, keepAwake: unknown) => viewer.setKeepAwake(keepAwake === true))
   ipcMain.handle('phone:reset-pairing', () => viewer.resetPairing())
   fanatics = new FanaticsService({ db, downloadsRoot: () => join(dataRoot(), 'bjjfanatics'), ffmpeg: ffmpegPath, appVersion: app.getVersion(), parentWindow: () => window, log, emit: download => sendToRenderer('fanatics:download', download), importDownload: importFanaticsDownload })
+  const youtubeReporter = new YouTubeReporter(reportYouTubeProblem)
+  const downloads = youtube = new YouTubeService({
+    db,
+    ytdlp: new Ytdlp({ program: ytdlpPath(), ffmpeg: ffmpegPath, cacheDir: join(dataRoot(), 'youtube', '.cache') }),
+    root: () => join(dataRoot(), 'youtube'),
+    appVersion: app.getVersion(),
+    fetch: (url, init) => net.fetch(url, init),
+    online: () => net.isOnline(),
+    emit: imports => sendToRenderer('youtube:changed', imports),
+    onVideo: video => { processor.enqueue(video.id); sendToRenderer('library:progress', video); labels.schedule() },
+    onInstructional: (id, change) => {
+      if (change === 'added') labels.schedule()
+      else { const instructional = db.listInstructionals().find(item => item.id === id); if (instructional) queueCoverThumbnail(instructional) }
+    },
+    checkForUpdate: () => void updater?.check(),
+    log,
+    report: problem => youtubeReporter.report(problem),
+  })
+  powerMonitor.on('resume', () => downloads.connectionMayBeBack())
+  // A moment after opening: a download that outlived a crash of Rolla ends by itself first.
+  setTimeout(() => downloads.recover(), 3000)
+  const youtubeSource = (value: unknown): YouTubeSource => { if (value !== 'playlist' && value !== 'video') throw new Error('Unknown kind of YouTube link.'); return value }
+  ipcMain.handle('youtube:preview', (_, source: unknown, link: unknown) => downloads.preview(youtubeSource(source), String(link)))
+  ipcMain.handle('youtube:add', (_, source: unknown, id: unknown) => { if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{2,64}$/.test(id)) throw new Error('Not a YouTube id.'); return downloads.add(youtubeSource(source), id) })
+  ipcMain.handle('youtube:imports', () => downloads.imports())
+  ipcMain.handle('youtube:retry', (_, id: unknown) => downloads.retry(String(id)))
+  ipcMain.handle('youtube:cancel', (_, id: unknown) => downloads.cancel(String(id)))
+  ipcMain.handle('youtube:dismiss', (_, id: unknown) => downloads.dismiss(String(id)))
   ipcMain.handle('catalog:products', (_, keys: unknown) => storeCatalog.views(storeCatalog.get(Array.isArray(keys) ? keys.filter((key): key is string => typeof key === 'string').slice(0, 50) : []), localInstructionals(db)))
   ipcMain.handle('catalog:open', async (_, key: unknown) => {
     // Only a product page on the store's own site: the URL comes from the catalogue, not the page.
@@ -413,11 +446,12 @@ async function bootstrap(): Promise<void> {
   ipcMain.handle('fanatics:start-import', (_, productId: string, force?: boolean) => fanatics.startImport(String(productId), Boolean(force)))
   ipcMain.handle('fanatics:link', (_, productId: string, instructionalId: string) => fanatics.link(String(productId), String(instructionalId)))
   ipcMain.handle('fanatics:cancel', (_, productId: string) => fanatics.cancel(String(productId)))
+  ipcMain.handle('fanatics:downloads', () => fanatics.downloadsShown())
   ipcMain.handle('fanatics:report-bug', (_, report: string) => fanatics.reportBug(String(report)))
   ipcMain.handle('library:list', () => ({ instructionals: db.listInstructionals(), videos: db.listVideosInChapterOrder() }))
   ipcMain.handle('library:inspections', (_, ids?: string[]) => db.listVideoInspections(ids))
   ipcMain.handle('library:create', (_, title: string, coverPath?: string | null) => { const instructional = db.createInstructional(title, coverPath && existsSync(coverPath) ? coverPath : null); queueCoverThumbnail(instructional); labels.schedule(); return instructional })
-  ipcMain.handle('library:delete', async (_, id: string) => { const instructional = db.listInstructionals().find(item => item.id === id); if (!instructional) return false; const result = await dialog.showMessageBox(window!, { type: 'warning', buttons: ['Cancel', 'Delete instructional'], defaultId: 0, cancelId: 0, message: `Delete “${instructional.title}”?`, detail: 'Generated transcripts and media assets will be removed. Your original video files will remain untouched.' }); if (result.response !== 1) return false; const videoIds = db.listVideos().filter(video => video.instructionalId === id).map(video => video.id); await folderImporter.removeInstructional(id); await processor.removeVideos(videoIds); for (const videoId of db.deleteInstructional(id)) rmSync(join(dataRoot(), 'assets', videoId), { recursive: true, force: true }); rmSync(join(dataRoot(), 'assets', 'covers', `${id}.jpg`), { force: true }); log(`Deleted instructional: ${instructional.title}`); watchState.changed({ what: 'library' }, 'window'); return true })
+  ipcMain.handle('library:delete', async (_, id: string) => { const instructional = db.listInstructionals().find(item => item.id === id); if (!instructional) return false; const result = await dialog.showMessageBox(window!, { type: 'warning', buttons: ['Cancel', 'Delete instructional'], defaultId: 0, cancelId: 0, message: `Delete “${instructional.title}”?`, detail: 'Generated transcripts and media assets will be removed. Your original video files will remain untouched.' }); if (result.response !== 1) return false; const videoIds = db.listVideos().filter(video => video.instructionalId === id).map(video => video.id); await youtube?.removeInstructional(id); await folderImporter.removeInstructional(id); await processor.removeVideos(videoIds); for (const videoId of db.deleteInstructional(id)) rmSync(join(dataRoot(), 'assets', videoId), { recursive: true, force: true }); rmSync(join(dataRoot(), 'assets', 'covers', `${id}.jpg`), { force: true }); log(`Deleted instructional: ${instructional.title}`); watchState.changed({ what: 'library' }, 'window'); return true })
   ipcMain.handle('library:add-videos', async (_, instructionalId: string) => { const result = await dialog.showOpenDialog({ properties: ['openFile','multiSelections'] }); return result.canceled ? [] : importPaths(instructionalId, result.filePaths) })
   ipcMain.handle('library:choose-import-items', async () => { const result = await dialog.showOpenDialog({ properties: ['openFile', 'openDirectory', 'multiSelections'] }); return result.canceled ? [] : result.filePaths })
   ipcMain.handle('library:import-files', (_, instructionalId: string, paths: string[]) => importPaths(instructionalId, paths))
@@ -427,7 +461,7 @@ async function bootstrap(): Promise<void> {
   ipcMain.handle('library:import-sample', () => { sampleImport ??= importSampleInstructional().finally(() => { sampleImport = null }); return sampleImport })
   ipcMain.handle('library:imports', () => db.listFolderImports())
   ipcMain.handle('library:queue-health', () => folderImporter.health())
-  ipcMain.handle('library:resume-imports', () => { folderImporter.resume(); return folderImporter.health() })
+  ipcMain.handle('library:resume-imports', (_, id: unknown) => { folderImporter.resume(typeof id === 'string' ? id : undefined); return folderImporter.health() })
   ipcMain.handle('library:import-root', (_, root: string) => importInstructionalRoot(root))
   ipcMain.handle('library:retry', (_, id: string) => processor.enqueue(id))
   ipcMain.handle('library:cancel', (_, id: string) => processor.cancel(id))
@@ -619,7 +653,7 @@ app.on('before-quit', event => {
   stopPlaybackStreams()
   fanatics?.shutdown()
   updater?.stop()
-  void Promise.all([processor.shutdown(), folderImporter.shutdown()])
+  void Promise.all([processor.shutdown(), folderImporter.shutdown(), youtube?.shutdown()])
     .catch(error => console.error('[shutdown] Failed to stop background work:', error instanceof Error ? error.message : error))
     // Quit again on a later task. After SIGTERM or SIGINT, Electron emits before-quit from native code and runs promise
     // callbacks before its own quit returns; a quit started then is undone when the cancelled one finishes, leaving the app

@@ -44,7 +44,7 @@ export class FanaticsService {
     // Downloads cut short by quitting: offer to continue rather than showing them as running.
     for (const row of deps.db.fanaticsLinks()) {
       if (row.status !== 'downloading') continue
-      const error: FanaticsFailure = { kind: 'download', message: 'Rolla was closed during the download. Press Retry to continue where it stopped.', report: '' }
+      const error: FanaticsFailure = { kind: 'download', message: 'Rolla was closed during the download. Trying again continues where it stopped.', report: '' }
       deps.db.saveFanaticsLink({ ...row, status: 'failed', error: JSON.stringify(error) })
     }
   }
@@ -151,7 +151,11 @@ export class FanaticsService {
     if (row?.status !== 'failed') return null
     let error: FanaticsFailure | null = null
     try { error = row.error ? (JSON.parse(row.error) as FanaticsFailure) : null } catch { /* shown without a reason */ }
-    return { productId, status: 'failed', progress: 0, step: '', error }
+    return { productId, title: row.title, status: 'failed', progress: 0, step: '', error }
+  }
+  downloadsShown(): FanaticsDownload[] {
+    const ids = new Set([...this.downloads.keys(), ...this.deps.db.fanaticsLinks().map(link => link.productId)])
+    return [...ids].flatMap(id => this.downloadState(id) ?? [])
   }
 
   listLibrary(sync = false): Promise<FanaticsResult<FanaticsLibrary>> {
@@ -213,7 +217,7 @@ export class FanaticsService {
 
   private beginDownload(productId: string, title: string, volumes: ReturnType<typeof planVolumes>, imageUrl: string | null): FanaticsDownload {
     const controller = new AbortController()
-    const entry = { state: { productId, status: 'downloading', progress: 0, step: 'Starting download', error: null } as FanaticsDownload, controller }
+    const entry = { state: { productId, title, status: 'downloading', progress: 0, step: 'Starting download', error: null } as FanaticsDownload, controller }
     this.downloads.set(productId, entry)
     const update = (patch: Partial<FanaticsDownload>) => { entry.state = { ...entry.state, ...patch }; this.deps.emit(entry.state) }
     this.deps.db.saveFanaticsLink({ productId, instructionalId: null, title, status: 'downloading', error: null })
@@ -261,7 +265,15 @@ export class FanaticsService {
     })
   }
 
-  cancel(productId: string): void { this.downloads.get(productId)?.controller.abort() }
+  cancel(productId: string): void {
+    const running = this.downloads.get(productId)
+    if (running) { running.controller.abort(); return }
+    const failed = this.downloadState(productId)
+    if (!failed) return
+    rmSync(join(this.deps.downloadsRoot(), `.partial-${productId}`), { recursive: true, force: true })
+    this.deps.db.deleteFanaticsLink(productId)
+    this.deps.emit({ ...failed, status: 'cancelled', step: 'Cancelled', error: null })
+  }
   /** Stops downloads when the app quits; they show as interrupted and resume on Retry. */
   shutdown(): void { for (const { controller } of this.downloads.values()) controller.abort('quit') }
 

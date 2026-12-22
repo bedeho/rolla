@@ -1,0 +1,181 @@
+# Watches for new versions of yt-dlp, the YouTube downloader inside Rolla, and makes a Rolla release
+# with each. When YouTube changes, older versions stop working, and an installed Rolla only gets a
+# newer one by updating itself.
+#
+#   1. Every six hours: is there a yt-dlp release newer than the one in the newest Rolla version tag?
+#   2. If so, scripts/update-ytdlp.mjs checks yt-dlp's signature on it and pins it. That, with the
+#      next patch version, is committed on top of the newest version tag, so no unfinished work from
+#      main or development is released with it. The commit is tagged and merged into main.
+#   3. release.yml builds and tests that tag on every platform, running the new yt-dlp in the tests
+#      (tests/ytdlp.test.ts), and drafts the release.
+#   4. An issue says the draft is ready to check and publish, or what went wrong.
+#
+# Installed copies are offered the update once the release is published. To have that happen without
+# anyone, set the repository variable ROLLA_YTDLP_AUTO_PUBLISH to "true". A release built on a
+# version that was itself never published stays a draft even then.
+#
+# Schedules run from the default branch only, and GitHub turns them off in a public repository after
+# 60 days without activity (Actions → yt-dlp → Enable workflow turns it on again).
+name: yt-dlp
+
+on:
+  schedule:
+    - cron: '23 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  # Starting release.yml and release-check.yml, and following the run. A tag pushed with the
+  # workflow's own token starts nothing by itself.
+  actions: write
+  issues: write
+
+concurrency:
+  group: yt-dlp
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+
+jobs:
+  update:
+    name: Look for a new version
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+      base: ${{ steps.base.outputs.tag }}
+      ytdlp: ${{ steps.pin.outputs.version }}
+      merged: ${{ steps.merge.outputs.merged }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+
+      # The newest tag, published or not: a draft that is waiting must not be made a second time.
+      - name: Start from the newest version
+        id: base
+        run: |
+          tag=$(git tag --list 'v*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1)
+          if ! git cat-file -e "$tag:scripts/yt-dlp.json" 2>/dev/null; then
+            echo "::notice::$tag has no YouTube downloader in it yet, so there is nothing to update."
+            exit 0
+          fi
+          git switch --detach "$tag"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        if: steps.base.outputs.tag
+        with:
+          node-version-file: .nvmrc
+
+      - name: Pin the newest yt-dlp
+        id: pin
+        if: steps.base.outputs.tag
+        run: npm run ytdlp:update
+
+      - name: Commit and tag the new Rolla version
+        id: tag
+        if: steps.pin.outputs.changed == 'true'
+        env:
+          YTDLP: ${{ steps.pin.outputs.version }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          tag=$(npm version patch --no-git-tag-version)
+          git commit -m "Rolla ${tag#v}: yt-dlp $YTDLP" package.json package-lock.json scripts/yt-dlp.json
+          git tag "$tag"
+          git push origin "refs/tags/$tag"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      # main has to have the new version too, or the next release would go back to the old one. It is
+      # not worth stopping for: the issue says when it has to be merged by hand.
+      - name: Merge it into main
+        id: merge
+        if: steps.tag.outputs.tag
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          git switch main
+          if git merge --no-edit "$TAG" && git push origin main; then echo "merged=true" >> "$GITHUB_OUTPUT"; else echo "::warning::$TAG could not be merged into main."; fi
+
+  release:
+    name: Build the release
+    needs: update
+    if: needs.update.outputs.tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    env:
+      TAG: ${{ needs.update.outputs.tag }}
+      BASE: ${{ needs.update.outputs.base }}
+      YTDLP: ${{ needs.update.outputs.ytdlp }}
+      MERGED: ${{ needs.update.outputs.merged }}
+      AUTO_PUBLISH: ${{ vars.ROLLA_YTDLP_AUTO_PUBLISH }}
+      ASSIGNEE: ${{ github.repository_owner }}
+    steps:
+      # Run from the tag, so the workflow matches the scripts it calls.
+      - name: Start the release workflow
+        id: start
+        run: |
+          gh workflow run release.yml --ref "$TAG" -f tag="$TAG"
+          for _ in {1..30}; do
+            sleep 10
+            run=$(gh run list --workflow release.yml --event workflow_dispatch --branch "$TAG" --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+            if [ -n "$run" ]; then echo "run=$run" >> "$GITHUB_OUTPUT"; exit 0; fi
+          done
+          echo "::error::The release workflow did not start."; exit 1
+
+      - name: Wait for it
+        env:
+          RUN: ${{ steps.start.outputs.run }}
+        run: |
+          while true; do
+            # One failed question is no reason to give up on an hour's build.
+            state=$(gh run view "$RUN" --json status,conclusion --jq '.status + " " + .conclusion' || echo unknown)
+            case "$state" in
+              'completed success') exit 0 ;;
+              completed*) echo "::error::The release build ended with: ${state#completed }"; exit 1 ;;
+            esac
+            sleep 60
+          done
+
+      - name: Publish it
+        id: publish
+        if: env.AUTO_PUBLISH == 'true'
+        run: |
+          # Built on a version nobody has published, it would release that version's changes as well.
+          if [ "$(gh release view "$BASE" --json isDraft --jq .isDraft 2>/dev/null || echo true)" != false ]; then
+            echo "::notice::$BASE is not published, so $TAG stays a draft."
+            exit 0
+          fi
+          gh release edit "$TAG" --draft=false --latest
+          echo "published=true" >> "$GITHUB_OUTPUT"
+          # Publishing with the workflow's own token doesn't start this either.
+          gh workflow run release-check.yml -f tag="$TAG"
+
+      - name: Say how it went
+        if: always()
+        env:
+          RESULT: ${{ job.status }}
+          PUBLISHED: ${{ steps.publish.outputs.published }}
+          RUN: ${{ steps.start.outputs.run }}
+        run: |
+          version=${TAG#v}
+          run_url="$GITHUB_SERVER_URL/$GH_REPO/actions/runs/${RUN:-$GITHUB_RUN_ID}"
+          notes="yt-dlp $YTDLP is out ([changes](https://github.com/yt-dlp/yt-dlp/releases/tag/$YTDLP)). [Rolla $version]($GITHUB_SERVER_URL/$GH_REPO/compare/$BASE...$TAG) is $BASE with that version inside."
+          if [ "$RESULT" != success ]; then
+            title="Rolla $version with yt-dlp $YTDLP was not released"
+            text="Its [build]($run_url) did not finish, so YouTube downloads may stay broken for people until this is sorted out. Installed copies are not affected otherwise."
+          elif [ "$PUBLISHED" = true ]; then
+            title="Rolla $version is out with yt-dlp $YTDLP"
+            text="It passed the release checks and was published. Close this when you have seen it."
+          else
+            title="Publish Rolla $version: it has yt-dlp $YTDLP"
+            text="The [draft]($GITHUB_SERVER_URL/$GH_REPO/releases) passed the [release checks]($run_url), which can't reach YouTube itself. Download a video with it, then publish it: installed copies are offered it only after that."
+          fi
+          if [ "$MERGED" != true ]; then text="$text"$'\n\n'"**$TAG could not be merged into main.** Merge it by hand (\`git merge $TAG\`), or the next release goes back to the older yt-dlp."; fi
+          gh issue create --title "$title" --body "$notes"$'\n\n'"$text" --assignee "$ASSIGNEE"

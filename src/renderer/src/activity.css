@@ -1,0 +1,61 @@
+/* The Activity tab of the Instructionals page, and its button. */
+.activity-icon { position: relative; display: inline-flex; }
+/* Something needs you: a dot on the icon, next to the count of what is going on. */
+.activity-icon i { position: absolute; top: -4px; right: -5px; width: 7px; height: 7px; border: 2px solid #111512; border-radius: 50%; background: #f0b45a; box-sizing: content-box; }
+
+
+.activity-section { margin-top: 28px; }
+.activity-section > h2 { margin: 0 0 4px; font-size: 15px; font-weight: 800; }
+.activity-section > h2 span { margin-left: 4px; color: #7f8c7c; font: 400 12px "DM Mono", monospace; }
+.activity-section ul { margin: 0; padding: 0; list-style: none; }
+
+/* One shape for every row: cover, what and how, progress, buttons. */
+.activity-row { display: grid; grid-template-columns: 80px minmax(0, 1fr) 150px 172px; gap: 0 20px; align-items: center; padding: 14px 0; animation: ui-fade-in var(--motion) var(--ease-out) both; }
+.activity-row + .activity-row { border-top: 1px solid #232b23; }
+.activity-row.problem { grid-template-columns: 80px minmax(0, 1fr) auto; }
+.activity-cover { align-self: start; display: grid; place-items: center; width: 80px; height: 45px; overflow: hidden; border-radius: 6px; background: #1c231c; color: #66735f; }
+.activity-cover img { width: 100%; height: 100%; object-fit: cover; }
+.activity-main { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
+.activity-main > * { max-width: 100%; }
+.activity-title { overflow: hidden; padding: 0; border: 0; background: none; color: #f2f5ef; font: 700 14.5px/1.4 Manrope, sans-serif; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+button.activity-title { cursor: pointer; }
+button.activity-title:hover { color: #d6ff62; }
+.activity-main p { margin: 0; color: #a7b49f; font-size: 13px; line-height: 1.45; }
+.activity-row:not(.problem) .activity-main p { font-variant-numeric: tabular-nums; }
+.activity-row .activity-main .activity-current { overflow: hidden; color: #7f8c7c; font-size: 12.5px; text-overflow: ellipsis; white-space: nowrap; }
+
+.activity-progress > div { height: 4px; overflow: hidden; border-radius: 2px; background: #2c362b; }
+.activity-progress i { display: block; height: 100%; border-radius: inherit; background: #d6ff62; transition: width var(--motion-slow) var(--ease-out); }
+.activity-progress small { display: flex; justify-content: space-between; margin-top: 7px; color: #92a08f; font-size: 12px; font-variant-numeric: tabular-nums; }
+
+.activity-actions { display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
+.activity-actions button { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border: 1px solid #3b473a; border-radius: 8px; background: none; color: #dfe7dc; font: 700 12.5px Manrope, sans-serif; white-space: nowrap; cursor: pointer; }
+.activity-actions button:hover:not(:disabled) { border-color: #b6dd66; }
+.activity-actions button:disabled { opacity: 0.55; cursor: default; }
+.activity-actions button.primary { border-color: #d6ff62; background: #d6ff62; color: #172008; }
+.activity-actions button.quiet { padding-inline: 6px; border-color: transparent; color: #92a08f; }
+.activity-actions button.quiet:hover:not(:disabled) { border-color: transparent; color: #edffd0; }
+.activity-updating { display: inline-flex; align-items: center; gap: 6px; color: #a7b49f; font-size: 12.5px; }
+
+/* A problem: the icon carries the colour, the words stay words. */
+.activity-main .activity-summary { display: flex; gap: 7px; color: #e3e9df; }
+.activity-summary svg { flex: none; margin-top: 2.5px; color: #f0b45a; }
+.activity-main .activity-reason { overflow-wrap: anywhere; }
+.activity-more { display: inline-flex; align-items: center; gap: 4px; margin-top: 3px; padding: 0; border: 0; background: none; color: #c8ed66; font: 600 12.5px Manrope, sans-serif; cursor: pointer; }
+.activity-more svg { transition: transform var(--motion-fast) ease; }
+.activity-more[aria-expanded="true"] svg { transform: rotate(180deg); }
+.activity-reasons { grid-column: 2 / -1; display: grid; gap: 14px; max-height: 260px; margin-top: 10px; overflow-y: auto; color: #a7b49f; font-size: 13px; line-height: 1.5; animation: ui-expand-in var(--motion) var(--ease-out); }
+.activity-reasons p { margin: 0 0 3px; color: #e3e9df; overflow-wrap: anywhere; }
+.activity-reasons li { padding: 2px 0; }
+
+.activity-empty { display: grid; justify-items: center; padding: 12vh 0 60px; color: #92a08f; text-align: center; }
+.activity-empty svg { color: #5f6d5b; }
+.activity-empty h2 { margin: 16px 0 6px; color: #f2f5ef; font-size: 19px; }
+.activity-empty p { margin: 0; font-size: 14px; }
+
+.activity-log { margin-top: 40px; color: #92a08f; font-size: 12.5px; }
+.activity-log summary { width: max-content; cursor: pointer; }
+.activity-log summary:hover { color: #edffd0; }
+.activity-log ol { margin: 8px 0 0; padding: 0; list-style: none; }
+.activity-log li { display: flex; gap: 14px; padding: 4px 0; }
+.activity-log time { flex: none; min-width: 72px; color: #6f7c6c; font-variant-numeric: tabular-nums; }

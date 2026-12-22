@@ -57,6 +57,8 @@ import type { WatchChatSettings } from "./watch-conversation";
 import { ChatMessages, Composer } from "./chat";
 import { COMPACTIFY_PROMPT, useChat } from "./use-chat";
 import { Videos } from "./videos";
+import type { LibraryTab } from "./videos";
+import { useActivity } from "./activity-state";
 import { DiagramDrawer } from "./mermaid-diagram";
 import { VideoPlayerOverlay } from "./video-players";
 import { ClipSourceContext, WatchOpenerContext, type ClipSource, type WatchOpener } from "./watch-opener";
@@ -94,6 +96,8 @@ function NavCount({ count }: { count: number }): ReactElement | null {
 export function App(): ReactElement {
   useUnhandledRejectionToasts();
   const [view, setView] = useState<"analyses" | "quizzes" | "videos">("videos");
+  // The tab of the Instructionals page that shows.
+  const [libraryTab, setLibraryTab] = useState<LibraryTab>("library");
   const labels = useLabels();
   // Labels the library is filtered by; the Labels tab sets it to show one label's instructionals.
   const [labelFilter, setLabelFilter] = useState<string[]>([]);
@@ -126,6 +130,8 @@ export function App(): ReactElement {
     setWatchReturn(null);
     setView(next);
   };
+  const showLibrary = (tab: LibraryTab = "library") => { setLibraryTab(tab); showView("videos"); };
+  const showActivity = () => showLibrary("activity");
   // How many quizzes there are, for the Quizzes button; the Quizzes page updates it as it loads them.
   const [quizCount, setQuizCount] = useState(0);
   // Only a count: if the lookup fails the button shows none, and the Quizzes page reports why.
@@ -360,6 +366,8 @@ export function App(): ReactElement {
       videos: videosByInstructional.get(instructional.id) ?? [],
     }));
   }, [instructionals, videos]);
+  // What runs in the background, and the library without what hasn't arrived yet.
+  const { activity, library: libraryItems, arriving } = useActivity(grouped, load, showActivity);
   const clipSource = useMemo(() => {
     const titles = new Map(instructionals.map((item) => [item.id, item.title]));
     const sources = new Map<string, ClipSource>();
@@ -417,10 +425,9 @@ export function App(): ReactElement {
   const openKeyDialog = () => setKeyOpen(true);
   const closeKeyDialog = useCallback(() => setKeyOpen(false), []);
   const openImport = () => {
-    showView("videos");
+    showLibrary();
     setImportRequested(true);
   };
-  const showLibrary = () => showView("videos");
   const trySample = async () => {
     if (samplePending) return;
     setSamplePending(true);
@@ -507,12 +514,12 @@ export function App(): ReactElement {
             ? {
                 message: `Your videos are still being transcribed (${setup.processing} left). You can ask once one is ready.`,
                 action: "View progress",
-                onAction: showLibrary,
+                onAction: showActivity,
               }
             : {
                 message: "None of your videos has a transcript yet.",
                 action: "See what went wrong",
-                onAction: showLibrary,
+                onAction: showActivity,
               }
           : null;
   const chatLocked = chatBlocker !== null;
@@ -667,11 +674,11 @@ export function App(): ReactElement {
         <div className="view-switcher">
           <button
             className={!setupOpen && !watching && view === "videos" ? "nav selected" : "nav"}
-            onClick={() => showView("videos")}
+            onClick={() => showLibrary()}
             title="Instructionals"
           >
             <Film /> <span className="nav-label">Instructionals</span>
-            <NavCount count={grouped.length} />
+            <NavCount count={libraryItems.length} />
           </button>
           <button
             className={!setupOpen && watching ? "nav selected" : "nav"}
@@ -739,7 +746,7 @@ export function App(): ReactElement {
               onTrySample={() => void trySample()}
               samplePending={samplePending}
               sampleError={sampleError}
-              onShowLibrary={showLibrary}
+              onShowLibrary={showActivity}
               keyAction={keyAction}
               onManageAccess={openKeyDialog}
               onFinish={() => {
@@ -1048,7 +1055,7 @@ export function App(): ReactElement {
           <Quizzes onOpenClip={setPlayingCitation} onWatchAt={watchOpener.open} blocker={quizBlocker} onCount={setQuizCount} />
         ) : (
           <Videos
-            grouped={grouped}
+            grouped={libraryItems}
             libraryLoaded={libraryLoaded}
             addInstructional={addInstructional}
             reload={load}
@@ -1062,6 +1069,10 @@ export function App(): ReactElement {
             onLabelFilterChange={setLabelFilter}
             onWatch={openWatch}
             labelCount={labelCount}
+            arriving={arriving}
+            activity={activity}
+            tab={libraryTab}
+            onTab={setLibraryTab}
           />
         )}{" "}
         </ErrorBoundary>
@@ -1073,7 +1084,7 @@ export function App(): ReactElement {
           active={watchTabs.active}
           onSelect={openWatch}
           onClose={closeWatch}
-          onBrowse={() => showView("videos")}
+          onBrowse={() => showLibrary()}
           back={watchReturn ? { label: watchReturn === "analyses" ? "Back to chat" : watchReturn === "quizzes" ? "Back to quiz" : "Back to Instructionals", onBack: () => showView(watchReturn) } : undefined}
         />
         {watchTabs.tabs.map((id) => {

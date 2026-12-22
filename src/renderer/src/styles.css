@@ -1008,7 +1008,6 @@ body,
   font-size: 24px;
   cursor: pointer;
 }
-.import-error { margin: 14px 0 0; color: #e4867e; font-size: 13px; }
 .videos-page.dragging::after {
   position: fixed;
   z-index: 40;
@@ -1021,32 +1020,6 @@ body,
   content: "Drop videos or folders to import";
   font: 800 20px Manrope, sans-serif;
   pointer-events: none;
-}
-.processing-log {
-  margin: 22px 0 0;
-  border: 1px solid #303831;
-  border-radius: 9px;
-  padding: 10px 14px;
-  color: #b9c4b6;
-  font:
-    11px "DM Mono",
-    monospace;
-}
-.processing-log summary {
-  cursor: pointer;
-  color: #d6ff62;
-  font-family: Manrope, sans-serif;
-  font-weight: 700;
-  font-size: 12px;
-}
-.processing-log div {
-  display: flex;
-  gap: 12px;
-  padding-top: 7px;
-}
-.processing-log time {
-  color: #7f8c7c;
-  min-width: 72px;
 }
 .composer {
   align-items: center;
@@ -1450,7 +1423,8 @@ body,
 .instructional:hover .instructional-cover-frame { border-color: #53624f; transform: translateY(-2px); }
 .instructional-cover { display: block; width: 100%; height: 100%; object-fit: cover; }
 .instructional-cover-frame.landscape { background: #0b0f0c; }
-.instructional-cover-frame.landscape .instructional-cover { object-fit: contain; }
+.instructional-cover-frame.landscape .instructional-cover { position: relative; object-fit: contain; }
+.instructional-cover-fill { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; filter: blur(18px) brightness(.5) saturate(1.15); transform: scale(1.25); }
 .instructional-cover.placeholder {
   position: relative;
   display: flex;
@@ -1519,12 +1493,7 @@ body,
   text-overflow: ellipsis;
 }
 .instructional-chip svg { flex: none; width: 13px; height: 13px; }
-.instructional-chip.processing { color: #c8ed66; }
-.instructional-chip.processing svg { animation: spin 1.2s linear infinite; }
-.instructional-chip.attention { color: #f0b45a; border-color: #6b5125; }
 .instructional-chip.offline { color: #c9d4c2; }
-.instructional-progress { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: #0d120e; }
-.instructional-progress i { display: block; height: 100%; background: #c8ed66; transition: width 0.25s ease; }
 /* How much has been watched: a white bar along the bottom of the cover. */
 .instructional-watched { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(0, 0, 0, .6); }
 .instructional-watched i { display: block; height: 100%; background: #f3f6f0; }
