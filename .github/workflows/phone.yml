@@ -1,11 +1,11 @@
 name: Phone
 
-# Deploys the phone viewer (phone/: the phone page, the signaling rooms and the outcome count) to
-# Cloudflare when a change to it reaches main: checks it and runs its tests, then deploys the Worker,
-# which bundles the page first (phone/build.mjs). Nothing else deploys it.
+# Deploys the phone server (phone/: the signaling rooms, the outcome count and the page behind the QR
+# code) to Cloudflare when a change to it reaches main: checks it and runs its tests, then deploys the
+# Worker. Nothing else deploys it. The viewer in phone/src is part of the phone app (mobile.yml).
 #
-# The phone page is built from Rolla's own code as well as phone/, so a change to any of the shared
-# files listed under `paths` deploys it too. Keep that list in step with what phone/src imports.
+# The Worker uses some of Rolla's own code, so a change to the shared files listed under `paths`
+# deploys it too. Keep that list in step with what phone/src/worker.ts imports.
 #
 # It runs in the "server" environment, the same Cloudflare account as the credits server, and uses
 # the same secrets: CLOUDFLARE_API_TOKEN (repository) and CLOUDFLARE_ACCOUNT_ID (environment). The
@@ -19,18 +19,12 @@ on:
   push:
     branches: [main]
     paths:
-      - phone/**
-      - src/renderer/src/phone-link.ts
-      - src/shared/chapter-filter.ts
-      - src/shared/instructional-title.ts
-      - src/shared/library-view.ts
+      - phone/public/**
+      - phone/src/worker.ts
+      - phone/tsconfig.json
+      - phone/wrangler.toml
       - src/shared/phone-outcome.ts
       - src/shared/phone-pairing.ts
-      - src/shared/playback-quality.ts
-      - src/shared/player.ts
-      - src/shared/watch-next.ts
-      - src/shared/watch-quiz.ts
-      - src/shared/watch-ranges.ts
       - src/shared/worker-sentry.ts
       - .github/workflows/phone.yml
   workflow_dispatch:
@@ -63,7 +57,6 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      # The phone page is type-checked with Rolla's renderer code (tsconfig.web.json).
       - name: Type-check
         run: npm run typecheck
 
@@ -74,7 +67,7 @@ jobs:
           npx tsc -p tsconfig.json --noEmit
 
       - name: Tests
-        run: npm test -- tests/phone-link.test.ts tests/phone-home-screen.test.ts tests/phone-outcome.test.ts tests/phone-pairing.test.ts tests/playback-quality.test.ts tests/player.test.ts tests/watch-next.test.ts tests/library-view.test.ts
+        run: npm test -- tests/phone-link.test.ts tests/phone-outcome.test.ts tests/phone-pairing.test.ts
 
   deploy:
     name: Deploy to Cloudflare
@@ -102,16 +95,11 @@ jobs:
           fi
           [ -n "$SENTRY_DSN" ] || echo "::warning::SENTRY_DSN is not set on GitHub: the phone viewer sends no error reports."
 
-      # The page's bundler (esbuild) is one of Rolla's development dependencies, so NODE_ENV must not
-      # be production here: npm would leave those out.
       - name: Install dependencies
         run: npm ci --ignore-scripts
 
       - name: Deploy the Worker
         working-directory: phone
-        env:
-          # Minifies the phone page (phone/build.mjs).
-          NODE_ENV: production
         # SENTRY_DSN goes up with the code, when it is set. Secrets left out of the file, such as
         # STATS_TOKEN, are kept. The file is outside the checkout and is removed either way.
         run: |

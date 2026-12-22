@@ -1,9 +1,9 @@
-# Rolla phone viewer
+# Rolla phone server and viewer
 
 Watch the library on the computer running Rolla (macOS, Windows or Linux) from a phone, iPhone or
 Android, at home or away, with nothing set up on the router. The phone uses the Rolla app
-([mobile/](../mobile/README.md)), which has this same viewer inside it, or this page in its browser,
-with nothing to install. **Prototype.**
+([mobile/](../mobile/README.md)), which has the viewer in `phone/src/` inside it. This folder also has
+the server that introduces the two. **Prototype.**
 
 ## How it works
 
@@ -18,11 +18,10 @@ with nothing to install. **Prototype.**
      match. Each side commits to its half first, so nobody in between can steer the number.
 
    The computer lists the phones by name and can remove one without unpairing the others. The app keeps
-   its key in the Keychain (iPhone) or encrypted by the Keystore (Android); the page keeps it in its own
-   address and storage. The page can be kept as an app: the library shows how, for the browser it is
-   open in (`phone/src/home-screen.ts`). The manifest has no `start_url`: an iPhone Home Screen app has
-   storage of its own, so it must start from the address it was added from, which holds the key.
-   Pairings made before phones had keys of their own (`#k=`) still work, listed as one shared link.
+   its key in the Keychain (iPhone) or encrypted by the Keystore (Android). A code from Rolla 0.3.6 or
+   older (`#k=`) holds one key for every phone: it still works, listed as one shared link.
+   Scanned with the phone's own camera, the QR code opens a small page here (`phone/public/`), which
+   opens the app with the code or says where to get it. Nothing plays in the browser.
 3. Paired, both sides meet in a room named after the computer's secret. The room only passes a WebRTC
    offer and answer between them. Each side signs its own description with that phone's key, so neither
    the server nor anyone who learns the room's name can come between them. The first request (`hello`)
@@ -56,7 +55,7 @@ with nothing to install. **Prototype.**
    sorted, and a search across all of it. **Favourites** has the starred instructionals and chapters.
    Tapping an instructional opens the player where it was left off, at the next video if that one was
    finished, or at the first one not watched yet, with its volumes and chapters below
-   (`src/shared/watch-next.ts`). This page is deployed apart from the app, so it also works with a
+   (`src/shared/watch-next.ts`). The phone app is updated apart from Rolla, so it also works with a
    Rolla too old to send the labels: it then lists the library without them and says to update.
 9. There is one watch state, kept on the computer, and Rolla's window and every phone share it:
    what was watched, where each instructional was left off (so **Continue watching** carries on
@@ -66,10 +65,10 @@ with nothing to install. **Prototype.**
 
 | Part | Where |
 |---|---|
-| This server: phone page, signaling rooms, outcome count | `phone/` (Cloudflare Worker + Durable Objects) |
-| The viewer's screens, shared by the page and the app | `phone/src/app.ts`, `phone/src/pair.ts` |
+| This server: signaling rooms, outcome count, the page behind the QR code | `phone/` (Cloudflare Worker + Durable Objects) |
+| The viewer's screens | `phone/src/app.ts`, `phone/src/pair.ts` |
 | The phone's side of the connection | `phone/src/connection.ts` |
-| What differs between the page and the app | `phone/src/platform.ts`, `phone/src/web.ts`, `mobile/src/main.ts` |
+| What the viewer needs from the app | `phone/src/platform.ts`, `mobile/src/main.ts` |
 | The protocol both sides share | `src/renderer/src/phone-link.ts` |
 | Codes, keys, links and the number to compare | `src/shared/phone-pairing.ts` |
 | The paired phones, and pairing a new one | `src/main/phone-devices.ts` |
@@ -105,8 +104,8 @@ day, `RELAY_PAGE` in `wrangler.toml` turns that button into a link to it (`GET /
 To learn how often a relay would be needed before paying for one, the phone reports each
 connection's outcome through its signaling room: `local-network`, `direct`, `relay`, `failed` with its
 cause, or `computer-offline` when the computer stayed away for 15 seconds. With it go the kind of
-computer (`mac`, `windows`, `linux`), of phone (`ios`, `android`, `web`) and of network (`wifi`,
-`mobile`, or `unknown`, which is all a browser says). The `ConnectionStats` Durable Object keeps a count
+computer (`mac`, `windows`, `linux`), of phone (`ios`, `android`) and of network (`wifi`,
+`mobile` or `unknown`). The `ConnectionStats` Durable Object keeps a count
 per day of those fields, and how many asked for a relay, and nothing else: no addresses, rooms, names or
 library details. A room accepts at most four reports per phone connection. Rolla's dialog says this
 before phone viewing is turned on.
@@ -146,14 +145,14 @@ laptop with its lid closed usually still sleeps.
 cd phone && npx wrangler dev --port 8787 --ip 127.0.0.1
 ```
 
-Then run Rolla with `ROLLA_PHONE_URL=http://127.0.0.1:8787`. A browser on the same computer can open
-the QR code's address (`127.0.0.1` counts as secure, which Web Crypto needs). A real phone needs an
-HTTPS address, so it needs the deployed server.
+Then run Rolla with `ROLLA_PHONE_URL=http://127.0.0.1:8787`. The app in the
+iPhone simulator reaches it (see [mobile/README.md](../mobile/README.md#build-it)). A real phone needs an HTTPS address, so it needs the
+deployed server.
 
 ## Deploy
 
-Only from GitHub: a change to `phone/`, or to a shared file the page is built from, that reaches
-`main` deploys it (`.github/workflows/phone.yml`). Nobody runs `wrangler deploy` by hand. It uses
+Only from GitHub: a change to the server, its page or a shared file the server is built from, that
+reaches `main` deploys it (`.github/workflows/phone.yml`). Nobody runs `wrangler deploy` by hand. It uses
 the credits server's Cloudflare account and secrets, and its `server` environment.
 
 Release builds of Rolla get the Worker's address from the repository variable `ROLLA_PHONE_URL`
@@ -161,5 +160,5 @@ Release builds of Rolla get the Worker's address from the repository variable `R
 appear. After the first deploy, set it to the address Wrangler prints, such as
 `https://rolla-phone.<account>.workers.dev`.
 
-Type-check the Worker with `npx wrangler types && npx tsc -p tsconfig.json` in `phone/`. The phone
-page is checked with the app (`npm run typecheck`).
+Type-check the Worker with `npx wrangler types && npx tsc -p tsconfig.json` in `phone/`. The viewer
+is checked with Rolla itself (`npm run typecheck`).

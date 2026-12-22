@@ -1,6 +1,6 @@
-// Rolla's phone viewer server: serves the phone page (public/, from wrangler's assets), runs the
-// signaling rooms that introduce a phone to the computer running Rolla (the host), and counts how
-// those connections turn out.
+// Rolla's phone server: runs the signaling rooms that introduce a phone to the computer running Rolla
+// (the host), and counts how those connections turn out. The page behind the QR code (public/) comes
+// from wrangler's assets.
 //
 // A room is named after a hash of a secret on that computer, or of a code while it pairs a phone
 // (src/shared/phone-pairing.ts). The host stays connected to its room while phone viewing is on. A
@@ -209,7 +209,7 @@ const worker = {
       return Response.json(await env.STATS.get(env.STATS.idFromName('all')).summary(days), { headers: { 'Cache-Control': 'no-store' } })
     }
     if (url.pathname === '/status') {
-      // For the phone app too, whose pages are not on this address. Nothing in it is private.
+      // For the phone app, whose pages are not on this address, as well as the page here. Nothing in it is private.
       const status = { relay: env.RELAY_PAGE || null, app: { ios: env.IOS_APP_PAGE || null, android: env.ANDROID_APP_PAGE || null } }
       return Response.json(status, { headers: { 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'public, max-age=300' } })
     }

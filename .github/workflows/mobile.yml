@@ -3,14 +3,14 @@ name: Mobile
 # Checks the phone app (mobile/): that its interface type-checks and builds, and that the iPhone and
 # Android apps compile. It publishes nothing: store builds are made by hand (mobile/STORE.md).
 #
-# The app ships the phone page's own code, so a change to phone/ or a shared file it is built from
-# runs this too. Keep that list in step with phone.yml.
+# The app's interface is in phone/src, so a change there or to a shared file it is built from runs
+# this too. Keep that list in step with what phone/src imports.
 on:
   pull_request:
     paths: &paths
       - mobile/**
       - phone/src/**
-      - phone/public/**
+      - phone/public/icon.svg
       - resources/brand/**
       - src/renderer/src/phone-link.ts
       - src/shared/chapter-filter.ts

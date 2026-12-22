@@ -3,21 +3,24 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob:; media-src 'self' blob:; connect-src 'self' ws: wss:; object-src 'none'; base-uri 'none'; form-action 'none'" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'" />
   <meta name="referrer" content="no-referrer" />
   <meta name="theme-color" content="#111512" />
-  <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="black" />
-  <meta name="apple-mobile-web-app-title" content="Rolla" />
-  <link rel="apple-touch-icon" href="apple-touch-icon.png" />
-  <link rel="icon" href="icon.svg" type="image/svg+xml" />
-  <link rel="manifest" href="manifest.webmanifest" />
-  <link rel="stylesheet" href="app.css" />
-  <title>Rolla</title>
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+  <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="/page.css" />
+  <title>Rolla for iPhone and Android</title>
 </head>
 <body>
-  <div id="app"></div>
-  <script type="module" src="app.js"></script>
+  <main>
+    <img src="/icon.svg" alt="" width="60" height="60" />
+    <h1>Watch in the Rolla app</h1>
+    <p id="text">Rolla plays the instructionals on your computer on your phone. Open the app and scan the code in Rolla on your computer.</p>
+    <a id="open" class="primary" hidden>Open in the app</a>
+    <a id="ios" hidden>Get it for iPhone</a>
+    <a id="android" hidden>Get it for Android</a>
+    <p id="soon" hidden>The app isn't in the stores yet. <a class="link" href="https://rolla.one">Read about Rolla</a></p>
+  </main>
+  <script src="/page.js"></script>
 </body>
 </html>
