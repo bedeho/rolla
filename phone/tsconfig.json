@@ -1,5 +1,5 @@
 // The Worker only (src/worker.ts). Run `npx wrangler types` here first to make worker-configuration.d.ts.
-// The phone page (src/app.ts) is checked with the app's renderer code (tsconfig.web.json).
+// The phone page (src/web.ts) is checked with the app's renderer code (tsconfig.web.json).
 {
   "compilerOptions": {
     "target": "es2022",

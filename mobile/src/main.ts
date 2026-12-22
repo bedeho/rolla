@@ -1,0 +1,72 @@
+// The Rolla app for iPhone and Android: the phone client (phone/src/app.ts), shipped inside the app,
+// with what a web page can't have: the camera scanner, the phone's own secret storage, a kept copy
+// of the library, a screen that turns and stays on, and a sample library to look around in.
+import { App } from '@capacitor/app'
+import { Capacitor, registerPlugin, SystemBars } from '@capacitor/core'
+import { Network } from '@capacitor/network'
+import { openLink, start } from '../../phone/src/app'
+import { indexedDbCache } from '../../phone/src/cache'
+import type { Platform, ScanResult } from '../../phone/src/platform'
+import { readPairing, readPairingLink } from '../../src/shared/phone-pairing'
+import { sampleLibrary } from './sample'
+
+/** This app's own native code: ios/App/App/RollaNative.swift and android/…/RollaNativePlugin.java. */
+interface RollaNative {
+  deviceName(): Promise<{ name: string }>
+  /** The pairing, in the iPhone's Keychain or encrypted with a key in Android's Keystore. */
+  loadPairing(): Promise<{ value: string | null }>
+  savePairing(options: { value: string | null }): Promise<void>
+  scan(): Promise<ScanResult>
+  keepAwake(options: { on: boolean }): Promise<void>
+  fullScreen(options: { on: boolean }): Promise<void>
+}
+declare const ROLLA_VERSION: string
+declare const ROLLA_PHONE_URL: string
+
+const native = registerPlugin<RollaNative>('RollaNative')
+
+async function open(): Promise<void> {
+  const kind = Capacitor.getPlatform() === 'android' ? 'android' as const : 'ios' as const
+  const [{ name }, { value }, launch] = await Promise.all([native.deviceName(), native.loadPairing(), App.getLaunchUrl()])
+  const platform: Platform = {
+    kind,
+    version: ROLLA_VERSION,
+    deviceName: name,
+    server: ROLLA_PHONE_URL,
+    save: pairing => native.savePairing({ value: pairing && JSON.stringify(pairing) }),
+    network: async () => {
+      const { connectionType } = await Network.getStatus()
+      return connectionType === 'wifi' ? 'wifi' : connectionType === 'cellular' ? 'mobile' : 'unknown'
+    },
+    onReturn: listener => {
+      void App.addListener('appStateChange', ({ isActive }) => { if (isActive) listener() })
+      void Network.addListener('networkStatusChange', ({ connected }) => { if (connected) listener() })
+    },
+    scan: () => native.scan(),
+    keepAwake: on => void native.keepAwake({ on }),
+    fullScreen: on => {
+      void native.fullScreen({ on })
+      void (on ? SystemBars.hide() : SystemBars.show())
+    },
+    cache: indexedDbCache('rolla'),
+    sample: sampleLibrary,
+  }
+  // Only links that pair: anything else that opens the app just opens it.
+  const pairs = (url: string | undefined): url is string => url !== undefined && readPairingLink(url)?.kind === 'pair'
+  let saved = null
+  try { saved = readPairing(JSON.parse(value ?? 'null')) } catch { /* unreadable: pair again */ }
+  // A reload of the page (iOS ends the page of an app in the background when memory runs low) keeps
+  // the launch link, whose code was used: it is acted on once.
+  const usedLink = sessionStorage.getItem('rolla-launch-link')
+  const link = pairs(launch?.url) && launch.url !== usedLink ? launch.url : null
+  if (link) sessionStorage.setItem('rolla-launch-link', link)
+  await start(platform, saved, link)
+  void App.addListener('appUrlOpen', ({ url }) => {
+    if (!pairs(url) || sessionStorage.getItem('rolla-launch-link') === url) return
+    sessionStorage.setItem('rolla-launch-link', url)
+    openLink(url)
+  })
+  // Android's back button.
+  void App.addListener('backButton', ({ canGoBack }) => { if (canGoBack) history.back(); else void App.minimizeApp() })
+}
+void open()

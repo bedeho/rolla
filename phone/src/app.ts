@@ -1,11 +1,9 @@
 // Rolla on a phone: browse the library of a paired computer and watch it, streamed straight from
-// that computer over WebRTC. The pairing secret is in the page address's fragment (#k=…), which the
-// QR code in Rolla holds; it never reaches the server. Protocol: src/renderer/src/phone-link.ts.
+// that computer over WebRTC. The same code is the phone page (web.ts) and the interface of the phone
+// app (mobile/src/main.ts), which start it with what they run in (platform.ts).
 import {
-  connectionRoute, iceGatheringDone, isPairingSecret, mediaLabel, PHONE_ICE_SERVERS, PLAYBACK_MIME, roomForSecret, RPC_CHANNEL,
-  signalUrl, signDescription, verifyDescription,
-  type MediaRequest, type PhoneCatalogue, type PhoneEvent, type PhoneFavouriteChapter, type PhoneInstructional, type PhoneInstructionalDetail, type PhoneMark, type PhoneRoute, type PhoneRpc, type PhoneRpcMethod, type PhoneRpcReply, type PhoneVideo,
-  type PhoneSubtitle, type PlayerPreferences, type SignalMessage, type StreamStart,
+  PLAYBACK_MIME,
+  type PhoneCatalogue, type PhoneEvent, type PhoneFavouriteChapter, type PhoneInstructional, type PhoneInstructionalDetail, type PhoneMark, type PhoneSubtitle, type PhoneVideo, type PlayerPreferences,
 } from '../../src/renderer/src/phone-link'
 import { PLAYBACK_RATES, rateLabel } from '../../src/shared/player'
 import { chapterEnds, rangeCoverage, VIEWED_SHARE, watchedTotal } from '../../src/shared/watch-ranges'
@@ -17,34 +15,24 @@ import {
   AUDIO_KBPS, closestQuality, CONVERTED_QUALITIES, isPlaybackQuality, QUALITY_SIZES,
   type ConvertedQuality, type PlaybackOptions, type PlaybackQuality,
 } from '../../src/shared/playback-quality'
-import { diagnoseFailure, failureAdvice, sdpCandidates, type FailureCause, type HostPlatform, type OutcomeReport } from '../../src/shared/phone-outcome'
+import { failureAdvice } from '../../src/shared/phone-outcome'
+import type { PhonePairing } from '../../src/shared/phone-pairing'
 import {
   quizClock, quizNeedsAttention, quizResult, QuizScheduler, quizStatusText, quizStuckLabel, rewatchMs, shuffledChoices, withAnswer,
   type QuizSegmentResult, type WatchQuizMode, type WatchQuizQuestion, type WatchQuizSetting, type WatchQuizVideo,
 } from '../../src/shared/watch-quiz'
+import {
+  askForRelay, computer, computerKind, connectionState, connectTo, connectToSample, disconnect, forgetHost, onConnected, onEvent, openMedia, rememberHost, rpc,
+  serverStatus, setUpConnection, stageListeners, tryAgain, wantsRelay, type Stage,
+} from './connection'
+import { app, fill, h, link, show, toast, type Child } from './dom'
 import { homeScreenGuide, type GuideIcon } from './home-screen'
+import { openPairingLink, pairScreen, stopPairing, type PairScreens } from './pair'
+import type { Platform } from './platform'
 
-// ---------- Small DOM helpers ----------
-
-type Child = Node | string | null | undefined | false
-function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<Record<string, unknown>> = {}, ...children: Child[]): HTMLElementTagNameMap[K] {
-  const element = document.createElement(tag)
-  for (const [key, value] of Object.entries(props)) {
-    if (value === undefined || value === null || value === false) continue
-    if (key.startsWith('on') && typeof value === 'function') element.addEventListener(key.slice(2), value as EventListener)
-    else if (key === 'class') element.className = String(value)
-    else if (key in element && key !== 'list') (element as unknown as Record<string, unknown>)[key] = value
-    else element.setAttribute(key, String(value))
-  }
-  for (const child of children) if (child !== null && child !== undefined && child !== false) element.append(child)
-  return element
-}
-/** Replaces an element's children, leaving out the ones that are absent. */
-function fill(element: HTMLElement, ...children: Child[]): void {
-  element.replaceChildren(...children.filter((child): child is Node | string => child !== null && child !== undefined && child !== false))
-}
-const app = document.getElementById('app')!
-function show(...nodes: Node[]): void { app.replaceChildren(...nodes) }
+let platform: Platform
+let pairing: PhonePairing | null = null
+const connected = () => connectionState().stage === 'connected'
 
 function formatDuration(ms: number | null): string {
   if (!ms) return ''
@@ -58,193 +46,17 @@ function clock(seconds: number): string {
   return `${hh ? `${hh}:${String(mm).padStart(2, '0')}` : mm}:${String(ss).padStart(2, '0')}`
 }
 
-// ---------- Pairing ----------
+// ---------- The phone's copy of the library (cache.ts) ----------
 
-const STORAGE_KEY = 'rolla-pairing-secret'
-const fromAddress = new URLSearchParams(location.hash.slice(1)).get('k')
-const secret = isPairingSecret(fromAddress) ? fromAddress : localStorage.getItem(STORAGE_KEY)
-if (isPairingSecret(fromAddress)) localStorage.setItem(STORAGE_KEY, fromAddress)
-
-// ---------- The connection to the computer running Rolla ----------
-
-type Stage = 'signaling' | 'host-offline' | 'connecting' | 'connected' | 'failed' | 'refused'
-let stage: Stage = 'signaling'
-let stageDetail = ''
-let socket: WebSocket | null = null
-let connection: RTCPeerConnection | null = null
-let rpcChannel: RTCDataChannel | null = null
-let route: { route: PhoneRoute; rttMs: number | null; local: string | null; remote: string | null; protocol: string | null } | null = null
-// The computer's name and kind, once known: kept so the next visit can name it before connecting.
-const HOST_KEY = 'rolla-host'
-let hostName: string | null = null
-let hostKind: HostPlatform | null = null
-try {
-  const saved = JSON.parse(localStorage.getItem(HOST_KEY) ?? 'null') as { name?: unknown; platform?: unknown } | null
-  if (typeof saved?.name === 'string' && saved.name) hostName = saved.name
-  if (saved?.platform === 'mac' || saved?.platform === 'windows' || saved?.platform === 'linux' || saved?.platform === 'other') hostKind = saved.platform
-} catch { /* nothing saved */ }
-function rememberHost(name: string | null, platform: HostPlatform | null): void {
-  if (name) hostName = name
-  if (platform) hostKind = platform
-  localStorage.setItem(HOST_KEY, JSON.stringify({ name: hostName, platform: hostKind }))
-}
-/** "your computer", or its name once known. */
-function computer(): string { return hostName ?? 'your computer' }
-let hostOnline = false
-let failureCause: FailureCause | null = null
-/** The connection whose outcome was last sent to the phone server: one report per connection. */
-let reported: RTCPeerConnection | null = null
-let lastReading: { peer: RTCPeerConnection; route: PhoneRoute } | null = null
-let retries = 0
-let nextRpc = 1
-const pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>()
-const stageListeners = new Set<() => void>()
-function setStage(next: Stage, detail = ''): void {
-  stage = next
-  stageDetail = detail
-  for (const listener of stageListeners) listener()
-}
-
-function connectSignaling(room: string, attempt = 0): void {
-  socket = new WebSocket(signalUrl(location.origin, room, 'phone'))
-  let ping: ReturnType<typeof setInterval> | undefined
-  socket.onopen = () => { attempt = 0; ping = setInterval(() => socket?.readyState === WebSocket.OPEN && socket.send('ping'), 25_000) }
-  socket.onmessage = event => {
-    if (event.data === 'pong') return
-    let message: { notice?: { type: string; online?: boolean }; data?: SignalMessage }
-    try { message = JSON.parse(String(event.data)) as typeof message } catch { return }
-    if (message.notice?.type === 'host') {
-      hostOnline = message.notice.online === true
-      if (!hostOnline) { if (stage !== 'connected') setStage('host-offline') }
-      // The computer is (back) in the room: connect unless a connection is alive, or one is being made.
-      else if (connection?.connectionState !== 'connected' && !(stage === 'connecting' && connection?.connectionState === 'new')) { retries = 0; void startPeer() }
-    }
-    if (message.data?.type === 'answer') void acceptAnswer(message.data)
-    if (message.data?.type === 'refused') setStage('refused', message.data.reason)
-  }
-  socket.onclose = () => {
-    clearInterval(ping)
-    if (stage !== 'connected') setStage('signaling', navigator.onLine ? 'Trying again…' : "You're offline.")
-    setTimeout(() => connectSignaling(room, attempt + 1), Math.min(20_000, 1000 * 2 ** attempt))
-  }
-}
-
-async function startPeer(): Promise<void> {
-  closePeer()
-  setStage('connecting')
-  const peer = new RTCPeerConnection({ iceServers: PHONE_ICE_SERVERS })
-  connection = peer
-  const channel = peer.createDataChannel(RPC_CHANNEL)
-  rpcChannel = channel
-  channel.onopen = () => { if (connection === peer) { catalogueStale = true; setStage('connected'); void refreshRoute(); void loadPreferences() } }
-  channel.onmessage = event => {
-    let message: PhoneRpcReply | PhoneEvent
-    try { message = JSON.parse(String(event.data)) as PhoneRpcReply | PhoneEvent } catch { return }
-    if ('event' in message) { changed(message); return }
-    const reply = message
-    const waiting = pending.get(reply.id)
-    if (!waiting) return
-    pending.delete(reply.id)
-    if ('error' in reply) waiting.reject(new Error(reply.error))
-    else waiting.resolve(reply.result)
-  }
-  peer.onconnectionstatechange = () => {
-    if (connection !== peer) return
-    // One more try on its own (networks change, the computer may have restarted), then say why.
-    if (peer.connectionState === 'failed') {
-      if (hostOnline && retries++ < 1) void startPeer()
-      else {
-        failureCause = diagnoseFailure(sdpCandidates(peer.localDescription?.sdp ?? ''), sdpCandidates(peer.remoteDescription?.sdp ?? ''))
-        report(peer, { outcome: 'failed', cause: failureCause, host: hostKind ?? 'other' })
-        setStage('failed')
-      }
-    }
-    if (peer.connectionState === 'connected') retries = 0
-    if (peer.connectionState === 'disconnected') setStage('connecting', 'The connection dropped. Reconnecting…')
-    if (peer.connectionState === 'connected') void refreshRoute()
-  }
-  await peer.setLocalDescription(await peer.createOffer())
-  await iceGatheringDone(peer)
-  if (connection !== peer) return
-  const sdp = peer.localDescription!.sdp
-  socket?.send(JSON.stringify({ data: { type: 'offer', sdp, proof: await signDescription(secret!, 'phone', sdp) } }))
-  // No answer in time: the computer may have missed the offer.
-  setTimeout(() => { if (connection === peer && peer.remoteDescription === null) void startPeer() }, 15_000)
-}
-
-async function acceptAnswer(message: Extract<SignalMessage, { type: 'answer' }>): Promise<void> {
-  const peer = connection
-  if (!peer || peer.remoteDescription) return
-  if (!(await verifyDescription(secret!, 'host', message.sdp, message.proof))) { setStage('refused', "Something that isn't your computer answered. Scan the code in Rolla again."); closePeer(); return }
-  if (message.platform) rememberHost(null, message.platform)
-  await peer.setRemoteDescription({ type: 'answer', sdp: message.sdp })
-}
-
-function closePeer(): void {
-  for (const waiting of pending.values()) waiting.reject(new Error('The connection to your computer closed.'))
-  pending.clear()
-  rpcChannel = null
-  connection?.close()
-  connection = null
-  route = null
-}
-
-async function refreshRoute(): Promise<void> {
-  const peer = connection
-  if (peer?.connectionState === 'connected') {
-    route = await connectionRoute(peer)
-    failureCause = null
-    // The pair in use can change in the first seconds: report it once two readings agree.
-    if (route.route !== 'unknown' && lastReading?.peer === peer && lastReading.route === route.route) report(peer, { outcome: route.route, cause: null, host: hostKind ?? 'other' })
-    lastReading = { peer, route: route.route }
-  }
-  for (const listener of stageListeners) listener()
-}
-
-/** Tells the phone server how a connection turned out, once (src/shared/phone-outcome.ts). */
-function report(peer: RTCPeerConnection, outcome: OutcomeReport): void {
-  if (reported === peer || socket?.readyState !== WebSocket.OPEN) return
-  reported = peer
-  socket.send(JSON.stringify({ report: outcome }))
-}
-setInterval(() => void refreshRoute(), 5000)
-
-function rpc<M extends PhoneRpcMethod>(method: M, params: PhoneRpc[M]['params']): Promise<PhoneRpc[M]['result']> {
-  const channel = rpcChannel
-  if (!channel || channel.readyState !== 'open') return Promise.reject(new Error('Not connected to your computer.'))
-  const id = nextRpc++
-  return new Promise((resolve, reject) => {
-    pending.set(id, { resolve: resolve as (value: unknown) => void, reject })
-    channel.send(JSON.stringify({ id, method, params }))
-    setTimeout(() => { if (pending.delete(id)) reject(new Error('Your computer took too long to answer.')) }, 20_000)
-  })
-}
-
-/** Opens a media channel. The computer sends only as many bytes as it is granted. */
-function openMedia(request: MediaRequest, handlers: { onBytes: (bytes: ArrayBuffer) => void; onEnd: () => void; onError: (message: string) => void; onStatus?: (status: string) => void; onStart?: (start: StreamStart) => void; initialCredit: number }): { grant(bytes: number): void; close(): void; received(): number } {
-  if (!connection || connection.connectionState === 'closed') { handlers.onError('Not connected to your computer.'); return { grant() {}, close() {}, received: () => 0 } }
-  const channel = connection.createDataChannel(mediaLabel(request))
-  channel.binaryType = 'arraybuffer'
-  let received = 0
-  let finished = false
-  channel.onopen = () => channel.send(`credit:${handlers.initialCredit}`)
-  channel.onmessage = event => {
-    if (typeof event.data !== 'string') { received += (event.data as ArrayBuffer).byteLength; handlers.onBytes(event.data as ArrayBuffer); return }
-    if (event.data === 'end') { finished = true; channel.close(); handlers.onEnd() }
-    else if (event.data.startsWith('error:')) { finished = true; channel.close(); handlers.onError(event.data.slice(6)) }
-    else if (event.data.startsWith('status:')) handlers.onStatus?.(event.data.slice(7))
-    else if (event.data.startsWith('start:')) { try { handlers.onStart?.(JSON.parse(event.data.slice(6)) as StreamStart) } catch { /* ignore a malformed start */ } }
-  }
-  channel.onclose = () => { if (!finished) { finished = true; handlers.onError('The stream stopped.') } }
-  return {
-    grant: bytes => { if (channel.readyState === 'open') channel.send(`credit:${bytes}`) },
-    close: () => { finished = true; channel.close() },
-    received: () => received,
-  }
-}
+// The sample library is never copied: it would be shown as the computer's.
+const copying = () => (connectionState().sample ? undefined : platform.cache)
+function keep(key: string, value: unknown): void { void copying()?.set(key, value) }
+async function kept<T>(key: string): Promise<T | null> { return (await copying()?.get<T>(key)) ?? null }
 
 // ---------- Covers ----------
 
+interface SavedCover { picture: Blob; savedAt: number }
+const coverKey = (instructionalId: string) => `cover:${instructionalId}`
 const coverCache = new Map<string, Promise<string | null>>()
 let coversLoading = 0
 const coverQueue: Array<() => void> = []
@@ -256,11 +68,23 @@ function cover(instructionalId: string): Promise<string | null> {
         coversLoading++
         const parts: ArrayBuffer[] = []
         const done = (value: string | null) => { coversLoading--; coverQueue.shift()?.(); resolve(value) }
+        const fetchCover = () => {
         openMedia({ kind: 'cover', instructionalId }, {
           initialCredit: 8 * 1024 * 1024,
           onBytes: bytes => parts.push(bytes),
-          onEnd: () => done(URL.createObjectURL(new Blob(parts, { type: 'image/jpeg' }))),
+          onEnd: () => {
+            const picture = new Blob(parts, { type: 'image/jpeg' })
+            keep(coverKey(instructionalId), { picture, savedAt: Date.now() } satisfies SavedCover)
+            done(URL.createObjectURL(picture))
+          },
+          // Without it: asked for again the next time it is on screen.
           onError: () => { coverCache.delete(instructionalId); done(null) },
+        })
+        }
+        void kept<SavedCover>(coverKey(instructionalId)).then(saved => {
+          // A cover can be changed on the computer: a copy is good for a week, or for as long as the computer is away.
+          if (saved && (!connected() || Date.now() - saved.savedAt < 7 * 86_400_000)) done(URL.createObjectURL(saved.picture))
+          else fetchCover()
         })
       }
       if (coversLoading < 4) run()
@@ -285,9 +109,11 @@ const coverObserver = new IntersectionObserver(observed => {
     const image = entry.target as HTMLImageElement
     const id = image.dataset.id!
     coverObserver.unobserve(image)
-    void cover(id).then(url => { if (url) { coverUrls.set(id, url); showCover(image, url) } })
+    void cover(id).then(url => { if (url) { coverUrls.set(id, url); showCover(image, url) } else if (image.isConnected) coversMissing.add(image) })
   }
 }, { rootMargin: '400px' })
+/** Pictures on screen that couldn't be fetched, to ask for again once connected. */
+const coversMissing = new Set<HTMLImageElement>()
 /** Puts an instructional's cover in the picture once it comes near the screen, or at once if the phone has it. */
 function loadCover(image: HTMLImageElement): void {
   const url = coverUrls.get(image.dataset.id!)
@@ -310,8 +136,14 @@ const changeListeners = new Set<(event: PhoneEvent) => void>()
 function changed(event: PhoneEvent): void {
   if (event.what === 'preferences') { void loadPreferences(); return }
   if (event.what === 'labels' || event.what === 'library') catalogueStale = true
+  if (event.what !== 'labels') refreshCopy()
   for (const listener of [...changeListeners]) listener(event)
 }
+/** Keeps the phone's copy of the library right from any screen: the app may be closed from the player. */
+const refreshCopy = throttled(() => {
+  if (!copying() || !connected()) return
+  void rpc('library', {}).then(result => keep('library', result.instructionals), () => undefined)
+}, 30_000)
 
 async function loadPreferences(): Promise<void> {
   try { preferences = await rpc('preferences', {}) } catch { return }
@@ -345,7 +177,7 @@ async function setFavourite(id: string, favourite: boolean): Promise<void> {
   const detail = details.get(id)
   const set = (value: boolean) => { if (item) item.favourite = value; if (detail) detail.favourite = value }
   set(favourite)
-  try { await rpc('setFavourite', { instructionalId: id, favourite }) } catch (error) { set(!favourite); throw error }
+  try { await rpc('setFavourite', { instructionalId: id, favourite }) } catch (error) { set(!favourite); toast((error as Error).message); throw error }
 }
 
 const markKey = (videoId: string, startMs: number) => `${videoId}:${Math.round(startMs)}`
@@ -365,6 +197,7 @@ async function setMark(detail: PhoneInstructionalDetail, videoId: string, startM
     detail.marks = [...detail.marks.filter(mark => markKey(mark.videoId, mark.startMs) !== key), saved]
   } catch (error) {
     detail.marks = before
+    toast((error as Error).message)
     throw error
   }
 }
@@ -476,7 +309,7 @@ type Tab = 'home' | 'library' | 'favourites'
 /** Instructionals picked out of the library: by a label or technique area, those without either, or by when they were added or watched. */
 type ListRef = { kind: 'label' | 'area'; id: string } | { kind: 'without'; id: Grouping } | { kind: 'added' | 'watched'; id: '' }
 /** videoId null: where the instructional was left off, or its first unwatched video. */
-type Screen = { name: Tab } | { name: 'list'; list: ListRef } | { name: 'player'; instructionalId: string; videoId: string | null; startMs: number | null }
+type Screen = { name: Tab } | { name: 'settings' } | { name: 'list'; list: ListRef } | { name: 'player'; instructionalId: string; videoId: string | null; startMs: number | null }
 let screen: Screen = { name: 'home' }
 let library: PhoneInstructional[] | null = null
 let player: StreamPlayer | null = null
@@ -511,7 +344,9 @@ window.addEventListener('popstate', event => {
 const openInstructional = (id: string) => go({ name: 'player', instructionalId: id, videoId: null, startMs: null })
 
 function routeLabel(): string {
-  if (stage !== 'connected') return ''
+  const { stage, route, sample } = connectionState()
+  if (sample) return 'Sample'
+  if (stage !== 'connected') return stage === 'connecting' || stage === 'signaling' ? 'Connecting…' : 'Offline'
   if (!route) return 'Connected'
   const kind = route.route === 'local-network' ? 'Same network' : route.route === 'direct' ? 'Direct' : route.route === 'relay' ? 'Relay' : 'Connected'
   return `${kind}${route.rttMs !== null ? ` · ${route.rttMs} ms` : ''}`
@@ -525,7 +360,7 @@ interface InstallPrompt extends Event { prompt(): Promise<void>; userChoice: Pro
 const INSTALL_KEY = 'rolla-home-screen'
 /** Opened from its icon, and so already there. */
 const fromHomeScreen = matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true
-const guide = fromHomeScreen ? null : homeScreenGuide(navigator.userAgent, navigator.maxTouchPoints)
+let guide: ReturnType<typeof homeScreenGuide> = null
 let installPrompt: InstallPrompt | null = null
 let installState = localStorage.getItem(INSTALL_KEY)
 const installListeners = new Set<() => void>()
@@ -612,62 +447,215 @@ function installCard(): HTMLElement | null {
 }
 
 function header(title: string, back?: () => void): HTMLElement {
-  const badge = h('span', { class: `route route-${route?.route ?? 'unknown'}` }, routeLabel())
-  stageListeners.add(() => { badge.textContent = routeLabel(); badge.className = `route route-${route?.route ?? 'unknown'}` })
+  const badge = h('button', { class: 'route', onclick: () => go({ name: 'settings' }) })
+  const draw = () => {
+    const label = routeLabel()
+    badge.textContent = label
+    badge.setAttribute('aria-label', `${label}. Connection and settings`)
+    badge.className = `route route-${connectionState().route?.route ?? 'unknown'}`
+  }
+  stageListeners.add(draw)
+  draw()
   return h('header', { class: 'bar' },
     back && h('button', { class: 'back', onclick: back, 'aria-label': 'Back' }, '‹'),
     h('h1', {}, title),
     !back && installButton(),
-    badge,
+    screen.name !== 'settings' && badge,
+    !back && h('button', { class: 'gear', 'aria-label': 'Settings', onclick: () => go({ name: 'settings' }) }, icon('settings')),
   )
 }
 
-function statusScreen(): HTMLElement {
+/** How the connection is doing, in words. */
+function stageText(): [title: string, detail: string] {
+  const { stage, detail, failureCause } = connectionState()
   const messages: Record<Stage, [string, string]> = {
-    signaling: [`Finding ${computer()}…`, stageDetail || 'Connecting to Rolla.'],
-    'host-offline': [`${capitalised(computer())} isn't reachable`, `Open Rolla on ${computer()} and make sure it is awake, with phone viewing on.`],
-    connecting: [`Connecting to ${computer()}…`, stageDetail || 'This takes a few seconds.'],
-    connected: ['Connected', ''],
-    failed: [`Couldn't connect to ${computer()}`, failureAdvice(failureCause ?? 'unknown', computer(), hostKind)],
-    refused: ["This phone isn't paired", stageDetail || `Scan the code in Rolla on ${computer()} again.`],
+    signaling: [`Finding ${computer()}…`, detail || 'Connecting to Rolla.'],
+    'host-offline': [`${capitalised(computer())} isn't reachable`, `Open Rolla on ${computer()} and make sure it is awake, with phone viewing on. If phones were unpaired there, pair this one again.`],
+    connecting: [`Connecting to ${computer()}…`, detail || 'This takes a few seconds.'],
+    connected: [`Connected to ${computer()}`, ''],
+    failed: [`Couldn't connect to ${computer()}`, failureAdvice(failureCause ?? 'unknown', computer(), computerKind())
+      + (platform.kind === 'ios' ? ' Also check that Rolla may use your local network: Settings, Privacy & Security, Local Network.' : '')],
+    refused: ["This phone isn't paired", detail || `Pair it with Rolla on ${computer()} again.`],
+    outdated: ['Update Rolla on this phone', platform.kind === 'web' ? `${capitalised(computer())} has a newer Rolla. Reload this page.` : `${capitalised(computer())} has a newer Rolla. Update the app, then open it again.`],
   }
-  const [title, detail] = messages[stage]
+  return messages[stage]
+}
+
+/** What the person can do about it. */
+function stageActions(): Child[] {
+  const { stage, server } = connectionState()
+  return [
+    (stage === 'failed' || stage === 'host-offline') && h('button', { class: 'primary', onclick: tryAgain }, 'Try again'),
+    stage === 'outdated' && platform.kind === 'web' && h('button', { class: 'primary', onclick: () => location.reload() }, 'Reload'),
+    (stage === 'refused' || stage === 'host-offline') && h('button', { class: stage === 'refused' ? 'primary' : 'quiet', onclick: () => startPairing() }, 'Pair again'),
+    stage === 'failed' && relayOffer(server),
+  ]
+}
+
+/** For networks that allow no direct connection: whether a relay would be wanted, or where to read about one once there is. */
+function relayOffer(server: string | null): HTMLElement {
+  const box = h('div', { class: 'relay' })
+  const draw = () => fill(box, ...(wantsRelay()
+    ? [h('p', {}, 'Noted. If Rolla gets a relay for networks like these, this screen will tell you.')]
+    : [h('p', {}, 'A relay could carry your video when no direct connection is possible. Rolla has none yet.'),
+      h('button', { class: 'quiet', onclick: () => { if (askForRelay()) draw(); else toast("Couldn't reach Rolla's phone server. Try again in a moment.") } }, 'Tell me if that changes')]))
+  draw()
+  if (server) void serverStatus(server).then(status => { if (status?.relay) fill(box, h('p', {}, 'Rolla now has a relay for networks like these. ', link('Read about it', status.relay), '.')) })
+  return box
+}
+
+function statusScreen(): HTMLElement {
+  const [title, detail] = stageText()
   return h('div', { class: 'status' },
     h('img', { class: 'status-mark', src: 'icon.svg', alt: '' }),
     h('h2', {}, title),
     detail && h('p', {}, detail),
-    (stage === 'failed' || stage === 'host-offline') && h('button', { class: 'primary', onclick: () => void startPeer() }, 'Try again'),
+    ...stageActions(),
+    library ? h('button', { class: 'quiet', onclick: () => go({ name: 'home' }, true) }, 'Back to your library') : h('button', { class: 'quiet', onclick: () => go({ name: 'settings' }) }, 'Settings'),
   )
 }
 
+/** Over the library while it is only this phone's copy. */
+function offlineNotice(): HTMLElement {
+  const notice = h('button', { class: 'offline', onclick: () => go({ name: 'settings' }) })
+  const draw = () => {
+    const { stage } = connectionState()
+    notice.hidden = stage === 'connected'
+    fill(notice, h('strong', {}, stageText()[0]), h('span', {}, 'You can look around. Videos play once connected.'))
+  }
+  stageListeners.add(draw)
+  draw()
+  return notice
+}
+
 function render(next: Screen): void {
+  stopPairing()
   player?.stop()
   player = null
+  leaveFullScreen()
   screen = next
   // The player fills the screen when the phone is turned sideways (app.css).
   document.body.dataset.screen = next.name
   stageListeners.clear()
   changeListeners.clear()
   installListeners.clear()
-  if (!secret) {
-    show(h('div', { class: 'status' },
-      h('img', { class: 'status-mark', src: 'icon.svg', alt: '' }),
-      h('h2', {}, 'Pair with your computer'),
-      h('p', {}, 'Open Rolla on your computer, click Phone in the top bar, and scan the code with your camera.'),
-    ))
+  coversMissing.clear()
+  if (!pairing && !connectionState().sample) { pairScreen(platform, pairScreens()); return }
+  if (next.name === 'settings') { renderSettings(); return }
+  // A list can be shown from the phone's copy; a video needs the computer.
+  if (!connected() && (next.name === 'player' || !library)) {
+    show(statusScreen())
+    // Drawn again only when it says something else: the connection is measured every few seconds.
+    let shown = stageText().join()
+    stageListeners.add(() => {
+      // Back in touch: carry on where the player was, not where it was opened.
+      if (connected()) { render(screen.name === 'player' ? { ...screen, startMs: null } : screen); return }
+      if (stageText().join() !== shown) { shown = stageText().join(); show(statusScreen()) }
+    })
     return
   }
-  if (stage !== 'connected') {
-    const view = statusScreen()
-    show(view)
-    // Back in touch: carry on where the player was, not where it was opened.
-    stageListeners.add(() => { if (stage === 'connected') render(screen.name === 'player' ? { ...screen, startMs: null } : screen); else show(statusScreen()) })
-    return
+  if (next.name === 'player') {
+    // A short gap is bridged by what is buffered (StreamPlayer.reconnect); anything longer is explained.
+    stageListeners.add(() => { const { stage } = connectionState(); if (stage !== 'connected' && stage !== 'connecting' && stage !== 'signaling') render(screen) })
+    void renderPlayer(next)
+  } else if (next.name === 'list') renderList(next.list)
+  else ({ home: renderHome, library: renderLibrary, favourites: renderFavourites })[next.name]()
+}
+
+// ---------- Pairing and settings ----------
+
+function pairScreens(): PairScreens {
+  return {
+    onPaired: paired => {
+      void platform.save(paired.pairing)
+      forgetLibrary()
+      forgetHost()
+      if (paired.hostName || paired.platform) rememberHost(paired.hostName || null, paired.platform)
+      pairing = paired.pairing
+      connectTo(pairing)
+      startAtHome()
+    },
+    onSample: platform.sample && (() => { forgetLibrary(false); connectToSample(platform.sample!()); startAtHome() }),
+    onCancel: pairing ? () => startAtHome() : undefined,
   }
-  stageListeners.add(() => { if (stage !== 'connected' && stage !== 'connecting') render(screen) })
-  if (isTab(next)) ({ home: renderHome, library: renderLibrary, favourites: renderFavourites })[next.name]()
-  else if (next.name === 'list') renderList(next.list)
-  else void renderPlayer(next)
+}
+/** Pairs with this or another computer. The pairing there is stays until a new one is made. */
+function startPairing(): void { stageListeners.clear(); changeListeners.clear(); pairScreen(platform, pairScreens()) }
+
+function startAtHome(): void {
+  scrolls.clear()
+  history.replaceState({ name: 'home' }, '')
+  render({ name: 'home' })
+}
+
+/** Drops what is shown of a library, and the phone's copy of it. */
+function forgetLibrary(copyToo = true): void {
+  library = null
+  catalogue = null
+  starredChapters = null
+  catalogueStale = true
+  details.clear()
+  coverCache.clear()
+  for (const url of coverUrls.values()) URL.revokeObjectURL(url)
+  coverUrls.clear()
+  if (copyToo) void platform.cache?.clear()
+}
+
+async function unpair(): Promise<void> {
+  // Tells the computer while it can. If it is away, it keeps this phone in its list until removed there.
+  if (connected() && pairing?.device) await Promise.race([rpc('unpair', {}).catch(() => undefined), new Promise(resolve => setTimeout(resolve, 2000))])
+  disconnect()
+  pairing = null
+  await platform.save(null)
+  forgetLibrary()
+  forgetHost()
+  startAtHome()
+}
+
+/** Asks before something that can't be undone. */
+function confirmSheet(title: string, detail: string, action: string, run: () => void): void {
+  const close = () => backdrop.remove()
+  const no = h('button', { class: 'chip', onclick: close }, 'Cancel')
+  const backdrop = h('div', { class: 'guide-backdrop', onclick: (event: Event) => { if (event.target === backdrop) close() } },
+    h('div', { class: 'sheet guide', role: 'alertdialog', 'aria-modal': 'true', 'aria-label': title, onkeydown: (event: KeyboardEvent) => { if (event.key === 'Escape') close() } },
+      h('div', { class: 'sheet-head' }, h('span', {}, title), no),
+      h('p', { class: 'guide-hint' }, detail),
+      h('button', { class: 'primary', onclick: () => { close(); run() } }, action)))
+  app.append(backdrop)
+  no.focus({ preventScroll: true })
+}
+
+function renderSettings(): void {
+  const { sample } = connectionState()
+  const status = h('section', { class: 'settings-box' })
+  let shown = ''
+  const draw = () => {
+    const [title, detail] = stageText()
+    const { route, stage } = connectionState()
+    const how = stage === 'connected' && route
+      ? { 'local-network': 'On the same network as your computer.', direct: 'Straight to your computer over the internet.', relay: 'Through a relay.', unknown: '' }[route.route] : ''
+    const text = [title, detail, how].join()
+    if (text === shown) return
+    shown = text
+    fill(status, h('strong', {}, title), (detail || how) && h('p', {}, detail || how), ...stageActions())
+  }
+  if (sample) {
+    fill(status, h('strong', {}, 'You are looking at a sample library'),
+      h('p', {}, 'To watch your own instructionals, pair this phone with the computer they are on.'),
+      h('button', { class: 'primary', onclick: () => { disconnect(); forgetLibrary(false); startAtHome() } }, 'Leave the sample'))
+  } else { stageListeners.add(draw); draw() }
+  const row = (text: string, action: () => void) => h('button', { class: 'settings-row', onclick: action }, text)
+  show(header('Settings', () => (history.length > 1 ? history.back() : startAtHome())), h('main', { class: 'page settings' },
+    status,
+    !sample && h('section', {}, 
+      row('Pair with another computer', startPairing),
+      row('Unpair this phone', () => confirmSheet('Unpair this phone?', `It will no longer see the library on ${computer()} until you pair it again. Nothing on ${computer()} is deleted.`, 'Unpair', () => void unpair()))) || h('section'),
+    h('section', { class: 'settings-about' },
+      h('p', {}, link('How to use Rolla', 'https://rolla.one')),
+      h('p', {}, link('Privacy', 'https://github.com/bedeho/rolla/blob/main/docs/PRIVACY.md')),
+      h('p', {}, link('Source code and licences', 'https://github.com/bedeho/rolla')),
+      h('p', { class: 'meta' }, `Rolla ${platform.version}${{ ios: ' for iPhone', android: ' for Android', web: ' in the browser' }[platform.kind]}. Videos stream from your own computer. There is no account, and nothing you watch is stored on a server.`)),
+  ))
 }
 
 // ---------- The library's structure ----------
@@ -899,7 +887,7 @@ function libraryPage(title: string, back: (() => void) | undefined, page: HTMLEl
     if (body.firstChild !== page[0]) body.replaceChildren(...page)
     draw()
   }
-  show(header(title, back), h('main', { class: 'page' }, body), tabBar())
+  show(header(title, back), offlineNotice(), h('main', { class: 'page' }, body), tabBar())
   update()
   const load = async () => {
     try {
@@ -907,6 +895,7 @@ function libraryPage(title: string, back: (() => void) | undefined, page: HTMLEl
       rememberHost(result.hostName, result.platform)
       if (sameData(library, result.instructionals)) return
       library = result.instructionals
+      keep('library', library)
     } catch (error) {
       if (!library) { notice.className = 'error'; notice.textContent = (error as Error).message }
       return
@@ -920,10 +909,11 @@ function libraryPage(title: string, back: (() => void) | undefined, page: HTMLEl
       const result = await rpc('catalogue', {})
       if (sameData(catalogue, result)) return
       catalogue = result
+      keep('catalogue', catalogue)
       catalogueUnsupported = false
     } catch (error) {
-      catalogueUnsupported = /^Unknown request/.test((error as Error).message)
-      if (!catalogueUnsupported) catalogueStale = true
+      if (/^Unknown request/.test((error as Error).message)) catalogueUnsupported = true
+      else catalogueStale = true
     }
     update()
   }
@@ -933,12 +923,23 @@ function libraryPage(title: string, back: (() => void) | undefined, page: HTMLEl
       const result = await rpc('favouriteChapters', {})
       if (sameData(starredChapters, result)) return
       starredChapters = result
+      keep('starred', starredChapters)
     } catch { return }
     update()
   }
-  void load()
-  void loadCatalogue()
-  void loadStarred()
+  const loadAll = () => { void load(); void loadCatalogue(); void loadStarred() }
+  if (connected()) loadAll()
+  // Connected again: the copy on show may be old, and pictures may be missing.
+  let was = connected()
+  stageListeners.add(() => {
+    const now = connected()
+    if (now && !was) {
+      loadAll()
+      for (const image of coversMissing) if (image.isConnected) loadCover(image)
+      coversMissing.clear()
+    }
+    was = now
+  })
   const reload = throttled(() => { void load(); void loadCatalogue() }, 5000)
   const reloadStarred = throttled(() => void loadStarred(), 1000)
   changeListeners.add(event => { if (event.what === 'marks') reloadStarred(); else reload() })
@@ -1048,7 +1049,7 @@ function renderFavourites(): void {
     const unstar = (chapter: PhoneFavouriteChapter) => {
       starredChapters = (starredChapters ?? []).filter(item => item !== chapter)
       draw()
-      void rpc('setMark', { videoId: chapter.videoId, startMs: chapter.startMs, favourite: false }).catch(() => { starredChapters = [chapter, ...(starredChapters ?? [])]; draw() })
+      void rpc('setMark', { videoId: chapter.videoId, startMs: chapter.startMs, favourite: false }).catch((error: Error) => { toast(error.message); starredChapters = [chapter, ...(starredChapters ?? [])]; draw() })
     }
     refill(holder,
       h('div', { class: 'shelf-head' }, h('h2', {}, 'Instructionals')),
@@ -1110,6 +1111,8 @@ class StreamPlayer {
   private granted = 0
   private ended = false
   private stopped = false
+  /** The stream broke off with the connection, not because the computer couldn't send it. */
+  private cut = false
   /** True while the buffer is being cleared for a new stream: nothing may be appended. */
   private resetting = false
   /** Where the next piece appended goes on the timeline: set before a stream's first piece. */
@@ -1180,6 +1183,15 @@ class StreamPlayer {
     else void this.streamFrom(Math.floor(time * 1000))
   }
 
+  /** Connected again after the stream was cut off: carries on where what has arrived ends. */
+  reconnect(): void {
+    if (!this.cut || !this.buffer || this.stopped) return
+    const time = this.video.currentTime
+    const reach = this.streamReach()
+    if (this.bufferedAhead() > 2) void this.streamFrom(Math.floor((reach - 1) * 1000), true)
+    else void this.streamFrom(Math.floor(time * 1000))
+  }
+
   /** Mbit/s over the last few seconds. */
   rate(): number {
     const now = performance.now()
@@ -1244,6 +1256,7 @@ class StreamPlayer {
     this.stream = null
     this.queue = []
     this.ended = false
+    this.cut = false
     const buffer = this.buffer!
     this.resetting = true
     try {
@@ -1287,7 +1300,11 @@ class StreamPlayer {
         this.pump()
       },
       onEnd: () => { if (generation === this.generation) { this.ended = true; this.pump() } },
-      onError: message => { if (generation === this.generation && !this.stopped) this.handlers.onStatus(`Stopped: ${message}`) },
+      onError: message => {
+        if (generation !== this.generation || this.stopped) return
+        this.cut = true
+        this.handlers.onStatus(connected() ? `Stopped: ${message}` : 'The connection dropped. Reconnecting…')
+      },
       onStatus: status => { if (status === 'downloading') this.handlers.onStatus(`${capitalised(computer())} is downloading this video from the cloud…`) },
     })
     this.stream = stream
@@ -1362,6 +1379,15 @@ function icon(name: keyof typeof ICONS): Element {
   holder.innerHTML = `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`
   return holder.firstElementChild!
 }
+
+/** The app's full screen: the picture alone, sideways on a phone (app.css). */
+function setFullScreen(on: boolean): void {
+  document.body.classList.toggle('full', on)
+  platform.fullScreen?.(on)
+}
+/** Whether the picture has the whole screen in the app: by its button, or because the phone is sideways (app.css). */
+function fillsScreen(): boolean { return document.body.classList.contains('full') || matchMedia('(orientation: landscape) and (max-height: 600px)').matches }
+function leaveFullScreen(): void { if (document.body.classList.contains('full')) setFullScreen(false) }
 
 async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promise<void> {
   const named = library && entryOf(target.instructionalId)
@@ -1452,7 +1478,6 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
       h('div', { class: 'timeline' }, bufferedBar, ticks, seek),
       h('div', { class: 'ov-row' }, timeText, h('span', { class: 'ov-spacer' }), ccButton, settingsButton, fullscreenButton),
     ),
-    sheet,
   )
   const playerBox = h('div', { class: 'player' }, video, overlay, subtitle)
   const statusLine = h('p', { class: 'player-status' })
@@ -1462,6 +1487,7 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
   // ----- Showing and hiding the controls -----
   let hideTimer: ReturnType<typeof setTimeout> | undefined
   const showControls = () => {
+    if (platform.fullScreen) fullscreenButton.setAttribute('aria-label', fillsScreen() ? 'Leave full screen' : 'Full screen')
     overlay.classList.add('shown')
     clearTimeout(hideTimer)
     hideTimer = setTimeout(() => { if (!video.paused && sheet.hidden && !dragging) overlay.classList.remove('shown') }, 3000)
@@ -1553,13 +1579,15 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
   const webkitVideo = video as HTMLVideoElement & { webkitEnterFullscreen?: () => void }
   fullscreenButton.addEventListener('click', event => {
     event.stopPropagation()
+    // In the app: the page's own player over the whole screen, turned sideways, with quizzes and all.
+    if (platform.fullScreen) { setFullScreen(!fillsScreen()); showControls(); return }
     if (document.fullscreenElement) { void document.exitFullscreen().catch(() => undefined); return }
     if (document.fullscreenEnabled && fullscreenTarget.requestFullscreen) {
       // Turn the picture sideways where the browser allows it (Android does, in full screen).
       void fullscreenTarget.requestFullscreen().then(() => (window.screen.orientation as unknown as { lock?: (kind: string) => Promise<void> }).lock?.('landscape')).catch(() => undefined)
     } else webkitVideo.webkitEnterFullscreen?.()
   })
-  fullscreenButton.hidden = !(document.fullscreenEnabled && fullscreenTarget.requestFullscreen) && !webkitVideo.webkitEnterFullscreen
+  fullscreenButton.hidden = !platform.fullScreen && !(document.fullscreenEnabled && fullscreenTarget.requestFullscreen) && !webkitVideo.webkitEnterFullscreen
 
   // ----- Settings: speed, quality and subtitle size, in a sheet over the video -----
   let choice = savedChoice()
@@ -1760,6 +1788,8 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
   show(
     header(displayTitle(detail.title).title, () => history.back()),
     playerBox,
+    // Beside the picture, not in it: inside, iPhones cut the sheet off at the picture's edge.
+    sheet,
     h('main', { class: 'page player-page' },
       about,
       statusLine,
@@ -1777,14 +1807,15 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
     },
   })
   player = current
+  stageListeners.add(() => { if (connected()) current.reconnect() })
   const applyRate = () => { video.playbackRate = preferences.rate; video.defaultPlaybackRate = preferences.rate }
   applyRate()
   // Settings changed here or on another device.
   const onPreferences = () => { applyRate(); applySubtitles(); if (!sheet.hidden) drawSheet() }
   preferenceListeners.add(onPreferences)
   void rpc('playback', { videoId: info.id }).then(result => { options = result; if (!sheet.hidden) drawSheet() }).catch(() => undefined)
-  video.addEventListener('play', () => { playButton.replaceChildren(icon('pause')); playButton.setAttribute('aria-label', 'Pause'); showControls(); if (!quizAsked) loadQuiz() })
-  video.addEventListener('pause', () => { playButton.replaceChildren(icon('play')); playButton.setAttribute('aria-label', 'Play'); overlay.classList.add('shown'); clearTimeout(hideTimer) })
+  video.addEventListener('play', () => { platform.keepAwake?.(true); playButton.replaceChildren(icon('pause')); playButton.setAttribute('aria-label', 'Pause'); showControls(); if (!quizAsked) loadQuiz() })
+  video.addEventListener('pause', () => { platform.keepAwake?.(false); playButton.replaceChildren(icon('play')); playButton.setAttribute('aria-label', 'Play'); overlay.classList.add('shown'); clearTimeout(hideTimer) })
   // A new stream after a seek or a quality switch resets the speed in some browsers.
   video.addEventListener('ratechange', () => { if (Math.abs(video.playbackRate - preferences.rate) > 0.001 && video.playbackRate === 1) applyRate() })
   drawTime()
@@ -1852,7 +1883,7 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
   changeListeners.add(event => { if ((event.what === 'marks' || event.what === 'favourites' || event.what === 'watch') && (!event.instructionalId || event.instructionalId === detail!.id)) reload() })
 
   const tick = setInterval(() => {
-    if (player !== current) { clearInterval(tick); preferenceListeners.delete(onPreferences); flush(); if (subtitlesUrl) URL.revokeObjectURL(subtitlesUrl); return }
+    if (player !== current) { clearInterval(tick); if (!player) platform.keepAwake?.(false); preferenceListeners.delete(onPreferences); flush(); if (subtitlesUrl) URL.revokeObjectURL(subtitlesUrl); return }
     current.sample()
     // Auto: step down before the video runs out if the connection is slower than this quality
     // needs; step up, where the buffered video ends, once the buffer is full and the connection has
@@ -1867,6 +1898,7 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
       if (at > 0 && since > 10_000 && ahead < 8 && throughput < needKbps(sending)) autoStep(-1, 'soon')
       else if (at >= 0 && at < levels.length - 1 && since > 30_000 && ahead > 45 && throughput > 1.8 * needKbps(levels[at + 1])) autoStep(1, 'later')
     }
+    const { route } = connectionState()
     const made = sending ? `${qualityLabel(sending)}${sending !== 'original' && options?.encoders[sending] ? ` by ${options.encoders[sending]}` : ''}` : ''
     stats.textContent = [routeLabel(), made, `${current.rate().toFixed(1)} Mbit/s`, throughput !== null ? `can do ${(throughput / 1000).toFixed(1)}` : '', `${Math.round(current.bufferedAhead())} s buffered`, route ? `${route.local ?? '?'}→${route.remote ?? '?'} ${route.protocol ?? ''}` : ''].filter(Boolean).join(' · ')
   }, 1000)
@@ -1875,21 +1907,26 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
 
 // ---------- Start ----------
 
-if ('serviceWorker' in navigator) void navigator.serviceWorker.getRegistrations().then(list => list.forEach(registration => void registration.unregister()))
-// After a reload (phones reload pages left in the background), the screen it was on, and the
-// player where the instructional was left off rather than where it was opened.
-const before = screenFrom(history.state)
-screen = before.name === 'player' ? { ...before, startMs: null } : before
-// The address always holds the pairing secret: an iPhone's Home Screen icon opens the address it was
-// added from, with none of what the browser has saved.
-history.replaceState(screen, '', secret ? `#k=${secret}` : undefined)
-render(screen)
-if (secret) {
-  void roomForSecret(secret).then(room => connectSignaling(room))
-  // Coming back to the app after the phone slept: reconnect if the connection is gone.
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState !== 'visible') return
-    if (socket?.readyState !== WebSocket.OPEN) socket?.close()
-    if (connection && ['failed', 'closed', 'disconnected'].includes(connection.connectionState)) void startPeer()
-  })
+/** A pairing link opened while Rolla is running, or that opened it. */
+export function openLink(text: string): void { stageListeners.clear(); changeListeners.clear(); openPairingLink(platform, pairScreens(), text) }
+
+/** Starts Rolla, with this phone's pairing if it has one. linkOpened: a pairing link opened it. */
+export async function start(on: Platform, saved: PhonePairing | null, linkOpened: string | null = null): Promise<void> {
+  platform = on
+  pairing = saved
+  if (platform.kind === 'web' && !fromHomeScreen) guide = homeScreenGuide(navigator.userAgent, navigator.maxTouchPoints)
+  setUpConnection(platform)
+  onConnected(() => { catalogueStale = true; void loadPreferences() })
+  onEvent(changed)
+  // After a reload (phones reload pages left in the background), the screen it was on, and the
+  // player where the instructional was left off rather than where it was opened.
+  const before = screenFrom(history.state)
+  screen = before.name === 'player' ? { ...before, startMs: null } : before
+  history.replaceState(screen, '')
+  if (pairing) {
+    connectTo(pairing)
+    ;[library, catalogue, starredChapters] = await Promise.all([kept<PhoneInstructional[]>('library'), kept<PhoneCatalogue>('catalogue'), kept<PhoneFavouriteChapter[]>('starred')])
+  }
+  if (linkOpened) openLink(linkOpened)
+  else render(screen)
 }

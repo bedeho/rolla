@@ -3,18 +3,18 @@
 // When it's on, Rolla opens a hidden window (src/renderer/phone-host.html) that stays connected to
 // a signaling room and answers phones paired with this computer over WebRTC. The window does the WebRTC
 // work, because Chromium has it built in; this module gives it the library, the bytes of videos and
-// covers, and the pairing secret, and reports what it does to Rolla's window.
+// covers, and the phones' keys (phone-devices.ts), and reports what it does to Rolla's window.
 //
 // The computer must be awake for a phone to reach it, so while phone viewing is on Rolla can keep
 // it from sleeping when idle (the display may still turn off). A laptop with its lid closed usually
 // still sleeps.
 import { BrowserWindow, ipcMain, powerSaveBlocker, type IpcMainInvokeEvent, type WebContents } from 'electron'
-import { randomBytes } from 'node:crypto'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
 import type { AppDatabase } from './database'
 import type { PhoneHostConfig, PhoneHostReport, PhoneViewerStatus, WatchChange } from '../shared/types'
 import { phoneRpc } from './phone-rpc'
+import { PhoneDevices, readSavedPhones, type SavedPhones } from './phone-devices'
 import type { WatchQuizService } from './watch-quiz-service'
 import type { WatchState } from './watch-state'
 import type { LabelLibrary } from '../shared/labels'
@@ -22,7 +22,7 @@ import { isPlaybackQuality, type PlaybackOptions, type PlaybackQuality } from '.
 import { FAILURE_CAUSES, hostPlatform, type FailureCause } from '../shared/phone-outcome'
 
 /** What phone viewing keeps in Rolla's settings file. */
-interface PhoneSettings { enabled: boolean; keepAwake: boolean; secret: string | null }
+interface PhoneSettings { enabled: boolean; keepAwake: boolean }
 
 export interface PhoneViewerOptions {
   db: AppDatabase
@@ -34,6 +34,8 @@ export interface PhoneViewerOptions {
   labels(): LabelLibrary
   /** The phone page and signaling server, such as https://rolla-phone.example.workers.dev. Null: the feature is off in this build. */
   phoneUrl: string | null
+  /** Rolla's version, which phones are told. */
+  version: string
   /**
    * A video's playback stream from a position, at a quality or the closest this computer can make. Its
    * X-Rolla-Start-Ms and X-Rolla-Quality headers say where it really starts and at what quality.
@@ -52,13 +54,16 @@ export interface PhoneViewerOptions {
   preloadPath: string
 }
 
-const SECRET_PATTERN = /^[A-Za-z0-9_-]{43}$/
 const READ_BYTES = 256 * 1024
 
 interface OpenStream { reader: ReadableStreamDefaultReader<Uint8Array>; abort: AbortController; pending: Uint8Array | null }
 
 export class PhoneViewer {
   private settings: PhoneSettings
+  private devices: PhoneDevices
+  private phones: SavedPhones
+  /** The paired phones connected at the last report. */
+  private connected = new Set<string>()
   private host: BrowserWindow | null = null
   private blocker: number | null = null
   private report: PhoneHostReport = { signaling: 'connecting', phones: [], error: null }
@@ -66,25 +71,35 @@ export class PhoneViewer {
   private nextStream = 1
 
   constructor(private readonly options: PhoneViewerOptions) {
-    const saved = options.readSettings().phoneViewer as Partial<PhoneSettings> | undefined
-    this.settings = {
-      enabled: saved?.enabled === true,
-      keepAwake: saved?.keepAwake !== false,
-      secret: typeof saved?.secret === 'string' && SECRET_PATTERN.test(saved.secret) ? saved.secret : null,
-    }
+    const saved = options.readSettings().phoneViewer as (Partial<PhoneSettings> & Partial<SavedPhones>) | undefined
+    this.settings = { enabled: saved?.enabled === true, keepAwake: saved?.keepAwake !== false }
+    this.phones = readSavedPhones(saved)
+    this.devices = new PhoneDevices(this.phones, {
+      phoneUrl: options.phoneUrl,
+      hostName,
+      save: () => this.save(),
+      onChange: () => this.emit(),
+      onPairing: pairing => this.toHost('phone-host:pairing', pairing),
+      onRemoved: device => { if (device) this.toHost('phone-host:removed', device) },
+    })
     this.registerHostIpc()
     this.apply()
   }
 
+  /** Whether phones can connect: this build knows a server, and phone viewing is on. */
+  private get on(): boolean { return Boolean(this.options.phoneUrl && this.settings.enabled) }
+
   status(): PhoneViewerStatus {
-    const { phoneUrl } = this.options
-    const on = Boolean(phoneUrl && this.settings.enabled && this.settings.secret)
+    const { on } = this
     return {
-      available: Boolean(phoneUrl),
+      available: Boolean(this.options.phoneUrl),
       enabled: this.settings.enabled,
       keepAwake: this.settings.keepAwake,
       awake: this.blocker !== null && powerSaveBlocker.isStarted(this.blocker),
-      pairingUrl: on ? `${phoneUrl!.replace(/\/+$/, '')}/#k=${this.settings.secret}` : null,
+      devices: this.devices.list(),
+      sharedLink: this.devices.sharedLink,
+      pairing: on ? this.devices.status() : null,
+      paired: on ? this.devices.paired() : null,
       signaling: on ? this.report.signaling : 'off',
       phones: on ? this.report.phones : [],
       error: on ? this.report.error : null,
@@ -93,7 +108,7 @@ export class PhoneViewer {
 
   setEnabled(enabled: boolean): PhoneViewerStatus {
     this.settings.enabled = enabled
-    if (enabled && !this.settings.secret) this.settings.secret = newSecret()
+    if (!enabled) this.devices.stopPairing()
     this.save()
     this.apply()
     return this.status()
@@ -106,10 +121,18 @@ export class PhoneViewer {
     return this.status()
   }
 
-  /** Forgets every paired phone: they need the new QR code to connect again. */
+  startPairing(): PhoneViewerStatus {
+    if (this.on) this.devices.startPairing()
+    return this.status()
+  }
+
+  stopPairing(): PhoneViewerStatus { this.devices.stopPairing(); return this.status() }
+  confirmPairing(accept: boolean): PhoneViewerStatus { this.devices.confirm(accept); return this.status() }
+  removeDevice(id: string): PhoneViewerStatus { this.devices.remove(id); return this.status() }
+
+  /** Forgets every paired phone. The room changes with the secret, so the page starts again. */
   resetPairing(): PhoneViewerStatus {
-    this.settings.secret = newSecret()
-    this.save()
+    this.devices.removeAll()
     this.closeHost()
     this.apply()
     return this.status()
@@ -119,16 +142,17 @@ export class PhoneViewer {
   isHostWindow(window: BrowserWindow): boolean { return window === this.host }
 
   stop(): void {
+    this.devices.stopPairing()
     this.closeHost()
     this.setAwake(false)
   }
 
   private save(): void {
-    this.options.writeSettings({ phoneViewer: { ...this.settings } })
+    this.options.writeSettings({ phoneViewer: { ...this.settings, ...this.phones } })
   }
 
   private apply(): void {
-    const on = Boolean(this.options.phoneUrl && this.settings.enabled && this.settings.secret)
+    const { on } = this
     this.setAwake(on && this.settings.keepAwake)
     if (on) this.openHost()
     else this.closeHost()
@@ -148,6 +172,7 @@ export class PhoneViewer {
   private openHost(): void {
     if (this.host && !this.host.isDestroyed()) return
     this.report = { signaling: 'connecting', phones: [], error: null }
+    this.connected.clear()
     const host = new BrowserWindow({
       show: false,
       webPreferences: { preload: this.options.preloadPath, contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false },
@@ -195,14 +220,23 @@ export class PhoneViewer {
       })
     handle('phone-host:config', (): PhoneHostConfig | null => {
       const { phoneUrl } = this.options
-      if (!phoneUrl || !this.settings.secret) return null
-      return { phoneUrl, secret: this.settings.secret, hostName: hostName(), platform: hostPlatform(process.platform) }
+      if (!phoneUrl) return null
+      return { phoneUrl, secret: this.devices.secret(), sharedLink: this.devices.sharedLink, platform: hostPlatform(process.platform) }
     })
     handle('phone-host:report', (_, report) => {
       this.report = sanitizeReport(report)
+      // Note when each phone was last here as it comes and as it goes.
+      const now = new Set(this.report.phones.flatMap(phone => (phone.state === 'connected' && phone.device ? [phone.device] : [])))
+      const changed = [...now, ...this.connected].filter(id => now.has(id) !== this.connected.has(id))
+      this.connected = now
+      if (changed.length) this.devices.seen(changed)
       this.emit()
     })
-    handle('phone-host:rpc', (_, method, params) => this.rpc(String(method), params))
+    handle('phone-host:device-key', (_, id) => this.devices.keyOf(String(id)))
+    handle('phone-host:current-pairing', () => this.devices.current())
+    handle('phone-host:pair', (_, phone) => this.devices.pair({ name: null, kind: null, number: null, ...(phone as object) }))
+    handle('phone-host:pair-left', () => { this.devices.left() })
+    handle('phone-host:rpc', (_, device, method, params) => this.rpc(typeof device === 'string' ? device : null, String(method), params))
     handle('phone-host:open', (_, request) => this.openStream(request))
     handle('phone-host:read', (_, id) => this.readStream(Number(id)))
     handle('phone-host:close', (_, id) => { this.closeStream(Number(id)) })
@@ -210,15 +244,22 @@ export class PhoneViewer {
 
   // ---------- Requests from a phone ----------
 
-  private rpc(method: string, params: unknown): unknown {
+  private rpc(device: string | null, method: string, params: unknown): unknown {
     const { db, state } = this.options
-    return phoneRpc({ db, state, quiz: this.options.quiz(), labels: () => this.options.labels(), playbackOptions: videoId => this.options.playbackOptions(videoId), hostName: hostName(), platform: hostPlatform(process.platform) }, method, params)
+    if (method === 'unpair') {
+      // After the answer has gone out: removing a phone ends its connections.
+      if (device) setTimeout(() => this.devices.remove(device), 500)
+      return { ok: true }
+    }
+    return phoneRpc({ db, state, quiz: this.options.quiz(), labels: () => this.options.labels(), playbackOptions: videoId => this.options.playbackOptions(videoId), hostName: hostName(), platform: hostPlatform(process.platform), version: this.options.version }, method, params)
   }
 
   /** Tells every connected phone that the shared watch state changed (phone-host.ts passes it on). */
-  changed(change: WatchChange): void {
+  changed(change: WatchChange): void { this.toHost('phone-host:changed', change) }
+
+  private toHost(channel: string, value: unknown): void {
     const host = this.host
-    if (host && !host.isDestroyed() && !host.webContents.isDestroyed()) host.webContents.send('phone-host:changed', change)
+    if (host && !host.isDestroyed() && !host.webContents.isDestroyed()) host.webContents.send(channel, value)
   }
 
   // ---------- Bytes for the host page to send to a phone ----------
@@ -275,8 +316,6 @@ export class PhoneViewer {
   }
 }
 
-function newSecret(): string { return randomBytes(32).toString('base64url') }
-
 /** This computer's name, as a phone shows it: on a Mac, without the .local Bonjour adds. */
 function hostName(): string { return hostname().replace(/\.local$/i, '') }
 
@@ -285,6 +324,7 @@ function sanitizeReport(value: unknown): PhoneHostReport {
   const signaling = input.signaling === 'online' || input.signaling === 'offline' || input.signaling === 'connecting' ? input.signaling : 'connecting'
   const phones = Array.isArray(input.phones) ? input.phones.slice(0, 16).map(phone => ({
     id: String(phone?.id ?? '').slice(0, 64),
+    device: typeof phone?.device === 'string' ? phone.device.slice(0, 64) : null,
     state: String(phone?.state ?? 'new').slice(0, 20),
     route: phone?.route === 'local-network' || phone?.route === 'direct' || phone?.route === 'relay' ? phone.route : 'unknown' as const,
     rttMs: typeof phone?.rttMs === 'number' && Number.isFinite(phone.rttMs) ? Math.round(phone.rttMs) : null,

@@ -1,23 +1,32 @@
 # Rolla phone viewer
 
 Watch the library on the computer running Rolla (macOS, Windows or Linux) from a phone, iPhone or
-Android, at home or away, with nothing from an app store and nothing set up on the router.
-**Prototype.**
+Android, at home or away, with nothing set up on the router. The phone uses the Rolla app
+([mobile/](../mobile/README.md)), which has this same viewer inside it, or this page in its browser,
+with nothing to install. **Prototype.**
 
 ## How it works
 
-1. In Rolla on the computer, **Phone** in the top bar turns phone viewing on and shows a QR code.
-   The code holds this server's address and a pairing secret, in the part after `#`, which browsers
-   never send to a server.
-2. The phone opens the page in its browser and can keep it as an app. The library shows how, for the
-   browser it is open in (`phone/src/home-screen.ts`): an **Install** button where the browser offers
-   to install (Chrome, Edge and Samsung Internet on Android), and otherwise the steps through that
-   browser's menu, as no iPhone browser lets a page do it. The manifest has maskable icons for
-   Android's icon shapes, and no `start_url`: an iPhone Home Screen app has storage of its own, so it
-   must start from the address it was added from, which holds the pairing secret.
-3. Both sides join a signaling room named after a hash of the secret, on this Worker. The room only
-   passes a WebRTC offer and answer between them. Each side signs its own description with the
-   secret, so neither the server nor anyone who learns the room's name can come between them.
+1. In Rolla on the computer, **Phone** in the top bar turns phone viewing on and shows a QR code and
+   a short code to type, both good for ten minutes and for one phone.
+2. The phone joins a signaling room named after a hash of that code, on this Worker, and gets a key of
+   its own from the computer (`phone/src/pair-link.ts`, `src/main/phone-devices.ts`):
+   - **Scanned:** the QR code also holds a long random token, in the part after `#`, which browsers
+     never send to a server. Both sides sign with it, so the phone is paired at once.
+   - **Typed:** eight letters could be guessed or listened in on, so both screens show a six-digit
+     number worked out from both sides' connection, and the person confirms on the computer that they
+     match. Each side commits to its half first, so nobody in between can steer the number.
+
+   The computer lists the phones by name and can remove one without unpairing the others. The app keeps
+   its key in the Keychain (iPhone) or encrypted by the Keystore (Android); the page keeps it in its own
+   address and storage. The page can be kept as an app: the library shows how, for the browser it is
+   open in (`phone/src/home-screen.ts`). The manifest has no `start_url`: an iPhone Home Screen app has
+   storage of its own, so it must start from the address it was added from, which holds the key.
+   Pairings made before phones had keys of their own (`#k=`) still work, listed as one shared link.
+3. Paired, both sides meet in a room named after the computer's secret. The room only passes a WebRTC
+   offer and answer between them. Each side signs its own description with that phone's key, so neither
+   the server nor anyone who learns the room's name can come between them. The first request (`hello`)
+   says which version each side speaks: a phone too old for the computer is told to update.
 4. The phone then talks to the computer directly, over an encrypted WebRTC connection: on the same
    Wi-Fi it stays on the Wi-Fi, and away from home it crosses the internet when the two networks
    allow it. Library requests go over one data channel; each video and cover gets a channel of its
@@ -58,7 +67,12 @@ Android, at home or away, with nothing from an app store and nothing set up on t
 | Part | Where |
 |---|---|
 | This server: phone page, signaling rooms, outcome count | `phone/` (Cloudflare Worker + Durable Objects) |
+| The viewer's screens, shared by the page and the app | `phone/src/app.ts`, `phone/src/pair.ts` |
+| The phone's side of the connection | `phone/src/connection.ts` |
+| What differs between the page and the app | `phone/src/platform.ts`, `phone/src/web.ts`, `mobile/src/main.ts` |
 | The protocol both sides share | `src/renderer/src/phone-link.ts` |
+| Codes, keys, links and the number to compare | `src/shared/phone-pairing.ts` |
+| The paired phones, and pairing a new one | `src/main/phone-devices.ts` |
 | Why a connection failed, and the outcome reports | `src/shared/phone-outcome.ts` |
 | The computer's side: settings, keep-awake, hidden host window, byte streams | `src/main/phone-viewer.ts` |
 | What a phone may ask, checked | `src/main/phone-rpc.ts` |
@@ -82,16 +96,23 @@ The phone then says why, worked out from the addresses (ICE candidates) each sid
 | `phone-strict-nat` / `host-strict-nat` / `both-strict-nat` | That side got a different public port from each STUN server | That network gives a new address per connection: try Wi-Fi, or the same Wi-Fi |
 | `no-reply` | Both look reachable, but nothing answered | Check the computer's firewall (advice for macOS, Windows or Linux), or a VPN on the phone |
 
-Rolla's dialog shows the same cause for that phone for two minutes.
+Rolla's dialog shows the same cause for that phone for two minutes. The phone also has a **Tell me if
+that changes** button here, which adds one to a count and sends nothing else. If a relay is offered one
+day, `RELAY_PAGE` in `wrangler.toml` turns that button into a link to it (`GET /status`).
 
 ## Counting outcomes
 
 To learn how often a relay would be needed before paying for one, the phone reports each
-connection's outcome through its signaling room: `local-network`, `direct`, `relay` or `failed`
-with its cause, and the kind of computer (`mac`, `windows`, `linux`). The `ConnectionStats` Durable
-Object keeps a count per day of those three fields and nothing else: no addresses, rooms, names or
+connection's outcome through its signaling room: `local-network`, `direct`, `relay`, `failed` with its
+cause, or `computer-offline` when the computer stayed away for 15 seconds. With it go the kind of
+computer (`mac`, `windows`, `linux`), of phone (`ios`, `android`, `web`) and of network (`wifi`,
+`mobile`, or `unknown`, which is all a browser says). The `ConnectionStats` Durable Object keeps a count
+per day of those fields, and how many asked for a relay, and nothing else: no addresses, rooms, names or
 library details. A room accepts at most four reports per phone connection. Rolla's dialog says this
 before phone viewing is turned on.
+
+A computer that is off is not a failure a relay would fix, so compare `failed` with the connections that
+worked, by `client` and `network`.
 
 To read the count, set a token and ask for it:
 

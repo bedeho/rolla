@@ -2,15 +2,18 @@
 // signaling rooms that introduce a phone to the computer running Rolla (the host), and counts how
 // those connections turn out.
 //
-// A room is named after a hash of a pairing secret (src/renderer/src/phone-link.ts). The host stays
-// connected to its room while phone viewing is on. A phone joins, and the room passes the two
-// sides' WebRTC offer and answer between them. It never sees video, the library or the secret:
-// both sides sign their descriptions with the secret and check each other's signature.
+// A room is named after a hash of a secret on that computer, or of a code while it pairs a phone
+// (src/shared/phone-pairing.ts). The host stays connected to its room while phone viewing is on. A
+// phone joins, and the room passes the two sides' WebRTC offer and answer between them. It never sees
+// video, the library or a key: both sides sign their descriptions and check each other's signature.
 //
 // Counting (src/shared/phone-outcome.ts): a phone reports through its room how its connection turned
-// out. The count keeps only the day, the outcome, the cause of a failure and the kind of computer:
-// no addresses, rooms or anything else that could tell one person from another. GET /stats, with
-// the STATS_TOKEN secret, shows the totals.
+// out, and can say once that a relay would help it. The count keeps only the day, the outcome, the
+// cause of a failure, the kind of computer and of phone, and Wi-Fi or mobile data: no addresses,
+// rooms or anything else that could tell one person from another. GET /stats, with the STATS_TOKEN
+// secret, shows the totals.
+//
+// GET /status tells anyone what there is: where to read about a relay, and the apps' store pages.
 //
 // Errors go to Sentry when SENTRY_DSN is set (src/shared/worker-sentry.ts), with each room's name
 // taken out of the path first.
@@ -24,6 +27,10 @@ interface Env {
   STATS: DurableObjectNamespace<ConnectionStatsObject>
   MAX_PHONES_PER_ROOM: string
   MAX_MESSAGE_BYTES: string
+  /** Pages the phones are told of (GET /status). Empty: there is none yet. */
+  RELAY_PAGE: string
+  IOS_APP_PAGE: string
+  ANDROID_APP_PAGE: string
   /** A secret (`wrangler secret put STATS_TOKEN`). Without it, /stats is not served. */
   STATS_TOKEN?: string
   /** Where error reports go: a Sentry project's DSN, set by each deploy. Unset or empty: none are sent. */
@@ -44,7 +51,7 @@ function positive(value: string, name: string): number {
   return number
 }
 
-type Attachment = { role: 'host' } | { role: 'phone'; id: string; reports: number }
+type Attachment = { role: 'host' } | { role: 'phone'; id: string; reports: number; interested?: boolean }
 
 class SignalRoomObject extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
@@ -76,7 +83,7 @@ class SignalRoomObject extends DurableObject<Env> {
 
   async webSocketMessage(socket: WebSocket, message: string | ArrayBuffer): Promise<void> {
     if (typeof message !== 'string' || message.length > positive(this.env.MAX_MESSAGE_BYTES, 'MAX_MESSAGE_BYTES')) return
-    let parsed: { to?: unknown; data?: unknown; report?: unknown }
+    let parsed: { to?: unknown; data?: unknown; report?: unknown; interest?: unknown }
     try { parsed = JSON.parse(message) as typeof parsed } catch { return }
     const from = socket.deserializeAttachment() as Attachment | null
     if (!from) return
@@ -84,6 +91,12 @@ class SignalRoomObject extends DurableObject<Env> {
       if (!isOutcomeReport(parsed.report) || from.reports >= REPORTS_PER_SOCKET) return
       socket.serializeAttachment({ ...from, reports: from.reports + 1 } satisfies Attachment)
       await this.env.STATS.get(this.env.STATS.idFromName('all')).record(parsed.report)
+      return
+    }
+    if (from.role === 'phone' && parsed.interest !== undefined) {
+      if (parsed.interest !== 'relay' || from.interested) return
+      socket.serializeAttachment({ ...from, interested: true } satisfies Attachment)
+      await this.env.STATS.get(this.env.STATS.idFromName('all')).recordInterest()
       return
     }
     if (typeof parsed.data !== 'object' || parsed.data === null) return
@@ -111,44 +124,69 @@ class SignalRoomObject extends DurableObject<Env> {
   }
 }
 
-/** One row of the count: how many connections on a day turned out one way, to one kind of computer. */
-interface CountRow { day: string; outcome: string; cause: string; host: string; count: number }
+/** One row of the count: how many connections on a day turned out one way, between one kind of phone and of computer. client and network are '' where the phone didn't say. */
+interface CountRow { day: string; outcome: string; cause: string; host: string; client: string; network: string; count: number }
+interface Summary {
+  since: string; connections: number
+  byOutcome: Record<string, number>; failuresByCause: Record<string, number>; byHost: Record<string, number>; byClient: Record<string, number>; byNetwork: Record<string, number>
+  /** Phones that asked to be told of a relay. */
+  relayWanted: number
+  rows: CountRow[]
+}
 
 /** The count of connection outcomes: one instance for everything, named "all". */
 class ConnectionStatsObject extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env)
+    const { sql } = ctx.storage
     // cause is '' for connections that worked, so it can be part of the key.
-    ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS outcomes (
-      day TEXT NOT NULL, outcome TEXT NOT NULL, cause TEXT NOT NULL, host TEXT NOT NULL, count INTEGER NOT NULL,
-      PRIMARY KEY (day, outcome, cause, host))`)
+    sql.exec(`CREATE TABLE IF NOT EXISTS connections (
+      day TEXT NOT NULL, outcome TEXT NOT NULL, cause TEXT NOT NULL, host TEXT NOT NULL, client TEXT NOT NULL, network TEXT NOT NULL, count INTEGER NOT NULL,
+      PRIMARY KEY (day, outcome, cause, host, client, network))`)
+    sql.exec('CREATE TABLE IF NOT EXISTS relay_interest (day TEXT NOT NULL PRIMARY KEY, count INTEGER NOT NULL)')
+    // The count from before phones said which kind they were: moved over, once.
+    if (sql.exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'outcomes'").toArray().length) {
+      ctx.storage.transactionSync(() => {
+        sql.exec("INSERT OR IGNORE INTO connections SELECT day, outcome, cause, host, '', '', count FROM outcomes")
+        sql.exec('DROP TABLE outcomes')
+      })
+    }
   }
 
   record(report: OutcomeReport): void {
     this.ctx.storage.sql.exec(
-      `INSERT INTO outcomes (day, outcome, cause, host, count) VALUES (?, ?, ?, ?, 1)
-       ON CONFLICT (day, outcome, cause, host) DO UPDATE SET count = count + 1`,
-      new Date().toISOString().slice(0, 10), report.outcome, report.cause ?? '', report.host,
+      `INSERT INTO connections (day, outcome, cause, host, client, network, count) VALUES (?, ?, ?, ?, ?, ?, 1)
+       ON CONFLICT (day, outcome, cause, host, client, network) DO UPDATE SET count = count + 1`,
+      today(), report.outcome, report.cause ?? '', report.host, report.client ?? '', report.network ?? '',
     )
   }
 
+  recordInterest(): void {
+    this.ctx.storage.sql.exec('INSERT INTO relay_interest (day, count) VALUES (?, 1) ON CONFLICT (day) DO UPDATE SET count = count + 1', today())
+  }
+
   /** Totals over the last `days` days, and each day's rows. */
-  summary(days: number): { since: string; connections: number; byOutcome: Record<string, number>; failuresByCause: Record<string, number>; byHost: Record<string, number>; rows: CountRow[] } {
+  summary(days: number): Summary {
     const since = new Date(Date.now() - (days - 1) * 86_400_000).toISOString().slice(0, 10)
-    const rows = this.ctx.storage.sql.exec<Record<string, SqlStorageValue>>('SELECT day, outcome, cause, host, count FROM outcomes WHERE day >= ? ORDER BY day, outcome, cause, host', since)
-      .toArray().map(row => ({ day: String(row.day), outcome: String(row.outcome), cause: String(row.cause), host: String(row.host), count: Number(row.count) }))
-    const add = (totals: Record<string, number>, key: string, count: number) => { totals[key] = (totals[key] ?? 0) + count }
-    const byOutcome: Record<string, number> = {}
-    const failuresByCause: Record<string, number> = {}
-    const byHost: Record<string, number> = {}
-    for (const row of rows) {
-      add(byOutcome, row.outcome, row.count)
-      add(byHost, row.host, row.count)
-      if (row.outcome === 'failed') add(failuresByCause, row.cause, row.count)
+    const { sql } = this.ctx.storage
+    const rows = sql.exec<Record<string, SqlStorageValue>>('SELECT day, outcome, cause, host, client, network, count FROM connections WHERE day >= ? ORDER BY day, outcome, cause, host, client, network', since)
+      .toArray().map(row => ({ day: String(row.day), outcome: String(row.outcome), cause: String(row.cause), host: String(row.host), client: String(row.client), network: String(row.network), count: Number(row.count) }))
+    const totals = (key: (row: CountRow) => string, of = rows) => {
+      const sums: Record<string, number> = {}
+      for (const row of of) sums[key(row) || 'unknown'] = (sums[key(row) || 'unknown'] ?? 0) + row.count
+      return sums
     }
-    return { since, connections: rows.reduce((sum, row) => sum + row.count, 0), byOutcome, failuresByCause, byHost, rows }
+    return {
+      since, connections: rows.reduce((sum, row) => sum + row.count, 0),
+      byOutcome: totals(row => row.outcome), failuresByCause: totals(row => row.cause, rows.filter(row => row.outcome === 'failed')),
+      byHost: totals(row => row.host), byClient: totals(row => row.client), byNetwork: totals(row => row.network),
+      relayWanted: Number(sql.exec<Record<string, SqlStorageValue>>('SELECT COALESCE(SUM(count), 0) AS count FROM relay_interest WHERE day >= ?', since).one().count),
+      rows,
+    }
   }
 }
+
+const today = () => new Date().toISOString().slice(0, 10)
 
 /** Whether a request carries the stats token, compared in constant time. */
 function hasStatsToken(request: Request, token: string | undefined): boolean {
@@ -169,6 +207,11 @@ const worker = {
       if (!hasStatsToken(request, env.STATS_TOKEN)) return new Response('Unauthorized', { status: 401, headers: { 'WWW-Authenticate': 'Bearer' } })
       const days = Math.min(365, Math.max(1, Math.floor(Number(url.searchParams.get('days') ?? 30)) || 30))
       return Response.json(await env.STATS.get(env.STATS.idFromName('all')).summary(days), { headers: { 'Cache-Control': 'no-store' } })
+    }
+    if (url.pathname === '/status') {
+      // For the phone app too, whose pages are not on this address. Nothing in it is private.
+      const status = { relay: env.RELAY_PAGE || null, app: { ios: env.IOS_APP_PAGE || null, android: env.ANDROID_APP_PAGE || null } }
+      return Response.json(status, { headers: { 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'public, max-age=300' } })
     }
     const room = ROOM_PATTERN.exec(url.pathname)?.[1]
     if (!room) return new Response('Not found', { status: 404 })

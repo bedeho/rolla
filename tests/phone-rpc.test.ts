@@ -10,6 +10,7 @@ import { LabelService } from '../src/main/labels'
 import { OpenAIAccess } from '../src/main/openai-access'
 import type { PhoneInstructional, PhoneInstructionalDetail, PhoneRpc } from '../src/renderer/src/phone-link'
 import type { WatchChange } from '../src/shared/types'
+import { OLDEST_PHONE_PROTOCOL, PHONE_PROTOCOL } from '../src/shared/phone-pairing'
 import { removeTemp } from './helpers/temp'
 
 const roots: string[] = []
@@ -37,7 +38,7 @@ function setUp() {
   states.push(state)
   const quiz = new WatchQuizService({ db, openai: new OpenAIAccess(() => null), state, model: async () => { throw new Error('No AI access in this test.') }, readSettings: () => settings, writeSettings: patch => { settings = { ...settings, ...patch } } })
   const labels = new LabelService(db, () => undefined)
-  const context: PhoneRpcContext = { db, state, quiz, labels: () => labels.library(), playbackOptions: async () => ({ qualities: [], original: true, sourceHeight: null, encoders: {} }), hostName: 'Studio', platform: 'mac' }
+  const context: PhoneRpcContext = { db, state, quiz, labels: () => labels.library(), playbackOptions: async () => ({ qualities: [], original: true, sourceHeight: null, encoders: {} }), hostName: 'Studio', platform: 'mac', version: '9.9.9' }
   const call = <M extends keyof PhoneRpc>(method: M, params: PhoneRpc[M]['params'] | unknown) => phoneRpc(context, method, params) as PhoneRpc[M]['result']
   return { db, course, one, two, empty, call, toWindow, toPhones }
 }
@@ -118,6 +119,13 @@ describe('the library on a phone', () => {
     const { two, call } = setUp()
     expect(call('subtitles', { videoId: two.id })).toEqual([{ startMs: 0, endMs: 1000, text: 'Keep the knee shield' }])
     expect(call('preferences', {})).toEqual({ rate: 1, subtitles: true, subtitleSize: 'medium' })
+  })
+})
+
+describe('the first request', () => {
+  it('says which versions this side is, and what it is called', () => {
+    expect(setUp().call('hello', { protocol: 99, kind: 'ios', version: '1.0' })).toEqual({ protocol: PHONE_PROTOCOL, oldestPhone: OLDEST_PHONE_PROTOCOL, version: '9.9.9', hostName: 'Studio', platform: 'mac' })
+    expect(OLDEST_PHONE_PROTOCOL).toBeLessThanOrEqual(PHONE_PROTOCOL)
   })
 })
 

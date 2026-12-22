@@ -13,6 +13,7 @@ import type { LabelLibrary } from '../shared/labels'
 import { resumePoint } from '../shared/watch-next'
 import type { PlaybackOptions } from '../shared/playback-quality'
 import type { HostPlatform } from '../shared/phone-outcome'
+import { OLDEST_PHONE_PROTOCOL, PHONE_PROTOCOL } from '../shared/phone-pairing'
 
 export interface PhoneRpcContext {
   db: AppDatabase
@@ -23,6 +24,8 @@ export interface PhoneRpcContext {
   playbackOptions(videoId: string): Promise<PlaybackOptions>
   hostName: string
   platform: HostPlatform
+  /** Rolla's version. */
+  version: string
 }
 
 type Params = Record<string, unknown>
@@ -77,6 +80,8 @@ export function phoneRpc(context: PhoneRpcContext, method: string, rawParams: un
   const { db, state } = context
   const params = paramsOf(rawParams)
   switch (method) {
+    case 'hello':
+      return { protocol: PHONE_PROTOCOL, oldestPhone: OLDEST_PHONE_PROTOCOL, version: context.version, hostName: context.hostName, platform: context.platform }
     case 'library': {
       const favourites = new Set(db.favouriteInstructionals())
       const watched = db.watchedByVideo()

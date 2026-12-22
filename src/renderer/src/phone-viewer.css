@@ -8,6 +8,11 @@
 
 .phone-pairing { display: flex; align-items: center; gap: 18px; }
 .phone-qr { width: 168px; height: 168px; flex: none; border-radius: 10px; }
+.phone-pairing-text { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.phone-code { font: 500 22px/1.2 "DM Mono", ui-monospace, monospace; letter-spacing: 0.06em; color: #eff1ed; user-select: text; }
+.phone-confirm { display: flex; flex-direction: column; gap: 12px; text-align: center; }
+.phone-number { font: 500 40px/1.1 "DM Mono", ui-monospace, monospace; letter-spacing: 0.06em; color: #d6ff62; }
+.phone-confirm .phone-actions { justify-content: center; margin-top: 4px; }
 .phone-pairing ol { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 10px; color: #dfe7da; font-size: 13px; line-height: 1.45; }
 .phone-pairing strong { color: #eff1ed; font-weight: 600; }
 
@@ -15,9 +20,15 @@
 .modal.phone-modal .phone-signal-online { color: #c8ed66; }
 .modal.phone-modal .phone-signal-offline { color: #ffd79a; }
 
-.phone-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: #dfe7da; }
+.phone-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; max-height: 40vh; overflow-y: auto; font-size: 13px; color: #dfe7da; }
 .phone-list li { display: flex; align-items: center; gap: 8px; }
-.phone-list svg { width: 15px; height: 15px; color: #93a37f; }
+.phone-device { flex: 1; min-width: 0; }
+.phone-device strong { display: block; color: #eff1ed; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.phone-device small { color: #9aa697; font-size: 12px; }
+.phone-device small.on { color: #c8ed66; }
+.phone-remove { flex: none; background: none; border: 0; padding: 6px 4px; color: #aeb7ad; font-size: 12px; cursor: pointer; }
+.phone-remove:hover { color: #ffb6a8; }
+.phone-list svg { width: 15px; height: 15px; flex: none; color: #93a37f; }
 
 /* The keep-awake switch: a checkbox with its explanation beside it, like the crash reports one. */
 .phone-keep-awake { display: flex; align-items: flex-start; gap: 9px; color: #dfe7da; font-size: 13px; }

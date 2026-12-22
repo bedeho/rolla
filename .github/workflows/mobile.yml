@@ -1,0 +1,106 @@
+name: Mobile
+
+# Checks the phone app (mobile/): that its interface type-checks and builds, and that the iPhone and
+# Android apps compile. It publishes nothing: store builds are made by hand (mobile/STORE.md).
+#
+# The app ships the phone page's own code, so a change to phone/ or a shared file it is built from
+# runs this too. Keep that list in step with phone.yml.
+on:
+  pull_request:
+    paths: &paths
+      - mobile/**
+      - phone/src/**
+      - phone/public/**
+      - resources/brand/**
+      - src/renderer/src/phone-link.ts
+      - src/shared/chapter-filter.ts
+      - src/shared/instructional-title.ts
+      - src/shared/library-view.ts
+      - src/shared/phone-outcome.ts
+      - src/shared/phone-pairing.ts
+      - src/shared/playback-quality.ts
+      - src/shared/player.ts
+      - src/shared/watch-next.ts
+      - src/shared/watch-quiz.ts
+      - src/shared/watch-ranges.ts
+      - .github/workflows/mobile.yml
+  push:
+    branches: [main]
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    name: Android app
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            mobile/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci && npm ci --prefix mobile
+
+      - name: Type-check
+        run: npm run typecheck --prefix mobile
+
+      - name: Build the interface
+        working-directory: mobile
+        env:
+          NODE_ENV: production
+          ROLLA_SKIP_ICON: '1'
+        run: node build.mjs && npx cap sync android
+
+      # The image has the Android SDK. Capacitor 8 needs Java 21.
+      - name: Compile and lint
+        working-directory: mobile/android
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          ./gradlew --no-daemon :app:assembleDebug :app:lintDebug
+
+      - name: Show what lint found
+        if: always()
+        working-directory: mobile/android
+        run: cat app/build/reports/lint-results-debug.txt 2>/dev/null || true
+
+  ios:
+    name: iPhone app
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            mobile/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci && npm ci --prefix mobile
+
+      - name: Build the interface
+        working-directory: mobile
+        env:
+          NODE_ENV: production
+        run: node build.mjs && npx cap sync ios
+
+      - name: Compile for the simulator
+        working-directory: mobile/ios/App
+        run: xcodebuild -project App.xcodeproj -scheme App -configuration Debug -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
