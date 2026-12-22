@@ -161,10 +161,12 @@ describe('without the Rolla server', () => {
     vi.useFakeTimers()
     network({ serverDown: true })
     const access = new OpenAIAccess(() => null, undefined, creditOf(() => 'rolla_token'))
-    const result = ask(access, CREDIT_MODEL).catch(caught => caught)
-    await vi.runAllTimersAsync()
-    const error = await result
-    expect(error.message).toBe(SERVER_UNREACHABLE)
+    let error: Error | undefined
+    void ask(access, CREDIT_MODEL).catch((caught: Error) => { error = caught })
+    // Through the retries' waits, and no further: OpenAI's library has a timer that always starts
+    // again, so running until no timers are left may never end.
+    for (let step = 0; step < 1000 && !error; step++) await vi.advanceTimersToNextTimerAsync()
+    expect(error?.message).toBe(SERVER_UNREACHABLE)
     expect(access.failed(error)).toBe(SERVER_UNREACHABLE)
   })
 
