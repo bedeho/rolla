@@ -12,6 +12,10 @@ Free and open source, for Mac, Windows and Linux.
 
 [**Download**](https://github.com/bedeho/rolla/releases/latest) &nbsp;·&nbsp; [**Discord**](https://discord.gg/mEstyPm8h6) &nbsp;·&nbsp; [**rolla.one**](https://rolla.one)
 
+[![CI](https://img.shields.io/github/actions/workflow/status/bedeho/rolla/ci.yml?branch=main&label=tests&style=flat-square)](https://github.com/bedeho/rolla/actions/workflows/ci.yml?query=branch%3Amain)
+[![Latest release](https://img.shields.io/github/v/release/bedeho/rolla?label=release&style=flat-square)](https://github.com/bedeho/rolla/releases/latest)
+[![MIT License](https://img.shields.io/github/license/bedeho/rolla?label=license&style=flat-square)](LICENSE)
+
 <br>
 
 <picture>
