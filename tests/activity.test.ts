@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildActivity, isArriving, untilRetry, type ActivitySources } from '../src/shared/activity'
+import { buildActivity, isArriving, isIdle, untilRetry, type ActivitySources } from '../src/shared/activity'
 import type { ChapterMaking } from '../src/shared/chapter-maker'
 import type { FolderImportJob, ProcessingStage, Video } from '../src/shared/types'
 import type { YouTubeFailure, YouTubeImport } from '../src/shared/youtube'
@@ -28,6 +28,25 @@ describe('what is being worked on', () => {
     expect(problems).toEqual([])
     // One done, one half way, and a quarter of the third.
     expect(working).toMatchObject([{ status: 'Downloading 3 of 4 · Transcribing 2 of 4', current: 'Three', progress: 1.75 / 4, bytesPerSecond: 2e6, cancel: { do: 'cancel-youtube', id: 'y' } }])
+  })
+  it('says in a few words what is being done now, for the closed drawer', () => {
+    const brief = (more: Partial<ActivitySources>) => build(more).working.map(item => item.brief)
+    expect(brief({
+      instructionals: [instructional([video('1', 'ready'), video('2', 'transcribing')])],
+      youtube: [download({ total: 4, done: 2, current: { title: 'Three', position: 3, step: 'downloading', progress: 0.5, bytesPerSecond: 2e6 } })],
+    })).toEqual(['Downloading 3 of 4'])
+    expect(brief({ instructionals: [instructional([])], folders: [folder({ discoveredFiles: 10, completedFiles: 4 })] })).toEqual(['Reading the folder'])
+    expect(brief({ fanatics: [{ productId: 'p', title: 'Mount by Someone', status: 'downloading', progress: 0.3, step: 'Downloading volume 2 of 4', error: null }] })).toEqual(['Downloading volume 2 of 4'])
+  })
+  it('does not call a folder done because the videos it has given so far are', () => {
+    const list = [instructional([video('1', 'ready'), video('2', 'ready')])]
+    expect(build({ instructionals: list, folders: [folder({ discoveredFiles: 10, completedFiles: 4 })] }).working).toMatchObject([{ progress: 0.4 }])
+    expect(build({ instructionals: list, folders: [folder({ status: 'queued' })] }).waiting).toMatchObject([{ progress: null }])
+  })
+  it('is idle only with nothing under way, in line or stuck', () => {
+    expect(isIdle(build({}))).toBe(true)
+    expect(isIdle(build({ instructionals: [instructional([video('1', 'queued')])] }))).toBe(false)
+    expect(isIdle(build({ instructionals: [instructional([video('1', 'failed')])] }))).toBe(false)
   })
   it('waits for a connection without calling it a problem', () => {
     const { problems, waiting } = build({ instructionals: [instructional([])], youtube: [download({ state: 'waiting', done: 12, problem: problem('offline'), retryAt: 5 })] })
@@ -83,8 +102,8 @@ describe('chapters being made', () => {
   const list = [instructional([video('1', 'ready'), video('2', 'ready')])]
   const shown = (more: Partial<ChapterMaking>) => build({ instructionals: list, chapters: [making(more)] })
   it('are work while they are made, and can be stopped', () => {
-    expect(shown({}).working).toMatchObject([{ status: 'Generating chapters · 2 of 2', current: 'Video 2', progress: 0.5, cancel: { do: 'stop-chapters', id: 'a' } }])
-    expect(shown({ stopping: true }).working).toMatchObject([{ cancel: null }])
+    expect(shown({}).working).toMatchObject([{ status: 'Generating chapters · 2 of 2', brief: 'Chapters 2 of 2', current: 'Video 2', progress: 0.5, cancel: { do: 'stop-chapters', id: 'a' } }])
+    expect(shown({ stopping: true }).working).toMatchObject([{ brief: 'Finishing chapters', cancel: null }])
     expect(shown({ state: 'waiting', message: 'No internet.', retryAt: 9 }).waiting).toMatchObject([{ status: expect.stringContaining('No internet.'), retryAt: 9, retry: { do: 'resume-chapters' } }])
     expect(shown({ state: 'idle', videos: [] })).toEqual({ problems: [], working: [], waiting: [] })
   })

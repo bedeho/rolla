@@ -1,31 +1,70 @@
-/* The Processing tab of the Instructionals page, and its button. */
-.activity-icon { position: relative; display: inline-flex; }
-/* Something needs you: a dot on the icon, next to the count of what is going on. */
-.activity-icon i { position: absolute; top: -4px; right: -5px; width: 7px; height: 7px; border: 2px solid #111512; border-radius: 50%; background: #f0b45a; box-sizing: content-box; }
+/* The Processing drawer at the bottom of the Instructionals page. Closed, it is one bar; open, it pushes
+   the library up. Its first column is as wide as the page's rail and the margin beside it, so what it
+   lists starts where the covers do. */
+.processing-drawer { --drawer-name: 288px; position: relative; z-index: 7; flex: none; border-top: 1px solid #344034; background: #1b221c; box-shadow: 0 -10px 28px rgb(0 0 0 / 28%); }
+.processing-drawer[data-presence="entering"] { animation: drawer-in 220ms var(--ease-out); }
+.processing-drawer[data-presence="exiting"] { animation: drawer-in 220ms var(--ease-in) reverse forwards; }
+@keyframes drawer-in { from { margin-bottom: -56px; } to { margin-bottom: 0; } }
 
+.processing-bar { position: relative; display: flex; align-items: center; height: 55px; padding-right: 24px; }
+.processing-toggle { position: absolute; inset: 0; border: 0; background: none; }
+.processing-toggle:hover { background: #202921; }
+.processing-toggle:focus-visible { outline: 2px solid #b6dd66; outline-offset: -3px; }
+/* What the bar says lies over its button and lets presses through. */
+.processing-bar > :not(.processing-toggle) { position: relative; }
+.processing-bar > :not(button) { pointer-events: none; }
+.processing-bar h2 { flex: none; display: flex; align-items: center; gap: 9px; box-sizing: border-box; width: var(--drawer-name); margin: 0; padding-left: 24px; color: #f2f5ef; font: 700 13.5px Manrope, sans-serif; }
+.processing-bar h2 svg { color: #a7b49f; }
+.processing-chevron { display: grid; place-items: center; width: 32px; height: 32px; margin: 0 -7px 0 14px; color: #a7b49f; }
+.processing-toggle:hover ~ .processing-chevron { color: #edffd0; }
+.processing-log-button { margin-left: auto; padding: 6px 8px; border: 0; border-radius: 6px; background: none; color: #a7b49f; font: 500 13px Manrope, sans-serif; }
+.processing-log-button:hover, .processing-log-button[aria-expanded="true"] { color: #edffd0; }
 
-.activity-section { margin-top: 28px; }
-.activity-section > h2 { margin: 0 0 4px; font-size: 15px; font-weight: 800; }
-.activity-section > h2 span { margin-left: 4px; color: #7f8c7c; font: 400 12px "DM Mono", monospace; }
-.activity-section ul { margin: 0; padding: 0; list-style: none; }
+.processing-summary { flex: 1; min-width: 0; display: flex; align-items: center; gap: 22px; color: #a7b49f; font: 500 13px Manrope, sans-serif; font-variant-numeric: tabular-nums; }
+.processing-summary > span { flex: none; white-space: nowrap; }
+.processing-named { flex: 1; min-width: 0; display: flex; gap: 36px; margin-right: 6px; }
+.processing-item { flex: 0 1 384px; min-width: 0; display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 12px; align-items: center; }
+.processing-item:only-child { flex-basis: 480px; }
+.processing-item .activity-cover { width: 48px; height: 28px; border-radius: 5px; }
+.processing-item p { display: flex; align-items: baseline; gap: 12px; margin: 0 0 6px; }
+.processing-item b, .processing-only b { color: #e8efe3; font-weight: 600; }
+.processing-item b { flex: 1; min-width: 0; overflow: hidden; font-size: 12.5px; text-overflow: ellipsis; white-space: nowrap; }
+.processing-item p span { flex: none; max-width: 65%; overflow: hidden; color: #92a08f; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.processing-item .activity-bar { height: 3px; background: #333f32; }
+.processing-only { overflow: hidden; margin: 0; text-overflow: ellipsis; white-space: nowrap; }
+.processing-only b { margin-right: 8px; }
+.processing-attention { display: inline-flex; align-items: center; gap: 7px; color: #e8efe3; font-weight: 600; }
+.processing-attention svg { color: #f0b45a; }
+
+/* Open: at most half the window, and then it scrolls. */
+.processing-fold { display: grid; grid-template-rows: 1fr; }
+.processing-fold > div { min-height: 0; overflow: hidden; }
+.processing-fold[data-presence="entering"] { animation: drawer-open 220ms var(--ease-out); }
+.processing-fold[data-presence="exiting"] { animation: drawer-open 220ms var(--ease-in) reverse forwards; }
+@keyframes drawer-open { from { grid-template-rows: 0fr; } to { grid-template-rows: 1fr; } }
+.processing-list { max-height: calc(50vh - 56px); overflow-y: auto; }
+
+.activity-section { display: grid; grid-template-columns: var(--drawer-name) minmax(0, 1fr); border-top: 1px solid #2b352b; }
+.activity-section > h3 { margin: 0; padding: 17px 0 0 24px; color: #a7b49f; font: 600 13px Manrope, sans-serif; }
+.activity-section > ul, .activity-log > div { min-width: 0; margin: 0; padding: 0 24px 0 0; list-style: none; }
 
 /* One shape for every row: cover, what and how, progress, buttons. */
-.activity-row { display: grid; grid-template-columns: 80px minmax(0, 1fr) 150px 172px; gap: 0 20px; align-items: center; padding: 14px 0; animation: ui-fade-in var(--motion) var(--ease-out) both; }
-.activity-row + .activity-row { border-top: 1px solid #232b23; }
-.activity-row.problem { grid-template-columns: 80px minmax(0, 1fr) auto; }
-.activity-cover { align-self: start; display: grid; place-items: center; width: 80px; height: 45px; overflow: hidden; border-radius: 6px; background: #1c231c; color: #66735f; }
+.activity-row { display: grid; grid-template-columns: 64px minmax(0, 1fr) 240px 176px; gap: 0 20px; align-items: center; padding: 12px 0; animation: ui-fade-in var(--motion) var(--ease-out) both; }
+.activity-row + .activity-row { border-top: 1px solid #262f26; }
+.activity-row.problem { grid-template-columns: 64px minmax(0, 1fr) auto; }
+.activity-cover { align-self: start; display: grid; place-items: center; width: 64px; height: 36px; overflow: hidden; border-radius: 6px; background: #263026; color: #7f8c7c; }
 .activity-cover img { width: 100%; height: 100%; object-fit: cover; }
-.activity-main { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
+.activity-main { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
 .activity-main > * { max-width: 100%; }
-.activity-title { overflow: hidden; padding: 0; border: 0; background: none; color: #f2f5ef; font: 700 14.5px/1.4 Manrope, sans-serif; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.activity-title { overflow: hidden; padding: 0; border: 0; background: none; color: #f2f5ef; font: 700 14px/1.4 Manrope, sans-serif; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
 button.activity-title:hover { color: #d6ff62; }
-.activity-main p { margin: 0; color: #a7b49f; font-size: 13px; line-height: 1.45; }
-.activity-row:not(.problem) .activity-main p { font-variant-numeric: tabular-nums; }
-.activity-row .activity-main .activity-current { overflow: hidden; color: #7f8c7c; font-size: 12.5px; text-overflow: ellipsis; white-space: nowrap; }
+.activity-main p { margin: 0; color: #a7b49f; font-size: 12.5px; line-height: 1.45; }
+.activity-row:not(.problem) .activity-main p { overflow: hidden; font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
+.activity-current { color: #7f8c7c; }
 
-.activity-progress > div { height: 4px; overflow: hidden; border-radius: 2px; background: #2c362b; }
-.activity-progress i { display: block; height: 100%; border-radius: inherit; background: #d6ff62; transition: width var(--motion-slow) var(--ease-out); }
-.activity-progress small { display: flex; justify-content: space-between; margin-top: 7px; color: #92a08f; font-size: 12px; font-variant-numeric: tabular-nums; }
+.activity-bar { height: 4px; overflow: hidden; border-radius: 2px; background: #333f32; }
+.activity-bar i { display: block; height: 100%; border-radius: inherit; background: #d6ff62; transition: width var(--motion-slow) var(--ease-out); }
+.activity-progress small { display: flex; justify-content: space-between; margin-top: 6px; color: #92a08f; font-size: 12px; font-variant-numeric: tabular-nums; }
 
 .activity-actions { display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
 .activity-actions button { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border: 1px solid #3b473a; border-radius: 8px; background: none; color: #dfe7dc; font: 700 12.5px Manrope, sans-serif; white-space: nowrap; }
@@ -47,9 +86,15 @@ button.activity-title:hover { color: #d6ff62; }
 .activity-reasons p { margin: 0 0 3px; color: #e3e9df; overflow-wrap: anywhere; }
 .activity-reasons li { padding: 2px 0; }
 
-.activity-log { margin-top: 40px; color: #92a08f; font-size: 12.5px; }
-.activity-log summary { width: max-content; }
-.activity-log summary:hover { color: #edffd0; }
-.activity-log ol { margin: 8px 0 0; padding: 0; list-style: none; }
+.activity-log > div { padding-block: 13px 16px; color: #92a08f; font-size: 12.5px; }
+.activity-log p { margin: 4px 0; }
+.activity-log ol { margin: 0; padding: 0; list-style: none; }
 .activity-log li { display: flex; gap: 14px; padding: 4px 0; }
-.activity-log time { flex: none; min-width: 72px; color: #6f7c6c; font-variant-numeric: tabular-nums; }
+.activity-log time { flex: none; min-width: 72px; color: #7f8c7c; font-variant-numeric: tabular-nums; }
+
+/* A notice at the bottom of the window stays clear of the bar. */
+.shell:has(.workspace:not(.behind-watch) .processing-drawer) .toaster { bottom: 74px; }
+
+@media (max-width: 1359px) {
+  .activity-row { grid-template-columns: 64px minmax(0, 1fr) 160px 150px; }
+}

@@ -846,8 +846,10 @@ body,
   flex: 1;
   min-height: 0;
   display: flex;
+  flex-direction: column;
   overflow: hidden;
 }
+.videos-body { flex: 1; min-height: 0; display: flex; }
 .import-media {
   border: 1px solid #53624f;
   border-radius: 9px;
@@ -864,12 +866,6 @@ body,
 .import-media.primary { border-color: #d6ff62; background: #d6ff62; color: #172008; }
 .import-media.primary:hover { border-color: #e4ff91; background: #e4ff91; }
 .import-media:disabled { cursor: wait; opacity: .7; }
-.library-list-controls {
-  margin-top: 14px;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
 .instructional-search {
   flex: 1;
   min-width: 180px;

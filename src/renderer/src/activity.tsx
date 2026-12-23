@@ -1,28 +1,117 @@
-// The Processing tab of the Instructionals page: what needs you, what Rolla is working on, and what waits its turn. Every piece
-// of work is a row of the same shape, and a problem is a state of its row rather than an alert.
-import { useEffect, useState, type ReactElement, type ReactNode } from "react";
-import { ChevronDown, Download, Film, LoaderCircle, RefreshCw, TriangleAlert } from "lucide-react";
+// The drawer at the bottom of the Instructionals page: what needs you, what Rolla is working on, and
+// what waits its turn. Closed, it is one bar that says so in a few words; open, every piece of work is a
+// row of the same shape, and a problem is a state of its row rather than an alert. With nothing going on
+// there is no drawer.
+import { useEffect, useId, useRef, useState, type ReactElement, type ReactNode } from "react";
+import { Activity as ActivityIcon, ChevronDown, ChevronUp, Download, Film, LoaderCircle, RefreshCw, TriangleAlert } from "lucide-react";
 import type { ProcessingLogEntry } from "../../shared/types";
 import { mediaUrl } from "../../shared/media-url";
-import { untilRetry, type Activity, type ActivityProblem, type ActivityWork } from "../../shared/activity";
+import { isIdle, untilRetry, type Activity, type ActivityProblem, type ActivityWork } from "../../shared/activity";
 import { useActivityActions } from "./activity-state";
-import { errorText } from "./feedback";
+import { errorText, useLastDefined, usePresence } from "./feedback";
 import { useAppUpdate, useNow } from "./youtube-imports";
 import "./activity.css";
 
 type Actions = ReturnType<typeof useActivityActions>;
 
-export function ActivityPanel({ activity, onOpen, reload }: {
+/** How long the drawer takes to come and go, and to open and close (activity.css). */
+const DRAWER_MS = 220;
+/** Windows with room for two pieces of work side by side in the bar. The page's controls go in one row from the same width (library-browse.css). */
+const WIDE = "(min-width: 1360px)";
+
+export function ProcessingDrawer({ activity, open, onOpenChange, covered, onOpen, reload }: {
   activity: Activity;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  /** Something is over the page, which can't be reached until it closes. */
+  covered: boolean;
   /** Open an instructional to watch it. */
   onOpen: (instructionalId: string) => void;
   reload: () => Promise<unknown>;
-}): ReactElement {
+}): ReactElement | null {
+  const idle = isIdle(activity);
+  const drawer = usePresence(!idle, DRAWER_MS);
+  const fold = usePresence(open && !idle, DRAWER_MS);
+  // What it said last stays while it goes.
+  const shown = useLastDefined(idle ? null : activity);
+  // Already there when the page is opened, it is just there. Only what starts later slides it in.
+  const [still, setStill] = useState(!idle);
+  useEffect(() => { if (idle) setStill(false); }, [idle]);
+  const [logOpen, setLogOpen] = useState(false);
+  const id = useId();
+  useEffect(() => { if (!open) setLogOpen(false); }, [open]);
+  if (!drawer.mounted || !shown) return null;
+  return (
+    <section className={`processing-drawer${open ? " open" : ""}`} aria-label="Processing" data-presence={still ? "entered" : drawer.state} inert={covered || idle}>
+      <div className="processing-bar">
+        {/* The whole bar opens and closes it: the button lies under what the bar says. */}
+        <button type="button" className="processing-toggle" aria-expanded={open} aria-controls={fold.mounted ? `${id}-list` : undefined} aria-label={open ? "Close the list of what Rolla is processing" : "Show what Rolla is processing"} aria-describedby={open ? undefined : `${id}-summary`} onClick={() => onOpenChange(!open)} />
+        <h2><ActivityIcon size={16} aria-hidden="true" /> Processing</h2>
+        {open
+          ? <button type="button" className="processing-log-button" aria-expanded={logOpen} onClick={() => setLogOpen(!logOpen)}>Processing log</button>
+          : <Summary id={`${id}-summary`} activity={shown} />}
+        <span className="processing-chevron" aria-hidden="true">{open ? <ChevronDown size={18} /> : <ChevronUp size={18} />}</span>
+      </div>
+      {fold.mounted && (
+        <div className="processing-fold" id={`${id}-list`} data-presence={fold.state}>
+          <div>
+            <Panel activity={shown} logOpen={logOpen} onOpen={onOpen} reload={reload} />
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function useWideWindow(): boolean {
+  const [wide, setWide] = useState(() => window.matchMedia(WIDE).matches);
+  useEffect(() => {
+    const query = window.matchMedia(WIDE);
+    const update = () => setWide(query.matches);
+    update();
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
+  return wide;
+}
+
+/** What the closed drawer says: the first of what is being worked on, how much more there is, and whether something needs you. */
+function Summary({ id, activity: { problems, working, waiting } }: { id: string; activity: Activity }): ReactElement {
+  const named = working.slice(0, useWideWindow() ? 2 : 1);
+  const more = working.length - named.length;
+  // With nothing being worked on, the first problem or the first in line is said in words.
+  const only = named.length ? null : problems.length ? { title: problems[0].title, text: problems[0].summary } : { title: waiting[0].title, text: waiting[0].status };
+  const inLine = waiting.length - (only && !problems.length ? 1 : 0);
+  return (
+    <div className="processing-summary" id={id}>
+      <div className="processing-named">
+        {named.map((item) => {
+          const percent = Math.floor((item.progress ?? 0) * 100);
+          return (
+            <div key={item.id} className="processing-item">
+              <Cover path={item.coverPath} />
+              <div>
+                <p><b>{item.title}</b> <span>{item.brief}</span></p>
+                <div className="activity-bar" role="progressbar" aria-label={item.title} aria-valuemin={0} aria-valuemax={100} aria-valuenow={item.progress === null ? undefined : percent}><i style={{ width: `${percent}%` }} /></div>
+              </div>
+            </div>
+          );
+        })}
+        {only && <p className="processing-only"><b>{only.title}</b> {only.text}</p>}
+      </div>
+      {more > 0 && <span>{more.toLocaleString("en-US")} more</span>}
+      {inLine > 0 && <span>{inLine.toLocaleString("en-US")}{only && !problems.length ? " more" : ""} waiting</span>}
+      {problems.length > 0 && <span className="processing-attention"><TriangleAlert size={15} aria-hidden="true" /> {problems.length.toLocaleString("en-US")} need{problems.length === 1 ? "s" : ""} attention</span>}
+    </div>
+  );
+}
+
+function Panel({ activity, logOpen, onOpen, reload }: { activity: Activity; logOpen: boolean; onOpen: (instructionalId: string) => void; reload: () => Promise<unknown> }): ReactElement {
   const actions = useActivityActions(reload);
   const { problems, working, waiting } = activity;
   const now = useNow([...problems, ...waiting].some((item) => item.retryAt !== null));
   return (
-    <div className="activity-panel">
+    <div className="processing-list">
       <Section name="Needs attention" count={problems.length}>
         {problems.map((item) => <ProblemRow key={item.id} item={item} now={now} actions={actions} onOpen={onOpen} />)}
       </Section>
@@ -32,16 +121,17 @@ export function ActivityPanel({ activity, onOpen, reload }: {
       <Section name="Waiting" count={waiting.length}>
         {waiting.map((item) => <WorkRow key={item.id} item={item} now={now} actions={actions} onOpen={onOpen} />)}
       </Section>
-      <Log />
+      {logOpen && <Log />}
     </div>
   );
 }
 
+/** Its name is beside its rows, under the page's rail, and the rows are under the page's covers. */
 function Section({ name, count, children }: { name: string; count: number; children: ReactNode }): ReactElement | null {
   if (!count) return null;
   return (
     <section className="activity-section" aria-label={name}>
-      <h2>{name} <span>{count}</span></h2>
+      <h3>{name}</h3>
       <ul>{children}</ul>
     </section>
   );
@@ -73,13 +163,12 @@ function WorkRow({ item, now, actions, onOpen }: { item: ActivityWork; now: numb
       <Cover path={item.coverPath} />
       <div className="activity-main">
         <Title item={item} onOpen={onOpen} />
-        <p title={status}>{status}</p>
-        {item.active && item.current && <p className="activity-current" title={item.current}>{item.current}</p>}
+        <p title={item.active && item.current ? `${status}\n${item.current}` : status}>{status}{item.active && item.current && <span className="activity-current"> · {item.current}</span>}</p>
       </div>
       <div className="activity-progress">
         {(item.active || Boolean(percent)) && (
           <>
-            <div role="progressbar" aria-label={item.title} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent ?? undefined}><i style={{ width: `${percent ?? 0}%` }} /></div>
+            <div className="activity-bar" role="progressbar" aria-label={item.title} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent ?? undefined}><i style={{ width: `${percent ?? 0}%` }} /></div>
             <small><span>{percent === null ? "" : `${percent}%`}</span>{item.bytesPerSecond ? <span>{(item.bytesPerSecond / 1e6).toFixed(1)} MB/s</span> : null}</small>
           </>
         )}
@@ -146,13 +235,12 @@ function UpdateAction(): ReactElement | null {
   return null;
 }
 
-/** The last things transcription did, for the curious. Read while it is open. */
+/** The last things transcription did, for the curious. */
 function Log(): ReactElement {
-  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLElement>(null);
   const [entries, setEntries] = useState<ProcessingLogEntry[] | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   useEffect(() => {
-    if (!open) return;
     let current = true;
     let timer: number | undefined;
     const read = () => {
@@ -168,12 +256,17 @@ function Log(): ReactElement {
     const progress = window.rolla.library.onProgress(soon);
     const events = window.rolla.library.onJobEvent(soon);
     return () => { current = false; window.clearTimeout(timer); progress(); events(); };
-  }, [open]);
+  }, []);
+  // It is under everything else, which can be more than the drawer shows at once.
+  const read = entries !== null || failure !== null;
+  useEffect(() => { if (read) root.current?.scrollIntoView({ block: "nearest" }); }, [read]);
   return (
-    <details className="activity-log" onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary>Processing log</summary>
+    <section className="activity-section activity-log" aria-label="Processing log" ref={root}>
+      <h3>Processing log</h3>
+      <div>
       {failure ? <p>Couldn’t read the log. {failure}</p> : entries && !entries.length ? <p>Nothing since Rolla was opened.</p> : null}
       <ol>{entries?.slice(0, 30).map((entry, index) => <li key={`${entry.at}-${index}`}><time>{entry.at}</time> {entry.message}</li>)}</ol>
-    </details>
+      </div>
+    </section>
   );
 }

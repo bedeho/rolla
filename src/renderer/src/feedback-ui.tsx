@@ -101,7 +101,7 @@ export function ErrorNotice({ title, error, onRetry, retrying = false, compact =
 
 /**
  * Why a dialog couldn't do what was asked: a line of text by the field or button it is about. Work
- * in the background shows its problems in the Processing tab, and anything else in a toast.
+ * in the background shows its problems in the Processing drawer, and anything else in a toast.
  */
 export function FormError({ children, id }: { children: ReactNode; id?: string }): ReactElement {
   return <p className="form-error" id={id} role="alert">{children}</p>;

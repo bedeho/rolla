@@ -1,4 +1,4 @@
-// What the Processing tab lists: everything Rolla is working on in the background (downloads, folders
+// What the Processing drawer lists: everything Rolla is working on in the background (downloads, folders
 // being read, transcription), and what stopped and needs someone. One row per piece of work, built
 // here from what each part of the app reports, so they all look and read the same.
 import type { FanaticsDownload } from './bjjfanatics'
@@ -27,6 +27,8 @@ export interface ActivityWork extends Row {
   /** Being worked on now, rather than waiting for its turn. */
   active: boolean
   status: string
+  /** The status in a few words, for the closed drawer: what is being done now. */
+  brief: string
   /** The video being worked on. */
   current: string | null
   /** 0–1, or null when there is no telling. */
@@ -50,6 +52,9 @@ export interface ActivityProblem extends Row {
   needsUpdate: boolean
 }
 export interface Activity { problems: ActivityProblem[]; working: ActivityWork[]; waiting: ActivityWork[] }
+
+/** Nothing under way, and nothing stuck. */
+export const isIdle = ({ problems, working, waiting }: Activity): boolean => !problems.length && !working.length && !waiting.length
 
 export interface ActivitySources {
   instructionals: Array<Instructional & { videos: Video[] }>
@@ -78,7 +83,7 @@ function byReason(items: Array<{ title: string; message: string }>): ActivityPro
   return [...reasons].map(([message, videos]) => ({ message, videos })).sort((a, b) => b.videos.length - a.videos.length)
 }
 
-/** Its videos are on their way, or failed to come, and none is there: the Processing tab's business, not the library's. */
+/** Its videos are on their way, or failed to come, and none is there: the Processing drawer's business, not the library's. */
 export function isArriving(instructional: { id: string; videos: unknown[] }, youtube: YouTubeImport[], folders: FolderImportJob[]): boolean {
   return !instructional.videos.length && (youtube.some(item => item.instructionalId === instructional.id) || folders.some(job => job.instructionalId === instructional.id && job.status !== 'completed'))
 }
@@ -97,7 +102,7 @@ export function buildActivity({ instructionals, youtube, folders, fanatics, chap
 
   for (const download of fanatics) {
     const row = { id: `fanatics:${download.productId}`, title: displayTitle(download.title).title, coverPath: null, instructionalId: null }
-    if (download.status === 'downloading') work.push({ ...row, active: true, status: download.step || 'Downloading', current: null, progress: download.progress, bytesPerSecond: null, retryAt: null, retry: null, cancel: { do: 'cancel-fanatics', id: download.productId } })
+    if (download.status === 'downloading') work.push({ ...row, active: true, status: download.step || 'Downloading', brief: download.step || 'Downloading', current: null, progress: download.progress, bytesPerSecond: null, retryAt: null, retry: null, cancel: { do: 'cancel-fanatics', id: download.productId } })
     if (download.status === 'failed') problems.push({
       ...row, summary: download.error?.message ?? 'The download from BJJ Fanatics didn’t work.', reasons: [], retryAt: null,
       retry: { do: 'retry-fanatics', id: download.productId }, dismiss: { label: 'Dismiss', action: { do: 'cancel-fanatics', id: download.productId } }, needsUpdate: false,
@@ -133,6 +138,7 @@ export function buildActivity({ instructionals, youtube, folders, fanatics, chap
         const reading = making.videos.find(video => video.status === 'working')
         work.push({
           ...row, id: `chapters:${id}`, active: making.state === 'working', status: makingTitle(making) + (making.state === 'waiting' && making.message ? ` · ${making.message}` : ''),
+          brief: making.stopping ? 'Finishing chapters' : making.videos.length === 1 ? 'Generating chapters' : position('Chapters', chaptersDone(making) + 1, making.videos.length),
           current: reading ? nameOf(reading.videoId) : null, progress: chaptersDone(making) / making.videos.length, bytesPerSecond: null,
           retryAt: making.retryAt, retry: making.state === 'waiting' ? resume : null, cancel: making.stopping ? null : stop,
         })
@@ -170,29 +176,41 @@ export function buildActivity({ instructionals, youtube, folders, fanatics, chap
     const total = Math.max(videos.length, arriving ? arriving.total - failed.length : 0)
     const now = processing.find(video => video.stage !== 'queued')
     const parts: string[] = []
+    const doing: string[] = []
     if (arriving) {
       const { done, total: wanted, current, state, problem } = arriving
       const soFar = done ? ` · ${done.toLocaleString('en-US')} of ${count(wanted)} downloaded` : ''
-      if (state === 'downloading') parts.push(current?.step === 'finishing' ? position('Finishing', done + failed.length + 1, wanted) : position('Downloading', done + failed.length + 1, wanted))
-      else if (state === 'waiting') parts.push((problem?.kind === 'limited' ? 'Waiting: YouTube is limiting downloads for now' : 'Waiting for the internet') + soFar)
+      if (state === 'downloading') {
+        const now = position(current?.step === 'finishing' ? 'Finishing' : 'Downloading', done + failed.length + 1, wanted)
+        parts.push(now)
+        doing.push(now)
+      } else if (state === 'waiting') parts.push((problem?.kind === 'limited' ? 'Waiting: YouTube is limiting downloads for now' : 'Waiting for the internet') + soFar)
       else if (state === 'stopped') parts.push(`Paused${soFar}`)
       else parts.push(wanted === 1 ? 'Waiting to download' : `${count(wanted - done - failed.length)} waiting to download`)
     }
     if (folder) parts.push(folder.status === 'running' ? (folder.discoveredFiles ? `Reading the folder: ${folder.completedFiles.toLocaleString('en-US')} of ${folder.discoveredFiles.toLocaleString('en-US')} files` : 'Reading the folder') : 'Waiting to read the folder')
-    if (now) parts.push(position(VERBS[now.stage] ?? 'Transcribing', videos.length - processing.length + 1, total))
+    if (folder?.status === 'running') doing.push('Reading the folder')
+    if (now) {
+      const step = position(VERBS[now.stage] ?? 'Transcribing', videos.length - processing.length + 1, total)
+      parts.push(step)
+      doing.push(step)
+    }
     // Beside a download or a folder being read, this says nothing new.
     else if (processing.length && !parts.length) parts.push(processing.length === 1 ? 'Waiting to be transcribed' : `${count(processing.length)} waiting to be transcribed`)
 
     // A downloaded video still has to be transcribed, so each half counts for half.
     const processed = videos.reduce((sum, video) => sum + (video.stage === 'ready' || STOPPED.has(video.stage) ? 1 : arriving ? 0.5 + video.progress / 200 : video.progress / 100), 0)
     const onItsWay = arriving?.current ? (arriving.current.progress ?? (arriving.current.step === 'finishing' ? 1 : 0)) / 2 : 0
+    // With every video that is there done, what is left is the folder still being read.
+    const onlyFolder = !arriving && !processing.length ? folder : undefined
     const waitingForYouTube = arriving?.state === 'waiting' ? arriving : null
     work.push({
       ...row, id: `work:${id}`,
       active: arriving?.state === 'downloading' || folder?.status === 'running' || now !== undefined,
       status: parts.join(' · '),
+      brief: doing[0] ?? parts.join(' · '),
       current: arriving?.current?.title ?? now?.title ?? null,
-      progress: total ? Math.min(1, (processed + onItsWay) / total) : folder?.discoveredFiles ? folder.completedFiles / folder.discoveredFiles : null,
+      progress: onlyFolder ? (onlyFolder.discoveredFiles ? onlyFolder.completedFiles / onlyFolder.discoveredFiles : null) : total ? Math.min(1, (processed + onItsWay) / total) : null,
       bytesPerSecond: arriving?.current?.bytesPerSecond ?? null,
       // The connection coming back is noticed at once, so only YouTube's own limit has a time to tell.
       retryAt: waitingForYouTube?.problem?.kind === 'limited' ? waitingForYouTube.retryAt : null,

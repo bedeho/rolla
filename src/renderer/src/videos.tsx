@@ -9,7 +9,6 @@ import {
   type ReactElement,
 } from "react";
 import {
-  Activity as ActivityIcon,
   ChevronDown,
   ChevronRight,
   CloudOff,
@@ -42,8 +41,8 @@ import { mediaUrl } from "../../shared/media-url";
 import { displayTitle } from "../../shared/instructional-title";
 import type { Activity } from "../../shared/activity";
 import type { Suggestion } from "../../shared/suggestions";
-import { ActivityPanel } from "./activity";
-import { LabelEditor, LabelsPage, SelectedLabels } from "./labels";
+import { ProcessingDrawer } from "./activity";
+import { LabelEditor, LabelManager, SelectedLabels } from "./labels";
 import { useLabelFilter, type LabelState } from "./label-state";
 import { LibraryRail, LibraryRailSkeleton, type LibraryView } from "./library-browse";
 import {
@@ -94,8 +93,6 @@ const libraryPreferences = (): { groupBy: LibraryGroupBy; sort: LibrarySort; are
     return fallback;
   }
 };
-/** The page's tabs: the instructionals, the labels they are sorted by, and what Rolla is working on. */
-export type LibraryTab = "library" | "labels" | "activity";
 
 export function Videos({
   grouped,
@@ -108,12 +105,11 @@ export function Videos({
   onLabelFilterChange,
   onWatch,
   visible,
-  labelCount,
   libraryLoaded = true,
   arriving,
   activity,
-  tab,
-  onTab: setTab,
+  processingOpen,
+  onProcessingOpenChange,
 }: {
   grouped: Array<Instructional & { videos: Video[] }>;
   addInstructional: (title: string) => Promise<Instructional>;
@@ -129,28 +125,34 @@ export function Videos({
   onWatch: (instructionalId: string) => void;
   /** False while an instructional is being watched in front of this page. */
   visible: boolean;
-  /** How many labels the Labels tab lists at first, for its count. */
-  labelCount: number;
   /** False until the library's first listing arrives: placeholders show instead of the empty state. */
   libraryLoaded?: boolean;
   /** How many instructionals are on their way, without a video to watch yet. */
   arriving: number;
-  /** What runs in the background, for the Processing tab. */
+  /** What runs in the background, for the drawer at the bottom. */
   activity: Activity;
-  /** Kept by the app, which opens the Processing tab from elsewhere too. */
-  tab: LibraryTab;
-  onTab: (tab: LibraryTab) => void;
+  /** Kept by the app, which opens the drawer from elsewhere too. */
+  processingOpen: boolean;
+  onProcessingOpenChange: (open: boolean) => void;
 }): ReactElement {
   const [dragging, setDragging] = useState(false);
-  const onShowActivity = () => setTab("activity");
-  const ongoing = activity.working.length + activity.waiting.length;
-  const problems = activity.problems.length;
+  // The label manager, over the page.
+  const [labelsOpen, setLabelsOpen] = useState(false);
+  const labelManager = usePresence(labelsOpen);
+  const labelsButton = useRef<HTMLButtonElement>(null);
+  const closeLabels = useCallback(() => setLabelsOpen(false), []);
+  // The page can't be reached while the manager is over it, so the focus goes back once it is gone.
+  const labelsWereOpen = useRef(false);
+  useEffect(() => {
+    if (labelsWereOpen.current && !labelManager.mounted) labelsButton.current?.focus();
+    labelsWereOpen.current = labelManager.mounted;
+  }, [labelManager.mounted]);
   // The instructional whose labels are being edited.
   const [editingLabels, setEditingLabels] = useState<string | null>(null);
   const [fanaticsOpen, setFanaticsOpen] = useState(false);
-  // The choice of where an instructional comes from, and the YouTube dialog it can lead to.
+  // The choice of where an instructional comes from, and the YouTube dialog it can lead to. The button
+  // is in the page's row of controls or, with nothing in the library, in the middle of the page.
   const [sourcesOpen, setSourcesOpen] = useState(false);
-  const [emptySourcesOpen, setEmptySourcesOpen] = useState(false);
   const [youtubeSource, setYoutubeSource] = useState<YouTubeSource | null>(null);
   const [query, setQuery] = useState("");
   const [chosenView, setView] = useState<LibraryView>("home");
@@ -417,9 +419,8 @@ export function Videos({
     setFolderDialog(null);
     if (pendingLooseMedia) setNameDialog(pendingLooseMedia);
     setPendingLooseMedia(null);
+    // They join the library as their videos are found, and are in the drawer until then.
     refreshLibrary();
-    // They join the library as their videos are found.
-    if (!pendingLooseMedia) onShowActivity();
   };
   const confirmName = async () => {
     if (!nameDialog?.title.trim()) return;
@@ -489,6 +490,7 @@ export function Videos({
         );
       }}
     >
+      <div className="videos-body" inert={labelManager.mounted}>
       {grouped.length > 0 && (
         <LibraryRail
           labels={labels}
@@ -499,13 +501,12 @@ export function Videos({
           favouriteCount={favouriteCount}
           emptyCount={emptyCount}
           view={view}
-          onView={(next) => { setView(next); setTab("library"); }}
+          onView={setView}
           selected={labelFilter}
-          onToggleLabel={(labelId) => { toggleLabelFilter(labelId); setTab("library"); }}
+          onToggleLabel={toggleLabelFilter}
           area={area}
-          onArea={(next) => { setArea(next); setTab("library"); }}
+          onArea={setArea}
           onReset={() => {
-            setTab("library");
             setView("all");
             setArea(null);
             onLabelFilterChange([]);
@@ -513,87 +514,18 @@ export function Videos({
         />
       )}
       {libraryPending && <LibraryRailSkeleton />}
-      <div className={`library-main${tab === "labels" ? " panes" : ""}`} ref={mainRef} style={{ "--library-columns": columns } as CSSProperties}>
-      <div className="library-head">
-        <div className="library-tabs" role="tablist" aria-label="Instructionals page">
-          <button type="button" role="tab" aria-selected={tab === "library"} className={tab === "library" ? "selected" : ""} onClick={() => setTab("library")}>
-            <LayoutGrid size={16} /> Library{" "}
-            {!libraryPending ? <span className="library-tab-count">{grouped.length}</span> : <Skeleton width={26} height={17} radius={999} />}
-          </button>
-          <button type="button" role="tab" aria-selected={tab === "labels"} className={tab === "labels" ? "selected" : ""} onClick={() => setTab("labels")}>
-            <Tags size={16} /> Labels <span className="library-tab-count">{labelCount}</span>
-          </button>
-          {(ongoing > 0 || problems > 0 || tab === "activity") && (
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === "activity"}
-              className={tab === "activity" ? "selected" : ""}
-              title={[ongoing ? `${ongoing} in progress` : "", problems ? `${problems} need${problems === 1 ? "s" : ""} attention` : ""].filter(Boolean).join(" · ") || undefined}
-              onClick={onShowActivity}
-            >
-              <span className="activity-icon"><ActivityIcon size={16} />{problems > 0 && <i />}</span> Processing
-              {ongoing > 0 && <span className="library-tab-count">{ongoing}</span>}
-            </button>
-          )}
-        </div>
-        <AddInstructionalButton
-          className="import-media primary"
-          busy={Boolean(importing)}
-          open={sourcesOpen}
-          onOpenChange={setSourcesOpen}
-          onLocal={() => void chooseImportItems()}
-          onYouTube={setYoutubeSource}
-          onFanatics={() => setFanaticsOpen(true)}
-        />
-      </div>
-      {youtube.mounted && shownYoutubeSource && (
-        <YouTubePanel
-          presence={youtube.state}
-          source={shownYoutubeSource}
-          onSource={setYoutubeSource}
-          onClose={() => setYoutubeSource(null)}
-          onAdded={() => {
-            refreshLibrary();
-            onShowActivity();
-          }}
-        />
-      )}
-      {fanatics.mounted && (
-        <FanaticsPanel
-          presence={fanatics.state}
-          onClose={() => setFanaticsOpen(false)}
-          onLibraryChanged={refreshLibrary}
-        />
-      )}
-      {tab === "labels" && (
-        <div className="library-tab-panel" key="labels">
-          <LabelsPage
-            state={labels}
-            instructionals={grouped}
-            onWatch={onWatch}
-            onShowInstructionals={(labelId) => {
-              onLabelFilterChange([labelId]);
-              setTab("library");
-            }}
-          />
-        </div>
-      )}
-      {tab === "activity" && (
-        <div className="library-tab-panel" key="activity">
-          <ActivityPanel activity={activity} onOpen={onWatch} reload={reload} />
-        </div>
-      )}
-      {tab === "library" && (<div className="library-tab-panel" key="library">
-      {grouped.length > 0 && (
+      <div className="library-main" ref={mainRef} style={{ "--library-columns": columns } as CSSProperties}>
+      {/* The page's one row: finding and arranging what is listed, then labels and adding to the library. */}
+      {(grouped.length > 0 || libraryPending) && (
         <div className="library-list-controls">
           <label className="instructional-search">
             <Search size={17} />
             <input
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="Search titles, instructors and techniques"
-              aria-label="Search instructionals"
+              placeholder="Titles, instructors, techniques"
+              aria-label="Search titles, instructors and techniques"
+              disabled={libraryPending}
             />
           </label>
           {filteredGrouped.length !== grouped.length && (
@@ -642,6 +574,20 @@ export function Videos({
             </button>
           </div>
           </div>
+          <div className="library-actions">
+            <button type="button" className="manage-labels" ref={labelsButton} aria-haspopup="dialog" onClick={() => setLabelsOpen(true)}>
+              <Tags size={16} /> Manage labels
+            </button>
+            <AddInstructionalButton
+              className="import-media primary"
+              busy={Boolean(importing)}
+              open={sourcesOpen}
+              onOpenChange={setSourcesOpen}
+              onLocal={() => void chooseImportItems()}
+              onYouTube={setYoutubeSource}
+              onFanatics={() => setFanaticsOpen(true)}
+            />
+          </div>
         </div>
       )}
       <SelectedLabels state={labels} selected={labelFilter} onChange={onLabelFilterChange} />
@@ -658,14 +604,14 @@ export function Videos({
           <h2>{arriving ? "Your first instructional is on its way" : "Add your first instructional"}</h2>
           <p>
             {arriving ? "It shows up here with its first video. " : "Add videos, folders or a YouTube playlist, or drop files anywhere on this page."}
-            {arriving > 0 && <button type="button" className="library-link" onClick={onShowActivity}>See how it’s going</button>}
+            {arriving > 0 && <button type="button" className="library-link" onClick={() => onProcessingOpenChange(true)}>See how it’s going</button>}
           </p>
           <div className="drop-empty-actions">
             <AddInstructionalButton
               className="new"
               busy={Boolean(importing)}
-              open={emptySourcesOpen}
-              onOpenChange={setEmptySourcesOpen}
+              open={sourcesOpen}
+              onOpenChange={setSourcesOpen}
               onLocal={() => void chooseImportItems()}
               onYouTube={setYoutubeSource}
             />
@@ -827,11 +773,29 @@ export function Videos({
           Showing {displayedEntries.length} of {sortedEntries.length}
         </div>
       )}
-      </div>)}
-      {tab === "library" && editingLabels && (() => {
+      {editingLabels && (() => {
         const item = grouped.find((entry) => entry.id === editingLabels);
         return item ? <LabelEditor instructionalId={item.id} title={item.title} state={labels} onClose={() => setEditingLabels(null)} /> : null;
       })()}
+      </div>
+      </div>
+      <ProcessingDrawer activity={activity} open={processingOpen} onOpenChange={onProcessingOpenChange} covered={labelManager.mounted} onOpen={onWatch} reload={reload} />
+      {youtube.mounted && shownYoutubeSource && (
+        <YouTubePanel
+          presence={youtube.state}
+          source={shownYoutubeSource}
+          onSource={setYoutubeSource}
+          onClose={() => setYoutubeSource(null)}
+          onAdded={refreshLibrary}
+        />
+      )}
+      {fanatics.mounted && (
+        <FanaticsPanel
+          presence={fanatics.state}
+          onClose={() => setFanaticsOpen(false)}
+          onLibraryChanged={refreshLibrary}
+        />
+      )}
       {importModal.mounted && (
         <div className="modal-backdrop import-backdrop" role="presentation" data-presence={importModal.state}>
           {shownImportKind === "review" && (
@@ -1041,7 +1005,23 @@ export function Videos({
           )}
         </div>
       )}
-      </div>
+      {labelManager.mounted && (
+        <LabelManager
+          state={labels}
+          instructionals={grouped}
+          presence={labelManager.state}
+          onClose={closeLabels}
+          onWatch={(id) => { closeLabels(); onWatch(id); }}
+          onShowInstructionals={(labelId) => {
+            closeLabels();
+            // Every one of them, whatever was being looked at. Home comes back when the filter is taken off.
+            setView((current) => (current === "home" ? current : "all"));
+            setArea(null);
+            setQuery("");
+            onLabelFilterChange([labelId]);
+          }}
+        />
+      )}
     </section>
   );
 }
@@ -1147,7 +1127,7 @@ function InstructionalCard({
   // How much of it has been watched in the player, over the length of all its videos.
   const watched = watchedPercent(item.videos, useWatched());
   const favourite = useFavouriteInstructionals().has(item.id);
-  // Work in progress and its problems are in the Processing tab. This is about watching.
+  // Work in progress and its problems are in the Processing drawer. This is about watching.
   const chip = missing > 0 && (
     <span className="instructional-chip offline">
       <CloudOff aria-hidden="true" />

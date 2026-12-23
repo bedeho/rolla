@@ -94,7 +94,7 @@ export class ChapterMaker {
     for (const job of this.options.db.chapterJobs()) if (job.status === 'working') this.options.db.updateChapterJob(job.videoId, { status: 'waiting', attempts: Math.max(0, job.attempts - 1) })
   }
 
-  /** Everything under way or stuck, for the Processing tab. */
+  /** Everything under way or stuck, for the Processing drawer. */
   list(): ChapterMaking[] { return this.instructionals().map(id => this.making(id)) }
 
   making(instructionalId: string): ChapterMaking {

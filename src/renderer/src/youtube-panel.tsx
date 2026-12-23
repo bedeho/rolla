@@ -1,5 +1,5 @@
 // The choice of source under "Add instructional", and adding from YouTube: the dialog that looks a
-// link up. The downloads themselves show in the Processing tab (activity.tsx).
+// link up. The downloads themselves show in the Processing drawer (activity.tsx).
 import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
 import { CircleCheck, Download, FolderOpen, Link2, ListVideo, LoaderCircle, ShoppingBag, SquarePlay, Upload, X } from "lucide-react";
 import { resolveYouTubeLink, type YouTubeFailure, type YouTubePreview, type YouTubeSource } from "../../shared/youtube";

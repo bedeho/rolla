@@ -1,5 +1,5 @@
 // Labels in the app: chips, the labels chosen as the library's filter, the
-// editor for one instructional's labels, and the Labels page for browsing the
+// editor for one instructional's labels, and the manager for browsing the
 // whole label library. The library's browse rail is in library-browse.tsx, and the
 // label state these share is in label-state.ts.
 
@@ -12,7 +12,7 @@ import { displayTitle } from "../../shared/instructional-title";
 import { mediaUrl } from "../../shared/media-url";
 import { watchedPercent } from "../../shared/watch-ranges";
 import type { LabelState } from "./label-state";
-import { notifyError, usePresence } from "./feedback";
+import { notifyError, usePresence, type PresenceState } from "./feedback";
 import { ErrorNotice, LoadingRegion, Skeleton, SkeletonText } from "./feedback-ui";
 import { askPerson } from "./question";
 import { useWatched } from "./watch-progress";
@@ -373,7 +373,7 @@ type LabelSort = "count" | "name";
 interface LabelsView { scope: LabelScope; sort: LabelSort; selected: string | null }
 
 const LABELS_VIEW_KEY = "rolla-labels-view";
-/** What the page showed last, so coming back from the Library tab finds the same label open. */
+/** What the manager showed last, so opening it again finds the same label. */
 function savedLabelsView(): LabelsView {
   try {
     const saved = JSON.parse(window.localStorage.getItem(LABELS_VIEW_KEY) ?? "{}") as Partial<LabelsView>;
@@ -387,12 +387,14 @@ function savedLabelsView(): LabelsView {
   }
 }
 
-/** The Labels tab of the Instructionals page: every label in a list, and beside it the chosen one with
+/** The label manager, over the Instructionals page: every label in a list, and beside it the chosen one with
     what it means and the instructionals that have it. Your own labels are made and edited there too. */
-export function LabelsPage({ state, instructionals, onShowInstructionals, onWatch }: {
+export function LabelManager({ state, instructionals, presence, onClose, onShowInstructionals, onWatch }: {
   state: LabelState;
   instructionals: LabelledInstructional[];
-  /** Opens the Library tab with this label as its filter. */
+  presence: PresenceState;
+  onClose: () => void;
+  /** Shows the library with this label as its filter. */
   onShowInstructionals: (labelId: string) => void;
   onWatch: (instructionalId: string) => void;
 }): ReactElement {
@@ -406,6 +408,17 @@ export function LabelsPage({ state, instructionals, onShowInstructionals, onWatc
   const [form, setForm] = useState<"new" | "edit" | null>(null);
   const [deleting, setDeleting] = useState<Set<string>>(() => new Set());
   const listRef = useRef<HTMLDivElement>(null);
+  // Escape goes back one step at a time: out of the form, then the search, then the manager.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      if (form) setForm(null);
+      else if (query) setQuery("");
+      else onClose();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [form, query, onClose]);
 
   // Each label's instructionals, the ones it fits best first.
   const byLabel = useMemo(() => {
@@ -473,7 +486,7 @@ export function LabelsPage({ state, instructionals, onShowInstructionals, onWatc
       <div className="labels-detail" key={label.id} aria-busy={busy || undefined}>
         <div className="labels-detail-head">
           <div>
-            <h2>{label.name}</h2>
+            <h3>{label.name}</h3>
             {label.description && <p>{label.description}</p>}
             {aliases.length > 0 && <p className="labels-aliases">Also called {aliases.join(", ")}</p>}
           </div>
@@ -486,10 +499,10 @@ export function LabelsPage({ state, instructionals, onShowInstructionals, onWatc
                 </button>
               </>
             )}
-            {items.length > 0 && <button type="button" className="label-secondary" title="Show these in the Library tab" onClick={() => onShowInstructionals(label.id)}>Open in Library</button>}
+            {items.length > 0 && <button type="button" className="label-secondary" title="Show only these in the library" onClick={() => onShowInstructionals(label.id)}>Show in library</button>}
           </div>
         </div>
-        <h3>{items.length ? `${items.length} instructional${items.length === 1 ? "" : "s"}` : "Not on any of your instructionals"}</h3>
+        <h4>{items.length ? `${items.length} instructional${items.length === 1 ? "" : "s"}` : "Not on any of your instructionals"}</h4>
         <div className="labels-covers">
           {items.map(({ item }) => <LabelInstructional key={item.id} item={item} sub={subline(item, label)} onWatch={() => onWatch(item.id)} />)}
         </div>
@@ -498,11 +511,17 @@ export function LabelsPage({ state, instructionals, onShowInstructionals, onWatc
   };
 
   return (
-    <section className="labels-page">
+    // A press beside it closes it, unless that would lose what is being written.
+    <div className="modal-backdrop labels-backdrop" role="presentation" data-presence={presence} onMouseDown={(event) => { if (event.target === event.currentTarget && !form) onClose(); }}>
+    <section className="labels-manager" role="dialog" aria-modal="true" aria-labelledby="labels-manager-title">
+      <div className="labels-title">
+        <h2 id="labels-manager-title">Manage labels</h2>
+        <button type="button" className="label-icon-button" aria-label="Close" onClick={onClose}><X size={16} /></button>
+      </div>
       <div className="labels-controls">
         <label className="label-search">
           <Search size={16} />
-          <input value={query} onChange={(event) => { setQuery(event.target.value); setForm(null); }} placeholder="Search labels" aria-label="Search labels" />
+          <input autoFocus value={query} onChange={(event) => { setQuery(event.target.value); setForm(null); }} placeholder="Search labels" aria-label="Search labels" />
         </label>
         <label className="library-pick">
           <span>Show</span>
@@ -549,12 +568,12 @@ export function LabelsPage({ state, instructionals, onShowInstructionals, onWatc
           </nav>
           {form === "new" ? (
             <div className="labels-detail" key="new">
-              <h2>New label</h2>
+              <h3>New label</h3>
               <LabelForm onCancel={() => setForm(null)} onSave={async (input) => { const label = await state.create(input); setQuery(""); select(label.id); }} />
             </div>
           ) : form === "edit" && current ? (
             <div className="labels-detail" key={`edit:${current.id}`}>
-              <h2>Edit label</h2>
+              <h3>Edit label</h3>
               <LabelForm initial={current} onCancel={() => setForm(null)} onSave={async (input) => { await state.update(current.id, input); setForm(null); }} />
             </div>
           ) : current ? details(current) : (
@@ -565,5 +584,6 @@ export function LabelsPage({ state, instructionals, onShowInstructionals, onWatc
         </div>
       )}
     </section>
+    </div>
   );
 }

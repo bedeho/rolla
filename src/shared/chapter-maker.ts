@@ -1,6 +1,6 @@
 // Chapters made by AI for long videos that came without any: which videos, what it costs, how far it
 // is, and how each of those is said. The making is in src/main/chapter-maker.ts. Rolla's window and
-// its Processing tab show the same state.
+// its Processing drawer show the same state.
 import type { CreditAccount } from './credit'
 
 /** The source these chapters are saved under, beside "bjjfanatics" and "youtube". */

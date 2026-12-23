@@ -62,8 +62,8 @@ import type { WatchChatSettings } from "./watch-conversation";
 import { ChatMessages, Composer } from "./chat";
 import { useChat } from "./use-chat";
 import { Videos } from "./videos";
-import type { LibraryTab } from "./videos";
 import { useActivity } from "./activity-state";
+import { isIdle } from "../../shared/activity";
 import { DiagramDrawer } from "./mermaid-diagram";
 import { VideoPlayerOverlay } from "./video-players";
 import { ClipSourceContext, WatchOpenerContext, type ClipSource, type WatchOpener } from "./watch-opener";
@@ -101,10 +101,10 @@ function NavCount({ count }: { count: number }): ReactElement | null {
 export function App(): ReactElement {
   useUnhandledRejectionToasts();
   const [view, setView] = useState<"analyses" | "quizzes" | "videos">("videos");
-  // The tab of the Instructionals page that shows.
-  const [libraryTab, setLibraryTab] = useState<LibraryTab>("library");
+  // Whether the drawer at the bottom of the Instructionals page, with what Rolla is working on, is up.
+  const [processingOpen, setProcessingOpen] = useState(false);
   const labels = useLabels();
-  // Labels the library is filtered by; the Labels tab sets it to show one label's instructionals.
+  // Labels the library is filtered by; the label manager sets it to show one label's instructionals.
   const [labelFilter, setLabelFilter] = useState<string[]>([]);
   // The Get started page: shown in place of the current view, not as a tab of its own.
   const [setupOpen, setSetupOpen] = useState(false);
@@ -135,19 +135,13 @@ export function App(): ReactElement {
     setWatchReturn(null);
     setView(next);
   };
-  const showLibrary = (tab: LibraryTab = "library") => { setLibraryTab(tab); showView("videos"); };
-  const showActivity = () => showLibrary("activity");
+  const showActivity = () => { setProcessingOpen(true); showView("videos"); };
   // How many quizzes there are, for the Quizzes button; the Quizzes page updates it as it loads them.
   const [quizCount, setQuizCount] = useState(0);
   // Only a count: if the lookup fails the button shows none, and the Quizzes page reports why.
   useEffect(() => {
     window.rolla.quizzes.list().then((list) => setQuizCount(list.length), (error) => console.warn("Couldn’t count quizzes", error));
   }, []);
-  // How many labels the Labels tab lists at first: those in use, and every label of your own.
-  const labelCount = useMemo(() => {
-    const used = new Set([...labels.applied.values()].flat().map((item) => item.labelId));
-    return (labels.library?.labels ?? []).filter((label) => used.has(label.id) || !label.builtin).length;
-  }, [labels.library, labels.applied]);
   const [instructionals, setInstructionals] = useState<Instructional[]>([]);
   const [videos, setVideos] = useState<Video[]>([]);
   const [sessions, setSessions] = useState<ChatSession[]>([]);
@@ -369,14 +363,14 @@ export function App(): ReactElement {
   }, [instructionals, videos]);
   // What runs in the background, and the library without what hasn't arrived yet.
   const { activity, library: libraryItems, arriving } = useActivity(grouped, load, showActivity);
-  // The Processing tab is only there while it has something to list. What was just added takes a
-  // moment to be listed, so an empty tab is left after a moment rather than at once.
-  const idle = !activity.problems.length && !activity.working.length && !activity.waiting.length;
+  // The drawer is only there while it has something to list, and comes back closed the next time. What
+  // was just added takes a moment to be listed, so it is closed after a moment rather than at once.
+  const idle = isIdle(activity);
   useEffect(() => {
-    if (libraryTab !== "activity" || !idle) return;
-    const timer = window.setTimeout(() => setLibraryTab("library"), 2000);
+    if (!processingOpen || !idle) return;
+    const timer = window.setTimeout(() => setProcessingOpen(false), 2000);
     return () => window.clearTimeout(timer);
-  }, [libraryTab, idle]);
+  }, [processingOpen, idle]);
   const clipSource = useMemo(() => {
     const titles = new Map(instructionals.map((item) => [item.id, item.title]));
     const sources = new Map<string, ClipSource>();
@@ -443,7 +437,7 @@ export function App(): ReactElement {
   const openKeyDialog = () => setKeyOpen(true);
   const closeKeyDialog = useCallback(() => setKeyOpen(false), []);
   const openImport = () => {
-    showLibrary();
+    showView("videos");
     setImportRequested(true);
   };
   // What fixes a key that cannot be used: a new key, or another check of the same one.
@@ -668,7 +662,7 @@ export function App(): ReactElement {
         <div className="view-switcher">
           <button
             className={!setupOpen && !watching && view === "videos" ? "nav selected" : "nav"}
-            onClick={() => showLibrary()}
+            onClick={() => showView("videos")}
             title="Instructionals"
           >
             <Film /> <span className="nav-label">Instructionals</span>
@@ -1064,11 +1058,10 @@ export function App(): ReactElement {
             onLabelFilterChange={setLabelFilter}
             onWatch={openWatch}
             visible={!watching}
-            labelCount={labelCount}
             arriving={arriving}
             activity={activity}
-            tab={libraryTab}
-            onTab={setLibraryTab}
+            processingOpen={processingOpen}
+            onProcessingOpenChange={setProcessingOpen}
           />
         )}{" "}
         </ErrorBoundary>
@@ -1080,7 +1073,7 @@ export function App(): ReactElement {
           active={watchTabs.active}
           onSelect={openWatch}
           onClose={closeWatch}
-          onBrowse={() => showLibrary()}
+          onBrowse={() => showView("videos")}
           back={watchReturn ? { label: watchReturn === "analyses" ? "Back to chat" : watchReturn === "quizzes" ? "Back to quiz" : "Back to Instructionals", onBack: () => showView(watchReturn) } : undefined}
         />
         {watchTabs.tabs.map((id) => {

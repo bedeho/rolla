@@ -27,8 +27,6 @@
   mask-image: radial-gradient(460px 300px at 50% var(--pattern-clear, 44%), transparent 60%, #000), linear-gradient(transparent var(--pattern-top, 0px), #000 calc(var(--pattern-top, 0px) + 120px));
   mask-composite: intersect;
 }
-/* The library's row of tabs stays plain. */
-.library-main:has(.drop-empty:not(.search-empty))::before { --pattern-top: 62px; }
 /* It leaves with the welcome when the first question is sent. */
 .chat.new-analysis::before { transition: opacity var(--motion) var(--ease-in); }
 .chat.starting-analysis::before { opacity: 0; }
