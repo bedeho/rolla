@@ -711,7 +711,7 @@ export function Videos({
           );
         }
         if (!shelved)
-          return (
+          return displayedEntries.length > 0 && (
             <div className={`${listClass} library-flat`}>
               {displayedEntries.map((entry) => card(entry.id, !oneInstructor, view === "suggested" ? { suggestion: suggestionOf.get(entry.id) } : {}))}
             </div>

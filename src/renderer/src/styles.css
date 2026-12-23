@@ -924,6 +924,20 @@ body,
 .search-empty {
   margin: 12vh auto;
 }
+/* A library with nothing in it: the invitation is in the middle of the page, and so is the clearing in
+   the pattern behind it (patterns.css). Auto margins rather than centring keep its top reachable by
+   scrolling when the window is too short for it. */
+.library-main:has(.drop-empty:not(.search-empty)) {
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 20px;
+}
+.library-main:has(.drop-empty:not(.search-empty))::before {
+  --pattern-clear: 50%;
+}
+.drop-empty:not(.search-empty) {
+  margin: auto;
+}
 .modal-backdrop {
   position: fixed;
   inset: 0;
