@@ -2,6 +2,7 @@
 import { iceGatheringDone, PHONE_ICE_SERVERS, RPC_CHANNEL, sdpFingerprints, signalUrl, signDescription, verifyDescription, type PairingRpc, type PhoneRpcReply, type SignalMessage } from '../../src/renderer/src/phone-link'
 import { diagnoseFailure, failureAdvice, sdpCandidates, type HostPlatform, type OutcomeReport } from '../../src/shared/phone-outcome'
 import { commitmentTo, isKey, isPairingResult, matchingNumber, newKey, PAIRING_MINUTES, roomForCode, type PhonePairing } from '../../src/shared/phone-pairing'
+import { allowed } from './consent'
 import type { Platform } from './platform'
 
 export interface Paired { pairing: PhonePairing; hostName: string; platform: HostPlatform | null }
@@ -54,7 +55,7 @@ export async function pairWith(platform: Platform, target: { server: string; cod
       const cause = diagnoseFailure(sdpCandidates(peer.localDescription?.sdp ?? ''), sdpCandidates(peer.remoteDescription?.sdp ?? ''))
       void platform.network().catch(() => 'unknown' as const).then(network => {
         const outcome: OutcomeReport = { outcome: 'failed', cause, host: hostKind ?? 'other', client: platform.kind, network }
-        if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ report: outcome }))
+        if (allowed('count') && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ report: outcome }))
         stop(new Error(failureAdvice(cause, 'your computer', hostKind)))
       })
     }

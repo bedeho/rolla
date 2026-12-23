@@ -11,14 +11,11 @@ Nothing here is automated: accounts, agreements and submissions are the owner's 
    account need not.
 3. The privacy policy both stores ask for is
    <https://github.com/bedeho/rolla/blob/main/docs/PRIVACY.md>. The app links to it in Settings.
-4. Three things only the owner can settle:
-   - **Counting connections.** Apple's guideline 5.1.1(ii) asks for consent before usage data is collected,
-     even anonymous data, and an easy way to take it back. The app counts without asking.
-   - **OpenAI.** Guideline 5.1.2(i) asks for permission before personal data goes to an AI company. Playing
-     a video on the phone has the computer send its transcript to OpenAI, unless the watch quiz is off,
-     and the app doesn't say so.
-   - **A contact address.** Apple's support page must lead to real contact details. rolla.one has GitHub and
-     Discord, but no address.
+4. **A contact address.** Apple's support page must lead to real contact details. rolla.one has GitHub and
+   Discord, but no address.
+
+The app asks before it counts a connection (Apple's guideline 5.1.1(ii)) and before a transcript goes to
+OpenAI (5.1.2(i)), and both can be changed in its Settings. Keep it so: nothing new may be sent without asking.
 
 The rules here were read on the stores' own pages on 23 December 2026. Check them when you start: they change.
 
@@ -111,6 +108,7 @@ it is the most common reason Apple gives for sending an app back. So give both s
 > code" and scan the code on the Mac. The video is in the library and plays.
 >
 > There is no account and no login. The app sells nothing, downloads no videos and doesn't browse the web.
+> It asks before it counts how connecting went, and before a video's transcript goes to OpenAI for quizzes.
 > The camera is used only to scan that code. The local network is used to stream from the user's computer
 > when both are on the same Wi-Fi.
 
@@ -131,8 +129,8 @@ Apple also asks for a contact: name, email and phone number.
 
 **Play Console**
 
-- **Data safety:** App info and performance > Diagnostics, collected, not shared, encrypted in transit, not
-  optional. No account, so no account deletion page is needed.
+- **Data safety:** App info and performance > Diagnostics, collected, not shared, encrypted in transit, optional
+  (the app asks first). No account, so no account deletion page is needed.
 - **App access:** some of it needs a computer: the notes above.
 - **Content rating:** the questionnaire. **Target audience:** 18 and over, or 13 and over, never children.
 - **Ads:** none. **Advertising ID:** not used. **News, government, financial and health features:** none.
