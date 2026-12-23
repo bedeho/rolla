@@ -18,7 +18,7 @@ import {
 import { failureAdvice } from '../../src/shared/phone-outcome'
 import type { PhonePairing } from '../../src/shared/phone-pairing'
 import {
-  quizClock, quizNeedsAttention, quizResult, QuizScheduler, quizStatusText, quizStuckLabel, rewatchMs, shuffledChoices, withAnswer,
+  quizClock, quizNeedsAttention, quizResult, QuizScheduler, quizStuckLabel, rewatchMs, shuffledChoices, withAnswer,
   type QuizSegmentResult, type WatchQuizMode, type WatchQuizQuestion, type WatchQuizSetting, type WatchQuizVideo,
 } from '../../src/shared/watch-quiz'
 import {
@@ -265,7 +265,7 @@ function outlineList(detail: PhoneInstructionalDetail, options: { playing: strin
       const head = h('button', { class: 'volume-head', 'aria-expanded': whole ? undefined : String(shown), onclick: () => { if (whole) { options.onPick(whole); return } if (shown) open.delete(video.id); else open.add(video.id); draw() } },
         h('span', { class: 'volume-text' },
           h('span', { class: 'title' }, label),
-          h('span', { class: 'meta' }, [formatDuration(video.durationMs), parts[0].chapter ? `${viewed}/${parts.length} chapters viewed` : ''].filter(Boolean).join(' · ')),
+          h('span', { class: 'meta' }, [formatDuration(video.durationMs), parts[0].chapter ? `${viewed}/${parts.length} chapters` : ''].filter(Boolean).join(' · ')),
           share > 0 && h('span', { class: 'bar-track' }, h('span', { style: `width:${Math.max(1, Math.round(share * 100))}%` })),
         ),
         !whole && h('span', { class: `chevron${shown ? ' open' : ''}`, 'aria-hidden': 'true' }, '›'),
@@ -342,22 +342,20 @@ window.addEventListener('popstate', event => {
 /** Opens an instructional: its video at the top, where it was left off, with its chapters below. */
 const openInstructional = (id: string) => go({ name: 'player', instructionalId: id, videoId: null, startMs: null })
 
-function routeLabel(): string {
-  const { stage, route, sample } = connectionState()
+/** Said at the top of every page, only while there is something to say. How it is connected is in Settings. */
+function connectionLabel(): string {
+  const { stage, sample } = connectionState()
   if (sample) return 'Sample'
-  if (stage !== 'connected') return stage === 'connecting' || stage === 'signaling' ? 'Connecting…' : 'Offline'
-  if (!route) return 'Connected'
-  const kind = route.route === 'local-network' ? 'Same network' : route.route === 'direct' ? 'Direct' : route.route === 'relay' ? 'Relay' : 'Connected'
-  return `${kind}${route.rttMs !== null ? ` · ${route.rttMs} ms` : ''}`
+  if (stage === 'connected') return ''
+  return stage === 'connecting' || stage === 'signaling' ? 'Connecting…' : 'Offline'
 }
 
 function header(title: string, back?: () => void): HTMLElement {
-  const badge = h('button', { class: 'route', onclick: () => go({ name: 'settings' }) })
+  const badge = h('button', { class: 'connection', onclick: () => go({ name: 'settings' }) })
   const draw = () => {
-    const label = routeLabel()
+    const label = connectionLabel()
+    badge.hidden = !label
     badge.textContent = label
-    badge.setAttribute('aria-label', `${label}. Connection and settings`)
-    badge.className = `route route-${connectionState().route?.route ?? 'unknown'}`
   }
   stageListeners.add(draw)
   draw()
@@ -373,14 +371,15 @@ function header(title: string, back?: () => void): HTMLElement {
 function stageText(): [title: string, detail: string] {
   const { stage, detail, failureCause } = connectionState()
   const messages: Record<Stage, [string, string]> = {
-    signaling: [`Finding ${computer()}…`, detail || 'Connecting to Rolla.'],
-    'host-offline': [`${capitalised(computer())} isn't reachable`, `Open Rolla on ${computer()} and make sure it is awake, with phone viewing on. If phones were unpaired there, pair this one again.`],
-    connecting: [`Connecting to ${computer()}…`, detail || 'This takes a few seconds.'],
+    signaling: [`Connecting to ${computer()}…`, detail],
+    'host-offline': [`${capitalised(computer())} isn't reachable`, `Open Rolla on ${computer()} and keep it awake.`],
+    connecting: [`Connecting to ${computer()}…`, detail],
     connected: [`Connected to ${computer()}`, ''],
     failed: [`Couldn't connect to ${computer()}`, failureAdvice(failureCause ?? 'unknown', computer(), computerKind())
-      + (platform.kind === 'ios' ? ' Also check that Rolla may use your local network: Settings, Privacy & Security, Local Network.' : '')],
-    refused: ["This phone isn't paired", detail || `Pair it with Rolla on ${computer()} again.`],
-    outdated: ['Update Rolla on this phone', `${capitalised(computer())} has a newer Rolla. Update the app, then open it again.`],
+      // Refused, the iPhone keeps Rolla from computers on the same Wi-Fi, and doesn't say so.
+      + (platform.kind === 'ios' && ['same-network-isolated', 'no-reply', 'unknown'].includes(failureCause ?? 'unknown') ? ' Also allow Local Network for Rolla in your iPhone\'s Settings.' : '')],
+    refused: ["This phone isn't paired", detail],
+    outdated: ['Update this app', `Rolla on ${computer()} is newer.`],
   }
   return messages[stage]
 }
@@ -399,11 +398,10 @@ function stageActions(): Child[] {
 function relayOffer(server: string | null): HTMLElement {
   const box = h('div', { class: 'relay' })
   const draw = () => fill(box, ...(wantsRelay()
-    ? [h('p', {}, 'Noted. If Rolla gets a relay for networks like these, this screen will tell you.')]
-    : [h('p', {}, 'A relay could carry your video when no direct connection is possible. Rolla has none yet.'),
-      h('button', { class: 'quiet', onclick: () => { if (askForRelay()) draw(); else toast("Couldn't reach Rolla's phone server. Try again in a moment.") } }, 'Tell me if that changes')]))
+    ? [h('p', {}, "We'll tell you here.")]
+    : [h('button', { class: 'quiet', onclick: () => { if (askForRelay()) draw(); else toast("Couldn't send that. Try again in a moment.") } }, 'Tell me when this network works')]))
   draw()
-  if (server) void serverStatus(server).then(status => { if (status?.relay) fill(box, h('p', {}, 'Rolla now has a relay for networks like these. ', link('Read about it', status.relay), '.')) })
+  if (server) void serverStatus(server).then(status => { if (status?.relay) fill(box, h('p', {}, link('Rolla can now connect on this network', status.relay))) })
   return box
 }
 
@@ -424,7 +422,7 @@ function offlineNotice(): HTMLElement {
   const draw = () => {
     const { stage } = connectionState()
     notice.hidden = stage === 'connected'
-    fill(notice, h('strong', {}, stageText()[0]), h('span', {}, 'You can look around. Videos play once connected.'))
+    fill(notice, h('strong', {}, stageText()[0]), h('span', {}, 'Videos play once connected.'))
   }
   stageListeners.add(draw)
   draw()
@@ -535,28 +533,27 @@ function renderSettings(): void {
     const [title, detail] = stageText()
     const { route, stage } = connectionState()
     const how = stage === 'connected' && route
-      ? { 'local-network': 'On the same network as your computer.', direct: 'Straight to your computer over the internet.', relay: 'Through a relay.', unknown: '' }[route.route] : ''
+      ? { 'local-network': 'On the same network', direct: 'Over the internet', relay: 'Over the internet', unknown: '' }[route.route] : ''
     const text = [title, detail, how].join()
     if (text === shown) return
     shown = text
     fill(status, h('strong', {}, title), (detail || how) && h('p', {}, detail || how), ...stageActions())
   }
   if (sample) {
-    fill(status, h('strong', {}, 'You are looking at a sample library'),
-      h('p', {}, 'To watch your own instructionals, pair this phone with the computer they are on.'),
-      h('button', { class: 'primary', onclick: () => { disconnect(); forgetLibrary(false); startAtHome() } }, 'Leave the sample'))
+    fill(status, h('strong', {}, 'This is a sample library'),
+      h('button', { class: 'primary', onclick: () => { disconnect(); forgetLibrary(false); startAtHome() } }, pairing ? 'Back to your library' : 'Pair with your computer'))
   } else { stageListeners.add(draw); draw() }
   const row = (text: string, action: () => void) => h('button', { class: 'settings-row', onclick: action }, text)
   show(header('Settings', () => (history.length > 1 ? history.back() : startAtHome())), h('main', { class: 'page settings' },
     status,
     !sample && h('section', {}, 
       row('Pair with another computer', startPairing),
-      row('Unpair this phone', () => confirmSheet('Unpair this phone?', `It will no longer see the library on ${computer()} until you pair it again. Nothing on ${computer()} is deleted.`, 'Unpair', () => void unpair()))) || h('section'),
+      row('Unpair this phone', () => confirmSheet('Unpair this phone?', 'You can pair it again at any time.', 'Unpair', () => void unpair()))) || h('section'),
     h('section', { class: 'settings-about' },
-      h('p', {}, link('How to use Rolla', 'https://rolla.one')),
+      h('p', {}, link('Help', 'https://rolla.one')),
       h('p', {}, link('Privacy', 'https://github.com/bedeho/rolla/blob/main/docs/PRIVACY.md')),
-      h('p', {}, link('Source code and licences', 'https://github.com/bedeho/rolla')),
-      h('p', { class: 'meta' }, `Rolla ${platform.version}${{ ios: ' for iPhone', android: ' for Android' }[platform.kind]}. Videos stream from your own computer. There is no account, and nothing you watch is stored on a server.`)),
+      h('p', {}, link('Open source', 'https://github.com/bedeho/rolla')),
+      h('p', { class: 'meta' }, `Rolla ${platform.version}`)),
   ))
 }
 
@@ -659,7 +656,7 @@ function card(entry: Entry, redraw: () => void): HTMLElement {
       star),
     h('span', { class: 'title' }, entry.title),
     entry.instructor && h('span', { class: 'by' }, entry.instructor),
-    h('span', { class: 'meta' }, [`${item.videoCount} ${item.videoCount === 1 ? 'video' : 'videos'}`, item.durationMs ? runtimeLabel(item.durationMs) : ''].filter(Boolean).join(' · ')),
+    h('span', { class: 'meta' }, item.durationMs ? runtimeLabel(item.durationMs) : `${item.videoCount} ${item.videoCount === 1 ? 'video' : 'videos'}`),
   )
 }
 
@@ -670,7 +667,7 @@ function continueCard(entry: Entry): HTMLElement {
   const positionMs = at?.positionMs ?? item.place?.positionMs ?? 0
   const share = at?.durationMs ? Math.min(1, positionMs / at.durationMs) : 0
   const left = at?.durationMs ? formatDuration(at.durationMs - positionMs) || 'under a minute' : ''
-  const where = [at && item.videoCount > 1 ? `Video ${at.number} of ${item.videoCount}` : '', positionMs === 0 ? 'Up next' : left ? `${left} left` : `Left at ${clock(positionMs / 1000)}`].filter(Boolean).join(' · ')
+  const where = positionMs === 0 ? 'Up next' : left ? `${left} left` : `Left at ${clock(positionMs / 1000)}`
   return h('button', { class: 'continue', onclick: () => openInstructional(item.id) },
     coverBox(entry),
     h('span', { class: 'continue-text' },
@@ -702,13 +699,12 @@ function refill(element: HTMLElement, ...children: Child[]): void {
 
 /** One group of the library: a few of its covers, its name and how many it has. */
 function groupRow(group: ReturnType<typeof groupsOf>[number]): HTMLElement {
-  const started = group.entries.filter(entry => watchStatus(entry.item) === 'started').length
   return h('button', { class: 'group', onclick: () => go({ name: 'list', list: group.list }) },
     h('span', { class: 'group-covers' }, ...group.entries.filter(entry => entry.item.hasCover).slice(0, 3).map(entry => coverBox(entry))),
     h('span', { class: 'group-text' },
       h('span', { class: 'title' }, group.name),
       group.note && h('span', { class: 'by' }, group.note),
-      h('span', { class: 'meta' }, [`${group.entries.length} ${group.entries.length === 1 ? 'instructional' : 'instructionals'}`, started ? `${started} in progress` : ''].filter(Boolean).join(' · ')),
+      h('span', { class: 'meta' }, `${group.entries.length} ${group.entries.length === 1 ? 'instructional' : 'instructionals'}`),
     ),
     h('span', { class: 'chevron', 'aria-hidden': 'true' }, '›'),
   )
@@ -719,7 +715,7 @@ function groupShelves(groups: ReturnType<typeof groupsOf>, redraw: () => void): 
   const single = groups.filter(group => group.entries.length === 1)
   return [
     ...groups.filter(group => group.entries.length > 1).map(group =>
-      shelf(group.name, group.entries.slice(0, 12).map(entry => card(entry, redraw)), { all: () => go({ name: 'list', list: group.list }), allName: `See all ${group.entries.length}` })),
+      shelf(group.name, group.entries.slice(0, 12).map(entry => card(entry, redraw)), { all: () => go({ name: 'list', list: group.list }), allName: 'See all' })),
     single.length > 0 ? h('div', { class: 'groups' }, ...single.map(groupRow)) : null,
   ]
 }
@@ -886,7 +882,7 @@ let grouping = (localStorage.getItem(GROUPING_KEY) ?? 'instructor') as Grouping 
 
 function renderLibrary(): void {
   const holder = h('div')
-  const input = h('input', { class: 'search', type: 'search', placeholder: 'Search titles, instructors, techniques', 'aria-label': 'Search the library', value: search, oninput: (event: Event) => { search = (event.target as HTMLInputElement).value; draw() } })
+  const input = h('input', { class: 'search', type: 'search', placeholder: 'Search', 'aria-label': 'Search the library', value: search, oninput: (event: Event) => { search = (event.target as HTMLInputElement).value; draw() } })
   // As attributes: a name corrected to an everyday word would find nothing.
   for (const name of ['autocorrect', 'autocapitalize', 'autocomplete']) input.setAttribute(name, 'off')
   const draw = () => {
@@ -910,7 +906,7 @@ function renderLibrary(): void {
     refill(holder,
       offered.length > 0 && h('div', { class: 'chips scroll', 'data-shelf': 'groupings' }, ...[...offered, { id: 'all' as const, name: 'All' }].map(item =>
         h('button', { class: `chip${item.id === (shown?.id ?? 'all') ? ' on' : ''}`, 'aria-pressed': String(item.id === (shown?.id ?? 'all')), onclick: () => choose(item.id) }, item.name))),
-      catalogueUnsupported && h('p', { class: 'muted' }, `Update Rolla on ${computer()} to browse by instructor, technique and academy.`),
+      catalogueUnsupported && h('p', { class: 'muted' }, `Update Rolla on ${computer()} to browse by instructor.`),
       ...(shown ? groupShelves(shown.groups, draw) : filteredList('all', all, draw)))
   }
   libraryPage('Library', undefined, [input, holder], draw)
@@ -964,9 +960,9 @@ function renderFavourites(): void {
     }
     refill(holder,
       h('div', { class: 'shelf-head' }, h('h2', {}, 'Instructionals')),
-      favourites.length ? h('div', { class: 'grid' }, ...favourites.map(entry => card(entry, draw))) : h('p', { class: 'muted' }, 'Tap ☆ on an instructional to keep it here.'),
+      favourites.length ? h('div', { class: 'grid' }, ...favourites.map(entry => card(entry, draw))) : h('p', { class: 'muted' }, 'Tap ☆ on an instructional to save it.'),
       starredChapters && h('div', { class: 'shelf-head' }, h('h2', {}, 'Chapters')),
-      starredChapters && !starredChapters.length && h('p', { class: 'muted' }, 'Tap ☆ on a chapter under a video to keep it here.'),
+      starredChapters && !starredChapters.length && h('p', { class: 'muted' }, 'Tap ☆ on a chapter to save it.'),
       ...[...byInstructional].map(([id, chapters]) => h('section', { class: 'volume' },
         h('div', { class: 'volume-text' }, h('span', { class: 'title' }, entryOf(id)?.title ?? '')),
         h('ol', { class: 'chapters' }, ...chapters.map(chapter => h('li', {},
@@ -1028,7 +1024,6 @@ class StreamPlayer {
   private resetting = false
   /** Where the next piece appended goes on the timeline: set before a stream's first piece. */
   private pendingOffset: number | null = null
-  private bytesWindow: Array<[number, number]> = []
   private streamOpenedAt = 0
   // Throughput: bytes that arrived while the computer was allowed to send, over the time it was.
   private measureFrom = 0
@@ -1103,13 +1098,6 @@ class StreamPlayer {
     else void this.streamFrom(Math.floor(time * 1000))
   }
 
-  /** Mbit/s over the last few seconds. */
-  rate(): number {
-    const now = performance.now()
-    this.bytesWindow = this.bytesWindow.filter(([at]) => now - at < 5000)
-    return (this.bytesWindow.reduce((sum, [, bytes]) => sum + bytes, 0) * 8) / 5 / 1e6
-  }
-
   /** Called once a second: folds the last second's throughput into throughputKbps. */
   sample(): void {
     if (this.busyMs > 250) {
@@ -1182,8 +1170,8 @@ class StreamPlayer {
       const to = this.source.duration || Infinity
       if (buffer.buffered.length && buffer.buffered.end(buffer.buffered.length - 1) > from && to > from) { buffer.remove(from, to); await idle() }
       if (generation !== this.generation || this.stopped) return
-    } catch (error) {
-      if (generation === this.generation) this.handlers.onStatus(`Couldn't jump there: ${(error as Error).message}`)
+    } catch {
+      if (generation === this.generation) this.handlers.onStatus("Couldn't jump there.")
       return
     } finally {
       if (generation === this.generation) this.resetting = false
@@ -1206,7 +1194,6 @@ class StreamPlayer {
       onBytes: bytes => {
         if (generation !== this.generation) return
         this.account(bytes.byteLength, this.granted - (stream.received() - bytes.byteLength))
-        this.bytesWindow.push([performance.now(), bytes.byteLength])
         this.queue.push(bytes)
         this.pump()
       },
@@ -1214,9 +1201,9 @@ class StreamPlayer {
       onError: message => {
         if (generation !== this.generation || this.stopped) return
         this.cut = true
-        this.handlers.onStatus(connected() ? `Stopped: ${message}` : 'The connection dropped. Reconnecting…')
+        this.handlers.onStatus(connected() ? message : 'Reconnecting…')
       },
-      onStatus: status => { if (status === 'downloading') this.handlers.onStatus(`${capitalised(computer())} is downloading this video from the cloud…`) },
+      onStatus: status => { if (status === 'downloading') this.handlers.onStatus(`Downloading to ${computer()}…`) },
     })
     this.stream = stream
   }
@@ -1246,7 +1233,7 @@ class StreamPlayer {
         const before = this.video.currentTime - 30
         if (before > 1) buffer.remove(0, before)
         else setTimeout(() => this.pump(), 1000)
-      } else this.handlers.onStatus(`Playback failed: ${(error as Error).message}`)
+      } else { console.error(error); this.handlers.onStatus("Couldn't play this video.") }
     }
     this.topUp()
   }
@@ -1392,7 +1379,6 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
   )
   const playerBox = h('div', { class: 'player' }, video, overlay, subtitle)
   const statusLine = h('p', { class: 'player-status' })
-  const stats = h('p', { class: 'stats' })
   const outlineView = outlineList(detail, { playing: info.id, onPick: playAt, current: () => currentPart() })
 
   // ----- Showing and hiding the controls -----
@@ -1475,7 +1461,7 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
     trackElement.src = subtitlesUrl
     hasSubtitles = cues.length > 0
     ccButton.disabled = !hasSubtitles
-    ccButton.title = hasSubtitles ? 'Subtitles' : 'This video has no transcript yet'
+    ccButton.title = hasSubtitles ? 'Subtitles' : 'No subtitles yet'
     applySubtitles()
   }, () => { ccButton.title = "Couldn't load the subtitles" })
   ccButton.addEventListener('click', event => {
@@ -1514,7 +1500,7 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
     ]
     if (!qualities.some(([value]) => value === choice)) qualities.push([choice, qualityLabel(choice)])
     sheet.replaceChildren(
-      h('div', { class: 'sheet-head' }, h('span', {}, 'Player settings'), h('button', { class: 'chip', onclick: (event: Event) => { event.stopPropagation(); sheet.hidden = true; showControls() } }, 'Done')),
+      h('div', { class: 'sheet-head' }, h('span', {}, 'Settings'), h('button', { class: 'chip', onclick: (event: Event) => { event.stopPropagation(); sheet.hidden = true; showControls() } }, 'Done')),
       chips('Speed', PLAYBACK_RATES.map((rate): [number, string] => [rate, rateLabel(rate)]), preferences.rate, rate => { setPreference({ rate }); flash(rateLabel(rate)) }),
       chips('Quality', qualities, choice, value => {
         choice = value
@@ -1524,11 +1510,12 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
       }),
       chips<PlayerPreferences['subtitleSize']>('Subtitles', [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']], preferences.subtitleSize, size => setPreference({ subtitleSize: size })),
       // Questions while watching, for this instructional: off, or one of the two modes.
-      chips<'off' | WatchQuizMode>('Quiz', [['off', 'Off'], ['chapter', 'After each chapter'], ['random', 'At random moments']], !quizSetting ? null as never : quizSetting.enabled ? quizSetting.mode : 'off', setQuiz),
+      chips<'off' | WatchQuizMode>('Quiz', [['off', 'Off'], ['chapter', 'After chapters'], ['random', 'At random']], !quizSetting ? null as never : quizSetting.enabled ? quizSetting.mode : 'off', setQuiz),
       h('div', { class: 'sheet-row' }, h('span', { class: 'sheet-label' }),
         h('div', { class: 'sheet-note' },
-          quizSetting?.enabled && h('span', { class: quizAsked && quizNeedsAttention(quizVideo) ? 'quiz-stuck' : '' }, !quizAsked ? 'Questions come up as you watch.' : quizStuckLabel(quizVideo) ?? quizStatusText(quizVideo)),
-          h('button', { class: 'chip', onclick: (event: Event) => { event.stopPropagation(); showResults() } }, 'Results and what to review'))),
+          // Only when there will be no questions: otherwise they simply come.
+          quizSetting?.enabled && quizAsked && quizNeedsAttention(quizVideo) && h('span', { class: 'quiz-stuck' }, quizStuckLabel(quizVideo)),
+          h('button', { class: 'chip', onclick: (event: Event) => { event.stopPropagation(); showResults() } }, 'Quiz results'))),
     )
   }
   settingsButton.addEventListener('click', event => { event.stopPropagation(); sheet.hidden = !sheet.hidden; if (!sheet.hidden) drawSheet(); showControls() })
@@ -1644,7 +1631,7 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
         h('p', { class: 'quiz-advice' }, results.advice),
         results.review.length > 0 && h('h4', {}, 'Watch again'),
         ...results.review.map(entry => row(entry, true)),
-        results.segments.length > 0 && h('h4', {}, 'Every part you were asked about'),
+        results.segments.length > 0 && h('h4', {}, 'All questions'),
         ...results.segments.map(entry => row(entry, false)),
       )
     }, (error: Error) => card.replaceChildren(head, h('p', { class: 'error' }, error.message)))
@@ -1697,7 +1684,6 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
       about,
       statusLine,
       outlineView.element,
-      stats,
     ),
   )
 
@@ -1706,7 +1692,7 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
     onQuality: () => { if (!sheet.hidden) drawSheet() },
     onStall: () => {
       if (choice === 'auto') autoStep(-1, 'now')
-      else if (choice !== offered()[0]) statusLine.textContent = `The connection can't keep up with ${qualityLabel(choice)}. Try Auto or a lower quality.`
+      else if (choice !== offered()[0]) statusLine.textContent = 'Slow connection. Try Auto quality.'
     },
   })
   player = current
@@ -1801,9 +1787,6 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
       if (at > 0 && since > 10_000 && ahead < 8 && throughput < needKbps(sending)) autoStep(-1, 'soon')
       else if (at >= 0 && at < levels.length - 1 && since > 30_000 && ahead > 45 && throughput > 1.8 * needKbps(levels[at + 1])) autoStep(1, 'later')
     }
-    const { route } = connectionState()
-    const made = sending ? `${qualityLabel(sending)}${sending !== 'original' && options?.encoders[sending] ? ` by ${options.encoders[sending]}` : ''}` : ''
-    stats.textContent = [routeLabel(), made, `${current.rate().toFixed(1)} Mbit/s`, throughput !== null ? `can do ${(throughput / 1000).toFixed(1)}` : '', `${Math.round(current.bufferedAhead())} s buffered`, route ? `${route.local ?? '?'}→${route.remote ?? '?'} ${route.protocol ?? ''}` : ''].filter(Boolean).join(' · ')
   }, 1000)
   showControls()
 }

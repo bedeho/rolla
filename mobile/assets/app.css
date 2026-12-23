@@ -13,9 +13,8 @@ button { background: none; border: 0; padding: 0; cursor: pointer; text-align: l
 .bar { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 10px; padding: calc(var(--safe-top) + 10px) 16px 10px; background: rgba(17, 21, 18, 0.92); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-bottom: 1px solid var(--line); }
 .bar h1 { flex: 1; margin: 0; font-size: 17px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bar .back { font-size: 32px; line-height: 1; width: 28px; color: var(--lime); margin-top: -4px; }
-.route { font: 500 11px/1 ui-monospace, "SF Mono", monospace; letter-spacing: 0.04em; color: var(--faint); white-space: nowrap; }
-.route-local-network, .route-direct { color: #c8ed66; }
-.route-relay { color: #ffd79a; }
+.connection { color: #ffd79a; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.connection[hidden] { display: none; }
 
 .page { padding: 14px 16px 32px; }
 .muted { color: var(--faint); }
@@ -53,7 +52,6 @@ button { background: none; border: 0; padding: 0; cursor: pointer; text-align: l
 .player-page { padding-top: 12px; }
 .video-title { margin: 0; font-size: 17px; }
 .player-status { min-height: 1.4em; margin: 2px 0 0; color: var(--faint); font-size: 13px; }
-.stats { margin-top: 20px; font: 11px/1.5 ui-monospace, "SF Mono", monospace; color: var(--moss); }
 .primary { display: inline-block; margin: 8px 0; padding: 11px 18px; border-radius: 10px; background: var(--lime); color: var(--ink); font-weight: 700; }
 
 /* Turned sideways, the player is the whole screen: just the video and its controls, clear of the notch. */
@@ -82,8 +80,6 @@ a.primary { text-decoration: none; }
 .status .error { color: #ffb6a8; }
 
 /* Pairing. */
-.pair-steps { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 14px; padding-left: 22px; color: var(--soft); text-align: left; }
-.pair-steps strong { color: var(--bone); }
 .pair .primary, .pair .quiet, .status .primary, .status .quiet { min-width: 220px; margin: 4px 0; text-align: center; }
 .pair-form { display: flex; flex-direction: column; align-items: center; gap: 8px; }
 .code-input { width: 260px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--mat); font: 500 24px/1.2 ui-monospace, "SF Mono", monospace; letter-spacing: 0.08em; text-align: center; text-transform: uppercase; }
@@ -182,11 +178,11 @@ body:not([data-screen="player"]) .page { padding-bottom: 88px; }
 .video::cue { background: rgba(0, 0, 0, 0.72); color: #fff; }
 .player { container-type: inline-size; }
 /* Subtitles, sized to the picture, and moved up clear of the controls while they show. */
-.subtitle { position: absolute; right: 5%; bottom: 7%; left: 5%; z-index: 2; text-align: center; line-height: 1.35; pointer-events: none; transition: bottom 200ms; }
+.subtitle { position: absolute; right: 5%; bottom: 7%; left: 5%; z-index: 2; text-align: center; line-height: 1.3; pointer-events: none; transition: bottom 200ms; }
 .subtitle span { padding: 1px 6px; border-radius: 3px; background: rgba(0, 0, 0, 0.72); color: #fff; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
-.subs-small { font-size: clamp(11px, 2.6cqw, 22px); }
-.subs-medium { font-size: clamp(13px, 3.2cqw, 28px); }
-.subs-large { font-size: clamp(15px, 4cqw, 34px); }
+.subs-small { font-size: clamp(10px, 1.6cqw, 18px); }
+.subs-medium { font-size: clamp(12px, 2cqw, 22px); }
+.subs-large { font-size: clamp(14px, 2.7cqw, 28px); }
 .overlay.shown ~ .subtitle { bottom: 68px; }
 .overlay { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; justify-content: space-between; color: #fff; opacity: 0; transition: opacity 200ms; background: linear-gradient(rgba(0, 0, 0, 0.55), transparent 32%, transparent 62%, rgba(0, 0, 0, 0.7)); user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
 .overlay.shown { opacity: 1; }

@@ -71,7 +71,7 @@ export async function pairWith(platform: Platform, target: { server: string; cod
     else {
       const nonce = newKey()
       const { nonce: theirs } = await step(ask('start', { ...me, commitment: await commitmentTo(nonce) }), 20_000, 'Your computer took too long to answer. Try again.')
-      if (!isKey(theirs)) throw new Error("Rolla on your computer sent something this phone doesn't understand.")
+      if (!isKey(theirs)) throw new Error("Couldn't pair. Update Rolla on both, then try again.")
       const number = await matchingNumber(
         { phone: sdpFingerprints(peer.localDescription!.sdp), computer: sdpFingerprints(peer.remoteDescription!.sdp) },
         { phone: nonce, computer: theirs },
@@ -80,7 +80,7 @@ export async function pairWith(platform: Platform, target: { server: string; cod
       onNumber(number)
       result = await step(answer, PAIRING_MINUTES * 60_000, 'The code ran out. Get a new one in Rolla on your computer.')
     }
-    if (!isPairingResult(result)) throw new Error("Rolla on your computer sent something this phone doesn't understand.")
+    if (!isPairingResult(result)) throw new Error("Couldn't pair. Update Rolla on both, then try again.")
     return { pairing: { server, room: result.room, device: result.device, key: result.key }, hostName: result.hostName, platform: hostKind }
   } finally {
     socket.onclose = null

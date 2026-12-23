@@ -67,7 +67,7 @@ class RollaNative: CAPPlugin, CAPBridgedPlugin {
     @objc func scan(_ call: CAPPluginCall) {
         DispatchQueue.main.async {
             guard let screen = self.bridge?.viewController else {
-                call.reject("The camera couldn't be opened.")
+                call.reject("The camera didn't open. Type the code instead.")
                 return
             }
             ScannerViewController.open(over: screen) { result in

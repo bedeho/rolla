@@ -232,7 +232,7 @@ async function startPeer(): Promise<void> {
         setStage('failed')
       }
     }
-    if (peer.connectionState === 'disconnected') setStage('connecting', 'The connection dropped. Reconnecting…')
+    if (peer.connectionState === 'disconnected') setStage('connecting', 'Reconnecting…')
     if (peer.connectionState === 'connected') {
       retries = 0
       // Back by itself after a short gap.
@@ -266,7 +266,7 @@ async function greet(peer: RTCPeerConnection): Promise<void> {
 async function acceptAnswer(message: Extract<SignalMessage, { type: 'answer' }>): Promise<void> {
   const peer = connection
   if (!peer || !pairing || peer.remoteDescription) return
-  if (!(await verifyDescription(pairing.key, 'host', message.sdp, message.proof))) { closePeer(); setStage('refused', "Something that isn't your computer answered. Pair this phone again to be safe."); return }
+  if (!(await verifyDescription(pairing.key, 'host', message.sdp, message.proof))) { closePeer(); setStage('refused', "Another computer answered. Pair again to be safe."); return }
   if (message.platform) rememberHost(null, message.platform)
   await peer.setRemoteDescription({ type: 'answer', sdp: message.sdp })
 }
