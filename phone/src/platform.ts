@@ -2,7 +2,6 @@
 // Android phone. Everything else here is the same code on both.
 import type { PhoneKind, PhonePairing } from '../../src/shared/phone-pairing'
 import type { PhoneNetwork } from '../../src/shared/phone-outcome'
-import type { Backend } from './connection'
 import type { Cache } from './cache'
 
 export type ScanResult = { text: string } | { cancelled: true }
@@ -28,6 +27,4 @@ export interface Platform {
   fullScreen(on: boolean): void
   /** Where a read-only copy of the library is kept, to show it before (or without) a connection. */
   cache: Cache
-  /** The sample library: Rolla without a computer. */
-  sample(): Backend
 }

@@ -29,7 +29,7 @@ npm run check   # lint, tests, typecheck + production build, and a launch smoke 
 | `npm test` / `npm run test:watch` | Unit tests (run on Electron's Node, see `scripts/test.mjs`) |
 | `npm run typecheck`, `npm run lint` | Static checks |
 | `npm run build` then `npm run smoke` | Build, then launch it with a throwaway data folder |
-| `npm run demo` then `SMOKE_LIBRARY=local-data/demo-library npm run smoke` | End-to-end: import the sample library and wait for transcripts |
+| `npm run demo` then `SMOKE_LIBRARY=local-data/demo-library npm run smoke` | End-to-end: import the demo library and wait for transcripts |
 | `npm run doctor` | Diagnose your environment |
 
 ## Project layout

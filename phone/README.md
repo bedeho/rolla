@@ -124,7 +124,8 @@ curl -H "Authorization: Bearer $STATS_TOKEN" "https://<worker address>/stats?day
 ```
 
 Cloudflare keeps what the Worker prints and its errors (`[observability]` in `wrangler.toml`):
-search them in the dashboard under the Worker's Logs. With the `SENTRY_DSN` GitHub secret set (the
+search them in the dashboard under the Worker's Logs. It keeps no log of each request, which would
+hold the caller's network address. With the `SENTRY_DSN` GitHub secret set (the
 same one the credits server uses), errors also go to Sentry, tagged `worker: phone`, with room names
 replaced by `:room` and no headers or addresses.
 

@@ -259,7 +259,7 @@ Read when the app's interface is built (`npm run build` in [mobile/](../mobile/R
 | Variable | Valid values | Without it |
 | --- | --- | --- |
 | `ROLLA_PHONE_URL` | The address of a phone viewer: where a typed code is looked up. A scanned code names its own | Rolla's own server |
-| `ROLLA_FFMPEG` | An ffmpeg to make the sample library's videos with | The one `npm ci` installs |
+| `ROLLA_FFMPEG` | An ffmpeg to draw the phone app's icon with | The one `npm ci` installs |
 | `ROLLA_SKIP_ICON` | `1` leaves the iPhone icon alone, where there is no display to draw it with | The icon is drawn if missing |
 
 ## GitHub

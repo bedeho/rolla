@@ -12,9 +12,13 @@ compatibility_flags = ["nodejs_compat"]
 binding = "CF_VERSION_METADATA"
 
 # Keeps what the Worker prints and its errors, so they can be searched in the Cloudflare dashboard
-# under the Worker's Logs. Rooms are named in request paths there, as in Cloudflare's own logs.
+# under the Worker's Logs. Not a log of every request: those keep the caller's network address, and the
+# privacy policy says that none is kept (docs/PRIVACY.md).
 [observability]
 enabled = true
+[observability.logs]
+enabled = true
+invocation_logs = false
 
 # The page a phone's own camera opens from the QR code: it opens the app, or says where to get it.
 [assets]

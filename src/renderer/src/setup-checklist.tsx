@@ -3,9 +3,7 @@ import {
   Check,
   KeyRound,
   Sparkles,
-  LoaderCircle,
   MessageSquare,
-  PlayCircle,
   Upload,
 } from "lucide-react";
 import { type ApiKeyFix } from "../../shared/api-key";
@@ -53,9 +51,6 @@ export type SetupState = {
 export function SetupChecklist({
   setup,
   onAddInstructional,
-  onTrySample,
-  samplePending,
-  sampleError,
   onShowLibrary,
   keyAction,
   onManageAccess,
@@ -64,9 +59,6 @@ export function SetupChecklist({
 }: {
   setup: SetupState;
   onAddInstructional: () => void;
-  onTrySample: () => void;
-  samplePending: boolean;
-  sampleError: string;
   onShowLibrary: () => void;
   keyAction: { label: string; fix: ApiKeyFix; onAction: () => void };
   /** Opens the AI access dialog. */
@@ -89,7 +81,6 @@ export function SetupChecklist({
     progress?: ReactNode;
     error?: string;
     action?: { label: string; icon?: ReactNode; onClick: () => void };
-    secondary?: ReactNode;
   }> = [
     {
       done: setup.total > 0,
@@ -97,14 +88,7 @@ export function SetupChecklist({
       detail:
         setup.total > 0
           ? `${videosLabel(setup.total)} added`
-          : samplePending
-            ? "Creating a short sample instructional…"
-            : "Choose a folder of videos you own, which Rolla reads where they are, or add a playlist or video from YouTube. Nothing is uploaded. No videos to hand? Try the sample.",
-      error: setup.total > 0 ? undefined : sampleError || undefined,
-      secondary:
-        setup.total > 0 ? undefined : (
-          <SampleButton pending={samplePending} onClick={onTrySample} />
-        ),
+          : "Choose a folder of videos you own, which Rolla reads where they are, or add a playlist or video from YouTube. Nothing is uploaded.",
       action:
         setup.total > 0
           ? undefined
@@ -234,18 +218,15 @@ export function SetupChecklist({
               )}
               {step.progress}
             </div>
-            {(step.action || step.secondary) && (
+            {step.action && (
               <div className="setup-actions">
-                {step.action && (
-                  <button
-                    type="button"
-                    className={index === current ? "new" : "setup-secondary"}
-                    onClick={step.action.onClick}
-                  >
-                    {step.action.icon} {step.action.label}
-                  </button>
-                )}
-                {step.secondary}
+                <button
+                  type="button"
+                  className={index === current ? "new" : "setup-secondary"}
+                  onClick={step.action.onClick}
+                >
+                  {step.action.icon} {step.action.label}
+                </button>
               </div>
             )}
           </li>
@@ -261,27 +242,5 @@ export function SetupChecklist({
         </button>
       )}
     </section>
-  );
-}
-
-// Adds the generated sample instructional (two short lessons) for people without videos to hand.
-export function SampleButton({
-  pending,
-  onClick,
-}: {
-  pending: boolean;
-  onClick: () => void;
-}): ReactElement {
-  return (
-    <button
-      type="button"
-      className="setup-secondary"
-      onClick={onClick}
-      disabled={pending}
-      title="Two short closed guard lessons with test-pattern pictures and real narration. Ask about what is said, not what is shown."
-    >
-      {pending ? <LoaderCircle className="spin" /> : <PlayCircle />}{" "}
-      {pending ? "Creating sample…" : "Try with a sample"}
-    </button>
   );
 }
