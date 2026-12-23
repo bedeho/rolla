@@ -10,6 +10,7 @@
     "sync": "node build.mjs && cap sync",
     "version": "node version.mjs",
     "version:check": "node version.mjs --check",
+    "upload-key": "node upload-key.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {

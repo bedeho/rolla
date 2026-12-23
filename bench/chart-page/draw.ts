@@ -25,7 +25,7 @@ async function drawChart(id: string, source: string, citations: Citation[], fram
 
 async function drawView(id: string, view: string, whole: string, citations: Citation[], frames: Record<string, string>): Promise<string> {
   const references = mermaidEvidenceReferences(view, new Map(citations.flatMap(citation => (citation.id ? [[citation.id, citation] as const] : []))))
-  const drawn = await drawMermaid(id, references.length ? reserveMermaidPreviewSpace(view) : view, diagramActorsInSource(whole), 'screen')
+  const drawn = await drawMermaid(id, references.length ? reserveMermaidPreviewSpace(view) : view, diagramActorsInSource(whole), 'screen', true)
   return embedMermaidStateFrames(drawn, references, new Map(Object.entries(frames).map(([citation, frameUrl]) => [citation, { frameUrl }])))
 }
 

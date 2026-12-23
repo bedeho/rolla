@@ -3,6 +3,10 @@ apply plugin: 'com.android.application'
 // The app's version, for both phones. versionCode is Google Play's own: raise it for every upload.
 def appVersion = new groovy.json.JsonSlurper().parse(file('../../package.json')).version
 
+// The upload key (../../upload-key.mjs), which .github/workflows/mobile-store.yml passes in. Without it a
+// release build is unsigned, and Google Play refuses it.
+def uploadKey = System.getenv('ROLLA_UPLOAD_KEY')
+
 android {
     namespace = "one.rolla.app"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -18,8 +22,18 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        if (uploadKey) upload {
+            storeFile file(uploadKey)
+            storeType 'PKCS12'
+            storePassword System.getenv('ROLLA_UPLOAD_KEY_PASSWORD')
+            keyAlias 'upload'
+            keyPassword System.getenv('ROLLA_UPLOAD_KEY_PASSWORD')
+        }
+    }
     buildTypes {
         release {
+            if (uploadKey) signingConfig signingConfigs.upload
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }

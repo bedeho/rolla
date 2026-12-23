@@ -27,18 +27,20 @@ type DiagramColors = {
   insideBorder: string;
 };
 const COLORS: Record<DiagramPalette, DiagramColors> = {
+  // The ground is a step lighter than the conversation and the website around it, and the same as
+  // --chart-canvas in answers.css; the cards on it are darker, so they stand out.
   screen: {
-    ground: "#101410",
-    state: "#151a16",
-    stateBorder: "#303831",
-    decision: "#263027",
-    group: "#131813",
-    groupBorder: "#293129",
+    ground: "#212a23",
+    state: "#121712",
+    stateBorder: "#4f5f51",
+    decision: "#3d4b3f",
+    group: "#28322a",
+    groupBorder: "#46554a",
     text: "#eff1ed",
-    textMuted: "#aeb7ad",
-    groupTitle: "#93a37f",
-    line: "#71816d",
-    inside: "#141b12",
+    textMuted: "#b9c3b5",
+    groupTitle: "#b3c2ab",
+    line: "#a3b39c",
+    inside: "#252f24",
     insideBorder: "#d6ff62",
   },
   print: {
@@ -133,12 +135,16 @@ async function fontsReady(): Promise<void> {
 
 let nextDrawing = 0;
 
-/** Draws a diagram. `diagramId` is the id the finished drawing, and the ids inside it, carry. */
+/**
+ * Draws a diagram. `diagramId` is the id the finished drawing, and the ids inside it, carry.
+ * `withKey` puts what the lines mean under the drawing, where nothing around it says so.
+ */
 export async function drawMermaid(
   diagramId: string,
   source: string,
   actors: DiagramActor[],
   palette: DiagramPalette,
+  withKey = palette === "print",
 ): Promise<string> {
   // Mermaid finds the drawing it is working on by its id in the page. The diagram's own id is taken
   // by the copies already on show (two of them in the full-screen view): Mermaid would remove one
@@ -170,7 +176,7 @@ export async function drawMermaid(
   }
   // Where each state's clip goes is read from the drawing while its placeholder text is still
   // there; the decorations then take that text out.
-  const decorated = decorateMermaidSvg(measureStateMedia(clearCrossedArrows(svg)), actors, palette, feet);
+  const decorated = decorateMermaidSvg(measureStateMedia(clearCrossedArrows(svg)), actors, palette, feet, withKey);
   // Avoid injecting Mermaid's XML error document: Chromium otherwise
   // displays it as “This page contains the following errors”.
   if (!hasWellFormedSvg(decorated))
