@@ -35,9 +35,24 @@ describe('the library as the person watching it sees it', () => {
     const { db, reader, first, second } = await setUp()
     db.setWatchPlace(first.id, first.videoId, 120_000, 77)
     const { watched, suggested } = reader.read()
-    expect(watched).toEqual([{ id: first.id, videoCount: 1, durationMs: 600_000, watchedMs: 0, place: { videoId: first.videoId, positionMs: 120_000, updatedAt: 77 }, resume: { videoId: first.videoId, positionMs: 120_000, durationMs: 600_000, number: 1, label: 'Part 1', chapter: null }, lastWatchedAt: null }])
+    expect(watched).toEqual([{ id: first.id, videoCount: 1, durationMs: 600_000, watchedMs: 0, place: { videoId: first.videoId, positionMs: 120_000, updatedAt: 77 }, resume: { videoId: first.videoId, positionMs: 120_000, durationMs: 600_000, number: 1, chapter: null }, still: null, lastWatchedAt: null }])
     expect(suggested.map(item => item.id)).toEqual([second.id])
     expect(suggested[0]).toMatchObject({ because: first.id, themes: expect.arrayContaining(['Heel hook']) })
+  })
+  it('shows what was on screen where something was left, but not from the start of a video', async () => {
+    const { db, reader, first } = await setUp()
+    const frame = (timestampMs: number) => ({ timestampMs, path: `/frames/${timestampMs}.jpg`, width: 640, height: 360, fingerprint: '', version: 1, sceneScore: null })
+    db.replaceVisualFrames(first.videoId, [0, 45_000, 90_000, 135_000].map(frame))
+    const stillAt = (positionMs: number) => { db.setWatchPlace(first.id, first.videoId, positionMs); return reader.read().watched[0].still }
+    expect(stillAt(120_000)).toBe('/frames/90000.jpg')
+    expect(stillAt(135_000)).toBe('/frames/135000.jpg')
+    // Without a cover to show, one from a little further in.
+    expect(stillAt(50_000)).toBe('/frames/45000.jpg')
+    db.updateInstructionalCoverThumbnail(first.id, '/covers/first.jpg')
+    expect(stillAt(50_000)).toBeNull()
+    expect(stillAt(120_000)).toBe('/frames/90000.jpg')
+    // Finished: nowhere to carry on.
+    expect(stillAt(600_000)).toBeNull()
   })
   it('goes by what was played, not by how far in something was left', async () => {
     const { db, labels, reader, first, second, passing, add } = await setUp()
