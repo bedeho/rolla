@@ -28,6 +28,8 @@ import { type FloatingPlayer, FloatingVideoPlayers, type PlayerConnector } from 
 import { drawMermaid, measureDiagramBoxes } from "./mermaid-draw";
 import { type Direction, enterView, leaveView, type Passage, passageBetween } from "./system-passage";
 import { PassageNote, SystemTrail } from "./system-trail";
+import { onPinch } from "./pinch";
+import { zoomInPlace } from "./zoom-in-place";
 import { embedMermaidStateFrames, mermaidEvidenceReferences, type MermaidStatePreview, normalizeMermaidSource, reserveMermaidPreviewSpace, withoutClips } from "./mermaid-svg";
 
 export function DiagramDrawer({
@@ -626,6 +628,13 @@ function MermaidDiagram({
     if (first) box.scrollLeft += first.left + first.width / 2 - box.getBoundingClientRect().left - box.clientWidth / 2;
   }, [drawing.count]);
 
+  // On the website the chart is part of a page, and is pinched larger where it is.
+  useEffect(() => {
+    const box = diagramElement.current;
+    if (inApp || minimised || !box) return;
+    return zoomInPlace(box, MAX_ZOOM);
+  }, [drawing.count, inApp, minimised]);
+
   // Into or out of a system: the next view is in the page, so the camera can go to it.
   useLayoutEffect(() => {
     const leaving = passage.current;
@@ -700,32 +709,43 @@ function MermaidDiagram({
   useEffect(() => {
     const element = canvas.current;
     if (!viewing || !element) return;
-    const zoomWithWheel = (event: WheelEvent) => {
-      event.preventDefault();
-      const currentZoom = zoomRef.current;
-      const nextZoom = Math.min(
-        MAX_ZOOM,
-        Math.max(MIN_ZOOM, currentZoom + (event.deltaY < 0 ? 0.1 : -0.1)),
-      );
-      if (nextZoom === currentZoom) return;
-
-      // The SVG is translated after scaling around the canvas centre. Adjust
-      // that translation so the diagram point under the cursor remains fixed.
+    // The drawing is moved after it is scaled around its own middle. Where the point under the
+    // cursor or the fingers is from there, unscaled, is what has to stay the same.
+    const fromMiddle = (x: number, y: number) => {
       const bounds = element.getBoundingClientRect();
-      const cursor = {
-        x: event.clientX - bounds.left - bounds.width / 2,
-        y: event.clientY - bounds.top - bounds.height / 2,
+      const drawing = element.querySelector<HTMLElement>(".diagram-modal-svg");
+      return {
+        x: x - bounds.left - (drawing ? drawing.offsetLeft + drawing.offsetWidth / 2 : bounds.width / 2),
+        y: y - bounds.top - (drawing ? drawing.offsetTop + drawing.offsetHeight / 2 : bounds.height / 2),
       };
-      const currentPan = panRef.current;
-      const zoomRatio = nextZoom / currentZoom;
-      updatePan({
-        x: currentPan.x + (cursor.x - currentPan.x) * (1 - zoomRatio),
-        y: currentPan.y + (cursor.y - currentPan.y) * (1 - zoomRatio),
-      });
+    };
+    let held = { x: 0, y: 0 };
+    const hold = (x: number, y: number) => {
+      const at = fromMiddle(x, y);
+      held = { x: (at.x - panRef.current.x) / zoomRef.current, y: (at.y - panRef.current.y) / zoomRef.current };
+    };
+    const zoomTo = (next: number, x: number, y: number) => {
+      const nextZoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, next));
+      const at = fromMiddle(x, y);
+      updatePan({ x: at.x - held.x * nextZoom, y: at.y - held.y * nextZoom });
       updateZoom(nextZoom);
     };
+    const zoomWithWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      // Ctrl is how a trackpad's pinch comes, which is answered below.
+      if (event.ctrlKey) return;
+      hold(event.clientX, event.clientY);
+      zoomTo(zoomRef.current + (event.deltaY < 0 ? 0.1 : -0.1), event.clientX, event.clientY);
+    };
     element.addEventListener("wheel", zoomWithWheel, { passive: false });
-    return () => element.removeEventListener("wheel", zoomWithWheel);
+    const stopPinching = onPinch(element, ({ starts, ratio, x, y }) => {
+      if (starts) hold(x, y);
+      zoomTo(zoomRef.current * ratio, x, y);
+    });
+    return () => {
+      element.removeEventListener("wheel", zoomWithWheel);
+      stopPinching();
+    };
     // The full-screen view mounts a render after `viewing` turns on, so wait for it: until then
     // there is no canvas to listen on.
   }, [viewing, fullScreen.mounted]);
@@ -1033,6 +1053,12 @@ function MermaidDiagram({
               ref={canvas}
               onPointerOver={prepareSystem}
               onPointerDown={(event) => {
+                // A second finger makes it a pinch, which moves the drawing itself.
+                if (!event.isPrimary) {
+                  dragStart.current = null;
+                  setDragging(false);
+                  return;
+                }
                 if (
                   event.target instanceof Element &&
                   event.target.closest(
@@ -1106,7 +1132,7 @@ function MermaidDiagram({
                 <X /> Close
               </button>
               <span className="diagram-zoom-help">
-                Drag to pan · Scroll or +/− to zoom · 0 to reset
+                Drag to pan · Pinch, scroll or +/− to zoom · 0 to reset
               </span>
             </div>
           </section>
