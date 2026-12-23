@@ -9,3 +9,9 @@
   .rolla-chart .diagram:not(.minimised) { overflow-x: auto; overscroll-behavior-x: contain; }
   .rolla-chart .diagram:not(.minimised) > svg { width: 900px !important; max-width: none !important; margin: 0; }
 }
+
+/* Pinched larger or smaller (zoom-in-place.ts): the chart keeps its place on the page, and the rest of
+   the drawing is scrolled to inside it. One finger scrolls; two are the chart's, not the page's. */
+.rolla-chart .diagram:not(.minimised) { touch-action: pan-x pan-y; }
+.rolla-chart .diagram[data-zoomed] { max-height: var(--drawn-height); overflow: auto; overscroll-behavior-x: contain; }
+.rolla-chart .diagram[data-zoomed] > svg { width: var(--drawn-width) !important; max-width: none !important; }
