@@ -90,6 +90,16 @@ a.primary { text-decoration: none; }
 .pair-more { display: flex; flex-direction: column; align-items: center; gap: 4px; margin-top: 28px; font-size: 13px; }
 .relay { display: flex; flex-direction: column; align-items: center; max-width: 320px; margin-top: 14px; font-size: 13px; }
 
+/* The brand's patterns (docs/BRAND.md, "Patterns"), on screens that would otherwise be empty: Chain while
+   pairing, Mat for a full-page message and where there is nothing to list yet. They are behind the page
+   and stay put while it slides in, and fade out before the text. Typing the code is a form: it has none. */
+#app:has(> .status:not([id])), #app:has(.nothing) { isolation: isolate; }
+#app:has(> .status:not([id]))::before, #app:has(.nothing)::before { content: ""; position: fixed; inset: 0; z-index: -1; background: url("pattern-mat.svg") 50% 0 / 72px 72px; pointer-events: none; }
+#app:has(> .status:not([id]))::before { --from-middle: 230px; -webkit-mask-image: linear-gradient(#000, transparent calc(40dvh - var(--from-middle)), transparent calc(40dvh + var(--from-middle)), #000 calc(40dvh + var(--from-middle) + 150px)); mask-image: linear-gradient(#000, transparent calc(40dvh - var(--from-middle)), transparent calc(40dvh + var(--from-middle)), #000 calc(40dvh + var(--from-middle) + 150px)); }
+#app:has(> .status.pair)::before { background: url("pattern-chain.svg") 50% 100% / 253px 184px; }
+#app:has(> .status .pair-form)::before { content: none; }
+#app:has(.nothing)::before { -webkit-mask-image: linear-gradient(transparent 280px, #000 460px); mask-image: linear-gradient(transparent 280px, #000 460px); }
+
 /* The phone's copy of the library, while the computer is away. */
 .offline { display: flex; flex-direction: column; width: 100%; padding: 8px 16px; border-bottom: 1px solid var(--line); background: var(--raised); color: var(--soft); font-size: 12px; }
 .offline strong { color: #ffd79a; font-size: 13px; }
