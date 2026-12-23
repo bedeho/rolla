@@ -78,6 +78,7 @@ the server that introduces the two. **Prototype.**
 | The shared watch state, and who is told of a change | `src/main/watch-state.ts` |
 | The hidden host page that does the WebRTC work on the computer | `src/renderer/phone-host.html`, `src/renderer/src/phone-host.ts` |
 | The dialog in Rolla | `src/renderer/src/phone-viewer.tsx` |
+| The app's store buttons, QR code and pictures in Rolla | `src/renderer/src/phone-app.tsx`, `src/shared/phone-apps.ts` |
 
 ## When a phone can't connect directly
 

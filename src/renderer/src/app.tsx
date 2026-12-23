@@ -52,7 +52,9 @@ import { AppStatusPill } from "./app-status";
 import { useFitTopbar } from "./topbar-fit";
 import { creditReturn, creditWait, type CreditStatus } from "../../shared/credit";
 import { ipcErrorMessage, reuseShallowEqualArray } from "./ui-helpers";
-import { SetupChecklist, type SetupState } from "./setup-checklist";
+import { SetupChecklist, type PhoneSetup, type SetupState } from "./setup-checklist";
+import { pairPhone, phoneStepPutOff, refreshPhoneApps, savePhoneStepPutOff, usePhoneStatus } from "./phone-status";
+import { inAnyStore } from "../../shared/phone-apps";
 import { type ChatBlocker, Quizzes } from "./quizzes";
 import type { WatchChatSettings } from "./watch-conversation";
 import { ChatMessages, Composer } from "./chat";
@@ -408,6 +410,14 @@ export function App(): ReactElement {
   useEffect(() => {
     if (libraryLoaded) setWatchTabs((current) => keepTabs(current, (id) => grouped.some((item) => item.id === id)));
   }, [grouped, libraryLoaded]);
+  // The step for the phone app, once it can be got from a store.
+  const [phoneStatus] = usePhoneStatus();
+  const [phonePutOff, setPhonePutOff] = useState(phoneStepPutOff);
+  const phoneSetup = useMemo((): PhoneSetup | null => {
+    if (!phoneStatus?.page || !inAnyStore(phoneStatus.apps)) return null;
+    const paired = phoneStatus.devices[0]?.name ?? (phoneStatus.sharedLink ? "Your phone" : null);
+    return { page: phoneStatus.page, apps: phoneStatus.apps, paired, putOff: phonePutOff };
+  }, [phoneStatus, phonePutOff]);
   const setup = useMemo((): SetupState => {
     const ready = videos.filter((video) => video.stage === "ready").length;
     const attention = videos.filter((video) =>
@@ -425,8 +435,9 @@ export function App(): ReactElement {
         availability && !availability.usable && (availability.fix !== "set-up-access" || availability.source === "credit")
           ? availability.message
           : null,
+      phone: phoneSetup,
     };
-  }, [videos, libraryLoaded, availability]);
+  }, [videos, libraryLoaded, availability, phoneSetup]);
   const openKeyDialog = () => setKeyOpen(true);
   const closeKeyDialog = useCallback(() => setKeyOpen(false), []);
   const openImport = () => {
@@ -524,9 +535,11 @@ export function App(): ReactElement {
           quiet: needsAiSetup,
         }
       : null;
-  const setupStepsDone = [setup.total > 0, setup.ready > 0, setup.hasKey].filter(
-    Boolean,
-  ).length;
+  const setupSteps = [setup.total > 0, setup.ready > 0, ...(setup.phone ? [setup.phone.paired !== null] : []), setup.hasKey];
+  const setupStepsDone = setupSteps.filter(Boolean).length;
+  // Only setup shows the phone app by itself, so only then is its server asked about the stores.
+  const settingUp = chatLocked || setupOpen;
+  useEffect(() => { if (settingUp) refreshPhoneApps(); }, [settingUp]);
   // Open Get started when the app starts with setup unfinished. Decided once, when the library
   // and key status have loaded, so finishing a step never moves the user to another page.
   const startPageDecidedRef = useRef(false);
@@ -698,7 +711,7 @@ export function App(): ReactElement {
             }}
           >
             <ListChecks /> <span className="nav-label">Finish setup</span>
-            <span className="setup-count">{setupStepsDone}/3</span>
+            <span className="setup-count">{setupStepsDone}/{setupSteps.length}</span>
           </button>
         )}
         <CommunityButtons />
@@ -725,6 +738,8 @@ export function App(): ReactElement {
               onShowLibrary={showActivity}
               keyAction={keyAction}
               onManageAccess={openKeyDialog}
+              onPairPhone={pairPhone}
+              onPutOffPhone={(putOff) => { savePhoneStepPutOff(putOff); setPhonePutOff(putOff); }}
               onFinish={() => {
                 newAnalysis();
                 showView("analyses");
