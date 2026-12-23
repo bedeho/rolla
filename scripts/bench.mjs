@@ -23,6 +23,11 @@
 //                                             from that round and cost nothing
 //   npm run bench -- charts page              draw every chart so far into a review page
 //
+// Chapters, made on this computer without a paid model (options: npm run bench -- chapters):
+//   npm run bench -- chapters snapshot        copy transcripts and store chapters from your library
+//   npm run bench -- chapters ask [--live]    make them with the paid model as the app does, and score them
+//   npm run bench -- chapters run             score every way of making chapters against the store's
+//
 // Options for run:
 //   --budget USD     stop once this much is spent (default 2). The run stops before a request
 //                    that the question's previous request shows would go over it.
@@ -51,9 +56,14 @@ import { homedir, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { ROOT, electronBinary } from './lib/common.mjs'
 
+// Chapters need neither Electron nor a key, so they have a script of their own.
+// Making them with the paid model needs both.
+const ASK_CHAPTERS = process.argv[2] === 'chapters' && process.argv[3] === 'ask'
+if (process.argv[2] === 'chapters' && !ASK_CHAPTERS) { await import('./bench-chapters.mjs'); process.exit() }
+
 const CHARTS = process.argv[2] === 'charts'
-const argv = process.argv.slice(CHARTS ? 3 : 2)
-const DATA_DIR = join(resolve(process.env.ROLLA_BENCH_DIR || join(homedir(), 'Work', 'Data', 'rolla', 'benchmarks')), CHARTS ? 'charts' : '')
+const argv = process.argv.slice(CHARTS || ASK_CHAPTERS ? 3 : 2)
+const DATA_DIR = join(resolve(process.env.ROLLA_BENCH_DIR || join(homedir(), 'Work', 'Data', 'rolla', 'benchmarks')), CHARTS ? 'charts' : ASK_CHAPTERS ? 'chapters' : '')
 const LIBRARY = join(ROOT, 'bench', CHARTS ? 'charts.json' : 'library.json')
 const command = argv[0]
 const option = (name, fallback) => { const index = argv.indexOf(`--${name}`); return index >= 0 ? argv[index + 1] : fallback }
@@ -142,6 +152,16 @@ async function writeComparison(dirs) {
 }
 
 if (!command || command === '--help' || command === 'help') usage()
+
+if (ASK_CHAPTERS) {
+  const budget = Number(option('budget', '1'))
+  if (!Number.isFinite(budget) || budget <= 0) { console.error('--budget must be a positive number of US dollars.'); process.exit(1) }
+  const live = flag('live'), runDir = join(RUNS_DIR, `${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}-ask${live ? '' : '-dry'}`)
+  console.log(`${live ? 'LIVE' : 'Dry'} run, budget $${budget.toFixed(2)}${live ? '' : ' (nothing is spent)'}.`)
+  const code = await runElectron({ BENCH_MODE: 'chapters', BENCH_RUN_DIR: runDir, BENCH_DRY: live ? '0' : '1', BENCH_BUDGET_USD: String(budget), BENCH_VIDEOS: option('videos', '12'), BENCH_KEY_FROM: option('key-from', '') && resolve(option('key-from', '')), BENCH_KEYCHAIN_NAME: option('keychain-name', 'Rolla') })
+  if (code !== 0 || !live) process.exit(code)
+  process.exit(spawnSync(process.execPath, [join(ROOT, 'scripts', 'bench-chapters.mjs'), 'score', join(runDir, 'made.json')], { stdio: 'inherit' }).status ?? 1)
+}
 
 if (command === 'snapshot') {
   process.exit(await runElectron({ BENCH_MODE: 'snapshot', BENCH_LIBRARY: LIBRARY }))

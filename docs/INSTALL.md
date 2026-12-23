@@ -30,7 +30,7 @@ Rolla 0.3.2 and older can't update themselves on a Mac, because they weren't sig
 
 Rolla's **Get started** page walks you through it:
 
-1. **Add an instructional.** Choose a folder of videos, or a folder of such folders, one per instructional. No videos to hand? Click **Try with a sample**: a tiny made-up instructional with two short videos (the picture is a test pattern, so ask about what's said, not what's shown).
+1. **Add an instructional.** Choose a folder of videos, or a folder of such folders, one per instructional.
 2. **Let Rolla transcribe it.** Videos with subtitles are ready in seconds; others are transcribed on your computer, which can take a few minutes per video.
 3. **Turn on AI answers** (unless you have free credit). Click **Set up AI access**, paste your own API key under **Your own API key** and click **Save key**. Rolla works with OpenAI keys, from [platform.openai.com/api-keys](https://platform.openai.com/api-keys), which cover chat, quizzes and flow charts. Rolla checks that your account can use the models it needs. A Rolla plan, with no key to manage, is coming soon.
 

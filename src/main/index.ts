@@ -18,6 +18,7 @@ import { ChangeRefused } from './flow-chart-changer'
 import { flowChartAnswer } from '../shared/flow-chart-answer'
 import { linkAskMarkers } from '../shared/entity-links'
 import { QuizGenerationService } from './quiz-service'
+import { askForChapters, ChapterMaker } from './chapter-maker'
 import { WatchQuizService, quizPauseText } from './watch-quiz-service'
 import { createCoverThumbnail, MediaProcessor } from './media'
 import { inspectInstructionalFolder, inspectMediaPaths, instructionalFolders, instructionalTitle, type ImportedFile } from './library-import'
@@ -26,7 +27,7 @@ import { FolderImportManager } from './folder-import-manager'
 import { migrateLegacyDataFolder, rebaseLegacyDataPaths } from './legacy-data'
 import { captureConsole, fileLog } from './main-log'
 import { crashReportsStatus, reportYouTubeProblem, startCrashReports, stopCrashReports } from './crash-reports'
-import type { AnalysisEvent, AppStatus, AnalysisModel, ChartOwner, Diagram, DiagramAnnotation, FolderImportJob, FolderImportPreview, Instructional, ProcessingLogEntry, QuizGenerationInput, ReasoningEffort, Video, WatchContext } from '../shared/types'
+import type { AnalysisEvent, AppStatus, AnalysisModel, ChartOwner, Diagram, DiagramAnnotation, FolderImportPreview, Instructional, ProcessingLogEntry, QuizGenerationInput, ReasoningEffort, Video, WatchContext } from '../shared/types'
 import { mediaPathFromUrl, mediaUrl } from '../shared/media-url'
 import { diagramBoxes, mermaidPdfHtml } from '../shared/diagram-pdf'
 import { PDF_FONTS } from './pdf-fonts'
@@ -42,17 +43,18 @@ import { acceptsCurrentDisclaimer, DISCLAIMER_VERSION, type DisclaimerAcceptance
 import { checkApiKey, fallbackSessionTitle, formatProblem } from './openai-check'
 import { keyFor } from '../shared/api-key-format'
 import { ffmpegPath } from './ffmpeg'
-import { installedModelDir, whisperMissing } from './whisper'
+import { installedModelDir } from './whisper'
 import { AppUpdater, RELEASES_URL, testFeed, updateMode } from './updater'
 import { checkResult, restartWarnings } from './update-prompts'
+import { Questions } from './questions'
 import { appMenuTemplate, windowFrameOptions, windowShortcut } from './window-frame'
 import { autoUpdater } from 'electron-updater'
-import { createSampleInstructional, SAMPLE_INSTRUCTIONAL_TITLE, sampleInstructionalFolder, sampleIsComplete } from './sample-library'
 import { FanaticsService } from './bjjfanatics'
 import { YouTubeService } from './youtube'
 import { YouTubeReporter } from './youtube-report'
 import { Ytdlp, ytdlpPath } from './ytdlp'
 import type { YouTubeSource } from '../shared/youtube'
+import type { Question } from '../shared/question'
 import { catalogPath, StoreCatalog, STORES } from './store-catalog'
 import { localInstructionals } from './fanatics-match'
 import { LabelService } from './labels'
@@ -71,30 +73,9 @@ let credit: RollaCredit
 let phone: PhoneViewer | undefined
 let watchState: WatchState
 let watchQuiz: WatchQuizService
+let chapterMaker: ChapterMaker | null = null
 let db: AppDatabase; let processor: ProcessingJobManager; let folderImporter: FolderImportManager; let media: MediaProcessor; let analysis: AnalysisService; let flowCharts: FlowChartService; let quizzes: QuizGenerationService; let window: BrowserWindow | null = null
 const thumbnailJobs = new Set<string>()
-let sampleImport: Promise<FolderImportJob> | null = null
-/**
- * Adds the sample instructional to the library, for people trying Rolla before importing their own
- * videos. The videos are generated once into the data folder (they must stay there: videos are
- * referenced in place). If the sample is already in the library, returns its import instead of
- * adding it twice.
- */
-async function importSampleInstructional(): Promise<FolderImportJob> {
-  const parent = join(dataRoot(), 'sample-library')
-  const folder = sampleInstructionalFolder(parent)
-  const inLibrary = new Set(db.listInstructionals().map(item => item.id))
-  const existing = db.listFolderImports().find(job => job.folder === folder && job.status !== 'failed' && inLibrary.has(job.instructionalId))
-  if (existing) return existing
-  if (!sampleIsComplete(parent)) {
-    if (!ffmpegPath) throw new Error('FFmpeg is missing, so the sample videos cannot be created.')
-    // Narrate a lesson only when local Whisper can transcribe it; otherwise both get subtitles.
-    await createSampleInstructional(parent, { ffmpeg: ffmpegPath, speak: !whisperMissing() })
-  }
-  const job = db.createFolderImport(folder, SAMPLE_INSTRUCTIONAL_TITLE)
-  folderImporter.enqueue(job.id)
-  return job
-}
 let thumbnailQueue = Promise.resolve()
 // Keep all data in another folder (tests, or a second profile). Set before anything reads userData.
 if (process.env.ROLLA_USER_DATA_DIR) app.setPath('userData', resolve(process.env.ROLLA_USER_DATA_DIR))
@@ -141,7 +122,12 @@ async function sessionTitle(firstPrompt: string): Promise<string> {
  */
 function currentAvailability(): ApiAvailability { return apiAvailability(keyMonitor.current(), credit.current()) }
 // A key being checked counts as usable, but says nothing new yet: paused quizzes wait for the result.
-function quizAccessChanged(): void { if (watchQuiz && keyMonitor && credit) watchQuiz.accessChanged(keyMonitor.current().state !== 'checking' && currentAvailability().usable) }
+function quizAccessChanged(): void {
+  if (!watchQuiz || !keyMonitor || !credit) return
+  const usable = keyMonitor.current().state !== 'checking' && currentAvailability().usable
+  watchQuiz.accessChanged(usable)
+  chapterMaker?.accessChanged(usable)
+}
 async function requireOpenAI(): Promise<ApiAvailability> {
   const status = keyMonitor.current()
   let availability = currentAvailability()
@@ -212,7 +198,7 @@ const ABOUT_LEGAL = 'Free and open source under the MIT License. Provided as is,
 // are told that Rolla is dark (nativeTheme, set before the window opens).
 function setUpWindowFrame(target: BrowserWindow): void {
   if (process.platform === 'darwin') app.setAboutPanelOptions({ credits: ABOUT_LEGAL })
-  const showAbout = () => void dialog.showMessageBox(target, { type: 'info', title: 'About Rolla', message: `Rolla ${app.getVersion()}`, detail: `${ABOUT_LEGAL}\n\nElectron ${process.versions.electron} · ${process.platform} ${process.arch}` })
+  const showAbout = () => void askPerson({ title: `Rolla ${app.getVersion()}`, detail: `${ABOUT_LEGAL}\n\nElectron ${process.versions.electron} · ${process.platform} ${process.arch}`, confirm: 'OK', cancel: null })
   Menu.setApplicationMenu(Menu.buildFromTemplate(appMenuTemplate({ openReleaseNotes: () => void shell.openExternal(RELEASES_URL), showAbout, showLegal: () => sendToRenderer('legal:open'), checkForUpdates: () => void checkForUpdates() }, !app.isPackaged, process.platform)))
   if (process.platform !== 'win32') return
   target.webContents.on('before-input-event', (event, input) => {
@@ -246,9 +232,12 @@ let aiRequests = 0
 function handleAiRequest(channel: string, listener: Parameters<typeof ipcMain.handle>[1]): void {
   ipcMain.handle(channel, async (...args) => { aiRequests++; try { return await listener(...args) } finally { aiRequests-- } })
 }
-// A dialog over Rolla's window or, on a Mac whose window is closed, on its own.
-function showMessage(options: Electron.MessageBoxOptions): Promise<Electron.MessageBoxReturnValue> {
-  return window && !window.isDestroyed() ? dialog.showMessageBox(window, options) : dialog.showMessageBox(options)
+const questions = new Questions(question => sendToRenderer('questions:ask', question))
+/** Asks in Rolla's window, in the app's own dialog. On a Mac whose window is closed, it opens first. */
+function askPerson(question: Question): Promise<boolean> {
+  if (!window || window.isDestroyed()) createWindow()
+  else if (window.isMinimized()) window.restore()
+  return questions.ask(question)
 }
 // Whether a message, or anything else longer than a line, is typed and not sent.
 async function hasUnsentText(): Promise<boolean> {
@@ -261,11 +250,9 @@ async function installUpdate(): Promise<void> {
   if (updater?.status().state !== 'ready' || askingAboutUpdate) return
   askingAboutUpdate = true
   try {
-    const warnings = restartWarnings({ aiRequests, transcribing: processor.activeCount(), fanaticsDownloads: fanatics?.activeCount() ?? 0, unsentText: await hasUnsentText() })
-    if (warnings.length) {
-      const { response } = await showMessage({ type: 'question', buttons: ['Restart Now', 'Later'], defaultId: 1, cancelId: 1, message: 'Restart Rolla to update now?', detail: `${warnings.join('\n\n')}\n\nIf you wait, the update installs when you quit Rolla.` })
-      if (response !== 0) return
-    }
+    const work = { aiRequests, transcribing: processor.activeCount(), fanaticsDownloads: fanatics?.activeCount() ?? 0, unsentText: await hasUnsentText() }
+    const warnings = restartWarnings(work)
+    if (warnings.length && !(await askPerson({ title: 'Restart Rolla to update now?', detail: `${warnings.join('\n\n')}\n\nIf you wait, the update installs when you quit Rolla.`, confirm: 'Restart now', cancel: 'Later', danger: work.aiRequests > 0 || work.unsentText }))) return
   } finally { askingAboutUpdate = false }
   await updater.install()
 }
@@ -278,9 +265,8 @@ async function checkForUpdates(): Promise<void> {
   try {
     await updater?.check()
     const result = checkResult(updater?.status() ?? null, app.getVersion())
-    const buttons = result.action === 'restart' ? ['Restart to Update', 'Later'] : result.action === 'open-page' ? ['Open Download Page', 'Later'] : ['OK']
-    const { response } = await showMessage({ type: result.type, message: result.message, detail: result.detail, buttons, defaultId: 0, cancelId: buttons.length - 1 })
-    if (response === 0) action = result.action
+    const confirm = result.action === 'restart' ? 'Restart to update' : result.action === 'open-page' ? 'Open download page' : 'OK'
+    if (await askPerson({ title: result.message, detail: result.detail, confirm, cancel: result.action ? 'Later' : null })) action = result.action
   } finally { checkingForUpdates = false }
   if (action === 'restart') await installUpdate()
   else if (action === 'open-page') await updater?.openPage()
@@ -297,7 +283,7 @@ function createWindow(): void {
     setUp: setUpWindowFrame,
     onFullScreen: fullScreen => sendToRenderer('window:full-screen', fullScreen),
     // Off macOS, closing the window quits Rolla, which the hidden phone window would otherwise prevent.
-    onClosed: closed => { if (window === closed) window = null; if (process.platform !== 'darwin') phone?.stop() }
+    onClosed: closed => { if (window === closed) { window = null; questions.dismissAll() } if (process.platform !== 'darwin') phone?.stop() }
   })
 }
 function sendToRenderer(channel: string, ...args: unknown[]): void {
@@ -408,6 +394,16 @@ async function bootstrap(): Promise<void> {
   media = new MediaProcessor(db, join(dataRoot(), 'assets'), () => undefined); processor = new ProcessingJobManager(db, join(dataRoot(), 'assets'), join(dataRoot(), 'logs', 'jobs'), video => { log(`${video.title}: ${video.stage}${video.error ? ` — ${video.error}` : ''}`, video.id); sendToRenderer('library:progress', video); if (video.stage === 'ready' || video.stage === 'warning') { labels.schedule(); watchState.changed({ what: 'library' }, 'window') } }, event => sendToRenderer('processing:event', event)); labels = new LabelService(db, () => { sendToRenderer('labels:changed'); watchState.changed({ what: 'labels' }, 'window') }); folderImporter = new FolderImportManager(db, job => { labels.schedule(); const instructional = db.listInstructionals().find(item => item.id === job.instructionalId); if (instructional) queueCoverThumbnail(instructional); sendToRenderer('library:import', job) }, videoId => processor.enqueue(videoId)); processor.recover(); folderImporter.recover(); keyMonitor = new ApiKeyMonitor(apiKey, status => { sendToRenderer('settings:key-status', status); quizAccessChanged() }); void keyMonitor.refresh(); credit = new RollaCredit({ url: CREDITS_URL, device: () => deviceHash(installId), loadToken: loadCreditToken, saveToken: saveCreditToken, onChange: status => { sendToRenderer('credit:status', status); quizAccessChanged() } }); // Credit pays for whichever provider has no key saved; with both keys saved, the server is not asked.
   if (!apiKey()) void credit.refresh(); openai = new OpenAIAccess(apiKey, error => { if (!apiKey()) credit.noteFailure(error); else keyMonitor.noteFailure(error) }, credit); flowCharts = new FlowChartService(db, openai); analysis = new AnalysisService(db, openai, renderAnnotatedFrame, storeCatalog, flowCharts); quizzes = new QuizGenerationService(db, openai)
   watchQuiz = new WatchQuizService({ db, openai, state: watchState, model: async () => { let availability: ApiAvailability; try { availability = await requireOpenAI() } catch { throw new Error(quizPauseText(currentAvailability())) } return usableModel(WATCH_QUIZ_MODEL, availability) }, readSettings, writeSettings, log })
+  chapterMaker = new ChapterMaker({
+    db, log,
+    ask: askForChapters(openai),
+    availability: async () => { try { return await requireOpenAI() } catch { return currentAvailability() } },
+    failed: error => openai.failed(error),
+    emit: making => sendToRenderer('chapters:making', making),
+    saving: (videoId, save) => watchQuiz.keepQuestions(videoId, save),
+    // The phones show the new chapters, and the labels read them.
+    saved: () => { watchState.changed({ what: 'library' }, 'window'); labels.schedule() },
+  })
   // A video converted for playback from a position, for Rolla's player and for phones.
   // Phones pick a quality; Rolla's own player doesn't, and gets 720p.
   const qualities = new PlaybackQualities(runFfmpeg(ffmpegPath))
@@ -471,6 +467,7 @@ async function bootstrap(): Promise<void> {
   ipcMain.handle('phone:confirm-pairing', (_, accept: unknown) => viewer.confirmPairing(accept === true))
   ipcMain.handle('phone:remove-device', (_, id: unknown) => viewer.removeDevice(String(id)))
   ipcMain.handle('phone:reset-pairing', () => viewer.resetPairing())
+  ipcMain.handle('phone:refresh-apps', () => viewer.refreshApps())
   fanatics = new FanaticsService({ db, downloadsRoot: () => join(dataRoot(), 'bjjfanatics'), ffmpeg: ffmpegPath, appVersion: app.getVersion(), parentWindow: () => window, log, emit: download => sendToRenderer('fanatics:download', download), importDownload: importFanaticsDownload })
   const youtubeReporter = new YouTubeReporter(reportYouTubeProblem)
   const downloads = youtube = new YouTubeService({
@@ -490,9 +487,9 @@ async function bootstrap(): Promise<void> {
     log,
     report: problem => youtubeReporter.report(problem),
   })
-  powerMonitor.on('resume', () => downloads.connectionMayBeBack())
+  powerMonitor.on('resume', () => { downloads.connectionMayBeBack(); chapterMaker?.connectionMayBeBack() })
   // A moment after opening: a download that outlived a crash of Rolla ends by itself first.
-  setTimeout(() => downloads.recover(), 3000)
+  setTimeout(() => { downloads.recover(); chapterMaker?.recover() }, 3000)
   const youtubeSource = (value: unknown): YouTubeSource => { if (value !== 'playlist' && value !== 'video') throw new Error('Unknown kind of YouTube link.'); return value }
   ipcMain.handle('youtube:preview', (_, source: unknown, link: unknown) => downloads.preview(youtubeSource(source), String(link)))
   ipcMain.handle('youtube:add', (_, source: unknown, id: unknown) => { if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{2,64}$/.test(id)) throw new Error('Not a YouTube id.'); return downloads.add(youtubeSource(source), id) })
@@ -520,14 +517,13 @@ async function bootstrap(): Promise<void> {
   ipcMain.handle('library:list', () => ({ instructionals: db.listInstructionals(), videos: db.listVideosInChapterOrder() }))
   ipcMain.handle('library:inspections', (_, ids?: string[]) => db.listVideoInspections(ids))
   ipcMain.handle('library:create', (_, title: string, coverPath?: string | null) => { const instructional = db.createInstructional(title, coverPath && existsSync(coverPath) ? coverPath : null); queueCoverThumbnail(instructional); labels.schedule(); return instructional })
-  ipcMain.handle('library:delete', async (_, id: string) => { const instructional = db.listInstructionals().find(item => item.id === id); if (!instructional) return false; const result = await dialog.showMessageBox(window!, { type: 'warning', buttons: ['Cancel', 'Delete instructional'], defaultId: 0, cancelId: 0, message: `Delete “${instructional.title}”?`, detail: 'Generated transcripts and media assets will be removed. Your original video files will remain untouched.' }); if (result.response !== 1) return false; const videoIds = db.listVideos().filter(video => video.instructionalId === id).map(video => video.id); await youtube?.removeInstructional(id); await folderImporter.removeInstructional(id); await processor.removeVideos(videoIds); for (const videoId of db.deleteInstructional(id)) rmSync(join(dataRoot(), 'assets', videoId), { recursive: true, force: true }); rmSync(join(dataRoot(), 'assets', 'covers', `${id}.jpg`), { force: true }); log(`Deleted instructional: ${instructional.title}`); watchState.changed({ what: 'library' }, 'window'); return true })
+  ipcMain.handle('library:delete', async (_, id: string) => { const instructional = db.listInstructionals().find(item => item.id === id); if (!instructional) return false; if (!(await askPerson({ title: `Delete “${instructional.title}”?`, detail: 'Generated transcripts and media assets will be removed. Your original video files will remain untouched.', confirm: 'Delete instructional', danger: true }))) return false; const videoIds = db.listVideos().filter(video => video.instructionalId === id).map(video => video.id); await youtube?.removeInstructional(id); await folderImporter.removeInstructional(id); await processor.removeVideos(videoIds); for (const videoId of db.deleteInstructional(id)) rmSync(join(dataRoot(), 'assets', videoId), { recursive: true, force: true }); rmSync(join(dataRoot(), 'assets', 'covers', `${id}.jpg`), { force: true }); log(`Deleted instructional: ${instructional.title}`); watchState.changed({ what: 'library' }, 'window'); return true })
   ipcMain.handle('library:add-videos', async (_, instructionalId: string) => { const result = await dialog.showOpenDialog({ properties: ['openFile','multiSelections'] }); return result.canceled ? [] : importPaths(instructionalId, result.filePaths) })
   ipcMain.handle('library:choose-import-items', async () => { const result = await dialog.showOpenDialog({ properties: ['openFile', 'openDirectory', 'multiSelections'] }); return result.canceled ? [] : result.filePaths })
   ipcMain.handle('library:import-files', (_, instructionalId: string, paths: string[]) => importPaths(instructionalId, paths))
   ipcMain.handle('library:inspect-files', (_, paths: string[]) => inspectMediaPaths(paths))
   ipcMain.handle('library:preview-folders', (_, paths: string[]) => previewInstructionalFolders(paths))
   ipcMain.handle('library:queue-folders', (_, folders: Array<{ folder: string; title: string }>) => { const jobs = folders.map(item => db.createFolderImport(item.folder, item.title)); for (const job of jobs) folderImporter.enqueue(job.id); return jobs })
-  ipcMain.handle('library:import-sample', () => { sampleImport ??= importSampleInstructional().finally(() => { sampleImport = null }); return sampleImport })
   ipcMain.handle('library:imports', () => db.listFolderImports())
   ipcMain.handle('library:queue-health', () => folderImporter.health())
   ipcMain.handle('library:resume-imports', (_, id: unknown) => { folderImporter.resume(typeof id === 'string' ? id : undefined); return folderImporter.health() })
@@ -545,8 +541,8 @@ async function bootstrap(): Promise<void> {
     const instructional = db.listInstructionals().find(item => item.id === instructionalId); if (!instructional) return 0
     const videoIds = db.listVideos().filter(video => video.instructionalId === instructionalId && video.transcriptOrigin).map(video => video.id)
     if (!videoIds.length) return 0
-    const result = await dialog.showMessageBox(window!, { type: 'question', buttons: ['Cancel', 'Refresh transcripts'], defaultId: 1, cancelId: 0, message: `Refresh transcripts for “${instructional.title}”?`, detail: `${videoIds.length} video${videoIds.length === 1 ? '' : 's'} will be transcribed again with the current BJJ terminology prompt. Videos with embedded subtitles are only reindexed.` })
-    return result.response === 1 ? processor.refreshTerminology(videoIds) : 0
+    const yes = await askPerson({ title: `Refresh transcripts for “${instructional.title}”?`, detail: `${videoIds.length} video${videoIds.length === 1 ? '' : 's'} will be transcribed again with the current BJJ terminology prompt. Videos with embedded subtitles are only reindexed.`, confirm: 'Refresh transcripts' })
+    return yes ? processor.refreshTerminology(videoIds) : 0
   })
   ipcMain.handle('library:set-cover', async (_, instructionalId: string) => {
     const instructional = db.listInstructionals().find(item => item.id === instructionalId); if (!instructional) return false
@@ -619,6 +615,8 @@ async function bootstrap(): Promise<void> {
   ipcMain.handle('credit:sign-out', () => credit.signOut())
   ipcMain.handle('window:is-full-screen', () => window?.isFullScreen() ?? false)
   ipcMain.handle('feedback:send', (_, message: unknown, email: unknown) => credit.sendFeedback({ message: typeof message === 'string' ? message : '', email: typeof email === 'string' ? email : '', appVersion: app.getVersion(), platform: `${process.platform} ${process.arch}` }))
+  ipcMain.handle('questions:waiting', () => questions.list())
+  ipcMain.handle('questions:answer', (_, id: unknown, yes: unknown) => questions.answer(String(id), yes === true))
   ipcMain.handle('app:status', () => appStatus())
   ipcMain.handle('app:check-for-updates', () => checkForUpdates())
   ipcMain.handle('app:install-update', () => installUpdate())
@@ -674,6 +672,12 @@ async function bootstrap(): Promise<void> {
     return status.state === 'checked' ? status.check : checkApiKey('')
   })
   ipcMain.handle('chapters:instructional', (_, id: string) => db.instructionalChapters(id))
+  const maker = (): ChapterMaker => { if (!chapterMaker) throw new Error('Rolla is still starting. Try again in a moment.'); return chapterMaker }
+  ipcMain.handle('chapters:making', (_, id: unknown) => maker().making(String(id)))
+  ipcMain.handle('chapters:making-all', () => maker().list())
+  ipcMain.handle('chapters:make', (_, id: unknown) => maker().start(String(id)))
+  ipcMain.handle('chapters:resume', (_, id: unknown) => maker().resume(String(id)))
+  ipcMain.handle('chapters:stop', (_, id: unknown) => maker().stop(String(id)))
   ipcMain.handle('labels:library', () => labels.library())
   // What Rolla's window changes here it shows itself; the phones are told.
   const labelsEdited = <T>(result: T): T => { watchState.changed({ what: 'labels' }, 'window'); return result }
@@ -744,6 +748,7 @@ function stopWork(): Promise<void> {
     stopPlaybackStreams()
     fanatics?.shutdown()
     updater?.stop()
+    chapterMaker?.shutdown()
     const stopped = Promise.all([processor.shutdown(), folderImporter.shutdown(), youtube?.shutdown()]).then(() => true)
     // Something that never ends must not keep Rolla from quitting, or an update from installing.
     const finished = await Promise.race([stopped, new Promise<false>(resolve => setTimeout(() => resolve(false), STOP_WORK_TIMEOUT_MS))])

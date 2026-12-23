@@ -60,56 +60,58 @@
 .modal .label-editor-footnote { margin: 0; color: #8e9b8c; font-size: 11px; }
 .label-editor-footnote svg { vertical-align: -2px; color: #9fc25a; }
 
-/* The Labels page */
-.labels-page { flex: 1; min-width: 0; overflow: auto; padding: 34px clamp(28px, 5vw, 64px) 64px; background: #151a16; }
-.labels-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 28px; margin-bottom: 20px; }
-.labels-header .eyebrow { margin: 0 0 8px; }
-.labels-header h1 { margin: 0 0 8px; font-size: 30px; letter-spacing: -.5px; }
-.labels-header p:not(.eyebrow) { margin: 0; max-width: 640px; color: #aab5a2; font-size: 14px; line-height: 1.5; }
-.labels-header-actions { display: flex; gap: 10px; flex: none; }
-.labels-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; padding: 14px 0; border-top: 1px solid #303831; border-bottom: 1px solid #303831; }
-.labels-page-search { width: min(340px, 100%); padding: 10px 12px; background: #192019; }
-.labels-used-toggle { display: inline-flex; align-items: center; gap: 7px; margin-left: auto; color: #aeb9aa; font-size: 12px; }
-.labels-used-toggle input { accent-color: #b6dd66; }
-.labels-categories { margin-top: 12px; }
-.labels-groups { display: flex; flex-direction: column; gap: 26px; margin-top: 22px; }
-.labels-group h3 { margin: 0 0 10px; font-size: 15px; }
-.labels-group h3 span { margin-left: 6px; color: #8e9b8c; font: 500 12px "DM Mono", monospace; }
-.labels-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 10px; }
-.label-card { --chip: #9fc25a; display: flex; flex-direction: column; gap: 6px; padding: 12px 13px 10px; border: 1px solid #2f392e; border-left: 3px solid var(--chip); border-radius: 10px; background: #1a201a; }
-.label-card.kind-instructor { --chip: #e8c76a; }
-.label-card.kind-other { --chip: #8ec5e8; }
-.label-card.kind-academy { --chip: #c4a2ee; }
-.label-card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
-.label-card-head strong { font-size: 14px; color: #eef4e8; }
-.label-card-head small { flex: none; color: #8e9b8c; font-size: 11px; }
-.label-card p { margin: 0; color: #a9b4a6; font-size: 12px; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.label-card .label-card-aliases { color: #7f8c7d; font-size: 11px; -webkit-line-clamp: 1; }
-.label-card footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: auto; padding-top: 4px; }
-.label-card-count { padding: 0; border: 0; background: none; color: #c8ed66; font: 700 12px Manrope, sans-serif; }
-.label-card-count:hover:not(:disabled) { text-decoration: underline; }
-.label-card-count:disabled { color: #6f7b6d; font-weight: 500; cursor: default; }
-.label-card-actions { display: flex; gap: 6px; }
-.label-card-actions .label-icon-button { width: 26px; height: 26px; }
+/* The Labels page: the list of labels, and the chosen one beside it. */
+.labels-page { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.labels-controls { flex: none; display: flex; align-items: center; gap: 10px; padding: 14px 0; }
+.labels-controls .label-search { width: 280px; min-width: 120px; height: 38px; }
+.labels-controls .label-secondary { height: 38px; padding-block: 0; }
+.labels-actions { display: flex; gap: 10px; margin-left: auto; }
+.labels-page .label-secondary { flex: none; border-color: #3b473a; background: none; font-weight: 600; white-space: nowrap; }
+.labels-page .label-secondary:hover:not(:disabled) { border-color: #b6dd66; }
+/* Out to the page's edges, 44px beyond its column. */
+.labels-panes { flex: 1; min-height: 0; display: flex; margin: 0 -44px; border-top: 1px solid #293129; }
 
-.label-form { display: flex; flex-direction: column; gap: 8px; padding: 12px; margin-bottom: 16px; border: 1px solid #485343; border-radius: 10px; background: #1d241d; }
-.labels-grid .label-form { margin: 0; }
+.labels-list { flex: none; width: clamp(236px, 27%, 316px); overflow-y: auto; padding: 0 12px 28px 32px; border-right: 1px solid #293129; }
+.labels-list h3 { position: sticky; top: 0; z-index: 1; display: flex; justify-content: space-between; margin: 0; padding: 18px 12px 7px; background: #151a16; color: #aeb7ad; font: 700 12px/16px Manrope, sans-serif; }
+.labels-list h3 span, .labels-row b { color: #8e9b8c; font: 400 12px "DM Mono", monospace; }
+.labels-row { display: flex; align-items: baseline; gap: 10px; width: 100%; padding: 6px 12px; border: 0; border-radius: 8px; background: none; color: #c3cdbf; font: 500 14px/20px Manrope, sans-serif; text-align: left; scroll-margin: 44px 0 12px; }
+.labels-row span { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.labels-row:hover { background: #1c231c; color: #f6f8f3; }
+.labels-row[aria-current] { background: #263027; color: #f6f8f3; font-weight: 700; }
+.labels-row:focus-visible { outline: 2px solid #b6dd66; outline-offset: -2px; }
+.labels-none { margin: 22px 12px; color: #aeb7ad; font-size: 13px; }
+
+.labels-detail { flex: 1; min-width: 0; overflow-y: auto; padding: 30px 44px 48px 36px; animation: ui-fade-in var(--motion) var(--ease-out); }
+.labels-detail h2 { margin: 0; color: #f6f8f3; font: 800 30px/36px Manrope, sans-serif; letter-spacing: -.02em; overflow-wrap: anywhere; }
+.labels-detail > h2 { margin-bottom: 18px; }
+.labels-detail h3 { margin: 30px 0 14px; font: 700 14px/20px Manrope, sans-serif; }
+.labels-detail-head { display: flex; align-items: flex-start; gap: 24px; }
+.labels-detail-head > div:first-child { flex: 1; min-width: 0; }
+.labels-detail-head p { margin: 10px 0 0; max-width: 560px; color: #dfe7dc; font: 500 14px/22px Manrope, sans-serif; }
+.labels-detail-head .labels-aliases { margin-top: 6px; color: #aeb7ad; font-size: 13px; line-height: 20px; }
+.labels-detail-actions { flex: none; display: flex; align-items: center; gap: 8px; }
+.labels-detail-actions .label-icon-button { width: 38px; height: 38px; border-color: #3b473a; background: none; }
+.labels-detail-actions .label-icon-button:disabled { opacity: .6; }
+.labels-detail-actions .label-secondary { height: 38px; padding-block: 0; }
+.labels-detail-empty p { margin: 0; max-width: 420px; color: #aeb7ad; font-size: 14px; line-height: 1.5; }
+
+.labels-covers { display: grid; grid-template-columns: repeat(auto-fill, minmax(116px, 1fr)); align-items: start; gap: 22px 16px; }
+.labels-instructional { display: block; min-width: 0; padding: 0; border: 0; background: none; color: #eff1ed; text-align: left; }
+.labels-instructional .instructional-cover-frame { display: block; border-radius: 8px; }
+.labels-instructional:hover:not(:disabled) .instructional-cover-frame { border-color: #53624f; transform: translateY(-2px); }
+.labels-instructional:focus-visible { outline: 0; }
+.labels-instructional:focus-visible .instructional-cover-frame { outline: 2px solid #b6dd66; outline-offset: 2px; }
+.labels-instructional strong { display: -webkit-box; margin-top: 8px; overflow: hidden; font: 600 12.5px/17px Manrope, sans-serif; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.labels-instructional small { display: block; margin-top: 2px; overflow: hidden; color: #92a08f; font: 500 12px/17px Manrope, sans-serif; white-space: nowrap; text-overflow: ellipsis; }
+.labels-no-cover { display: grid; place-items: center; width: 100%; height: 100%; color: #71816d; }
+
+.label-form { display: flex; flex-direction: column; gap: 10px; max-width: 600px; }
 .label-form-row { display: flex; gap: 8px; }
 .label-form input, .label-form textarea { flex: 1; min-width: 0; padding: 9px 10px; border: 1px solid #4a5747; border-radius: 8px; background: #151a16; color: #f2f5ef; font: 400 13px Manrope, sans-serif; resize: vertical; }
 .label-form input:focus, .label-form textarea:focus { outline: none; border-color: #b6dd66; }
 .label-form-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
 .label-form-actions > span { margin-right: auto; color: #8e9b8c; font-size: 11px; }
 .label-form-actions .label-secondary, .label-form-actions .new { padding: 8px 12px; font-size: 12px; }
-
-/* The kind and category filters on the Labels page. */
-.phase-filters { display: flex; flex-wrap: wrap; gap: 6px; }
-.phase-filters button { border: 1px solid #3b473a; border-radius: 999px; padding: 7px 10px; background: #1b221b; color: #aeb9aa; font: 600 11px Manrope, sans-serif; }
-.phase-filters button:hover, .phase-filters button.selected { border-color: #b6dd66; background: #33402d; color: #edffd0; }
-
-/* As a tab of the Instructionals page, the Labels page sits in that page's own column and header. */
-.labels-page.embedded { flex: none; overflow: visible; padding: 0; background: none; }
-.labels-page.embedded .labels-controls { border-top: 0; }
-.labels-page.embedded .labels-header-actions { margin-left: auto; }
 
 /* ---------- Loading, failure and motion ---------- */
 /* Chips: new ones pop in, removed ones shrink away before they go (see EXIT_MS in labels.tsx). */
@@ -132,22 +134,8 @@
 .label-create-error { flex-basis: 100%; }
 .label-editor-removed > div { animation: ui-expand-in var(--motion) var(--ease-out) backwards; }
 
-/* Label forms animate in and out through data-presence (feedback.css); one without it still drops in. */
-.label-form:not([data-presence]) { animation: ui-expand-in var(--motion) var(--ease-out) backwards; }
-
-/* Cards: the one just made or edited glows briefly; one being deleted fades while it goes. */
-.label-card { transition: opacity var(--motion) ease, border-color var(--motion) ease; }
-.label-card.label-card-new { animation: label-card-highlight 1.4s var(--ease-out); }
-@keyframes label-card-highlight {
-  0% { opacity: 0; transform: translateY(4px); box-shadow: 0 0 0 0 #d6ff6200; }
-  15% { opacity: 1; transform: none; box-shadow: 0 0 0 2px #d6ff6266; }
-  100% { box-shadow: 0 0 0 0 #d6ff6200; }
-}
-.label-card.label-card-deleting { opacity: 0.45; pointer-events: none; }
-.label-card-actions .label-icon-button:disabled { cursor: default; opacity: 0.6; }
-.label-card-actions .spin { width: 14px; }
-.label-card-skeleton { --chip: #2c362c; gap: 8px; min-height: 104px; }
-
-.labels-header-skeleton { width: min(640px, 70vw); padding-top: 4px; }
+.label-form { animation: ui-expand-in var(--motion) var(--ease-out) backwards; }
+.labels-skeleton-row { display: flex; align-items: center; justify-content: space-between; padding: 10px 12px; }
+.labels-list .labels-skeleton-row:first-child { margin-top: 14px; }
 .labels-refresh-error { margin: 0 0 14px; }
-.labels-header-actions .label-secondary .spin { width: 15px; }
+.labels-actions .label-secondary .spin { width: 15px; }

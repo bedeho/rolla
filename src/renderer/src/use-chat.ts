@@ -5,6 +5,7 @@ import type { AnalysisModel } from "../../shared/models";
 import type { ChatMessage, ReasoningEffort, WatchContext } from "../../shared/types";
 import { ipcErrorMessage } from "./ui-helpers";
 import { notifyError } from "./feedback";
+import { askPerson } from "./question";
 
 /** Told to every view of a conversation when it is cleared, so each shows it empty. */
 const CLEARED = "rolla-chat-cleared";
@@ -191,7 +192,8 @@ export function useChat(
   const [clearing, setClearing] = useState(false);
   const clear = useCallback(
     async (name: string) => {
-      if (!sessionId || busy || !window.confirm(`Clear ${name}? This permanently removes its history.`)) return;
+      if (!sessionId || busy) return;
+      if (!(await askPerson({ title: `Clear ${name}?`, detail: "This permanently removes its history.", confirm: "Clear conversation", danger: true }))) return;
       setClearing(true);
       try {
         await window.rolla.sessions.clear(sessionId);

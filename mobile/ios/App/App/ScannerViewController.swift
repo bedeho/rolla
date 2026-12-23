@@ -12,17 +12,17 @@ class ScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsDel
     /// Opens the scanner once the person allows the camera, and says how it went, once.
     static func open(over parent: UIViewController, done: @escaping (Result) -> Void) {
         guard let camera = AVCaptureDevice.default(for: .video) else {
-            done(.failed("There is no camera to scan with. Type the code instead."))
+            done(.failed("No camera here. Type the code instead."))
             return
         }
         AVCaptureDevice.requestAccess(for: .video) { allowed in
             DispatchQueue.main.async {
                 guard allowed else {
-                    done(.failed("Rolla may not use the camera. Allow it in Settings, Apps, Rolla, or type the code instead."))
+                    done(.failed("Allow the camera in Settings, or type the code."))
                     return
                 }
                 guard let input = try? AVCaptureDeviceInput(device: camera) else {
-                    done(.failed("The camera couldn't be opened. Type the code instead."))
+                    done(.failed("The camera didn't open. Type the code instead."))
                     return
                 }
                 let scanner = ScannerViewController(input: input, done: done)
@@ -58,7 +58,7 @@ class ScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsDel
         view.layer.addSublayer(preview)
 
         let hint = UILabel()
-        hint.text = "Point the camera at the code in Rolla on your computer: click Phone in the top bar."
+        hint.text = "In Rolla on your computer, click Phone and scan the code."
         hint.font = .preferredFont(forTextStyle: .headline)
         hint.adjustsFontForContentSizeCategory = true
         hint.textColor = .white

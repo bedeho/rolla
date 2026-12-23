@@ -19,7 +19,7 @@ describe('checkResult', () => {
     expect(checkResult({ state: 'available', mode: 'notify', version: '0.2.0' }, '0.1.0').action).toBe('open-page')
   })
   it('keeps the updater’s long errors short', () => {
-    const { type, detail } = checkResult({ state: 'error', mode: 'install', error: `net::ERR_INTERNET_DISCONNECTED\nHeaders: ${'x'.repeat(5000)}` }, '0.1.0')
-    expect(type).toBe('warning'); expect(detail).toContain('ERR_INTERNET_DISCONNECTED'); expect(detail).not.toContain('Headers')
+    const { message, detail } = checkResult({ state: 'error', mode: 'install', error: `net::ERR_INTERNET_DISCONNECTED\nHeaders: ${'x'.repeat(5000)}` }, '0.1.0')
+    expect(message).toBe('Couldn’t check for updates'); expect(detail).toContain('ERR_INTERNET_DISCONNECTED'); expect(detail).not.toContain('Headers')
   })
 })

@@ -6,6 +6,7 @@ import type { ChatSession, Citation, Diagram, DiagramAnnotation, Instructional }
 import { errorText, notifyError, useDelayedFlag, useResource } from './feedback'
 import { ErrorNotice, LoadingRegion, Skeleton } from './feedback-ui'
 import { reportPdfExport } from './pdf-export'
+import { askPerson } from './question'
 import { Message } from './message'
 // The diagram loading and transition rules live with the Watch page's.
 import './watch-view.css'
@@ -81,7 +82,7 @@ export function DiagramWorkspace({ session, instructionals, onOpenInstructional,
   const create = () => { if (!session || !prompt.trim() || !sources.length) return; void generate(() => window.rolla.diagrams.create({ sessionId: session.id, title: title || prompt.slice(0, 56), instructionalIds: sources, prompt })) }
   const revise = () => { if (!detail || !prompt.trim()) return; void generate(() => window.rolla.diagrams.revise(detail.diagram.id, prompt)) }
   const remove = async (id: string) => {
-    if (!window.confirm('Delete this diagram and its annotations?')) return
+    if (!(await askPerson({ title: 'Delete this diagram?', detail: 'Its annotations are deleted with it.', confirm: 'Delete diagram', danger: true }))) return
     setDeleting(true)
     try { await window.rolla.diagrams.delete(id); setDetail(null); await reloadLibrary() } catch (caught) { notifyError('Couldn’t delete the diagram', caught) } finally { setDeleting(false) }
   }

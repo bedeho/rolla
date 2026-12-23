@@ -35,7 +35,6 @@ import {
 import type {
   FolderImportPreview,
   Instructional,
-  ResumePlace,
   Video,
   WatchedInstructional,
 } from "../../shared/types";
@@ -62,10 +61,9 @@ import {
 import { FanaticsPanel } from "./fanatics-panel";
 import { AddInstructionalButton, YouTubePanel } from "./youtube-panel";
 import type { YouTubeSource } from "../../shared/youtube";
-import { SampleButton } from "./setup-checklist";
 import { clearWatched, setInstructionalFavourite, useFavouriteInstructionals, useWatched } from "./watch-progress";
 import { watchedPercent } from "../../shared/watch-ranges";
-import { lastWatched, watchShelves } from "../../shared/watch-next";
+import { daysAgo, lastWatched, timeLeft, watchShelves } from "../../shared/watch-next";
 import { usePersonalLibrary } from "./personal-library";
 import { LibraryShelf } from "./library-shelf";
 import { errorText, notifyError, useDelayedFlag, useLastDefined, usePresence } from "./feedback";
@@ -105,9 +103,6 @@ export function Videos({
   reload,
   importRequested,
   onImportRequestHandled,
-  onTrySample,
-  samplePending,
-  sampleError,
   labels,
   labelFilter,
   onLabelFilterChange,
@@ -127,9 +122,6 @@ export function Videos({
   // page shows, then clear it so returning to the page doesn't reopen it.
   importRequested: boolean;
   onImportRequestHandled: () => void;
-  onTrySample: () => void;
-  samplePending: boolean;
-  sampleError: string;
   labels: LabelState;
   labelFilter: string[];
   onLabelFilterChange: (next: string[]) => void;
@@ -521,7 +513,7 @@ export function Videos({
         />
       )}
       {libraryPending && <LibraryRailSkeleton />}
-      <div className="library-main" ref={mainRef} style={{ "--library-columns": columns } as CSSProperties}>
+      <div className={`library-main${tab === "labels" ? " panes" : ""}`} ref={mainRef} style={{ "--library-columns": columns } as CSSProperties}>
       <div className="library-head">
         <div className="library-tabs" role="tablist" aria-label="Instructionals page">
           <button type="button" role="tab" aria-selected={tab === "library"} className={tab === "library" ? "selected" : ""} onClick={() => setTab("library")}>
@@ -577,8 +569,9 @@ export function Videos({
       {tab === "labels" && (
         <div className="library-tab-panel" key="labels">
           <LabelsPage
-            embedded
             state={labels}
+            instructionals={grouped}
+            onWatch={onWatch}
             onShowInstructionals={(labelId) => {
               onLabelFilterChange([labelId]);
               setTab("library");
@@ -683,13 +676,7 @@ export function Videos({
             >
               <ShoppingBag size={17} /> Synchronize Your BJJ Fanatics Account
             </button>
-            <SampleButton pending={samplePending} onClick={onTrySample} />
           </div>
-          {sampleError && (
-            <p className="setup-error" role="alert">
-              {sampleError}
-            </p>
-          )}
         </div>
       )}
       {grouped.length > 0 && !filteredGrouped.length && (view === "favourites" && !favouriteCount ? (
@@ -717,8 +704,7 @@ export function Videos({
               layout={layout}
               subline={subline}
               seen={watchedIds.has(id)}
-              wide={Boolean(personalised.resume)}
-              resume={personalised.resume?.resume ?? null}
+              progress={personalised.resume}
               suggestion={personalised.suggestion && { themes: personalised.suggestion.themes, like: like ?? null }}
               onWatch={() => onWatch(id)}
               onChanged={refreshLibrary}
@@ -1092,8 +1078,7 @@ function InstructionalCard({
   layout,
   subline,
   seen,
-  wide,
-  resume,
+  progress,
   suggestion,
 }: {
   item: Instructional & { videos: Video[] };
@@ -1110,14 +1095,13 @@ function InstructionalCard({
   subline: "instructor" | "techniques";
   /** It was opened or watched, on any device. */
   seen: boolean;
-  /** A card to carry on with, which says where it was left when that is known. */
-  wide: boolean;
-  resume: ResumePlace | null;
+  /** Set on a card to carry on with, which shows where it was left when that is known. */
+  progress?: WatchedInstructional;
   /** Set on a suggested card, which says what it has in common with what was watched. */
   suggestion?: { themes: string[]; like: string | null };
 }): ReactElement {
-  // A cover whose file can't be loaded falls back to the placeholder.
-  const [failedCover, setFailedCover] = useState<string | null>(null);
+  // A picture whose file can't be loaded falls back to the next: from the still to the cover, and then the placeholder.
+  const [failedPictures, setFailedPictures] = useState<string[]>([]);
   const [landscape, setLandscape] = useState(false);
   const [coverVersion, setCoverVersion] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -1128,10 +1112,11 @@ function InstructionalCard({
   const [pending, setPending] = useState(false);
   // Deleted: fades out before the list closes the gap.
   const [removing, setRemoving] = useState(false);
-  const cover =
-    item.coverThumbnailPath && item.coverThumbnailPath !== failedCover
-      ? item.coverThumbnailPath
-      : null;
+  const wide = Boolean(progress);
+  const resume = progress?.resume ?? null;
+  // To carry on, what was on screen says more than the cover.
+  const cover = [progress?.still, item.coverThumbnailPath].find((path) => path && !failedPictures.includes(path)) ?? null;
+  const still = cover !== null && cover === progress?.still;
   const coverSrc = cover ? `${mediaUrl(cover)}${coverVersion ? `?v=${coverVersion}` : ""}` : null;
   // The cover shimmers until its picture has loaded, then fades in.
   const [loadedCover, setLoadedCover] = useState<string | null>(null);
@@ -1179,12 +1164,19 @@ function InstructionalCard({
   const row = layout === "list" && !wide;
   const themes = suggestion?.themes.join(" · ");
   const because = suggestion?.like ? `Like ${suggestion.like}${themes ? `: ${suggestion.themes.join(", ")}` : ""}` : undefined;
-  const sub = resume ? resume.chapter ?? resume.label ?? instructor : row ? instructor : suggestion ? instructor || themes : subline === "techniques" ? techniques || instructor : instructor || techniques;
+  // Without chapters there is no name for the place: a video's title is its file's name, and its number is below.
+  const sub = resume ? resume.chapter ?? instructor : row ? instructor : suggestion ? instructor || themes : subline === "techniques" ? techniques || instructor : instructor || techniques;
   const size = [
     `${count} video${count === 1 ? "" : "s"}`,
     duration ? runtimeLabel(duration) : null,
   ].filter(Boolean).join(" · ");
-  const meta = resume && count > 1 ? `Video ${resume.number} of ${count}` : !row && themes && instructor ? themes : size;
+  const meta = !row && themes && instructor ? themes : size;
+
+  // Whether there is time for it now, and how fresh it still is.
+  const left = resume && (resume.positionMs > 0 ? timeLeft(resume.positionMs, resume.durationMs) : "Up next");
+  const place = progress && [resume && count > 1 ? `Video ${resume.number} of ${count}` : null, daysAgo(lastWatched(progress))].filter(Boolean).join(" · ");
+  // The bar on a card to carry on with is about the video its time left is about; on any other, about all of them.
+  const bar = resume?.durationMs ? Math.min(100, Math.round((resume.positionMs / resume.durationMs) * 100)) : resume ? 0 : watched;
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -1234,7 +1226,7 @@ function InstructionalCard({
   });
   const changeCover = run("Couldn’t change the cover", async () => {
     if (!(await window.rolla.library.setCover(item.id))) return;
-    setFailedCover(null);
+    setFailedPictures([]);
     setCoverVersion(Date.now());
     onChanged();
   });
@@ -1251,11 +1243,13 @@ function InstructionalCard({
       className={`instructional${row ? " row" : ""}${wide ? " wide" : ""}${menuOpen ? " menu-open" : ""}${pending ? " pending" : ""}${removing ? " removing" : ""}`}
       aria-label={item.title}
       aria-busy={pending}
+      // The whole card opens it, but for its own buttons and menu. The name is the button for the keyboard.
+      onClick={count ? (event) => { if (!(event.target as Element).closest("button, .instructional-menu")) onWatch(); } : undefined}
     >
       {count ? (
-        <div className={`instructional-cover-frame${landscape ? " landscape" : ""}${coverLoading ? " cover-loading" : ""}`} onClick={onWatch} title={`Watch ${item.title}`}>
+        <div className={`instructional-cover-frame${still ? " still" : landscape ? " landscape" : ""}${coverLoading ? " cover-loading" : ""}`} title={`Watch ${item.title}`}>
           {/* A wide picture leaves room above and below it, which a blurred copy of it fills. */}
-          {coverSrc && landscape && !coverLoading && <img className="instructional-cover-fill" src={coverSrc} alt="" aria-hidden="true" decoding="async" />}
+          {coverSrc && landscape && !still && !coverLoading && <img className="instructional-cover-fill" src={coverSrc} alt="" aria-hidden="true" decoding="async" />}
           {coverSrc ? (
             <img
               className={`instructional-cover${coverLoading ? "" : " loaded"}`}
@@ -1267,7 +1261,7 @@ function InstructionalCard({
                 setLandscape(event.currentTarget.naturalWidth > event.currentTarget.naturalHeight);
                 setLoadedCover(coverSrc);
               }}
-              onError={() => setFailedCover(cover)}
+              onError={() => cover && setFailedPictures((failed) => [...failed, cover])}
             />
           ) : (
             <div className="instructional-cover placeholder" role="img" aria-label={`No cover image for ${item.title}`}>
@@ -1276,12 +1270,12 @@ function InstructionalCard({
             </div>
           )}
           {!row && chip}
-          {watched > 0 && (
-            <div className="instructional-watched" title={`${watched}% watched`} role="progressbar" aria-label={`Watched ${watched}% of ${item.title}`} aria-valuenow={watched} aria-valuemin={0} aria-valuemax={100}>
-              <i style={{ width: `${watched}%` }} />
+          {bar > 0 && (
+            <div className="instructional-watched" title={`${bar}% watched`} role="progressbar" aria-label={`Watched ${bar}% of ${resume && count > 1 ? `video ${resume.number} of ` : ""}${item.title}`} aria-valuenow={bar} aria-valuemin={0} aria-valuemax={100}>
+              <i style={{ width: `${bar}%` }} />
             </div>
           )}
-          {/* Clicking anywhere on the cover plays it; this only says so. */}
+          {/* Clicking anywhere on the card plays it; this only says so. */}
           <div className="instructional-hover" aria-hidden="true">
             <span className="instructional-play"><Play /></span>
           </div>
@@ -1360,7 +1354,14 @@ function InstructionalCard({
       </button>
       <p className="instructional-sub" title={sub ?? undefined}>{sub}</p>
       {row && <p className="instructional-techniques" title={because ?? techniques}>{themes || techniques}</p>}
-      <p className="instructional-meta" title={!row && because ? because : meta}>{meta}</p>
+      {progress ? (
+        <div className="instructional-place">
+          {left && <strong>{left}</strong>}
+          <p title={place}>{place}</p>
+        </div>
+      ) : (
+        <p className="instructional-meta" title={!row && because ? because : meta}>{meta}</p>
+      )}
       {row && (
         <div className="instructional-row-actions">
           {chip}

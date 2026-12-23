@@ -107,7 +107,9 @@ what the request cost and why:
 - **What was said:** the input without the system prompt and without image data (`request_text`)
   and the reply's output (`response_text`), each cut at `REQUEST_CONTENT_MAX_CHARS`. Both are
   emptied after `REQUEST_CONTENT_DAYS`, and prompts no request has used since are removed. Set
-  `REQUEST_CONTENT_DAYS` to 0 to keep no text at all. The app's AI access dialog tells people how
+  `REQUEST_CONTENT_DAYS` to 0 to keep no text at all. Requests for chapters carry a video's whole
+  transcript, so their text is never kept (`CREDIT_UNLOGGED_OPENINGS` in
+  `src/shared/credit-requests.ts`). The app's AI access dialog tells people how
   long this text is kept: change the two together.
 
 A request that never reported back (the server was stopped) is marked `unsettled = 1` and stays

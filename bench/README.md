@@ -101,3 +101,35 @@ worktree to try two at once: rounds, kept replies and the review page are shared
 
 The `heldOut` instructionals in `charts.json` are there to check that rules carry over to teaching
 they were not tuned on. The snapshot does not copy them yet, so for now chart those in the app.
+
+## Chapters made on this computer
+
+`npm run bench -- chapters …` asks whether Rolla can write chapters for a video from its transcript
+without a paid model. It costs nothing and sends nothing anywhere.
+
+1. `chapters snapshot` copies the transcripts of every video over 20 minutes that has the store's
+   chapters, and splits them by instructor into practice and test. Courses the app has no instructor
+   label for are listed: check that none of their teachers is in the other half, and add them to
+   `TAUGHT_BY` in `scripts/bench-chapters.mjs`.
+2. `chapters run --practice` tries a change. Tune prompts and settings here only.
+3. `chapters run --models a.gguf,b.gguf` scores the test videos. `--speed` also times each model.
+
+It scores two jobs apart, because they need different things:
+
+- **Finding where chapters start**, against the store's times. The trained splitter is a table of
+  16,384 numbers learned from the practice videos: how instructors open a chapter, pauses, and
+  changes of topic. A model can do the job alone, or give a second opinion on the splitter's picks.
+- **Naming a chapter**, given the store's own start and end, so a wrong start does not count twice.
+  The scores only compare words, and good titles often share none with the store's. Read `titles.json`.
+
+`chapters ask` makes chapters for 12 test videos through the app's own code (`draftChapters` in
+`src/shared/chapter-draft.ts`) and puts them beside the real ones in `report.md`. It is a dry run
+until `--live`, which spends money: get the user's OK first. On 2026-12-23 `gpt-5.6-luna` found 78%
+of the real starts within 15 seconds, 81% of its own were right (F1 80%), for $0.032. The trained
+splitter scored F1 47% on the same videos.
+
+The store's chapters are one person's choice. A start they left out counts as wrong here even when
+it is a fair place for one, so no way can reach 100%.
+
+- `chapters.ts`: the splitter, the requests, and the scoring. `tests/bench-chapters.test.ts` tests it.
+- `../scripts/bench-chapters.mjs`: the snapshot, the local model, the run and its report.

@@ -21,7 +21,7 @@ export interface WatchedSource {
   id: string
   /** When it was last opened or watched, in ms since 1970. */
   lastWatchedAt: number
-  /** How much of it was watched, or how far in it was left. */
+  /** How much of it was played. Not how far in it was left: skipping ahead is not watching. */
   watchedMs: number
 }
 export interface Suggestion {
@@ -45,19 +45,18 @@ const FIELDS = Object.keys(WEIGHTS) as Array<keyof Profile>
 const STYLE_AREA = 'concept'
 const STYLE_WEIGHT = 0.3
 
-/** Only this many of the latest watched count. */
-const RECENT_COUNT = 12
+/** Only this many of the watched count, the ones that count most. */
+const SEED_COUNT = 12
 /** Something watched this long before the latest counts half as much. */
 const HALF_LIFE_MS = 14 * 86_400_000
-/** Watching this much of an instructional counts in full; only opening it counts for a little. */
-const FULL_INTEREST_MS = 30 * 60_000
-const OPENED_INTEREST = 0.25
+/** Watching this much counts as 1. Four times as much counts twice, without an end to it. */
+const INTEREST_MS = 60 * 60_000
+/** Only opening an instructional says next to nothing, but it is all there is to go by at first. */
+const OPENED_INTEREST = 0.02
 /** Less like what was watched than this is not worth suggesting. */
 const MINIMUM_SCORE = 0.12
 /** Something named after one technique has about 1 to 2 of evidence; one that mentions it in speech, a few hundredths. */
 const LABEL_DOUBT = 0.25
-/** How much being like a suggestion already made counts against the next, so they aren't all one series. */
-const REPEAT_PENALTY = 0.4
 
 const STOP_WORDS = new Set((
   'a an and are as at be by for from how in into is it its of off on or out over s t that the their this to under up vs with without your you '
@@ -140,24 +139,25 @@ function likeness(a: Profile, b: Profile): number {
 }
 
 /**
- * The instructionals most like what was watched lately, the best first. `candidates` are the ids
- * that may be suggested, usually the ones never watched. Watching for longer, and more recently,
- * counts for more. Recent is measured from the latest watched, so a break from training doesn't
- * empty the list.
+ * The instructionals most like what was watched lately, strictly the best first, even when that puts
+ * the parts of a series together. `candidates` are the ids that may be suggested, usually the ones
+ * never watched. Watching for longer, and more recently, counts for more. Recent is measured from
+ * the latest watched, so a break from training doesn't empty the list.
  */
 export function suggest(index: SuggestionIndex, watched: readonly WatchedSource[], candidates: Iterable<string>, limit = 24): Suggestion[] {
-  const recent = watched.filter(item => index.profiles.has(item.id) && item.lastWatchedAt > 0).sort((a, b) => b.lastWatchedAt - a.lastWatchedAt).slice(0, RECENT_COUNT)
-  if (!recent.length) return []
-  const latest = recent[0].lastWatchedAt
-  const seeds = recent.map(item => ({
+  const known = watched.filter(item => index.profiles.has(item.id) && item.lastWatchedAt > 0)
+  if (!known.length) return []
+  const latest = Math.max(...known.map(item => item.lastWatchedAt))
+  // The ones that count most, not the latest: opening a dozen others must not push out what was watched for hours.
+  const seeds = known.map(item => ({
     id: item.id,
     profile: index.profiles.get(item.id)!,
-    weight: 0.5 ** ((latest - item.lastWatchedAt) / HALF_LIFE_MS) * (OPENED_INTEREST + (1 - OPENED_INTEREST) * Math.min(1, item.watchedMs / FULL_INTEREST_MS)),
-  }))
+    weight: 0.5 ** ((latest - item.lastWatchedAt) / HALF_LIFE_MS) * (OPENED_INTEREST + Math.sqrt(item.watchedMs / INTEREST_MS)),
+  })).sort((a, b) => b.weight - a.weight).slice(0, SEED_COUNT)
   const total = seeds.reduce((sum, seed) => sum + seed.weight, 0)
-  const strongest = Math.max(...seeds.map(seed => seed.weight))
+  const strongest = seeds[0].weight
   const watchedIds = new Set(watched.map(item => item.id))
-  const pool: Array<{ id: string; profile: Profile; score: number; because: (typeof seeds)[number]; repeat: number }> = []
+  const matches: Array<{ id: string; profile: Profile; score: number; because: (typeof seeds)[number] }> = []
   for (const id of new Set(candidates)) {
     const profile = index.profiles.get(id)
     if (!profile || watchedIds.has(id)) continue
@@ -171,18 +171,10 @@ export function suggest(index: SuggestionIndex, watched: readonly WatchedSource[
     }
     // Like one of them closely, or like all of them somewhat: both are good reasons.
     const score = 0.5 * (sum / total) + 0.5 * (best / strongest)
-    if (score >= MINIMUM_SCORE) pool.push({ id, profile, score, because, repeat: 0 })
+    if (score >= MINIMUM_SCORE) matches.push({ id, profile, score, because })
   }
-  const chosen: Suggestion[] = []
-  while (chosen.length < limit && pool.length) {
-    let at = 0
-    const worth = (item: (typeof pool)[number]) => item.score * (1 - REPEAT_PENALTY * item.repeat)
-    for (let i = 1; i < pool.length; i++) if (worth(pool[i]) > worth(pool[at])) at = i
-    const [next] = pool.splice(at, 1)
-    chosen.push({ id: next.id, score: next.score, because: next.because.id, themes: sharedThemes(index, next.because.profile, next.profile) })
-    for (const item of pool) item.repeat = Math.max(item.repeat, likeness(item.profile, next.profile))
-  }
-  return chosen
+  return matches.sort((a, b) => b.score - a.score).slice(0, limit)
+    .map(({ id, profile, score, because }) => ({ id, score, because: because.id, themes: sharedThemes(index, because.profile, profile) }))
 }
 
 /** The two techniques that make two instructionals alike the most. */

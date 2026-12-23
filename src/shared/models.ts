@@ -28,13 +28,17 @@ export const WATCH_QUIZ_MODEL: AnalysisModel = 'gpt-5.6-luna'
  */
 export const FLOW_CHART_MODEL: AnalysisModel = 'gpt-5.6-luna'
 
+/** Finds the chapters of long videos that came without any (src/main/chapter-maker.ts): the cheapest, since a library has many. */
+export const CHAPTER_MODEL: AnalysisModel = 'gpt-5.6-luna'
+
 export const REASONING_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
 export type ReasoningEffort = (typeof REASONING_EFFORTS)[number]
 export const DEFAULT_REASONING_EFFORT: ReasoningEffort = 'medium'
 export const FLOW_CHART_EFFORT: ReasoningEffort = 'medium'
+export const CHAPTER_EFFORT: ReasoningEffort = 'medium'
 
 export const isAnalysisModel = (value: unknown): value is AnalysisModel => ANALYSIS_MODELS.some(model => model.id === value)
 export const isReasoningEffort = (value: unknown): value is ReasoningEffort => (REASONING_EFFORTS as readonly unknown[]).includes(value)
 
 /** Every OpenAI model id the app may call, for the OpenAI API key check. */
-export const REQUIRED_MODELS: string[] = [...new Set<string>([...ANALYSIS_MODELS.map(model => model.id), TITLE_MODEL, QUIZ_MODEL, WATCH_QUIZ_MODEL, FLOW_CHART_MODEL])]
+export const REQUIRED_MODELS: string[] = [...new Set<string>([...ANALYSIS_MODELS.map(model => model.id), TITLE_MODEL, QUIZ_MODEL, WATCH_QUIZ_MODEL, FLOW_CHART_MODEL, CHAPTER_MODEL])]

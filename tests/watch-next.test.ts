@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { resumePoint, startingPoint, watchShelves, watchStatus, type WatchedItem } from '../src/shared/watch-next'
+import { daysAgo, resumePoint, startingPoint, timeLeft, watchShelves, watchStatus, type WatchedItem } from '../src/shared/watch-next'
 
 const minutes = (count: number) => count * 60_000
 const videos = [
@@ -55,5 +55,26 @@ describe('in progress, finished or only opened', () => {
     const started = item(at(minutes(5), 1, 10)), newer = item(at(minutes(9), 1, 30)), opened = item(at(0, 1, 40))
     const finished = item({ watchedMs: minutes(119), lastWatchedAt: 50 })
     expect(watchShelves([started, opened, item({}), newer, finished])).toEqual({ continuing: [newer, started], recent: [finished, opened] })
+  })
+})
+
+describe('what a card to carry on with says', () => {
+  it('says how much of the video is left', () => {
+    expect(timeLeft(minutes(3), minutes(18))).toBe('15 min left')
+    expect(timeLeft(minutes(5), minutes(70))).toBe('1 h 5 min left')
+    expect(timeLeft(minutes(10), minutes(70))).toBe('1 h left')
+    expect(timeLeft(minutes(18) - 20_000, minutes(18))).toBe('Under a minute left')
+    expect(timeLeft(minutes(3), null)).toBeNull()
+  })
+  it('counts days by the calendar', () => {
+    const now = new Date(2026, 11, 23, 9).getTime()
+    const ago = (...date: [number, number, number, number]) => daysAgo(new Date(...date).getTime(), now)
+    expect(ago(2026, 11, 23, 0)).toBe('Today')
+    expect(ago(2026, 11, 22, 23)).toBe('Yesterday')
+    expect(ago(2026, 11, 20, 12)).toBe('3 days ago')
+    expect(ago(2026, 11, 2, 12)).toBe('3 weeks ago')
+    expect(ago(2026, 8, 20, 12)).toBe('3 months ago')
+    expect(ago(2024, 10, 1, 12)).toBe('2 years ago')
+    expect(daysAgo(now + 60_000, now)).toBe('Today')
   })
 })

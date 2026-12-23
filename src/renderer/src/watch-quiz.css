@@ -70,7 +70,7 @@
 
 /* Quizzes on, but none can be written (no credit, say): a quiet mark on the button, the reason in the menu. */
 .player-buttons .player-quiz-button.stuck { position: relative; }
-.player-buttons .player-quiz-button.stuck::after { content: ""; position: absolute; top: 5px; right: 5px; width: 7px; height: 7px; border-radius: 50%; background: #f0b45a; box-shadow: 0 0 0 2px rgba(0, 0, 0, .6); }
+.player-buttons .player-quiz-button.stuck::after { content: ""; position: absolute; top: calc((var(--control) - var(--control-icon)) / 2 - 2px); right: calc((var(--control) - var(--control-icon)) / 2 - 3px); width: 8px; height: 8px; border-radius: 50%; background: #f0b45a; box-shadow: 0 0 0 2px rgba(0, 0, 0, .6); }
 .player-menu .wq-status.stuck { display: flex; align-items: center; gap: 6px; color: #f0c98a; font-weight: 600; cursor: help; }
 .wq-results.page { position: fixed; z-index: 60; }
 /* On the Quizzes page: how the questions asked while watching went, one card for each instructional. */

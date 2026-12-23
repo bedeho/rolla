@@ -1,3 +1,4 @@
+import type { ChapterMaking } from './chapter-maker'
 import type { DiagramGraph, DiagramKind } from './diagram'
 import type { StillAnnotation } from './still-annotations'
 import type { FanaticsApi } from './bjjfanatics'
@@ -7,7 +8,9 @@ import type { LabelDefinition, LabelInput, LabelLibrary } from './labels'
 import type { PlaybackQuality } from './playback-quality'
 import type { FailureCause, HostPlatform } from './phone-outcome'
 import type { PairingResult, PhoneKind } from './phone-pairing'
+import type { PhoneApps } from './phone-apps'
 import type { PlayerPreferences } from './player'
+import type { PendingQuestion } from './question'
 import type { Suggestion } from './suggestions'
 import type { WatchQuizOverview, WatchQuizResult, WatchQuizResults, WatchQuizSetting, WatchQuizVideo } from './watch-quiz'
 export type { LabelAssignment, LabelDefinition, LabelInput, LabelKind, LabelLibrary, LabelStatus } from './labels'
@@ -36,9 +39,9 @@ export interface ChapterMark { videoId: string; startMs: number; favourite: bool
 /** Where an instructional was left off, on Rolla's window or a phone. updatedAt: ms since 1970. */
 export interface WatchPlace { videoId: string; positionMs: number; updatedAt: number }
 /** A video to carry on with. number: from 1. chapter: the one at that position, or null if the video has none. */
-export interface ResumePlace { videoId: string; positionMs: number; durationMs: number | null; number: number; label: string | null; chapter: string | null }
-/** One instructional that was opened or watched, on any device; resume is null once it was finished. */
-export interface WatchedInstructional { id: string; videoCount: number; durationMs: number; watchedMs: number; place: WatchPlace | null; resume: ResumePlace | null; lastWatchedAt: number | null }
+export interface ResumePlace { videoId: string; positionMs: number; durationMs: number | null; number: number; chapter: string | null }
+/** One instructional that was opened or watched, on any device; resume is null once it was finished. still: the path of a picture of the video from just before the place to carry on at, or null to show the cover. */
+export interface WatchedInstructional { id: string; videoCount: number; durationMs: number; watchedMs: number; place: WatchPlace | null; resume: ResumePlace | null; still: string | null; lastWatchedAt: number | null }
 /** The library as the person watching it sees it: what they watched, and what is like it (src/shared/suggestions.ts), the best first. */
 export interface PersonalLibrary { watched: WatchedInstructional[]; suggested: Suggestion[] }
 /**
@@ -149,8 +152,10 @@ export type CrashReportsStatus = {
 }
 export interface RollaApi {
   app: { status(): Promise<AppStatus>; onStatus(listener: (status: AppStatus) => void): () => void; checkForUpdates(): Promise<void>; installUpdate(): Promise<void>; openUpdatePage(): Promise<void> }
-  library: { list(): Promise<LibraryStatus>; inspections(videoIds?: string[]): Promise<VideoInspection[]>; createInstructional(title: string, coverPath?: string | null): Promise<Instructional>; deleteInstructional(id: string): Promise<boolean>; addVideos(instructionalId: string): Promise<Video[]>; chooseImportItems(): Promise<string[]>; importFiles(instructionalId: string, paths: string[]): Promise<Video[]>; inspectFiles(paths: string[]): Promise<MediaSelection>; previewFolders(paths: string[]): Promise<FolderImportPreview[]>; queueFolders(folders: Array<{ folder: string; title: string }>): Promise<FolderImportJob[]>; importSample(): Promise<FolderImportJob>; imports(): Promise<FolderImportJob[]>; queueHealth(): Promise<ImportQueueHealth>; resumeImports(id?: string): Promise<ImportQueueHealth>; retry(videoId: string): Promise<void>; cancel(videoId: string): Promise<void>; refreshTerminology(instructionalId?: string): Promise<number>; setCover(instructionalId: string): Promise<boolean>; jobs(videoId?: string): Promise<ProcessingJob[]>; jobEvents(jobId: string): Promise<ProcessingEvent[]>; logs(): Promise<ProcessingLogEntry[]>; logPath(): Promise<string>; terminologyReview(videoId: string): Promise<TerminologyReviewItem[]>; reviewTerminology(id: string, status: 'accepted'|'rejected', termId?: string): Promise<boolean>; onProgress(listener: (video: Video) => void): () => void; onJobEvent(listener: (event: ProcessingEvent) => void): () => void; onImport(listener: (job: FolderImportJob) => void): () => void }
+  library: { list(): Promise<LibraryStatus>; inspections(videoIds?: string[]): Promise<VideoInspection[]>; createInstructional(title: string, coverPath?: string | null): Promise<Instructional>; deleteInstructional(id: string): Promise<boolean>; addVideos(instructionalId: string): Promise<Video[]>; chooseImportItems(): Promise<string[]>; importFiles(instructionalId: string, paths: string[]): Promise<Video[]>; inspectFiles(paths: string[]): Promise<MediaSelection>; previewFolders(paths: string[]): Promise<FolderImportPreview[]>; queueFolders(folders: Array<{ folder: string; title: string }>): Promise<FolderImportJob[]>; imports(): Promise<FolderImportJob[]>; queueHealth(): Promise<ImportQueueHealth>; resumeImports(id?: string): Promise<ImportQueueHealth>; retry(videoId: string): Promise<void>; cancel(videoId: string): Promise<void>; refreshTerminology(instructionalId?: string): Promise<number>; setCover(instructionalId: string): Promise<boolean>; jobs(videoId?: string): Promise<ProcessingJob[]>; jobEvents(jobId: string): Promise<ProcessingEvent[]>; logs(): Promise<ProcessingLogEntry[]>; logPath(): Promise<string>; terminologyReview(videoId: string): Promise<TerminologyReviewItem[]>; reviewTerminology(id: string, status: 'accepted'|'rejected', termId?: string): Promise<boolean>; onProgress(listener: (video: Video) => void): () => void; onJobEvent(listener: (event: ProcessingEvent) => void): () => void; onImport(listener: (job: FolderImportJob) => void): () => void }
   files: { path(file: File): string }
+  /** Questions the main process asks, shown in Rolla's own dialog (src/renderer/src/question-host.tsx). */
+  questions: { waiting(): Promise<PendingQuestion[]>; answer(id: string, yes: boolean): Promise<void>; onAsk(listener: (question: PendingQuestion) => void): () => void }
   sessions: { list(): Promise<ChatSession[]>; create(title?: string): Promise<ChatSession>; start(firstPrompt: string): Promise<ChatSession>; forInstructional(instructionalId: string): Promise<InstructionalSession>; delete(id: string): Promise<boolean>; clear(id: string): Promise<void>; messages(sessionId: string): Promise<ChatMessage[]>; turns(sessionId: string): Promise<AnalysisTurn[]>; audit(turnId: string): Promise<AnalysisToolCall[]>; send(sessionId: string, text: string, model?: AnalysisModel, effort?: ReasoningEffort, retry?: boolean, context?: WatchContext | null): Promise<void>; onEvent(listener: (event: AnalysisEvent) => void): () => void }
   quizzes: { list(): Promise<QuizSummary[]>; get(id: string): Promise<QuizDetail | null>; generate(input: QuizGenerationInput): Promise<QuizGenerationResult>; startAttempt(quizId: string): Promise<QuizAttempt>; submitAnswer(attemptId: string, questionId: string, optionId: string): Promise<QuizAnswerFeedback>; attempts(quizId: string): Promise<QuizAttempt[]>; getAttempt(id: string): Promise<QuizAttempt | null>; onGenerationEvent(listener: (event: QuizGenerationEvent) => void): () => void }
   /** Changing a chart that is already shown. `index` counts the drawings in its text from 0; `inside` is the system on show. */
@@ -160,7 +165,18 @@ export interface RollaApi {
   legal: { status(): Promise<{ accepted: boolean; acceptedAt: string | null }>; accept(): Promise<void>; quit(): Promise<void>; onOpen(listener: () => void): () => void }
   community: { sendFeedback(message: string, email: string): Promise<void>; openDiscord(): Promise<void>; crashReports: { /** Reports were on when the window opened, so the page sends its errors too. */ active: boolean; status(): Promise<CrashReportsStatus>; setEnabled(enabled: boolean): Promise<CrashReportsStatus> } }
   settings: { hasApiKey(): Promise<boolean>; keyStatus(): Promise<ApiKeyStatus>; refreshKey(): Promise<ApiKeyStatus>; openBilling(): Promise<void>; creditStatus(): Promise<CreditStatus>; refreshCredit(): Promise<CreditStatus>; askForPlan(email: string): Promise<void>; requestSignInCode(email: string): Promise<void>; signIn(email: string, code: string): Promise<CreditStatus>; signOut(): Promise<CreditStatus>; onCreditStatus(listener: (status: CreditStatus) => void): () => void; onKeyStatus(listener: (status: ApiKeyStatus) => void): () => void; saveApiKey(value: string): Promise<ApiKeyCheck>; removeApiKey(): Promise<ApiKeyStatus>; checkApiKey(value?: string): Promise<ApiKeyCheck> }
-  chapters: { forInstructional(instructionalId: string): Promise<VideoChapter[]> }
+  chapters: {
+    forInstructional(instructionalId: string): Promise<VideoChapter[]>
+    /** Where making an instructional's missing chapters stands (src/shared/chapter-maker.ts). */
+    making(instructionalId: string): Promise<ChapterMaking>
+    /** Every instructional whose chapters are being made, or are stuck. */
+    makingAll(): Promise<ChapterMaking[]>
+    /** Starts on its long videos without chapters. Paused at once, and saved, when nothing can pay yet. */
+    make(instructionalId: string): Promise<ChapterMaking>
+    resume(instructionalId: string): Promise<ChapterMaking>
+    stop(instructionalId: string): Promise<ChapterMaking>
+    onMaking(listener: (making: ChapterMaking) => void): () => void
+  }
   labels: { library(): Promise<LabelLibrary>; set(instructionalId: string, labelId: string, applied: boolean): Promise<LabelLibrary>; create(input: LabelInput): Promise<LabelDefinition>; update(id: string, patch: { name?: string; description?: string }): Promise<LabelDefinition>; delete(id: string): Promise<boolean>; relabel(): Promise<LabelLibrary>; onChanged(listener: () => void): () => void }
   fanatics: FanaticsApi
   youtube: YouTubeApi
@@ -218,6 +234,8 @@ export interface RollaApi {
     removeDevice(id: string): Promise<PhoneViewerStatus>
     /** Forgets every phone, those paired by an older Rolla's link too. */
     resetPairing(): Promise<PhoneViewerStatus>
+    /** Asks the phone server which stores the phone app is in; a change comes through onStatus. */
+    refreshApps(): Promise<PhoneViewerStatus>
     onStatus(listener: (status: PhoneViewerStatus) => void): () => void
   }
 }
@@ -237,6 +255,10 @@ export interface PhoneHostReport { signaling: 'connecting' | 'online' | 'offline
 export interface PhoneViewerStatus {
   /** Whether this build knows a phone server. */
   available: boolean
+  /** The phone server's page, which sends a phone to its store. */
+  page: string | null
+  /** The phone app's pages in the stores, as far as Rolla has heard. */
+  apps: PhoneApps
   enabled: boolean
   /** Whether Rolla keeps the computer from sleeping while phone viewing is on. */
   keepAwake: boolean

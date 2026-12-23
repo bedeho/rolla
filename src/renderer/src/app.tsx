@@ -45,13 +45,16 @@ import { forgetClips, loadSharedPlaces, loadWatchTabs, saveWatchTabs } from "./w
 import { closeTab, keepTabs, openTab, type TabState } from "../../shared/watch-tabs";
 import { useLabels } from "./label-state";
 import { AccessDialog } from "./access-dialog";
+import { askPerson } from "./question";
 import { CreditArrivedNotice, CreditBadge, LowCreditNotice } from "./ai-access";
 import { CommunityButtons } from "./community";
 import { AppStatusPill } from "./app-status";
 import { useFitTopbar } from "./topbar-fit";
 import { creditReturn, creditWait, type CreditStatus } from "../../shared/credit";
 import { ipcErrorMessage, reuseShallowEqualArray } from "./ui-helpers";
-import { SetupChecklist, type SetupState } from "./setup-checklist";
+import { SetupChecklist, type PhoneSetup, type SetupState } from "./setup-checklist";
+import { pairPhone, phoneStepPutOff, refreshPhoneApps, savePhoneStepPutOff, usePhoneStatus } from "./phone-status";
+import { inAnyStore } from "../../shared/phone-apps";
 import { type ChatBlocker, Quizzes } from "./quizzes";
 import type { WatchChatSettings } from "./watch-conversation";
 import { ChatMessages, Composer } from "./chat";
@@ -177,10 +180,6 @@ export function App(): ReactElement {
   }, [availability, model]);
   const [libraryLoaded, setLibraryLoaded] = useState(false);
   const [importRequested, setImportRequested] = useState(false);
-  // The sample instructional: pending from the click until its first video shows up.
-  const [sampleJobId, setSampleJobId] = useState<string | null>(null);
-  const [samplePending, setSamplePending] = useState(false);
-  const [sampleError, setSampleError] = useState("");
   // Without these two answers the app can't tell whether AI features work, so a failure says so
   // and offers another try instead of leaving the setup state unknown.
   const loadKeyStatus = () =>
@@ -411,6 +410,14 @@ export function App(): ReactElement {
   useEffect(() => {
     if (libraryLoaded) setWatchTabs((current) => keepTabs(current, (id) => grouped.some((item) => item.id === id)));
   }, [grouped, libraryLoaded]);
+  // The step for the phone app, once it can be got from a store.
+  const [phoneStatus] = usePhoneStatus();
+  const [phonePutOff, setPhonePutOff] = useState(phoneStepPutOff);
+  const phoneSetup = useMemo((): PhoneSetup | null => {
+    if (!phoneStatus?.page || !inAnyStore(phoneStatus.apps)) return null;
+    const paired = phoneStatus.devices[0]?.name ?? (phoneStatus.sharedLink ? "Your phone" : null);
+    return { page: phoneStatus.page, apps: phoneStatus.apps, paired, putOff: phonePutOff };
+  }, [phoneStatus, phonePutOff]);
   const setup = useMemo((): SetupState => {
     const ready = videos.filter((video) => video.stage === "ready").length;
     const attention = videos.filter((video) =>
@@ -428,45 +435,15 @@ export function App(): ReactElement {
         availability && !availability.usable && (availability.fix !== "set-up-access" || availability.source === "credit")
           ? availability.message
           : null,
+      phone: phoneSetup,
     };
-  }, [videos, libraryLoaded, availability]);
+  }, [videos, libraryLoaded, availability, phoneSetup]);
   const openKeyDialog = () => setKeyOpen(true);
   const closeKeyDialog = useCallback(() => setKeyOpen(false), []);
   const openImport = () => {
     showLibrary();
     setImportRequested(true);
   };
-  const trySample = async () => {
-    if (samplePending) return;
-    setSamplePending(true);
-    setSampleError("");
-    try {
-      const job = await window.rolla.library.importSample();
-      setSampleJobId(job.id);
-      // The sample is on its way even if this refresh fails; the next poll picks it up.
-      await load().catch((error) => console.warn("Library refresh after the sample failed", error));
-    } catch (error) {
-      setSamplePending(false);
-      setSampleError(
-        `Couldn’t create the sample: ${error instanceof Error ? error.message : String(error)}`,
-      );
-    }
-  };
-  useEffect(() => {
-    if (samplePending && videos.length) setSamplePending(false);
-  }, [samplePending, videos.length]);
-  useEffect(
-    () =>
-      window.rolla.library.onImport((job) => {
-        if (job.id !== sampleJobId) return;
-        if (job.status === "failed" || job.status === "paused") {
-          setSamplePending(false);
-          setSampleError(job.error || "Couldn’t import the sample.");
-        }
-        if (job.status === "completed") setSamplePending(false);
-      }),
-    [sampleJobId],
-  );
   // What fixes a key that cannot be used: a new key, or another check of the same one.
   const keyFix = availability?.fix ?? "set-up-access";
   const keyAction = {
@@ -533,8 +510,16 @@ export function App(): ReactElement {
   const chatLocked = chatBlocker !== null;
   // What each instructional's own conversation on the Watch page shares with this one.
   const watchChat = useMemo(
-    (): WatchChatSettings => ({ model, effort, blocker: chatBlocker, instructionals, onOpenInstructional: openWatch }),
-    [model, effort, chatBlocker?.message, chatBlocker?.action, chatBlocker?.quiet, chatBlocker?.tone, chatBlocker?.hint, instructionals],
+    (): WatchChatSettings => ({
+      model, effort, blocker: chatBlocker, instructionals, onOpenInstructional: openWatch,
+      access: {
+        // Not being able to ask right now passes by itself, so it is no reason to explain or set up anything.
+        ready: !availability || availability.usable || availability.fix === "check-again",
+        payer: availability?.source === "own-key" ? { kind: "own-key" } : creditAccount ? { kind: "credit", account: creditAccount } : null,
+        onSetUp: openKeyDialog,
+      },
+    }),
+    [availability, creditAccount, model, effort, chatBlocker?.message, chatBlocker?.action, chatBlocker?.quiet, chatBlocker?.tone, chatBlocker?.hint, instructionals],
   );
   // A question with no answer after it: the request failed, or the app closed while it ran.
   // Error notes are shown as system messages and are not answers.
@@ -550,9 +535,11 @@ export function App(): ReactElement {
           quiet: needsAiSetup,
         }
       : null;
-  const setupStepsDone = [setup.total > 0, setup.ready > 0, setup.hasKey].filter(
-    Boolean,
-  ).length;
+  const setupSteps = [setup.total > 0, setup.ready > 0, ...(setup.phone ? [setup.phone.paired !== null] : []), setup.hasKey];
+  const setupStepsDone = setupSteps.filter(Boolean).length;
+  // Only setup shows the phone app by itself, so only then is its server asked about the stores.
+  const settingUp = chatLocked || setupOpen;
+  useEffect(() => { if (settingUp) refreshPhoneApps(); }, [settingUp]);
   // Open Get started when the app starts with setup unfinished. Decided once, when the library
   // and key status have loaded, so finishing a step never moves the user to another page.
   const startPageDecidedRef = useRef(false);
@@ -588,9 +575,7 @@ export function App(): ReactElement {
     const session = sessions.find((item) => item.id === id);
     if (
       !session ||
-      !window.confirm(
-        `Delete “${session.title}”? This permanently removes its chat history.`,
-      )
+      !(await askPerson({ title: `Delete “${session.title}”?`, detail: "This permanently removes its chat history.", confirm: "Delete conversation", danger: true }))
     )
       return;
     setDeletingSessionId(id);
@@ -726,7 +711,7 @@ export function App(): ReactElement {
             }}
           >
             <ListChecks /> <span className="nav-label">Finish setup</span>
-            <span className="setup-count">{setupStepsDone}/3</span>
+            <span className="setup-count">{setupStepsDone}/{setupSteps.length}</span>
           </button>
         )}
         <CommunityButtons />
@@ -750,12 +735,11 @@ export function App(): ReactElement {
             <SetupChecklist
               setup={setup}
               onAddInstructional={openImport}
-              onTrySample={() => void trySample()}
-              samplePending={samplePending}
-              sampleError={sampleError}
               onShowLibrary={showActivity}
               keyAction={keyAction}
               onManageAccess={openKeyDialog}
+              onPairPhone={pairPhone}
+              onPutOffPhone={(putOff) => { savePhoneStepPutOff(putOff); setPhonePutOff(putOff); }}
               onFinish={() => {
                 newAnalysis();
                 showView("analyses");
@@ -1068,9 +1052,6 @@ export function App(): ReactElement {
             reload={load}
             importRequested={importRequested}
             onImportRequestHandled={() => setImportRequested(false)}
-            onTrySample={() => void trySample()}
-            samplePending={samplePending}
-            sampleError={sampleError}
             labels={labels}
             labelFilter={labelFilter}
             onLabelFilterChange={setLabelFilter}

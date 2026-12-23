@@ -46,7 +46,7 @@ export function AccessDialog({
         </button>
         <header className="access-head">
           <h2 id="access-title">AI access</h2>
-          <p>How questions, quizzes and diagrams are paid for.</p>
+          <p>How questions, quizzes, diagrams and chapters are paid for.</p>
         </header>
         {credit && <CreditPanel status={credit} />}
         <OwnKeyCard status={keyStatus} creditInUse={credit !== null} />
@@ -55,10 +55,11 @@ export function AccessDialog({
         <details className="access-privacy">
           <summary>Your videos never leave this computer. What is sent?</summary>
           <p>
-            Only transcript excerpts and the video stills Rolla asks for are sent to OpenAI. Keys you
-            add are encrypted with your system&apos;s secure storage and stay on this device. With
+            Transcripts, or the parts of them a question needs, and the video stills Rolla asks for
+            are sent to OpenAI. Keys you add are encrypted with your system&apos;s secure storage and stay on this device. With
             free credit, requests go through the Rolla server, which keeps what each request cost
             and, for 30 days, what was asked and answered, to find and fix problems.
+            Transcripts sent to make chapters are never kept.
           </p>
         </details>
       </div>

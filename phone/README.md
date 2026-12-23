@@ -78,6 +78,7 @@ the server that introduces the two. **Prototype.**
 | The shared watch state, and who is told of a change | `src/main/watch-state.ts` |
 | The hidden host page that does the WebRTC work on the computer | `src/renderer/phone-host.html`, `src/renderer/src/phone-host.ts` |
 | The dialog in Rolla | `src/renderer/src/phone-viewer.tsx` |
+| The app's store buttons, QR code and pictures in Rolla | `src/renderer/src/phone-app.tsx`, `src/shared/phone-apps.ts` |
 
 ## When a phone can't connect directly
 
@@ -101,7 +102,8 @@ day, `RELAY_PAGE` in `wrangler.toml` turns that button into a link to it (`GET /
 
 ## Counting outcomes
 
-To learn how often a relay would be needed before paying for one, the phone reports each
+To learn how often a relay would be needed before paying for one, the phone, if its owner allowed it when
+asked after pairing (`phone/src/consent.ts`), reports each
 connection's outcome through its signaling room: `local-network`, `direct`, `relay`, `failed` with its
 cause, or `computer-offline` when the computer stayed away for 15 seconds. With it go the kind of
 computer (`mac`, `windows`, `linux`), of phone (`ios`, `android`) and of network (`wifi`,
@@ -124,7 +126,8 @@ curl -H "Authorization: Bearer $STATS_TOKEN" "https://<worker address>/stats?day
 ```
 
 Cloudflare keeps what the Worker prints and its errors (`[observability]` in `wrangler.toml`):
-search them in the dashboard under the Worker's Logs. With the `SENTRY_DSN` GitHub secret set (the
+search them in the dashboard under the Worker's Logs. It keeps no log of each request, which would
+hold the caller's network address. With the `SENTRY_DSN` GitHub secret set (the
 same one the credits server uses), errors also go to Sentry, tagged `worker: phone`, with room names
 replaced by `:room` and no headers or addresses.
 

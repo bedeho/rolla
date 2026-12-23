@@ -53,12 +53,12 @@ public class RollaNativePlugin extends Plugin {
         GmsBarcodeScanning.getClient(getActivity(), options)
             .startScan()
             .addOnSuccessListener(code -> {
-                if (code.getRawValue() == null) call.reject("That code couldn't be read. Type the code instead.");
+                if (code.getRawValue() == null) call.reject("Couldn't read that. Type the code instead.");
                 else call.resolve(new JSObject().put("text", code.getRawValue()));
             })
             .addOnCanceledListener(() -> call.resolve(new JSObject().put("cancelled", true)))
             // No Google Play services, or it is still getting the scanner.
-            .addOnFailureListener(error -> call.reject("The scanner isn't ready on this phone. Try again in a minute, or type the code instead.", error));
+            .addOnFailureListener(error -> call.reject("The scanner isn't ready. Type the code instead.", error));
     }
 
     @PluginMethod

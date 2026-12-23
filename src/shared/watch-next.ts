@@ -63,3 +63,22 @@ export function watchShelves<T extends WatchedItem>(items: readonly T[]): { cont
   const continuing = seen.filter(item => watchStatus(item) === 'started')
   return { continuing, recent: seen.filter(item => !continuing.includes(item)) }
 }
+
+/** How much of a video is left, as "15 min left"; null when its length isn't known. */
+export function timeLeft(positionMs: number, durationMs: number | null): string | null {
+  if (!durationMs) return null
+  const minutes = Math.round((durationMs - positionMs) / 60_000)
+  if (minutes < 1) return 'Under a minute left'
+  const rest = minutes % 60
+  return `${[minutes >= 60 && `${Math.floor(minutes / 60)} h`, (rest > 0 || minutes < 60) && `${rest} min`].filter(Boolean).join(' ')} left`
+}
+
+/** How long ago something was, in days as the calendar counts them: "Today", "Yesterday", "3 weeks ago". */
+export function daysAgo(at: number, now = Date.now()): string {
+  const day = (time: number) => new Date(time).setHours(0, 0, 0, 0)
+  // Rounded: a day the clocks change on is an hour shorter or longer.
+  const days = Math.max(0, Math.round((day(now) - day(at)) / 86_400_000))
+  if (days < 2) return days ? 'Yesterday' : 'Today'
+  const [count, unit] = days < 14 ? [days, 'day'] : days < 60 ? [Math.floor(days / 7), 'week'] : days < 730 ? [Math.floor(days / 30.44), 'month'] : [Math.floor(days / 365.25), 'year']
+  return `${count} ${unit}${count === 1 ? '' : 's'} ago`
+}

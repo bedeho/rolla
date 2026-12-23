@@ -49,11 +49,24 @@ describe('suggestions', () => {
     const styled = suggestionIndex([source('a', [drills, technique('X guard')]), source('b', [drills, technique('X guard')]), source('c', [])])
     expect(suggest(styled, [seen('a')], ['b'])[0].themes).toEqual(['X guard'])
   })
-  it('spreads out over what was watched before it repeats one series', () => {
+  it('counts watching for longer without an end, and only opening for next to nothing', () => {
+    const [mount, k] = ['Mentions K', 'K two']
+    expect(order(index, [seen('K one', 0, 30), seen('Mount one', 0, 100)])[0]).toBe(mount)
+    expect(order(index, [seen('K one', 0, 100), seen('Mount one', 0, 30)])[0]).toBe(k)
+    // Opened a day later, but not watched.
+    expect(order(index, [seen('K one', 1, 20), seen('Mount one', 0, 0)])[0]).toBe(k)
+  })
+  it('still goes by what was watched after a dozen others were only opened', () => {
+    const opened = Array.from({ length: 12 }, (_, i) => source(`Opened ${i}`, [technique('Single leg', 100, 'standing')]))
+    const many = suggestionIndex([...library, ...opened])
+    expect(order(many, [seen('K one', 1, 100), ...opened.map(item => seen(item.id, 0, 0))])[0]).toBe('K two')
+  })
+  it('is in order of how good a match each is, also within one series', () => {
     const series = [1, 2, 3, 4].map(part => source(`Berimbolo ${part}`, [technique('Berimbolo'), instructor('Mikey')]))
     const mixed = suggestionIndex([...series, source('Half guard A', [technique('Half guard')]), source('Half guard B', [technique('Half guard')]), source('Other', [])])
-    const first = suggest(mixed, [seen('Berimbolo 1'), seen('Half guard A', 1)], ['Berimbolo 2', 'Berimbolo 3', 'Berimbolo 4', 'Half guard B']).slice(0, 2).map(item => item.id)
-    expect(first).toContain('Half guard B')
+    const result = suggest(mixed, [seen('Berimbolo 1', 0, 100), seen('Half guard A', 1, 10)], ['Half guard B', 'Berimbolo 2', 'Berimbolo 3', 'Berimbolo 4'])
+    expect(result.slice(0, 3).map(item => item.id).sort()).toEqual(['Berimbolo 2', 'Berimbolo 3', 'Berimbolo 4'])
+    expect(result.map(item => item.score)).toEqual(result.map(item => item.score).sort((x, y) => y - x))
   })
   it('ranks a library of 2,000 in well under a second', () => {
     const large = Array.from({ length: 2000 }, (_, i) => source(`Course ${i}`, Array.from({ length: 14 }, (_, j) => technique(`t${(i * 7 + j * j) % 150}`, 20 + (j * 13) % 81)), { chapterTitles: Array.from({ length: 30 }, (_, j) => `Chapter about word${(i + j) % 400}`) }))

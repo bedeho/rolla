@@ -7,6 +7,7 @@ import {
 } from '../../src/renderer/src/phone-link'
 import { diagnoseFailure, HOST_PLATFORMS, sdpCandidates, type FailureCause, type HostPlatform, type OutcomeReport } from '../../src/shared/phone-outcome'
 import { PHONE_PROTOCOL, type PhonePairing } from '../../src/shared/phone-pairing'
+import { allowed } from './consent'
 import type { Platform } from './platform'
 
 /** outdated: this client is too old for the Rolla on the computer. */
@@ -14,16 +15,9 @@ export type Stage = 'signaling' | 'host-offline' | 'connecting' | 'connected' | 
 
 export interface MediaHandlers { onBytes: (bytes: ArrayBuffer) => void; onEnd: () => void; onError: (message: string) => void; onStatus?: (status: string) => void; onStart?: (start: StreamStart) => void; initialCredit: number }
 export interface MediaChannel { grant(bytes: number): void; close(): void; received(): number }
-/** What answers requests in a computer's place: the sample library (mobile/src/sample.ts). */
-export interface Backend {
-  rpc(method: PhoneRpcMethod, params: unknown): Promise<unknown>
-  openMedia(request: MediaRequest, handlers: MediaHandlers): MediaChannel
-  onEvent(listener: (event: PhoneEvent) => void): void
-}
 
 let platform: Platform
 let pairing: PhonePairing | null = null
-let backend: Backend | null = null
 let stage: Stage = 'signaling'
 let stageDetail = ''
 let socket: WebSocket | null = null
@@ -52,7 +46,7 @@ const eventListeners = new Set<(event: PhoneEvent) => void>()
 export function onConnected(listener: () => void): void { connectedListeners.add(listener) }
 export function onEvent(listener: (event: PhoneEvent) => void): void { eventListeners.add(listener) }
 
-export const connectionState = () => ({ stage, detail: stageDetail, route, failureCause, sample: backend !== null, paired: pairing !== null, server: pairing?.server ?? null })
+export const connectionState = () => ({ stage, detail: stageDetail, route, failureCause, paired: pairing !== null, server: pairing?.server ?? null })
 
 // ---------- The computer's name ----------
 
@@ -66,14 +60,13 @@ try {
   if (HOST_PLATFORMS.includes(saved?.platform as HostPlatform)) hostKind = saved!.platform as HostPlatform
 } catch { /* nothing saved */ }
 export function rememberHost(name: string | null, kind: HostPlatform | null): void {
-  if (backend) return
   if (name) hostName = name
   if (kind) hostKind = kind
   localStorage.setItem(HOST_KEY, JSON.stringify({ name: hostName, platform: hostKind }))
 }
 export function forgetHost(): void { hostName = hostKind = null; localStorage.removeItem(HOST_KEY) }
 /** "your computer", or its name once known. */
-export const computer = (): string => (backend ? 'the sample library' : hostName ?? 'your computer')
+export const computer = (): string => hostName ?? 'your computer'
 export const computerKind = (): HostPlatform | null => hostKind
 
 // ---------- Connecting ----------
@@ -101,14 +94,6 @@ export function connectTo(next: PhonePairing): void {
   connectSignaling(session)
 }
 
-/** Uses the sample library instead of a computer. */
-export function connectToSample(sample: Backend): void {
-  disconnect()
-  backend = sample
-  sample.onEvent(event => { if (backend === sample) for (const listener of eventListeners) listener(event) })
-  setStage('connected')
-}
-
 export function disconnect(): void {
   session++
   closePeer()
@@ -116,7 +101,6 @@ export function disconnect(): void {
   socket = null
   old?.close()
   pairing = null
-  backend = null
   hostOnline = false
   retries = 0
   failureCause = null
@@ -134,7 +118,7 @@ export function tryAgain(): void {
 
 /** Back in Rolla after the phone slept or changed network: a connection can be gone without the browser saying so yet. */
 async function wake(): Promise<void> {
-  if (!pairing || backend) return
+  if (!pairing) return
   const peer = connection
   if (socket && socket.readyState !== WebSocket.OPEN && socket.readyState !== WebSocket.CONNECTING) socket.close()
   if (stage === 'failed') { tryAgain(); return }
@@ -153,7 +137,7 @@ function countOffline(): void {
   const own = session
   clearTimeout(offlineTimer)
   offlineTimer = setTimeout(() => {
-    if (own !== session || hostOnline || stage === 'connected' || Date.now() - offlineSettledAt < 3600_000) return
+    if (!allowed('count') || own !== session || hostOnline || stage === 'connected' || Date.now() - offlineSettledAt < 3600_000) return
     offlineSettledAt = Date.now()
     void sendReport({ outcome: 'computer-offline', cause: null, host: hostKind ?? 'other' })
   }, 15_000)
@@ -232,7 +216,7 @@ async function startPeer(): Promise<void> {
         setStage('failed')
       }
     }
-    if (peer.connectionState === 'disconnected') setStage('connecting', 'The connection dropped. Reconnecting…')
+    if (peer.connectionState === 'disconnected') setStage('connecting', 'Reconnecting…')
     if (peer.connectionState === 'connected') {
       retries = 0
       // Back by itself after a short gap.
@@ -266,7 +250,7 @@ async function greet(peer: RTCPeerConnection): Promise<void> {
 async function acceptAnswer(message: Extract<SignalMessage, { type: 'answer' }>): Promise<void> {
   const peer = connection
   if (!peer || !pairing || peer.remoteDescription) return
-  if (!(await verifyDescription(pairing.key, 'host', message.sdp, message.proof))) { closePeer(); setStage('refused', "Something that isn't your computer answered. Pair this phone again to be safe."); return }
+  if (!(await verifyDescription(pairing.key, 'host', message.sdp, message.proof))) { closePeer(); setStage('refused', "Another computer answered. Pair again to be safe."); return }
   if (message.platform) rememberHost(null, message.platform)
   await peer.setRemoteDescription({ type: 'answer', sdp: message.sdp })
 }
@@ -297,9 +281,9 @@ async function refreshRoute(): Promise<void> {
 
 // ---------- What the phone server is told ----------
 
-/** Tells the phone server how a connection turned out, once (src/shared/phone-outcome.ts). */
+/** Tells the phone server how a connection turned out, once (src/shared/phone-outcome.ts), if the person allowed it. */
 function report(peer: RTCPeerConnection, outcome: OutcomeReport): void {
-  if (reported === peer || socket?.readyState !== WebSocket.OPEN) return
+  if (!allowed('count') || reported === peer || socket?.readyState !== WebSocket.OPEN) return
   reported = peer
   void sendReport(outcome)
 }
@@ -332,7 +316,6 @@ export async function serverStatus(server: string): Promise<ServerStatus | null>
 // ---------- Requests and media ----------
 
 function request<M extends PhoneRpcMethod>(method: M, params: PhoneRpc[M]['params'], timeoutMs = 20_000): Promise<PhoneRpc[M]['result']> {
-  if (backend) return backend.rpc(method, params) as Promise<PhoneRpc[M]['result']>
   const channel = rpcChannel
   if (!channel || channel.readyState !== 'open') return Promise.reject(new Error(`Not connected to ${computer()}.`))
   const id = nextRpc++
@@ -346,7 +329,6 @@ export const rpc = <M extends PhoneRpcMethod>(method: M, params: PhoneRpc[M]['pa
 
 /** Opens a media channel. The computer sends only as many bytes as it is granted. */
 export function openMedia(media: MediaRequest, handlers: MediaHandlers): MediaChannel {
-  if (backend) return backend.openMedia(media, handlers)
   // Answered later, as a channel would be: callers use what this returns in their handlers.
   if (!connection || connection.connectionState === 'closed') { queueMicrotask(() => handlers.onError(`Not connected to ${computer()}.`)); return { grant() {}, close() {}, received: () => 0 } }
   const channel = connection.createDataChannel(mediaLabel(media))

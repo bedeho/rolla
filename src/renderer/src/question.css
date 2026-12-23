@@ -1,0 +1,21 @@
+/* Rolla's own dialog for a question or a short notice (question-host.tsx). */
+
+/* The <dialog> is the backdrop, over the whole window, so the browser's own box and shade are undone. */
+.question-backdrop {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  color: inherit;
+}
+.question-backdrop::backdrop { background: none; }
+.modal.question-modal { width: min(420px, calc(100vw - 36px)); max-height: calc(100vh - 36px); padding: 24px; gap: 10px; align-items: stretch; overflow: auto; }
+.question-modal h2 { font-size: 18px; line-height: 1.35; overflow-wrap: anywhere; }
+.modal.question-modal p { margin: 0; font-size: 14px; white-space: pre-line; overflow-wrap: anywhere; }
+.question-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+.question-actions button { padding: 10px 14px; font: 700 13px Manrope, sans-serif; }
+.question-actions .new.danger { background: #f08a7e; color: #2a0f0b; }
+.question-actions button:focus-visible { outline: 2px solid #93a37f; outline-offset: 2px; }

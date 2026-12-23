@@ -14,6 +14,8 @@
 .instructional-tab img, .instructional-tab svg[aria-hidden] { flex: none; width: 26px; height: 34px; border-radius: 5px; object-fit: cover; opacity: .6; }
 .instructional-tab.selected img, .instructional-tab:hover img { opacity: 1; }
 .instructional-tab svg[aria-hidden] { width: 18px; height: 18px; padding: 0 4px; }
+/* The icon standing in for a missing cover fills the same box, so every tab is as tall. */
+.instructional-tab > button[role="tab"] > svg { width: 26px; height: 34px; padding: 0 8px; }
 .instructional-tab span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .instructional-tab-close { display: grid; flex: none; place-items: center; width: 24px; height: 24px; margin-right: 9px; border-radius: 6px; opacity: .5; }
 .instructional-tab-close:hover { background: rgba(255, 255, 255, .12); opacity: 1; }
@@ -71,7 +73,7 @@
 
 /* The player: the video with its controls laid over it. They fade while the video plays and the
    pointer rests, and the subtitles move down into the room they leave. */
-.player { position: relative; flex: 1; min-height: 0; display: grid; place-items: center; overflow: hidden; border-radius: 12px; background: #000; color: #f3f6f0; user-select: none; }
+.player { container: player / inline-size; position: relative; flex: 1; min-height: 0; display: grid; place-items: center; overflow: hidden; border-radius: 12px; background: #000; color: #f3f6f0; user-select: none; }
 .player > * { grid-area: 1 / 1; }
 .player.fullscreen { border-radius: 0; }
 /* The video fades in over its placeholder once its first frame is ready. It sits on a layer of its
@@ -99,45 +101,67 @@
 .player-top span { flex: none; color: #b7c2b4; font: 500 11px "DM Mono", monospace; }
 .player.fullscreen .player-top { padding: 22px 28px 44px; }
 .player.fullscreen .player-top strong { font-size: 19px; }
-.player-controls { bottom: 0; padding: 40px 12px 8px; background: linear-gradient(transparent, rgba(0, 0, 0, .55) 40%, rgba(0, 0, 0, .85)); }
+/* The controls' sizes, set once here: they step down where the player is too narrow for the whole
+   row, and grow in full screen. */
+.player-controls { --control: 46px; --control-play: 56px; --control-icon: 26px; --control-play-icon: 32px; --control-text: 15.5px; }
+.player.fullscreen .player-controls { --control: 54px; --control-play: 64px; --control-icon: 30px; --control-play-icon: 38px; --control-text: 18px; }
+@container player (max-width: 940px) {
+  .player-controls, .player.fullscreen .player-controls { --control: 40px; --control-play: 48px; --control-icon: 23px; --control-play-icon: 28px; --control-text: 14px; }
+}
+@container player (max-width: 840px) {
+  .player-controls, .player.fullscreen .player-controls { --control: 36px; --control-play: 44px; --control-icon: 21px; --control-play-icon: 26px; --control-text: 13px; }
+  .player-buttons > button:is([aria-label="Back 10 seconds"], [aria-label="Forward 10 seconds"]) { display: none; }
+}
+/* Narrower still, the video's length makes room for the volume, and then goes with picture in picture (I). */
+@container player (max-width: 720px) {
+  .player-buttons:has(.player-volume:is(:hover, :focus-within)) .player-time span { display: none; }
+}
+@container player (max-width: 640px) {
+  .player-time span, .player-buttons > button[aria-label="Picture in picture"] { display: none; }
+}
+.player-controls { bottom: 0; padding: 48px 12px 10px; background: linear-gradient(transparent, rgba(0, 0, 0, .55) 40%, rgba(0, 0, 0, .85)); }
 .player.fullscreen .player-controls { padding: 60px 24px 16px; }
 
 /* The timeline: played, loaded, chapter breaks, and a tip naming the time and chapter under the pointer. */
-.player-timeline { position: relative; height: 18px; margin: 0 6px 2px; touch-action: none; }
+.player-timeline { position: relative; height: 24px; margin: 0 6px 4px; touch-action: none; }
 .player-timeline[aria-disabled="true"] { cursor: default; }
-.player-track { position: absolute; left: 0; right: 0; top: 7px; height: 4px; overflow: hidden; border-radius: 3px; background: rgba(255, 255, 255, .22); transition: top .12s, height .12s; }
-.player-timeline:hover .player-track, .player-timeline.scrubbing .player-track { top: 6px; height: 6px; }
+.player-track { position: absolute; left: 0; right: 0; top: 9px; height: 6px; overflow: hidden; border-radius: 4px; background: rgba(255, 255, 255, .22); transition: top .12s, height .12s; }
+.player-timeline:hover .player-track, .player-timeline.scrubbing .player-track { top: 8px; height: 8px; }
 .player-buffered { position: absolute; top: 0; bottom: 0; background: rgba(255, 255, 255, .32); }
 .player-played { position: absolute; top: 0; bottom: 0; left: 0; background: #f3f6f0; }
 .player-marker { position: absolute; top: 0; bottom: 0; width: 3px; margin-left: -1.5px; background: rgba(0, 0, 0, .75); }
-.player-thumb { position: absolute; top: 3px; width: 13px; height: 13px; margin-left: -6.5px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .5); transform: scale(0); transition: transform .12s; }
+.player-thumb { position: absolute; top: 3px; width: 18px; height: 18px; margin-left: -9px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .5); transform: scale(0); transition: transform .12s; }
 .player-timeline:hover .player-thumb, .player-timeline.scrubbing .player-thumb { transform: scale(1); }
-.player-tip { position: absolute; bottom: 22px; display: grid; justify-items: center; gap: 2px; max-width: 260px; padding: 6px 10px; border: 1px solid rgba(255, 255, 255, .12); border-radius: 8px; background: rgba(9, 12, 9, .94); transform: translateX(-50%); pointer-events: none; white-space: nowrap; }
+.player-tip { position: absolute; bottom: 28px; display: grid; justify-items: center; gap: 2px; max-width: 260px; padding: 6px 10px; border: 1px solid rgba(255, 255, 255, .12); border-radius: 8px; background: rgba(9, 12, 9, .94); transform: translateX(-50%); pointer-events: none; white-space: nowrap; }
 .player-tip span { max-width: 240px; overflow: hidden; font-size: 12px; font-weight: 600; text-overflow: ellipsis; }
 .player-tip small { color: #8e9b8c; font-size: 11px; }
 .player-tip time { color: #c8d3c6; font: 500 12px "DM Mono", monospace; }
 
 .player-buttons { display: flex; align-items: center; gap: 2px; min-width: 0; }
-.player-buttons button, .player-volume button { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 4px; min-width: 36px; height: 36px; padding: 0 8px; border: 0; border-radius: 8px; background: transparent; color: #eef3ea; font: inherit; }
+.player-buttons button, .player-volume button { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 4px; min-width: var(--control); height: var(--control); padding: 0 8px; border: 0; border-radius: 8px; background: transparent; color: #eef3ea; font: inherit; }
 .player-buttons button:hover:not(:disabled) { background: rgba(255, 255, 255, .13); }
 .player-buttons button:focus-visible { outline: 2px solid rgba(255, 255, 255, .6); outline-offset: -2px; }
 .player-buttons button:disabled { cursor: default; opacity: .4; }
 .player-buttons button.on { background: rgba(255, 255, 255, .14); }
-.player-buttons .player-play { min-width: 42px; height: 40px; }
+.player-buttons .player-play { min-width: var(--control-play); height: var(--control-play); }
+:is(.player-buttons, .player-volume, .player-menu-anchor) > button > svg { flex: none; width: var(--control-icon); height: var(--control-icon); }
+.player-buttons > .player-play > svg { width: var(--control-play-icon); height: var(--control-play-icon); }
 .player-spacer { flex: 1; }
-.player-time { color: #f3f6f0 !important; font: 500 12.5px "DM Mono", monospace !important; white-space: nowrap; }
+.player-time { color: #f3f6f0 !important; font: 500 var(--control-text) "DM Mono", monospace !important; white-space: nowrap; }
 .player-time span { color: #a7b2a4; }
-.player-rate small { font: 600 11px "DM Mono", monospace; }
+.player-rate small { font: 600 13px "DM Mono", monospace; }
 
 /* Volume: the slider opens out from the speaker while the pointer is over it. */
 .player-volume { display: flex; align-items: center; }
-.player-volume input { width: 0; height: 4px; margin: 0; border-radius: 2px; background: linear-gradient(90deg, #f3f6f0 var(--level), rgba(255, 255, 255, .28) var(--level)); opacity: 0; appearance: none; transition: width .16s, opacity .16s, margin .16s; }
-.player-volume:hover input, .player-volume:focus-within input { width: 76px; margin: 0 8px 0 2px; opacity: 1; }
-.player-volume input::-webkit-slider-thumb { width: 12px; height: 12px; border-radius: 50%; background: #fff; appearance: none; }
+.player-volume input { width: 0; height: 6px; margin: 0; border-radius: 3px; background: linear-gradient(90deg, #f3f6f0 var(--level), rgba(255, 255, 255, .28) var(--level)); opacity: 0; appearance: none; transition: width .16s, opacity .16s, margin .16s; }
+.player-volume:hover input, .player-volume:focus-within input { width: 90px; margin: 0 8px 0 2px; opacity: 1; }
+@container player (max-width: 640px) { .player-volume:hover input, .player-volume:focus-within input { width: 56px; } }
+@container player (max-width: 560px) { .player-volume:hover input, .player-volume:focus-within input { width: 0; margin: 0; } }
+.player-volume input::-webkit-slider-thumb { width: 16px; height: 16px; border-radius: 50%; background: #fff; appearance: none; }
 
 /* Settings: speed and subtitle size. */
 .player-menu-anchor { position: relative; }
-.player-menu { position: absolute; right: 0; bottom: 44px; z-index: 3; width: 268px; padding: 12px; border: 1px solid #2d372d; border-radius: 12px; background: rgba(14, 18, 14, .97); box-shadow: 0 14px 40px rgba(0, 0, 0, .5); }
+.player-menu { --control: 36px; position: absolute; right: 0; bottom: calc(100% + 8px); z-index: 3; width: 268px; padding: 12px; border: 1px solid #2d372d; border-radius: 12px; background: rgba(14, 18, 14, .97); box-shadow: 0 14px 40px rgba(0, 0, 0, .5); }
 .player-menu p { margin: 2px 2px 8px; color: #8e9b8c; font: 600 10.5px "DM Mono", monospace; letter-spacing: .06em; text-transform: uppercase; }
 .player-chips { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-bottom: 14px; }
 .player-chips:has(> :nth-child(3):last-child) { grid-template-columns: repeat(3, 1fr); }
@@ -149,8 +173,8 @@
 
 /* Subtitles from the transcript, above the controls while they show. */
 .player-subtitle { position: absolute; left: 50%; bottom: 26px; z-index: 1; width: max-content; max-width: min(82%, 980px); transform: translateX(-50%); text-align: center; pointer-events: none; transition: bottom .22s ease; }
-.player.controls-shown .player-subtitle { bottom: 96px; }
-.player.fullscreen.controls-shown .player-subtitle { bottom: 124px; }
+.player.controls-shown .player-subtitle { bottom: 118px; }
+.player.fullscreen.controls-shown .player-subtitle { bottom: 150px; }
 .player-subtitle span { padding: 3px 10px; border-radius: 6px; background: rgba(0, 0, 0, .74); color: #fff; font-weight: 600; line-height: 1.55; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 .player-subtitle.small span { font-size: 14px; }
 .player-subtitle.medium span { font-size: 18px; }
@@ -231,7 +255,9 @@
 .watch-volume-chevron { color: #8e9b8c; transition: transform .15s ease; }
 .watch-volume.open .watch-volume-chevron { transform: rotate(90deg); color: #dce5d8; }
 .watch-volume-title span { display: grid; gap: 1px; min-width: 0; }
-.watch-volume-title strong { font-size: 15px; }
+.watch-volume-title strong { overflow: hidden; font-size: 14.5px; white-space: nowrap; text-overflow: ellipsis; }
+.watch-volume-title .watch-volume-number { display: block; color: #667263; font: 500 12px "DM Mono", monospace; text-align: right; }
+.watch-volume.playing .watch-volume-number { color: #c8d3c6; }
 .watch-volume-title small { display: flex; align-items: center; gap: 5px; overflow: hidden; color: #8e9b8c; font-size: 12.5px; white-space: nowrap; text-overflow: ellipsis; }
 .watch-volume-title small svg { flex: none; }
 .watch-volume.playing .watch-volume-title small { color: #c8d3c6; }
@@ -240,6 +266,19 @@
 .watch-volume-title time em { color: #667263; font-style: normal; }
 .watch-volume .watch-volume-play { display: grid; flex: none; place-items: center; width: 32px; height: 32px; margin-right: 4px; border-radius: 7px; color: #8e9b8c; }
 .watch-volume .watch-volume-play:hover { background: #33402f; color: #fff; }
+
+/* A section of the course: its heading opens and closes the videos under it. */
+.watch-section { margin-bottom: 4px; border-radius: 10px; }
+.watch-section > ol { padding: 0 0 6px 8px; animation: ui-expand-in var(--motion) var(--ease-out) both; }
+.watch-section .watch-volume { margin-bottom: 1px; }
+.watch-section-head { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; align-items: center; gap: 10px; width: 100%; padding: 11px 12px 11px 10px; border: 0; border-radius: 9px; background: transparent; color: #dce5d8; text-align: left; font: inherit; }
+.watch-section-head:hover { background: #222a22; }
+.watch-section-head:focus-visible { outline: 2px solid rgba(255, 255, 255, .6); outline-offset: -2px; }
+.watch-section-head strong { overflow: hidden; font-size: 15px; white-space: nowrap; text-overflow: ellipsis; }
+.watch-section-head time { display: inline-flex; align-items: center; gap: 6px; color: #8e9b8c; font: 500 12px "DM Mono", monospace; }
+.watch-section.open .watch-volume-chevron { color: #dce5d8; }
+.watch-section.open > .watch-section-head .watch-volume-chevron { transform: rotate(90deg); }
+.watch-section:not(.open).playing .watch-section-head { background: #2a3429; }
 
 /* A chapter: the button that opens it in a new tab first, shown on hover, then its time and title. */
 .watch-chapters { margin: 0 0 8px 6px !important; padding-bottom: 4px !important; }
@@ -335,13 +374,12 @@
 .clip-video:focus { outline: none; }
 .clip-video > * { grid-area: 1 / 1; min-width: 0; min-height: 0; }
 .clip-video > .error-notice { z-index: 3; align-self: center; justify-self: center; max-width: calc(100% - 32px); }
-.clip-video .player-controls { align-self: end; padding: 28px 8px 4px; z-index: 2; }
+.clip-video .player-controls { --control: 38px; --control-play: 44px; --control-icon: 22px; --control-play-icon: 26px; align-self: end; padding: 32px 8px 6px; z-index: 2; }
 .clip-video:not(.controls-shown, :hover, :focus-within) .player-controls { opacity: 0; pointer-events: none; }
 .clip-video .player-timeline:focus-visible { outline: 2px solid rgba(255, 255, 255, .6); outline-offset: 1px; border-radius: 4px; }
-.clip-video .player-buttons button { min-width: 30px; height: 30px; padding: 0 6px; }
-.clip-time { flex: none; margin-left: 4px; color: #f3f6f0; font: 500 11.5px "DM Mono", monospace; white-space: nowrap; }
+.clip-time { flex: none; margin-left: 4px; color: #f3f6f0; font: 500 13px "DM Mono", monospace; white-space: nowrap; }
 .clip-time span { color: #a7b2a4; }
-.clip-topic { min-width: 0; margin-left: 10px; overflow: hidden; color: #c8d3c6; font-size: 11.5px; white-space: nowrap; text-overflow: ellipsis; }
+.clip-topic { min-width: 0; margin-left: 10px; overflow: hidden; color: #c8d3c6; font-size: 13px; white-space: nowrap; text-overflow: ellipsis; }
 /* Where a topic ended and the clip paused, over the picture and clear of the controls. */
 .topic-end { position: absolute; z-index: 3; top: 50%; left: 50%; display: grid; justify-items: center; gap: 8px; width: max-content; max-width: calc(100% - 32px); padding: 14px 18px; border-radius: 12px; background: rgb(9 12 9 / 95%); color: #c8d3c6; font-size: 13px; line-height: 1.35; text-align: center; transform: translate(-50%, -62%); animation: ui-fade-in var(--motion) var(--ease-out); }
 .topic-end b { color: #fff; font-weight: 600; }

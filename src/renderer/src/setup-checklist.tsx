@@ -1,14 +1,16 @@
-import { type ReactElement, type ReactNode } from "react";
+import { useState, type ReactElement, type ReactNode } from "react";
 import {
   Check,
   KeyRound,
   Sparkles,
-  LoaderCircle,
   MessageSquare,
-  PlayCircle,
+  Smartphone,
   Upload,
 } from "lucide-react";
 import { type ApiKeyFix } from "../../shared/api-key";
+import { phonesServed, type PhoneApps } from "../../shared/phone-apps";
+import { currentSetupStep } from "../../shared/setup-steps";
+import { PhoneShot, QrCode, StoreButtons } from "./phone-app";
 
 function ProgressBar({
   value,
@@ -48,32 +50,45 @@ export type SetupState = {
   usingCredit: boolean;
   /** Why answers cannot be paid for; null when they can, or when only a key is missing. */
   keyProblem: string | null;
+  /** The step for the phone app; null leaves it out, while the app is in no store. */
+  phone: PhoneSetup | null;
+};
+
+export type PhoneSetup = {
+  /** The page that sends a phone to its store. */
+  page: string;
+  apps: PhoneApps;
+  /** The name of a phone that is paired. */
+  paired: string | null;
+  /** "Not now" was chosen. */
+  putOff: boolean;
 };
 
 export function SetupChecklist({
   setup,
   onAddInstructional,
-  onTrySample,
-  samplePending,
-  sampleError,
   onShowLibrary,
   keyAction,
   onManageAccess,
+  onPairPhone,
+  onPutOffPhone,
   onFinish,
   onSkip,
 }: {
   setup: SetupState;
   onAddInstructional: () => void;
-  onTrySample: () => void;
-  samplePending: boolean;
-  sampleError: string;
   onShowLibrary: () => void;
   keyAction: { label: string; fix: ApiKeyFix; onAction: () => void };
   /** Opens the AI access dialog. */
   onManageAccess: () => void;
+  onPairPhone: () => void;
+  onPutOffPhone: (putOff: boolean) => void;
   onFinish: () => void;
   onSkip: () => void;
 }): ReactElement {
+  // The phone step was opened with its own button, ahead of its turn.
+  const [phoneOpen, setPhoneOpen] = useState(false);
+  const { phone } = setup;
   const videosLabel = (count: number) =>
     `${count.toLocaleString("en-US")} ${count === 1 ? "video" : "videos"}`;
   const readyLabel =
@@ -83,13 +98,22 @@ export function SetupChecklist({
   // A daily limit kept free credit back; it comes by itself (see creditWait).
   const creditOnItsWay = keyAction.fix === "wait-for-credit" && setup.keyProblem !== null;
   const steps: Array<{
+    id?: "phone";
     done: boolean;
+    /** It goes on by itself, so another step can be the one to do. */
+    running?: boolean;
+    /** "Not now" was chosen: still undone, but not in the way. */
+    putOff?: boolean;
     title: string;
     detail: string;
     progress?: ReactNode;
     error?: string;
     action?: { label: string; icon?: ReactNode; onClick: () => void };
-    secondary?: ReactNode;
+    /** Shown while this is the step to do, with a second, quieter button. */
+    more?: ReactNode;
+    dismiss?: { label: string; onClick: () => void };
+    /** The button while this is not the step to do, when it differs. */
+    asideAction?: { label: string; onClick: () => void };
   }> = [
     {
       done: setup.total > 0,
@@ -97,14 +121,7 @@ export function SetupChecklist({
       detail:
         setup.total > 0
           ? `${videosLabel(setup.total)} added`
-          : samplePending
-            ? "Creating a short sample instructional…"
-            : "Choose a folder of videos you own, which Rolla reads where they are, or add a playlist or video from YouTube. Nothing is uploaded. No videos to hand? Try the sample.",
-      error: setup.total > 0 ? undefined : sampleError || undefined,
-      secondary:
-        setup.total > 0 ? undefined : (
-          <SampleButton pending={samplePending} onClick={onTrySample} />
-        ),
+          : "Choose a folder of videos you own, which Rolla reads where they are, or add a playlist or video from YouTube. Nothing is uploaded.",
       action:
         setup.total > 0
           ? undefined
@@ -116,13 +133,14 @@ export function SetupChecklist({
     },
     {
       done: setup.ready > 0,
+      running: setup.processing > 0,
       title: "Let Rolla transcribe it",
       detail: !setup.total
-        ? "Rolla makes a timestamped transcript on this Mac, from the video’s subtitles or by listening to it. This is free and nothing is uploaded."
+        ? "Rolla makes a timestamped transcript on this computer, from the video’s subtitles or by listening to it. This is free and nothing is uploaded."
         : setup.ready
           ? readyLabel
           : setup.processing
-            ? `${readyLabel}. This runs on your Mac and can take a few minutes per video, so ${setup.hasKey ? "you can leave it running" : "turn on AI answers meanwhile"}.`
+            ? `${readyLabel}. This runs by itself and can take a few minutes per video, so ${setup.hasKey && (!phone || phone.paired || phone.putOff) ? "you can leave it running" : "carry on below"}.`
             : `${videosLabel(setup.attention)} could not be transcribed.`,
       progress:
         setup.processing > 0 ? (
@@ -140,6 +158,33 @@ export function SetupChecklist({
             }
           : undefined,
     },
+    ...(phone
+      ? [
+          {
+            id: "phone" as const,
+            done: phone.paired !== null,
+            putOff: phone.putOff,
+            title: "Get Rolla on your phone",
+            detail: phone.paired !== null
+              ? `${phone.paired} is paired`
+              : phone.putOff
+                ? "Whenever you like. It is also under Phone at the top."
+                : "Watch your instructionals at the gym or on the sofa. They play straight from this computer, and nothing is uploaded.",
+            more: (
+              <div className="setup-phone-app">
+                <QrCode text={phone.page} label="QR code that gets the Rolla app on your phone" />
+                <div>
+                  <p>Scan with your phone’s camera to get the app, for {phonesServed(phone.apps)}.</p>
+                  <StoreButtons apps={phone.apps} compact />
+                </div>
+              </div>
+            ),
+            action: phone.paired !== null ? undefined : { label: "Pair your phone", icon: <Smartphone />, onClick: onPairPhone },
+            asideAction: { label: "Set up", onClick: () => { setPhoneOpen(true); onPutOffPhone(false); } },
+            dismiss: { label: "Not now", onClick: () => { setPhoneOpen(false); onPutOffPhone(true); } },
+          },
+        ]
+      : []),
     {
       done: setup.hasKey,
       title:
@@ -170,16 +215,15 @@ export function SetupChecklist({
           },
     },
   ];
-  const current = steps.findIndex((step) => !step.done);
+  const opened = phoneOpen ? steps.findIndex((step) => step.id === "phone" && !step.done) : -1;
+  const current = opened >= 0 ? opened : currentSetupStep(steps);
   const finished = current === -1;
   const doneCount = steps.filter((step) => step.done).length;
   const heading = finished
     ? "You’re all set"
     : doneCount === 0
-      ? "Set up Rolla in three steps"
-      : doneCount === 1
-        ? "Two steps to go"
-        : "One step to go";
+      ? `Set up Rolla in ${steps.length === 4 ? "four" : "three"} steps`
+      : ["One step to go", "Two steps to go", "Three steps to go"][steps.length - doneCount - 1];
   return (
     <section className="setup" aria-labelledby="setup-title">
       <p className="eyebrow">GET STARTED</p>
@@ -233,10 +277,15 @@ export function SetupChecklist({
                 </p>
               )}
               {step.progress}
+              {index === current && step.more}
             </div>
-            {(step.action || step.secondary) && (
+            {step.action && (
               <div className="setup-actions">
-                {step.action && (
+                {index !== current && step.asideAction ? (
+                  <button type="button" className="setup-secondary" onClick={step.asideAction.onClick}>
+                    {step.asideAction.label}
+                  </button>
+                ) : (
                   <button
                     type="button"
                     className={index === current ? "new" : "setup-secondary"}
@@ -245,7 +294,11 @@ export function SetupChecklist({
                     {step.action.icon} {step.action.label}
                   </button>
                 )}
-                {step.secondary}
+                {index === current && step.dismiss && (
+                  <button type="button" className="setup-secondary" onClick={step.dismiss.onClick}>
+                    {step.dismiss.label}
+                  </button>
+                )}
               </div>
             )}
           </li>
@@ -260,28 +313,7 @@ export function SetupChecklist({
           Skip for now
         </button>
       )}
+      {steps[current]?.id === "phone" && <PhoneShot screen="player" className="setup-phone-shot" />}
     </section>
-  );
-}
-
-// Adds the generated sample instructional (two short lessons) for people without videos to hand.
-export function SampleButton({
-  pending,
-  onClick,
-}: {
-  pending: boolean;
-  onClick: () => void;
-}): ReactElement {
-  return (
-    <button
-      type="button"
-      className="setup-secondary"
-      onClick={onClick}
-      disabled={pending}
-      title="Two short closed guard lessons with test-pattern pictures and real narration. Ask about what is said, not what is shown."
-    >
-      {pending ? <LoaderCircle className="spin" /> : <PlayCircle />}{" "}
-      {pending ? "Creating sample…" : "Try with a sample"}
-    </button>
   );
 }

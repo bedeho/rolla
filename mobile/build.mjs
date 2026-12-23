@@ -1,7 +1,6 @@
 #!/usr/bin/env node
-// Builds what goes inside the app into www/: the phone client with this app's entry (src/main.ts), its
-// styles (assets/), and the sample library's pictures and videos. Also draws the iPhone's app icon
-// from the brand artwork if it is missing. `npm run sync` then copies www/ into the iOS and Android projects.
+// Builds what goes inside the app into www/: the phone client with this app's entry (src/main.ts) and
+// its styles (assets/). Also draws the iPhone's app icon from the brand artwork if it is missing. `npm run sync` then copies www/ into the iOS and Android projects.
 //
 // ROLLA_PHONE_URL: the phone server a typed code is for (a scanned code names its own server).
 // ROLLA_SKIP_ICON: leaves the iPhone icon alone. Drawing it opens Electron, which needs a display.
@@ -12,7 +11,6 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { electronBinary, ffmpegBinary, ROOT } from '../scripts/lib/common.mjs'
-import { makeSampleMedia, readContent } from './sample-media.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const www = join(here, 'www')
@@ -22,6 +20,8 @@ const server = process.env.ROLLA_PHONE_URL || 'https://rolla-phone.bedeho.worker
 const ffmpeg = process.env.ROLLA_FFMPEG || ffmpegBinary()
 if (!ffmpeg) throw new Error('ffmpeg is missing. Run `npm ci` in the repository first.')
 
+// Nothing from an earlier build may end up in the app.
+rmSync(www, { recursive: true, force: true })
 mkdirSync(www, { recursive: true })
 for (const file of ['app.css', 'chevron.svg']) cpSync(join(assets, file), join(www, file))
 cpSync(join(ROOT, 'phone/public/icon.svg'), join(www, 'icon.svg'))
@@ -35,7 +35,7 @@ writeFileSync(join(www, 'index.html'), `<!doctype html>
   <title>Rolla</title>
 </head>
 <body>
-  <div id="app"></div>
+  <div id="app"><div class="status" id="starting"><img class="status-mark" src="icon.svg" alt="Rolla" /></div></div>
   <script type="module" src="app.js"></script>
 </body>
 </html>
@@ -50,7 +50,6 @@ await build({
   minify: process.env.NODE_ENV === 'production',
   logLevel: 'info',
 })
-makeSampleMedia({ content: readContent(join(here, 'src/sample-content.json')), mark: join(assets, 'icon-512.png'), out: join(www, 'sample'), ffmpeg })
 
 const icon = join(here, 'ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png')
 if (!process.env.ROLLA_SKIP_ICON && !existsSync(icon)) {

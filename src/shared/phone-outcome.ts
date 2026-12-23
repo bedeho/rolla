@@ -110,22 +110,14 @@ export function isOutcomeReport(value: unknown): value is OutcomeReport {
 /** What the person is told about a cause, naming their computer ("your computer" if unknown). */
 export function failureAdvice(cause: FailureCause, computer: string, platform: HostPlatform | null): string {
   switch (cause) {
-    case 'same-network-isolated':
-      return `Your phone and ${computer} are on the same network, but it keeps devices from reaching each other, as guest and hotel Wi-Fi often do. Put both on your usual Wi-Fi, or switch the phone to mobile data.`
-    case 'phone-network-blocks':
-      return 'The network your phone is on blocks this kind of connection, as some work, school and public Wi-Fi does. Switch to mobile data or another Wi-Fi.'
+    case 'same-network-isolated': return 'This Wi-Fi keeps devices apart. Try another Wi-Fi or mobile data.'
+    case 'phone-network-blocks': return "Your phone's network blocks it. Try another Wi-Fi or mobile data."
+    case 'phone-strict-nat': return "Your phone's network blocks it. Try Wi-Fi."
     case 'host-network-blocks':
-      return `The network ${computer} is on blocks this kind of connection from outside, as some work and school networks do. With your phone on the same Wi-Fi as ${computer}, it will work.`
-    case 'phone-strict-nat':
-      return 'The network your phone is on gives it a new address for every connection, which stops a direct connection. Some mobile networks do this. Try Wi-Fi instead.'
     case 'host-strict-nat':
-      return `The router ${computer} is behind gives it a new address for every connection, which stops a direct connection from outside. With your phone on the same Wi-Fi as ${computer}, it will work.`
     case 'both-strict-nat':
-      return `Both networks give their devices a new address for every connection, which stops a direct connection. With your phone on the same Wi-Fi as ${computer}, it will work.`
-    case 'no-reply':
-      return `Both networks look fine, but ${computer} didn't answer. ${firewallHint(computer, platform)} If your phone uses a VPN, try with it off.`
-    case 'unknown':
-      return `Your phone and ${computer} couldn't reach each other directly on these networks. With your phone on the same Wi-Fi as ${computer}, it will work. Try again, or switch between Wi-Fi and mobile data.`
+    case 'unknown': return `Put your phone on the same Wi-Fi as ${computer}.`
+    case 'no-reply': return `${firewallHint(computer, platform)} If your phone uses a VPN, turn it off.`
   }
 }
 
@@ -145,9 +137,8 @@ export function failureSummary(cause: FailureCause): string {
 
 function firewallHint(computer: string, platform: HostPlatform | null): string {
   switch (platform) {
-    case 'mac': return `Check that the firewall on ${computer} lets Rolla accept incoming connections (System Settings, Network, Firewall).`
-    case 'windows': return `Check that Windows Firewall on ${computer} allows Rolla (Windows Security, Firewall & network protection, Allow an app through firewall), for public networks too if Windows calls this network public.`
-    case 'linux': return `Check that the firewall on ${computer} allows incoming UDP for Rolla.`
-    default: return `Check that the firewall on ${computer} lets Rolla accept incoming connections.`
+    case 'mac': return `On ${computer}, allow Rolla in System Settings, Network, Firewall.`
+    case 'windows': return `Allow Rolla in Windows Firewall on ${computer}.`
+    default: return `Allow Rolla through the firewall on ${computer}.`
   }
 }

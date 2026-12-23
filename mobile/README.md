@@ -4,19 +4,16 @@ The only way to watch on a phone. The interface is in [phone/src/](../phone/READ
 app with [Capacitor](https://capacitorjs.com). Videos come straight from the computer; everything that is
 remembered is remembered there.
 
-
 - It stays paired. There is no address to lose.
 - It opens at once with a copy of the library, and can be browsed while the computer is off.
 - It scans the pairing code itself, keeps its key in the Keychain or Keystore, turns the screen
   sideways for full screen, and keeps it on while a video plays.
-- It has a small sample library, to look around in without a computer.
 
 | Part | Where |
 |---|---|
 | The interface: screens, player, connection | `../phone/src/` |
 | Its styles | `assets/app.css` |
 | What the app gives it | `src/main.ts` |
-| The sample library, and its generated videos | `src/sample.ts`, `src/sample-content.json`, `sample-media.mjs` |
 | iPhone: Keychain, scanner, full screen | `ios/App/App/RollaNative.swift`, `ScannerViewController.swift`, `RollaViewController.swift` |
 | Android: Keystore, scanner, full screen | `android/app/src/main/java/one/rolla/app/` |
 
