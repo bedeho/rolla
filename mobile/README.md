@@ -47,6 +47,19 @@ type the code, or open the link with `xcrun simctl openurl booted 'rolla://pair?
 
 ## Versions
 
+The app has its own version, apart from Rolla on the computer, and iPhone and Android share it. Set it in
+`package.json` alone, from this folder:
+
+```bash
+npm version 1.1.0 --no-git-tag-version
+```
+
+That updates the Xcode project too, and Android reads it when it builds. CI fails if they differ. Any change
+to the code after a version is out in either store needs a new version, even for one platform: the other
+then skips that number. Build numbers are separate, one per store, and go up with every upload
+([STORE.md](STORE.md#builds)). Versions that are out are tagged `mobile-v1.1.0`; plain `v1.1.0` tags release
+Rolla for the computer.
+
 The app and Rolla on the computer are updated apart. They say which protocol they speak when they
 connect (`PHONE_PROTOCOL` in `src/shared/phone-pairing.ts`): a new request that an older computer doesn't
 know must be allowed to fail, and `OLDEST_PHONE_PROTOCOL` is raised only when an old app can't work at

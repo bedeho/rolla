@@ -5,6 +5,9 @@ name: Mobile
 #
 # The app's interface is in phone/src, so a change there or to a shared file it is built from runs
 # this too. Keep that list in step with what phone/src imports.
+#
+# A mobile-v<x.y.z> tag marks the code a store version was built from. It releases nothing: this checks
+# that it names the app's version, and that the tagged code compiles.
 on:
   pull_request:
     paths: &paths
@@ -26,6 +29,7 @@ on:
       - .github/workflows/mobile.yml
   push:
     branches: [main]
+    tags: ['mobile-v*']
     paths: *paths
   workflow_dispatch:
 
@@ -55,6 +59,11 @@ jobs:
       - name: Install dependencies
         run: npm ci && npm ci --prefix mobile
 
+      - name: Check the version is the same everywhere
+        env:
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: npm run version:check --prefix mobile -- $TAG
+
       - name: Type-check
         run: npm run typecheck --prefix mobile
 
@@ -71,6 +80,8 @@ jobs:
         run: |
           export JAVA_HOME="$JAVA_HOME_21_X64"
           ./gradlew --no-daemon :app:assembleDebug :app:lintDebug
+          # The version package.json gives is the one in the built app.
+          grep "\"versionName\": \"$(node -p "require('../package.json').version")\"" app/build/outputs/apk/debug/output-metadata.json
 
       - name: Show what lint found
         if: always()

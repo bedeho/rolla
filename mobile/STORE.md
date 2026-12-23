@@ -25,14 +25,22 @@ The simulator can't show these, so they are untested until someone does:
 
 ## Builds
 
-Build the interface for release with `NODE_ENV=production npm run sync`. Raise the version in
-`package.json`, in Xcode (Version and Build) and in `android/app/build.gradle` (`versionName`,
-`versionCode`) together.
+1. Set the version as [README.md](README.md#versions) says, if this is a new one.
+2. Raise the build number of the store you are uploading to, for every upload: **Build** in Xcode (for the
+   whole target, not one configuration), or `versionCode` in `android/app/build.gradle`.
+3. Merge that into `main`, and build from there: `NODE_ENV=production npm run sync`, then:
 
 - **iPhone:** in Xcode, choose the team under Signing, then Product > Archive > Distribute. Test with
   TestFlight first.
 - **Android:** in Android Studio, Build > Generate Signed App Bundle. Use Play App Signing, and keep the
   upload key out of the repository.
+
+When a version is out in a store, tag the commit it was built from (once, if both stores have the same
+code). The tag starts no release: it records what people have.
+
+```bash
+git tag mobile-v1.0.0 <commit> && git push origin mobile-v1.0.0
+```
 
 When a store page is live, put its address in `IOS_APP_PAGE` or `ANDROID_APP_PAGE` in
 [phone/wrangler.toml](../phone/wrangler.toml): the page behind the QR code then links to them.
