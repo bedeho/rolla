@@ -34,6 +34,10 @@
 
 /* Main column */
 .library-main { flex: 1; min-width: 0; overflow-y: auto; padding: 14px 44px 60px; }
+/* The Labels tab fills the page, and its two panes scroll on their own. */
+.library-main.panes { display: flex; flex-direction: column; overflow: hidden; padding-bottom: 0; }
+.library-main.panes > .library-head { flex: none; }
+.library-main.panes > .library-tab-panel { flex: 1; min-height: 0; display: flex; }
 /* The page's own row: its tabs, and adding to it. What belongs to one tab is under it. */
 .library-head { display: flex; align-items: stretch; border-bottom: 1px solid #293129; }
 .library-head .import-media { height: 38px; margin-bottom: 8px; padding-block: 0; }

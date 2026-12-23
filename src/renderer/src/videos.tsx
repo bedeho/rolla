@@ -521,7 +521,7 @@ export function Videos({
         />
       )}
       {libraryPending && <LibraryRailSkeleton />}
-      <div className="library-main" ref={mainRef} style={{ "--library-columns": columns } as CSSProperties}>
+      <div className={`library-main${tab === "labels" ? " panes" : ""}`} ref={mainRef} style={{ "--library-columns": columns } as CSSProperties}>
       <div className="library-head">
         <div className="library-tabs" role="tablist" aria-label="Instructionals page">
           <button type="button" role="tab" aria-selected={tab === "library"} className={tab === "library" ? "selected" : ""} onClick={() => setTab("library")}>
@@ -577,8 +577,9 @@ export function Videos({
       {tab === "labels" && (
         <div className="library-tab-panel" key="labels">
           <LabelsPage
-            embedded
             state={labels}
+            instructionals={grouped}
+            onWatch={onWatch}
             onShowInstructionals={(labelId) => {
               onLabelFilterChange([labelId]);
               setTab("library");

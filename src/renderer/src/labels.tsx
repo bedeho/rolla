@@ -3,15 +3,19 @@
 // whole label library. The library's browse rail is in library-browse.tsx, and the
 // label state these share is in label-state.ts.
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactElement } from "react";
 import { createPortal } from "react-dom";
-import { Pencil, Plus, RefreshCw, RotateCcw, Search, Sparkles, Tag, Trash2, X } from "lucide-react";
-import type { LabelAssignment, LabelDefinition, LabelInput, LabelKind, LabelLibrary } from "../../shared/types";
+import { ChevronDown, ImageOff, Pencil, Plus, RefreshCw, RotateCcw, Search, Sparkles, Trash2, X } from "lucide-react";
+import type { Instructional, LabelAssignment, LabelDefinition, LabelInput, LabelKind, LabelLibrary, Video } from "../../shared/types";
 import { LABEL_KINDS, normalizeLabelText } from "../../shared/labels";
+import { displayTitle } from "../../shared/instructional-title";
+import { mediaUrl } from "../../shared/media-url";
+import { watchedPercent } from "../../shared/watch-ranges";
 import type { LabelState } from "./label-state";
-import { notifyError, usePresence, type PresenceState } from "./feedback";
+import { notifyError, usePresence } from "./feedback";
 import { ErrorNotice, LoadingRegion, Skeleton, SkeletonText } from "./feedback-ui";
 import { askPerson } from "./question";
+import { useWatched } from "./watch-progress";
 import "./labels.css";
 
 /** How long a chip or dialog takes to animate out before it goes (see labels.css and feedback.css). */
@@ -263,10 +267,8 @@ export function LabelEditor({ instructionalId, title, state, onClose }: { instru
   );
 }
 
-function LabelForm({ initial, presence, onSave, onCancel }: {
+function LabelForm({ initial, onSave, onCancel }: {
   initial?: LabelDefinition;
-  /** Set while the form animates in or out (see usePresence). */
-  presence?: PresenceState;
   onSave: (input: LabelInput) => Promise<void>;
   onCancel: () => void;
 }): ReactElement {
@@ -278,7 +280,6 @@ function LabelForm({ initial, presence, onSave, onCancel }: {
   return (
     <form
       className="label-form"
-      data-presence={presence}
       onSubmit={(event) => {
         event.preventDefault();
         if (!name.trim()) return;
@@ -304,212 +305,261 @@ function LabelForm({ initial, presence, onSave, onCancel }: {
   );
 }
 
-/** Placeholder groups of label cards while the library is read. */
+/** Placeholder list and covers while the library is read. */
 function LabelsSkeleton(): ReactElement {
   return (
-    <LoadingRegion label="Loading labels" className="labels-groups">
-      {[6, 3].map((count, group) => (
-        <section key={group} className="labels-group">
-          <Skeleton width={140} height={15} style={{ marginBottom: 12 }} />
-          <div className="labels-grid">
-            {Array.from({ length: count }, (_, index) => (
-              <div key={index} className="label-card label-card-skeleton">
-                <div className="label-card-head">
-                  <Skeleton width="55%" height={14} />
-                  <Skeleton width={64} height={10} />
-                </div>
-                <SkeletonText lines={2} lineHeight={10} gap={6} />
-                <Skeleton width={110} height={12} style={{ marginTop: 6 }} />
-              </div>
-            ))}
-          </div>
-        </section>
-      ))}
+    <LoadingRegion label="Loading labels" className="labels-panes">
+      <div className="labels-list">
+        {[58, 44, 66, 50, 38, 62, 47, 55, 41, 60].map((width, index) => (
+          <div key={index} className="labels-skeleton-row"><Skeleton width={`${width}%`} height={13} /><Skeleton width={18} height={11} /></div>
+        ))}
+      </div>
+      <div className="labels-detail">
+        <Skeleton width={220} height={28} style={{ marginBottom: 16 }} />
+        <SkeletonText lines={2} lineHeight={12} lastWidth="48%" />
+        <div className="labels-covers">
+          {Array.from({ length: 6 }, (_, index) => <Skeleton key={index} width="100%" style={{ aspectRatio: "3 / 4" }} radius={10} />)}
+        </div>
+      </div>
     </LoadingRegion>
   );
 }
 
-/** Other names worth showing: not just the name in the plural or without spaces. */
+/** Other names worth showing: not just the name in the plural or without spaces, or a part of it. */
 function otherNames(label: LabelDefinition): string[] {
-  const name = normalizeLabelText(label.name);
-  const squashed = (text: string) => text.replace(/ /g, "");
+  const squashed = (text: string) => normalizeLabelText(text).replace(/ /g, "");
+  const name = squashed(label.name);
   return label.aliases.filter((alias) => {
-    const key = normalizeLabelText(alias);
-    return ![name, `${name}s`, `${name}es`].some((variant) => squashed(variant) === squashed(key));
+    const key = squashed(alias);
+    return !name.includes(key) && key !== `${name}s` && key !== `${name}es`;
   });
 }
 
-type KindTab = "all" | LabelKind | "yours";
-
-/** The Labels page: browse the whole library, filter it, make and edit your own labels. `embedded`
-    draws it as a tab of the Instructionals page, under that page's own header. */
-export function LabelsPage({ state, onShowInstructionals, embedded = false }: { state: LabelState; onShowInstructionals: (labelId: string) => void; embedded?: boolean }): ReactElement {
-  const [query, setQuery] = useState("");
-  const [tab, setTab] = useState<KindTab>("all");
-  const [category, setCategory] = useState<string | null>(null);
-  const [usedOnly, setUsedOnly] = useState(true);
-  const [creating, setCreating] = useState(false);
-  // A fresh form each time it opens, while the last one can still animate out.
-  const [createKey, setCreateKey] = useState(0);
-  const createForm = usePresence(creating);
-  const [editing, setEditing] = useState<string | null>(null);
-  // Labels being deleted, shown faded until they go.
-  const [deleting, setDeleting] = useState<Set<string>>(() => new Set());
-  // The label just made or edited, highlighted for a moment so the eye finds it.
-  const [highlighted, setHighlighted] = useState<string | null>(null);
-  const highlightTimer = useRef<number | undefined>(undefined);
-  useEffect(() => () => window.clearTimeout(highlightTimer.current), []);
-  const highlight = (id: string) => {
-    setHighlighted(id);
-    window.clearTimeout(highlightTimer.current);
-    highlightTimer.current = window.setTimeout(() => setHighlighted(null), 1600);
-  };
-  const labels = state.library?.labels ?? [];
-  const counts = useMemo(() => {
-    const result = new Map<string, number>();
-    for (const list of state.applied.values()) for (const item of list) result.set(item.labelId, (result.get(item.labelId) ?? 0) + 1);
-    return result;
-  }, [state.applied]);
-  const inTab = (label: LabelDefinition, which: KindTab) => (which === "all" ? true : which === "yours" ? !label.builtin : label.kind === which);
-  const visible = labels.filter((label) =>
-    inTab(label, tab) &&
-    (!category || label.category === category) &&
-    (!usedOnly || counts.get(label.id) || !label.builtin) &&
-    labelSearch(label, query),
+/** One of a label's instructionals: its cover, title, and who teaches it. */
+function LabelInstructional({ item, sub, onWatch }: { item: LabelledInstructional; sub: string; onWatch: () => void }): ReactElement {
+  // A cover whose file can't be loaded falls back to the placeholder.
+  const [failed, setFailed] = useState(false);
+  const [landscape, setLandscape] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const title = displayTitle(item.title).title;
+  const src = item.coverThumbnailPath && !failed ? mediaUrl(item.coverThumbnailPath) : null;
+  const watched = watchedPercent(item.videos, useWatched());
+  return (
+    <button type="button" className="labels-instructional" title={item.title} disabled={!item.videos.length} onClick={onWatch}>
+      <span className={`instructional-cover-frame${landscape ? " landscape" : ""}${src && !loaded ? " cover-loading" : ""}`}>
+        {src && landscape && loaded && <img className="instructional-cover-fill" src={src} alt="" aria-hidden="true" decoding="async" />}
+        {src ? (
+          <img
+            className={`instructional-cover${loaded ? " loaded" : ""}`}
+            src={src}
+            alt=""
+            loading="lazy"
+            decoding="async"
+            onLoad={(event) => { setLandscape(event.currentTarget.naturalWidth > event.currentTarget.naturalHeight); setLoaded(true); }}
+            onError={() => setFailed(true)}
+          />
+        ) : <span className="labels-no-cover" aria-hidden="true"><ImageOff size={20} /></span>}
+        {watched > 0 && <span className="instructional-watched" title={`${watched}% watched`}><i style={{ width: `${watched}%` }} /></span>}
+      </span>
+      <strong>{title}</strong>
+      {sub && <small>{sub}</small>}
+    </button>
   );
-  const tabCount = (which: KindTab) => labels.filter((label) => inTab(label, which) && (!usedOnly || counts.get(label.id) || !label.builtin)).length;
-  const categoryCounts = useMemo(() => {
-    const result = new Map<string, number>();
-    for (const label of labels) if (label.kind === "technique" && label.category && (!usedOnly || counts.get(label.id))) result.set(label.category, (result.get(label.category) ?? 0) + 1);
+}
+
+type LabelledInstructional = Instructional & { videos: Video[] };
+type LabelScope = "used" | "all" | "yours";
+type LabelSort = "count" | "name";
+interface LabelsView { scope: LabelScope; sort: LabelSort; selected: string | null }
+
+const LABELS_VIEW_KEY = "rolla-labels-view";
+/** What the page showed last, so coming back from the Library tab finds the same label open. */
+function savedLabelsView(): LabelsView {
+  try {
+    const saved = JSON.parse(window.localStorage.getItem(LABELS_VIEW_KEY) ?? "{}") as Partial<LabelsView>;
+    return {
+      scope: saved.scope === "all" || saved.scope === "yours" ? saved.scope : "used",
+      sort: saved.sort === "name" ? "name" : "count",
+      selected: typeof saved.selected === "string" ? saved.selected : null,
+    };
+  } catch {
+    return { scope: "used", sort: "count", selected: null };
+  }
+}
+
+/** The Labels tab of the Instructionals page: every label in a list, and beside it the chosen one with
+    what it means and the instructionals that have it. Your own labels are made and edited there too. */
+export function LabelsPage({ state, instructionals, onShowInstructionals, onWatch }: {
+  state: LabelState;
+  instructionals: LabelledInstructional[];
+  /** Opens the Library tab with this label as its filter. */
+  onShowInstructionals: (labelId: string) => void;
+  onWatch: (instructionalId: string) => void;
+}): ReactElement {
+  const [query, setQuery] = useState("");
+  const [view, setView] = useState(savedLabelsView);
+  const change = (patch: Partial<LabelsView>) => setView((current) => ({ ...current, ...patch }));
+  useEffect(() => {
+    try { window.localStorage.setItem(LABELS_VIEW_KEY, JSON.stringify(view)); } catch { /* Only a preference. */ }
+  }, [view]);
+  // The form takes the place of the label's details: for a new label, or for the one open.
+  const [form, setForm] = useState<"new" | "edit" | null>(null);
+  const [deleting, setDeleting] = useState<Set<string>>(() => new Set());
+  const listRef = useRef<HTMLDivElement>(null);
+
+  // Each label's instructionals, the ones it fits best first.
+  const byLabel = useMemo(() => {
+    const items = new Map(instructionals.map((item) => [item.id, item]));
+    const result = new Map<string, Array<{ item: LabelledInstructional; score: number }>>();
+    for (const [id, assignments] of state.applied) {
+      const item = items.get(id);
+      if (!item) continue;
+      for (const { labelId, score } of assignments) {
+        const list = result.get(labelId);
+        if (list) list.push({ item, score }); else result.set(labelId, [{ item, score }]);
+      }
+    }
+    for (const list of result.values()) list.sort((a, b) => b.score - a.score || a.item.title.localeCompare(b.item.title));
     return result;
-  }, [labels, usedOnly, counts]);
+  }, [state.applied, instructionals]);
+  const countOf = (label: LabelDefinition) => byLabel.get(label.id)?.length ?? 0;
+
+  const visible = (state.library?.labels ?? []).filter((label) =>
+    (view.scope === "all" || !label.builtin || (view.scope === "used" && countOf(label) > 0)) && labelSearch(label, query),
+  );
   const groups = groupLabels(visible, state.library);
-  const used = labels.filter((label) => counts.get(label.id)).length;
+  if (view.sort === "count") for (const group of groups) group.labels.sort((a, b) => countOf(b) - countOf(a) || a.name.localeCompare(b.name));
+  const ordered = groups.flatMap((group) => group.labels);
+  // A search that leaves the chosen label out shows its first match, and clearing it goes back.
+  const current = ordered.find((label) => label.id === view.selected) ?? ordered[0] ?? null;
+  const currentId = current?.id;
+  useEffect(() => {
+    listRef.current?.querySelector("[aria-current]")?.scrollIntoView({ block: "nearest" });
+  }, [currentId]);
+
+  const select = (id: string) => { change({ selected: id }); setForm(null); };
+  const onListKey = (event: ReactKeyboardEvent<HTMLElement>) => {
+    const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
+    const next = step && ordered[ordered.findIndex((label) => label.id === currentId) + step];
+    if (!step) return;
+    event.preventDefault();
+    if (!next) return;
+    select(next.id);
+    listRef.current?.querySelector<HTMLElement>(`[data-label="${CSS.escape(next.id)}"]`)?.focus();
+  };
   const relabel = () => {
     state.relabel().catch((cause: unknown) => notifyError("Labelling again didn’t finish", cause, { label: "Try again", onAction: relabel }));
   };
   const remove = async (label: LabelDefinition) => {
     if (!(await askPerson({ title: `Delete the label “${label.name}”?`, detail: "It is removed from every instructional.", confirm: "Delete label", danger: true }))) return;
-    setDeleting((current) => new Set(current).add(label.id));
+    setDeleting((ids) => new Set(ids).add(label.id));
     state
       .remove(label.id)
       .catch((cause: unknown) => notifyError(`“${label.name}” wasn’t deleted`, cause))
-      .finally(() => setDeleting((current) => { const next = new Set(current); next.delete(label.id); return next; }));
+      .finally(() => setDeleting((ids) => { const next = new Set(ids); next.delete(label.id); return next; }));
   };
-  const actions = (
-    <div className="labels-header-actions">
-      <button type="button" className="label-secondary" disabled={state.relabelling || !state.library} onClick={relabel} title="Apply labels again to every instructional. Labels you added or removed stay as they are.">
-        <RefreshCw size={15} className={state.relabelling ? "spin" : ""} /> {state.relabelling ? "Labelling…" : "Label again"}
-      </button>
-      <button type="button" className="new" onClick={() => { if (!creating) setCreateKey((key) => key + 1); setCreating(true); setEditing(null); }}>
-        <Plus size={16} /> New label
-      </button>
-    </div>
-  );
-  return (
-    <section className={`labels-page${embedded ? " embedded" : ""}`}>
-      {!embedded && <header className="labels-header">
-        <div>
-          <p className="eyebrow">LIBRARY</p>
-          <h1>Labels</h1>
-          {state.library ? (
-            <p className="fade-in">
-              Rolla ships with {labels.filter((label) => label.builtin && label.kind === "instructor").length} instructors,{" "}
-              {labels.filter((label) => label.builtin && label.kind === "academy").length} academies and platforms, and{" "}
-              {labels.filter((label) => label.builtin && label.kind === "technique").length} techniques, and applies them from titles, chapters and
-              transcripts. {used} label{used === 1 ? " is" : "s are"} in use across your instructionals.
-            </p>
-          ) : (
-            <div className="labels-header-skeleton" aria-hidden="true"><SkeletonText lines={2} lineHeight={12} lastWidth="48%" /></div>
-          )}
-        </div>
-        {actions}
-      </header>}
-      {createForm.mounted && (
-        <LabelForm
-          key={createKey}
-          presence={createForm.state}
-          onCancel={() => setCreating(false)}
-          onSave={async (input) => { const label = await state.create(input); setCreating(false); setTab("yours"); highlight(label.id); }}
-        />
-      )}
-      {state.error && state.library && <ErrorNotice compact className="labels-refresh-error" title="Labels didn’t refresh" error={state.error} onRetry={() => void state.reload()} retrying={state.loading} />}
-      <div className="labels-controls">
-        <label className="label-search labels-page-search">
-          <Search size={16} />
-          <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search labels" aria-label="Search labels" />
-        </label>
-        <div className="phase-filters" aria-label="Filter labels by kind">
-          {(["all", "instructor", "academy", "technique", "other", "yours"] as const).map((value) => (
-            <button type="button" key={value} className={tab === value ? "selected" : ""} onClick={() => { setTab(value); setCategory(null); }}>
-              {{ all: "All", instructor: "Instructors", academy: "Academies", technique: "Techniques", other: "Other", yours: "Made by you" }[value]}
-              {state.library ? ` (${tabCount(value)})` : ""}
-            </button>
-          ))}
-        </div>
-        <label className="labels-used-toggle">
-          <input type="checkbox" checked={usedOnly} onChange={(event) => setUsedOnly(event.target.checked)} /> Only labels in my library
-        </label>
-        {embedded && actions}
-      </div>
-      {(tab === "technique" || tab === "all") && (
-        <div className="phase-filters labels-categories" aria-label="Filter techniques by category">
-          {(state.library?.categories ?? []).filter((item) => categoryCounts.get(item.id)).map((item) => (
-            <button type="button" key={item.id} className={category === item.id ? "selected" : ""} onClick={() => setCategory(category === item.id ? null : item.id)}>
-              {item.name} ({categoryCounts.get(item.id)})
-            </button>
-          ))}
-        </div>
-      )}
-      {!state.library ? (
-        state.error ? (
-          <div className="labels-groups">
-            <ErrorNotice title="Labels didn’t load" error={state.error} onRetry={() => void state.reload()} retrying={state.loading} />
+  /** Under an instructional's title: who teaches it or, on an instructor's own page, what it is about. */
+  const subline = (item: LabelledInstructional, shown: LabelDefinition) => {
+    const kind: LabelKind = shown.kind === "instructor" ? "technique" : "instructor";
+    const names = (state.applied.get(item.id) ?? []).map((assignment) => state.byId.get(assignment.labelId)).filter((label) => label?.kind === kind).slice(0, 2).map((label) => label!.name);
+    return kind === "technique" ? names.join(" · ") : names.join(" & ") || displayTitle(item.title).instructor || "";
+  };
+
+  const details = (label: LabelDefinition) => {
+    const items = byLabel.get(label.id) ?? [];
+    const aliases = otherNames(label);
+    const busy = deleting.has(label.id);
+    return (
+      <div className="labels-detail" key={label.id} aria-busy={busy || undefined}>
+        <div className="labels-detail-head">
+          <div>
+            <h2>{label.name}</h2>
+            {label.description && <p>{label.description}</p>}
+            {aliases.length > 0 && <p className="labels-aliases">Also called {aliases.join(", ")}</p>}
           </div>
-        ) : <LabelsSkeleton />
+          <div className="labels-detail-actions">
+            {!label.builtin && (
+              <>
+                <button type="button" className="label-icon-button" aria-label={`Edit ${label.name}`} title="Edit" disabled={busy} onClick={() => setForm("edit")}><Pencil size={15} /></button>
+                <button type="button" className="label-icon-button danger" aria-label={`Delete ${label.name}`} title="Delete" disabled={busy} onClick={() => void remove(label)}>
+                  {busy ? <RefreshCw size={15} className="spin" /> : <Trash2 size={15} />}
+                </button>
+              </>
+            )}
+            {items.length > 0 && <button type="button" className="label-secondary" title="Show these in the Library tab" onClick={() => onShowInstructionals(label.id)}>Open in Library</button>}
+          </div>
+        </div>
+        <h3>{items.length ? `${items.length} instructional${items.length === 1 ? "" : "s"}` : "Not on any of your instructionals"}</h3>
+        <div className="labels-covers">
+          {items.map(({ item }) => <LabelInstructional key={item.id} item={item} sub={subline(item, label)} onWatch={() => onWatch(item.id)} />)}
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <section className="labels-page">
+      <div className="labels-controls">
+        <label className="label-search">
+          <Search size={16} />
+          <input value={query} onChange={(event) => { setQuery(event.target.value); setForm(null); }} placeholder="Search labels" aria-label="Search labels" />
+        </label>
+        <label className="library-pick">
+          <span>Show</span>
+          <select value={view.scope} onChange={(event) => { change({ scope: event.target.value as LabelScope }); setForm(null); }}>
+            <option value="used">In my library</option>
+            <option value="all">All labels</option>
+            <option value="yours">Made by me</option>
+          </select>
+          <ChevronDown size={14} />
+        </label>
+        <label className="library-pick">
+          <span>Sort</span>
+          <select value={view.sort} onChange={(event) => change({ sort: event.target.value as LabelSort })}>
+            <option value="count">Most used</option>
+            <option value="name">A to Z</option>
+          </select>
+          <ChevronDown size={14} />
+        </label>
+        <div className="labels-actions">
+          <button type="button" className="label-secondary" disabled={state.relabelling || !state.library} onClick={relabel} title="Apply labels again to every instructional. Labels you added or removed stay as they are.">
+            <RefreshCw size={15} className={state.relabelling ? "spin" : ""} /> {state.relabelling ? "Labelling…" : "Label again"}
+          </button>
+          <button type="button" className="label-secondary" disabled={!state.library} onClick={() => setForm("new")}><Plus size={15} /> New label</button>
+        </div>
+      </div>
+      {state.error && state.library && <ErrorNotice compact className="labels-refresh-error" title="Labels didn’t refresh" error={state.error} onRetry={() => void state.reload()} retrying={state.loading} />}
+      {!state.library ? (
+        state.error ? <ErrorNotice title="Labels didn’t load" error={state.error} onRetry={() => void state.reload()} retrying={state.loading} /> : <LabelsSkeleton />
       ) : (
-        <div className="labels-groups">
-          {groups.map((group) => (
-            <section key={group.id} className="labels-group">
-              <h3>{group.name} <span>{group.labels.length}</span></h3>
-              <div className="labels-grid">
-                {group.labels.map((label) => {
-                  const count = counts.get(label.id) ?? 0;
-                  const busy = deleting.has(label.id);
-                  return editing === label.id ? (
-                    <LabelForm key={label.id} initial={label} presence="entering" onCancel={() => { setEditing(null); highlight(label.id); }} onSave={async (input) => { await state.update(label.id, input); setEditing(null); highlight(label.id); }} />
-                  ) : (
-                    <article key={label.id} className={`label-card kind-${label.kind}${highlighted === label.id ? " label-card-new" : ""}${busy ? " label-card-deleting" : ""}`} aria-busy={busy || undefined}>
-                      <div className="label-card-head">
-                        <strong>{label.name}</strong>
-                        <small>{categoryName(label, state.library)}</small>
-                      </div>
-                      <p title={label.description}>{label.description || <em>No description.</em>}</p>
-                      {otherNames(label).length > 0 && <p className="label-card-aliases" title={otherNames(label).join(", ")}>Also: {otherNames(label).join(", ")}</p>}
-                      <footer>
-                        <button type="button" className="label-card-count" disabled={!count} onClick={() => onShowInstructionals(label.id)}>
-                          {count ? `${count} instructional${count === 1 ? "" : "s"} →` : "Not in your library"}
-                        </button>
-                        {!label.builtin && (
-                          <span className="label-card-actions">
-                            <button type="button" className="label-icon-button" aria-label={`Edit ${label.name}`} disabled={busy} onClick={() => { setEditing(label.id); setCreating(false); }}><Pencil size={14} /></button>
-                            <button type="button" className="label-icon-button danger" aria-label={`Delete ${label.name}`} disabled={busy} onClick={() => void remove(label)}>
-                              {busy ? <RefreshCw size={14} className="spin" /> : <Trash2 size={14} />}
-                            </button>
-                          </span>
-                        )}
-                      </footer>
-                    </article>
-                  );
-                })}
-              </div>
-            </section>
-          ))}
-          {!groups.length && (
-            <div className="drop-empty search-empty fade-in">
-              <Tag size={42} />
-              <h2>No matching labels</h2>
-              <p>{usedOnly ? "Try another search, or include labels that aren’t in your library yet." : "Try another search or filter."}</p>
+        <div className="labels-panes">
+          <nav className="labels-list" aria-label="Labels" ref={listRef} onKeyDown={onListKey}>
+            {groups.map((group) => (
+              <section key={group.id}>
+                <h3>{group.name} <span>{group.labels.length}</span></h3>
+                {group.labels.map((label) => (
+                  <button type="button" key={label.id} data-label={label.id} className="labels-row" aria-current={label.id === currentId && form !== "new" ? "true" : undefined} onClick={() => select(label.id)}>
+                    <span>{label.name}</span>
+                    {countOf(label) > 0 && <b>{countOf(label)}</b>}
+                  </button>
+                ))}
+              </section>
+            ))}
+            {!groups.length && <p className="labels-none">{view.scope === "yours" && !query ? "You haven’t made any labels." : "No labels match."}</p>}
+          </nav>
+          {form === "new" ? (
+            <div className="labels-detail" key="new">
+              <h2>New label</h2>
+              <LabelForm onCancel={() => setForm(null)} onSave={async (input) => { const label = await state.create(input); setQuery(""); select(label.id); }} />
+            </div>
+          ) : form === "edit" && current ? (
+            <div className="labels-detail" key={`edit:${current.id}`}>
+              <h2>Edit label</h2>
+              <LabelForm initial={current} onCancel={() => setForm(null)} onSave={async (input) => { await state.update(current.id, input); setForm(null); }} />
+            </div>
+          ) : current ? details(current) : (
+            <div className="labels-detail labels-detail-empty">
+              <p>{view.scope === "yours" && !query ? "Make one for anything you want to find again, such as a coach or “Comp prep”." : view.scope === "used" ? "Labels that aren’t in your library are under Show, All labels." : "Try another search."}</p>
             </div>
           )}
         </div>
