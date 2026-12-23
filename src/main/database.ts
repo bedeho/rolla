@@ -59,6 +59,8 @@ export interface QuizDraft {
 }
 export class AppDatabase {
   private db: Database.Database
+  /** How many times labels were changed since Rolla started; see labelsVersion. */
+  private labelChanges = 0
   constructor(file: string) {
     mkdirSync(dirname(file), { recursive: true }); this.db = new Database(file); this.db.pragma('journal_mode = WAL'); this.migrate()
   }
@@ -230,7 +232,7 @@ export class AppDatabase {
       for (const videoId of videoIds) { this.db.prepare('DELETE FROM chapter_marks WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM video_chapters WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM transcript_fts WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM transcript_segments WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM transcripts WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM derivatives WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM visual_frames WHERE video_id=?').run(videoId); this.deleteWatchQuiz(videoId) }
       this.db.prepare('DELETE FROM chapter_jobs WHERE instructional_id=?').run(id)
       this.db.prepare('DELETE FROM videos WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM folder_import_items WHERE import_id IN (SELECT id FROM folder_import_jobs WHERE instructional_id=?)').run(id); this.db.prepare('DELETE FROM folder_import_jobs WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM instructional_labels WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM label_runs WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM instructional_favourites WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM watch_places WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM watch_quiz_settings WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM youtube_items WHERE import_id IN (SELECT id FROM youtube_imports WHERE instructional_id=?)').run(id); this.db.prepare('DELETE FROM youtube_imports WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM instructionals WHERE id=?').run(id)
-    }); tx(); return videoIds
+    }); tx(); this.labelChanges += 1; return videoIds
   }
   /** Labels people made; the built-in ones are in src/shared/labels. */
   customLabels(): LabelDefinition[] {
@@ -240,15 +242,18 @@ export class AppDatabase {
   createLabel(input: LabelInput): LabelDefinition {
     const label: LabelDefinition = { id: `custom:${randomUUID()}`, kind: input.kind, name: input.name.trim(), description: input.description?.trim() ?? '', category: null, aliases: [], titleAliases: [], implies: [], titlesOnly: true, builtin: false }
     this.db.prepare('INSERT INTO labels (id,kind,name,description,created_at) VALUES (?,?,?,?,?)').run(label.id, label.kind, label.name, label.description, now())
+    this.labelChanges += 1
     return label
   }
   updateLabel(id: string, patch: { name?: string; description?: string }): LabelDefinition | undefined {
     const current = this.customLabels().find(label => label.id === id); if (!current) return undefined
     const next = { ...current, name: patch.name?.trim() || current.name, description: patch.description?.trim() ?? current.description }
     this.db.prepare('UPDATE labels SET name=?,description=? WHERE id=?').run(next.name, next.description, id)
+    this.labelChanges += 1
     return next
   }
   deleteLabel(id: string): boolean {
+    this.labelChanges += 1
     return this.db.transaction(() => { this.db.prepare('DELETE FROM instructional_labels WHERE label_id=?').run(id); return this.db.prepare('DELETE FROM labels WHERE id=?').run(id).changes > 0 })()
   }
   /** Every label on every instructional, including automatic ones someone removed ('rejected'). */
@@ -260,6 +265,7 @@ export class AppDatabase {
     this.db.prepare(`INSERT INTO instructional_labels (instructional_id,label_id,status,evidence,score,updated_at) VALUES (?,?,?,NULL,?,?)
       ON CONFLICT(instructional_id,label_id) DO UPDATE SET status=excluded.status,score=CASE WHEN excluded.status='user' THEN max(score,excluded.score) ELSE score END,updated_at=excluded.updated_at`)
       .run(instructionalId, labelId, applied ? 'user' : 'rejected', applied ? 1000 : 0, now())
+    this.labelChanges += 1
   }
   /** What automatic labelling reads for one instructional, apart from its transcripts. */
   labelSources(): Array<{ instructionalId: string; title: string; videos: Array<{ title: string; sourcePath: string; transcriptLines: number }>; chapterTitles: string[]; fanatics: string | null }> {
@@ -277,10 +283,13 @@ export class AppDatabase {
   *transcriptLines(instructionalId: string): Generator<string> {
     for (const row of this.db.prepare('SELECT s.text FROM transcript_segments s JOIN videos v ON v.id=s.video_id WHERE v.instructional_id=?').iterate(instructionalId) as IterableIterator<{ text: string }>) yield row.text
   }
-  /** Changes whenever an instructional's labels, or anything they are read from (its title, videos and chapters), may have. */
+  /**
+   * Changes whenever an instructional's labels, or anything they are read from (its title, videos and
+   * chapters), may have. Changes are counted: by their times, two within a millisecond look like one.
+   */
   labelsVersion(): string {
-    return JSON.stringify(this.db.prepare(`SELECT (SELECT count(*) FROM instructionals), (SELECT count(*) FROM videos), (SELECT max(updated_at) FROM label_runs),
-      (SELECT count(*) FROM instructional_labels), (SELECT max(updated_at) FROM instructional_labels), (SELECT group_concat(id || name, '|') FROM labels)`).raw().get())
+    const counts = this.db.prepare('SELECT (SELECT count(*) FROM instructionals), (SELECT count(*) FROM videos)').raw().get() as number[]
+    return [this.labelChanges, ...counts].join(' ')
   }
   labelRuns(): Map<string, string> {
     return new Map((this.db.prepare('SELECT instructional_id,fingerprint FROM label_runs').all() as Array<{ instructional_id: string; fingerprint: string }>).map(row => [row.instructional_id, row.fingerprint]))
@@ -296,6 +305,7 @@ export class AppDatabase {
         ON CONFLICT(instructional_id,label_id) DO UPDATE SET evidence=CASE WHEN status='user' THEN excluded.evidence ELSE evidence END`)
       for (const label of labels) insert.run(instructionalId, label.labelId, label.evidence, label.score, at)
       this.db.prepare('INSERT INTO label_runs (instructional_id,fingerprint,updated_at) VALUES (?,?,?) ON CONFLICT(instructional_id) DO UPDATE SET fingerprint=excluded.fingerprint,updated_at=excluded.updated_at').run(instructionalId, fingerprint, at)
+      this.labelChanges += 1
     })()
   }
   /** Forget when instructionals were last labelled, so they are all labelled again. */

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { gunzipSync } from 'node:zlib'
 import type { AddressInfo } from 'node:net'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 // The pieces of electron-builder and electron-updater that make and apply a partial update.
 import { buildBlockMap } from 'app-builder-lib/out/targets/blockmap/blockmap'
 import { NodeHttpExecutor } from 'builder-util/out/nodeHttpExecutor'
@@ -23,21 +23,32 @@ async function blockMap(file: string) {
 }
 
 describe('the update test server', () => {
+  let release: string
+  let changed: Buffer
+  let oldMap: Awaited<ReturnType<typeof blockMap>>
+  let newMap: typeof oldMap
+  // Mapping the blocks takes nearly all the time, by the size of the files, and seconds on a busy
+  // Intel Mac. So they are small, and mapped once.
+  beforeAll(async () => {
+    release = mkdtempSync(join(tmpdir(), 'rolla-update-feed-'))
+    // A new version that differs from the old one in two places, one of them a length change.
+    const old = randomBytes(2 << 20)
+    changed = Buffer.concat([old.subarray(0, 512 << 10), randomBytes(50_000), old.subarray((512 << 10) + 50_000, 1536 << 10), randomBytes(20_000), old.subarray(1536 << 10)])
+    writeFileSync(join(release, 'old.bin'), old); writeFileSync(join(release, 'new.bin'), changed)
+    oldMap = await blockMap(join(release, 'old.bin'))
+    newMap = await blockMap(join(release, 'new.bin'))
+  })
+  afterAll(() => removeTemp(release))
+
   for (const multipleRanges of [true, false]) {
     it(`lets electron-updater download only what changed (${multipleRanges ? 'several ranges a request' : 'one range a request'})`, async () => {
       const dir = mkdtempSync(join(tmpdir(), 'rolla-update-feed-')); temps.push(dir)
-      // A new version that differs from the old one in two places, one of them a length change.
-      const old = randomBytes(4 << 20)
-      const changed = Buffer.concat([old.subarray(0, 1 << 20), randomBytes(50_000), old.subarray((1 << 20) + 50_000, 3 << 20), randomBytes(20_000), old.subarray(3 << 20)])
-      writeFileSync(join(dir, 'old.bin'), old); writeFileSync(join(dir, 'new.bin'), changed)
-      const [oldMap, newMap] = [await blockMap(join(dir, 'old.bin')), await blockMap(join(dir, 'new.bin'))]
-
-      const { server, served } = serveUpdates(dir); servers.push(server)
+      const { server, served } = serveUpdates(release); servers.push(server)
       await new Promise<void>(resolve => server.listen(0, '127.0.0.1', () => resolve()))
       const url = new URL(`http://127.0.0.1:${(server.address() as AddressInfo).port}/new.bin`)
       const silent = { info() {}, warn() {}, error() {}, debug() {} }
       const downloader = new GenericDifferentialDownloader({ url: 'new.bin', size: changed.length, sha512: createHash('sha512').update(changed).digest('base64') } as never, new NodeHttpExecutor(), {
-        newUrl: url, oldFile: join(dir, 'old.bin'), newFile: join(dir, 'downloaded.bin'), logger: silent, isUseMultipleRangeRequest: multipleRanges, requestHeaders: {}, cancellationToken: new CancellationToken(),
+        newUrl: url, oldFile: join(release, 'old.bin'), newFile: join(dir, 'downloaded.bin'), logger: silent, isUseMultipleRangeRequest: multipleRanges, requestHeaders: {}, cancellationToken: new CancellationToken(),
       } as never)
       await downloader.download(oldMap, newMap)
 
