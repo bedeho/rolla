@@ -15,7 +15,6 @@ class RollaViewController: CAPBridgeViewController {
     /// A video over the whole screen is sideways on an iPhone. Capacitor's SystemBars hides the bars (mobile/src/main.ts).
     func setFullScreen(_ on: Bool) {
         isFullScreen = on
-        guard UIDevice.current.userInterfaceIdiom == .phone else { return }
         setNeedsUpdateOfSupportedInterfaceOrientations()
         // Leaving asks for upright by name: sideways is still allowed then, so iOS would stay there, and
         // sideways the page fills the screen. Where the system won't turn, the video fills it upright.
@@ -23,7 +22,6 @@ class RollaViewController: CAPBridgeViewController {
     }
 
     override var supportedInterfaceOrientations: UIInterfaceOrientationMask {
-        guard UIDevice.current.userInterfaceIdiom == .phone else { return .all }
-        return isFullScreen ? .landscape : .allButUpsideDown
+        isFullScreen ? .landscape : .allButUpsideDown
     }
 }

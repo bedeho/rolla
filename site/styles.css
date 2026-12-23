@@ -789,3 +789,17 @@ em { font-style: normal; color: var(--bone); }
   .phone-row::-webkit-scrollbar { display: none; }
   .phone-shot, .phone-shot:nth-child(2) { flex: 0 0 min(72vw, 280px); margin-top: 0; scroll-snap-align: start; }
 }
+
+/* The privacy policy (site/privacy.html) */
+.policy { padding-top: clamp(48px, 7vw, 88px); padding-bottom: clamp(80px, 11vw, 144px); font-size: 17px; line-height: 1.65; color: var(--text-2); }
+.policy > * { max-width: 720px; }
+.policy h1 { margin-bottom: 24px; font-size: clamp(34px, 5vw, 52px); line-height: 1.1; }
+.policy p + p, .policy-table { margin-top: 20px; }
+.policy-table + p { margin-top: 28px; }
+.policy strong { color: var(--bone); }
+.policy-table { overflow-x: auto; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-1); }
+.policy table { width: 100%; border-collapse: collapse; font-size: 15px; }
+.policy th, .policy td { width: 50%; padding: 14px 18px; text-align: left; vertical-align: top; }
+.policy th { color: var(--bone); }
+.policy td { border-top: 1px solid var(--border); }
+.policy th + th, .policy td + td { border-left: 1px solid var(--border); }

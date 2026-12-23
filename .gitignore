@@ -36,3 +36,5 @@ resources/dmg/
 .wrangler/
 # The website's live chart, built from src/site by `npm run site`
 site/assets/chart/
+# The website's privacy policy, made from docs/PRIVACY.md by `npm run site`
+site/privacy.html
