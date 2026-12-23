@@ -6,6 +6,7 @@ import { Capacitor, registerPlugin, SystemBars } from '@capacitor/core'
 import { Network } from '@capacitor/network'
 import { openLink, start } from '../../phone/src/app'
 import { indexedDbCache } from '../../phone/src/cache'
+import { h, problem, show, toast } from '../../phone/src/dom'
 import type { Platform, ScanResult } from '../../phone/src/platform'
 import { readPairing, readPairingLink } from '../../src/shared/phone-pairing'
 import { sampleLibrary } from './sample'
@@ -69,4 +70,14 @@ async function open(): Promise<void> {
   // Android's back button.
   void App.addListener('backButton', ({ canGoBack }) => { if (canGoBack) history.back(); else void App.minimizeApp() })
 }
-void open()
+
+// Nothing may leave a blank page: until the first screen is drawn, index.html's mark is what is there.
+const starting = () => document.getElementById('starting') !== null
+function couldNotStart(error: unknown): void {
+  console.error(error)
+  show(h('div', { class: 'status' }, h('h2', {}, "Rolla couldn't start"), problem('Something went wrong.', () => location.reload())))
+}
+window.addEventListener('error', event => { if (starting()) couldNotStart(event.error); else if (event.error) toast('Something went wrong. Try again.') })
+// Safari shows :active, the look of a pressed button, only on a page that listens for touches.
+document.addEventListener('touchstart', () => undefined, { passive: true })
+open().catch(couldNotStart)

@@ -1,7 +1,7 @@
 // The screens that pair this phone with a computer: scan the code Rolla shows there, or type it and
 // compare a number. There is also a sample library, for anyone without a computer to hand.
 import { formatMatchingNumber, readPairingCode, readPairingLink, roomForSecret, type PairingLink } from '../../src/shared/phone-pairing'
-import { h, link, show, type Child } from './dom'
+import { h, link, show, spinner, type Child } from './dom'
 import { pairWith, type Paired } from './pair-link'
 import type { Platform } from './platform'
 
@@ -78,10 +78,10 @@ async function pair(platform: Platform, screens: PairScreens, target: { server: 
   document.body.dataset.screen = 'pair'
   const own = running = new AbortController()
   const cancel = h('button', { class: 'quiet', onclick: () => pairScreen(platform, screens) }, 'Cancel')
-  page('Pairing…', cancel)
+  page('Pairing…', spinner(), cancel)
   try {
     const paired = await pairWith(platform, target, number => {
-      if (own === running) page('Compare the number', h('output', { class: 'pair-number' }, formatMatchingNumber(number)), h('p', {}, 'Same number on your computer? Click ', h('strong', {}, 'Yes, pair it'), ' there.'), cancel)
+      if (own === running) page('Compare the number', h('output', { class: 'pair-number' }, formatMatchingNumber(number)), h('p', {}, 'Same number on your computer? Click ', h('strong', {}, 'Yes, pair it'), ' there.'), spinner(), cancel)
     }, own.signal)
     if (own !== running) return
     running = null
