@@ -11,6 +11,7 @@ import { LoaderCircle, Maximize2, Minimize2, MonitorPlay, Play, X } from "lucide
 import type { Citation, CitationCue } from "../../shared/types";
 import { stillAnnotationSvg } from "../../shared/still-annotations";
 import { type ClipControl, ClipVideo } from "./clip-video";
+import { PlayFlash } from "./play-flash";
 import { time } from "./ui-helpers";
 import { useResource } from "./feedback";
 import { ClipSourceContext, WatchOpenerContext } from "./watch-opener";
@@ -490,6 +491,9 @@ export function CitationChip({
   );
 }
 
+/** How soon after a click or a key the browser plays or pauses a video in answer to it. */
+const PRESS_MS = 400;
+
 export function VideoPlayerOverlay({
   citation,
   onClose,
@@ -507,6 +511,18 @@ export function VideoPlayerOverlay({
   const [cues, setCues] = useState<CitationCue[]>([]);
   const [playbackMs, setPlaybackMs] = useState(0);
   const player = useRef<HTMLVideoElement>(null);
+  // The browser's own controls play and pause this one, so a press is known only by what comes right after it.
+  const [playFlash, setPlayFlash] = useState<{ action: "play" | "pause"; key: number } | null>(null);
+  const pressedAt = useRef(-Infinity);
+  const noticePress = () => { pressedAt.current = performance.now(); };
+  const flashIfPressed = (action: "play" | "pause") => {
+    if (performance.now() - pressedAt.current > PRESS_MS) return;
+    pressedAt.current = -Infinity;
+    setPlayFlash({ action, key: Date.now() });
+  };
+  useEffect(() => {
+    setPlayFlash(null);
+  }, [visibleCitation]);
   useEffect(() => {
     if (citation) {
       setVisibleCitation(citation);
@@ -607,6 +623,10 @@ export function VideoPlayerOverlay({
               controlsList="nodownload noremoteplayback"
               autoPlay
               preload="auto"
+              onPointerUp={noticePress}
+              onKeyDown={noticePress}
+              onPlay={() => flashIfPressed("play")}
+              onPause={(event) => { if (!event.currentTarget.ended) flashIfPressed("pause"); }}
               onLoadedData={() => setReadyUrl(url)}
               onCanPlay={() => {
                 setReadyUrl(url);
@@ -620,6 +640,7 @@ export function VideoPlayerOverlay({
               }
             />
           )}
+          {playFlash && <PlayFlash key={playFlash.key} action={playFlash.action} onDone={() => setPlayFlash(null)} />}
           {!clip.loading && !clip.error && !url && (
             <p className="fade-in">That local video is no longer available.</p>
           )}

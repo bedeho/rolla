@@ -26,6 +26,7 @@ import { adoptSharedPlace, lastPlace, loadClips, loadSharedPlaces, onSharedPlace
 import { usePlayerPreference, useSetting } from "./player-preferences";
 import { reachedTopicEnd, topicAt } from "../../shared/topic";
 import { TopicEnd } from "./topic-end";
+import { PlayFlash } from "./play-flash";
 import { QuizScheduler, quizNeedsAttention, quizStatusText, quizStuckLabel, rewatchMs, shuffledChoices, WATCH_QUIZ_MODE_LABELS } from "../../shared/watch-quiz";
 import { QuizCard, QuizOptions, QuizResultsPanel } from "./watch-quiz";
 import { useQuizSetting, useQuizVideo, type AskedQuestion } from "./watch-quiz-store";
@@ -1047,6 +1048,7 @@ function WatchPlayer({ instructionalId, videos, byVideo, initial, moment, fileSt
   const [menu, setMenu] = useState(false);
   const [help, setHelp] = useState(false);
   const [flash, setFlash] = useState<{ text: string; key: number } | null>(null);
+  const [playFlash, setPlayFlash] = useState<{ action: "play" | "pause"; key: number } | null>(null);
   const [cues, setCues] = useState<Cue[] | null>(null);
   const [cuesFailed, setCuesFailed] = useState(false);
   const [cuesAttempt, setCuesAttempt] = useState(0);
@@ -1137,6 +1139,7 @@ function WatchPlayer({ instructionalId, videos, byVideo, initial, moment, fileSt
 
   const showFlash = (text: string) => {
     window.clearTimeout(flashTimer.current);
+    setPlayFlash(null);
     setFlash({ text, key: Date.now() });
     flashTimer.current = window.setTimeout(() => setFlash(null), 750);
   };
@@ -1307,7 +1310,11 @@ function WatchPlayer({ instructionalId, videos, byVideo, initial, moment, fileSt
   const togglePlay = () => {
     const element = player.current;
     if (!element) return;
-    if (element.paused) void element.play().catch(() => undefined);
+    // Both signs sit in the middle of the picture, so the newest one takes the place.
+    setFlash(null);
+    setPlayFlash({ action: element.paused ? "play" : "pause", key: Date.now() });
+    // Playing now overrules a seek made while paused whose stream is still loading.
+    if (element.paused) { holdPaused.current = false; void element.play().catch(() => undefined); }
     else element.pause();
   };
   const toggleFullscreen = () => {
@@ -1486,6 +1493,7 @@ function WatchPlayer({ instructionalId, videos, byVideo, initial, moment, fileSt
             {cue && <div className={`player-subtitle ${subtitleSize}`} aria-live="off"><span>{cue.text.trim()}</span></div>}
             {topicOver && topic && !asking && !results && <TopicEnd topic={topic} onContinue={togglePlay} />}
             {flash && <div key={flash.key} className="player-flash" aria-live="polite">{flash.text}</div>}
+            {playFlash && <PlayFlash key={playFlash.key} action={playFlash.action} onDone={() => setPlayFlash(null)} />}
             {video && (
               <div className="player-top">
                 <strong>{videoChapters[current]?.title ?? video.title}</strong>
