@@ -8,6 +8,8 @@
   "scripts": {
     "build": "node build.mjs",
     "sync": "node build.mjs && cap sync",
+    "version": "node version.mjs",
+    "version:check": "node version.mjs --check",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
