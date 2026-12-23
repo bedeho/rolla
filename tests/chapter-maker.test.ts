@@ -335,19 +335,19 @@ describe('what it costs, in words', () => {
 
   it('is below a cent for an hour of teaching', () => { expect(cost).toBeGreaterThan(3_000); expect(cost).toBeLessThan(10_000) })
 
-  it('is a share of the free credit, or dollars on an own key', () => {
-    expect(offerText(offer(5), { kind: 'credit', account: account(100) })).toBe('5 long videos · about 5% of your free credit')
+  it('is shown in dollars on an own key, and not at all on Rolla’s credit', () => {
+    expect(offerText(offer(5), { kind: 'credit', account: account(100) })).toBe('5 long videos')
     expect(offerText(offer(5), { kind: 'own-key' })).toBe('5 long videos · about $0.02 on your OpenAI key')
     expect(offerText(offer(1), { kind: 'own-key' })).toBe('1 long video · less than $0.01 on your OpenAI key')
     expect(offerText(offer(5), null)).toBe('5 long videos')
     expect(offerText(offer(5), { kind: 'credit', account: account(0) })).toBe('5 long videos')
   })
 
-  it('asks first only when the credit does not cover it or most of it would go', () => {
+  it('asks first only when the credit does not cover it', () => {
     expect(creditQuestion(offer(5), { kind: 'credit', account: account(100) })).toBeNull()
     expect(creditQuestion(offer(5), { kind: 'own-key' })).toBeNull()
     expect(videosCovered(offer(5).costs, account(3))).toBe(3)
     expect(creditQuestion(offer(5), { kind: 'credit', account: account(3) })?.title).toBe('Your credit covers about 3 of 5 long videos')
-    expect(creditQuestion(offer(5), { kind: 'credit', account: account(8) })?.title).toMatch(/^This takes about \d+% of the credit you have left$/)
+    expect(creditQuestion(offer(5), { kind: 'credit', account: account(8) })).toBeNull()
   })
 })
