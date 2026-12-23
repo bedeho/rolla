@@ -17,6 +17,7 @@ import "./rolla-account.css";
 import "./community.css";
 import "./quizzes.css";
 import "./app-shell.css";
+import "./patterns.css";
 import { App } from "./app";
 import { ErrorBoundary } from "./feedback-ui";
 import { DisclaimerGate, LegalDialogHost } from "./legal";

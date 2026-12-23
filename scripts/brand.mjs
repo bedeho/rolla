@@ -3,7 +3,8 @@
 //
 //   npm run brand
 //
-// Writes resources/brand/*.svg (logomark, wordmark, lockups, app icon artwork) and the
+// Writes resources/brand/*.svg (logomark, wordmark, lockups, app icon artwork, patterns), the website's
+// copies of the patterns it uses in site/assets/brand/, and the
 // app icons resources/icon.png, resources/icon.icns (macOS), resources/icon.ico (Windows) and
 // resources/icons/<size>x<size>.png (Linux), and the window of the macOS .dmg,
 // resources/dmg/background.png and background@2x.png. The PNGs are rendered with Electron, the icns
@@ -12,6 +13,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { CHAIN_TILE, chainTile, matTile, routesLit, routesTile } from './brand-patterns.mjs'
 import { ROOT, electronBinary } from './lib/common.mjs'
 
 export const COLORS = {
@@ -44,6 +46,12 @@ const scale = 92 / Math.max(box.x1 - box.x0, box.y1 - box.y0)
 const toBox = ([x, y]) => [round(50 + (x - (box.x0 + box.x1) / 2) * scale), round(50 + (y - (box.y0 + box.y1) / 2) * scale)]
 const armPath = points => 'M' + points.map(toBox).map(p => p.join(' ')).join('L')
 const STROKE = round(ARM.stroke * scale)
+
+// The patterns' lines: one step off the ground they are for, so they never compete with text.
+const PATTERN_LINES = { dark: '#1f2820', light: '#dbe2d5', moss: '#657561', lime: '#c3ec4c' }
+const chain = color => chainTile({ lead: arms[0], partner: arms[1], stroke: ARM.stroke }, color)
+/** The patterns the website uses. It is published from site/ alone, so it needs its own copies. */
+const SITE_PATTERNS = ['rolla-pattern-chain-dark.svg', 'rolla-pattern-mat-dark.svg', 'rolla-pattern-routes-dark.svg']
 
 /** The logomark's paths for a 100x100 box: `lead` is the lime arm, `partner` the bone arm. */
 export function markBody(lead = COLORS.lime, partner = COLORS.bone) {
@@ -101,8 +109,10 @@ export function dmgBackgroundSvg() {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 400"><defs>
 <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7a8a74"/><stop offset="1" stop-color="#65745f"/></linearGradient>
 <radialGradient id="glow" cx="0.5" cy="0.5" r="0.6"><stop offset="0" stop-color="${bone}" stop-opacity="0.16"/><stop offset="1" stop-color="${bone}" stop-opacity="0"/></radialGradient>
-<filter id="grain" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="2" seed="7"/><feColorMatrix values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 0.05 0"/><feComposite in2="SourceGraphic" operator="in"/></filter></defs>
+<filter id="grain" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="2" seed="7"/><feColorMatrix values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 0.05 0"/><feComposite in2="SourceGraphic" operator="in"/></filter>
+<pattern id="chain" width="${CHAIN_TILE.width}" height="${CHAIN_TILE.height}" patternUnits="userSpaceOnUse" patternTransform="scale(0.5)">${chain(ink).trim()}</pattern></defs>
 <rect width="600" height="400" fill="url(#bg)"/>
+<rect width="600" height="400" fill="url(#chain)" opacity="0.07"/>
 <rect width="600" height="400" fill="url(#glow)"/>
 <rect width="600" height="400" fill="#fff" filter="url(#grain)"/>
 <g transform="translate(234 40) scale(0.44)">${markBody(lime, ink)}<g transform="translate(118 4) scale(1.05)">${wordBody(ink, lime)}</g></g>
@@ -125,7 +135,13 @@ function files() {
     'rolla-lockup-mono.svg': lockup(moss, moss, moss),
     'rolla-app-icon.svg': appIconSvg(),
     'rolla-discord-icon.svg': discordIconSvg(),
-    'rolla-dmg-background.svg': dmgBackgroundSvg()
+    'rolla-dmg-background.svg': dmgBackgroundSvg(),
+    ...Object.fromEntries(Object.entries(PATTERN_LINES).map(([ground, color]) => [`rolla-pattern-chain-${ground}.svg`, chain(color)])),
+    ...Object.fromEntries(['dark', 'light'].flatMap(ground => [
+      [`rolla-pattern-mat-${ground}.svg`, matTile(PATTERN_LINES[ground])],
+      [`rolla-pattern-routes-${ground}.svg`, routesTile(PATTERN_LINES[ground])]
+    ])),
+    'rolla-pattern-routes-lit.svg': routesLit({ line: '#263027', lit: lime, ground: ink })
   }
 }
 
@@ -151,7 +167,8 @@ function run(command, args, options = {}) {
 const brandDir = join(ROOT, 'resources', 'brand')
 mkdirSync(brandDir, { recursive: true })
 for (const [name, content] of Object.entries(files())) writeFileSync(join(brandDir, name), content)
-console.log(`Wrote ${Object.keys(files()).length} SVGs to resources/brand/`)
+for (const name of SITE_PATTERNS) writeFileSync(join(ROOT, 'site', 'assets', 'brand', name), files()[name])
+console.log(`Wrote ${Object.keys(files()).length} SVGs to resources/brand/ and ${SITE_PATTERNS.length} patterns to site/assets/brand/`)
 
 const electron = electronBinary()
 if (!electron) { console.error('Electron is not installed, so the PNG and icon files were not rendered. Run `npm ci` first.'); process.exit(1) }

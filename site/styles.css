@@ -106,6 +106,25 @@ em { font-style: normal; color: var(--bone); }
   pointer-events: none;
 }
 
+/* Patterns: large areas that would otherwise be empty (docs/BRAND.md, "Patterns"). One per section,
+   always one step off the ground, and faded out wherever there is text on it. */
+.pattern { position: relative; isolation: isolate; }
+.pattern::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--pattern) 50% var(--pattern-top, 0) / var(--pattern-size);
+  -webkit-mask-image: var(--pattern-fade);
+  mask-image: var(--pattern-fade);
+  -webkit-mask-composite: source-in;
+  mask-composite: intersect;
+  pointer-events: none;
+}
+.pattern-chain { --pattern: url("assets/brand/rolla-pattern-chain-dark.svg"); --pattern-size: 253px 184px; }
+.pattern-mat { --pattern: url("assets/brand/rolla-pattern-mat-dark.svg"); --pattern-size: 72px 72px; }
+.pattern-routes { --pattern: url("assets/brand/rolla-pattern-routes-dark.svg"); --pattern-size: 480px 360px; }
+
 /* ---------- Buttons ---------- */
 .btn {
   display: inline-flex;
@@ -226,7 +245,7 @@ em { font-style: normal; color: var(--bone); }
 .fact p { margin-top: 8px; font-size: 14px; line-height: 1.55; color: var(--text-4); }
 
 /* ---------- Sections ---------- */
-.section { padding: clamp(80px, 11vw, 144px) 0; }
+.section { --section-space: clamp(80px, 11vw, 144px); padding: var(--section-space) 0; }
 .section + .section { border-top: 1px solid var(--border); }
 .section-head { max-width: 760px; margin-bottom: clamp(40px, 5vw, 64px); }
 .section-head.center { margin-left: auto; margin-right: auto; text-align: center; }
@@ -263,6 +282,7 @@ em { font-style: normal; color: var(--bone); }
 .map-ask { padding-top: 30px; }
 .prompt-card { padding: 20px 22px; border: 1px solid var(--border-strong); border-radius: 14px; background: var(--surface-2); }
 .prompt-text { margin-top: 8px; font-size: 17px; line-height: 26px; font-weight: 600; color: var(--bone); }
+#features { --pattern-fade: linear-gradient(#000 260px, transparent 620px), linear-gradient(90deg, transparent 38%, #000 74%); }
 /* The app's own chart takes the place of .map-wait once it is fetched (main.js). */
 .map-live { margin-top: 40px; }
 .map-wait { position: relative; display: grid; min-height: min(900px, 86vh); place-items: center; overflow: hidden; border: 1px solid var(--border); border-radius: 14px; background: var(--surface-1); }
@@ -543,7 +563,10 @@ em { font-style: normal; color: var(--bone); }
 .footnote a { color: var(--text-3); }
 
 /* ---------- Open source ---------- */
-.oss { background: linear-gradient(180deg, var(--ink), #131914 40%, var(--ink)); }
+.oss {
+  --pattern-fade: radial-gradient(max(420px, 36vw) 230px at 50% calc(var(--section-space) + 110px), transparent 62%, #000), linear-gradient(transparent, #000 90px, #000 60%, transparent 96%);
+  background: linear-gradient(180deg, var(--ink), #131914 40%, var(--ink));
+}
 .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
 .card {
   display: flex;
@@ -606,8 +629,14 @@ em { font-style: normal; color: var(--bone); }
 .links a:hover .links-name { color: var(--lime-hover); }
 
 /* ---------- Download ---------- */
-.download { background: radial-gradient(60% 50% at 50% 0%, rgba(214, 255, 98, 0.07), transparent 70%), var(--ink); }
-.download-mark { margin: 0 auto 24px; width: 72px; height: 72px; }
+/* The mark surfaces from the chain: it has the size of the pattern's own marks and lies on the centre
+   of a tile, which is 184px high. */
+.download {
+  --pattern-top: calc(var(--section-space) + 47px - 92px);
+  --pattern-fade: radial-gradient(max(380px, 32vw) 110px at 50% calc(var(--section-space) + 196px), transparent 62%, #000), linear-gradient(#000 calc(var(--section-space) + 300px), transparent calc(var(--section-space) + 560px));
+  background: radial-gradient(60% 50% at 50% 0%, rgba(214, 255, 98, 0.07), transparent 70%), var(--ink);
+}
+.download-mark { margin: 0 auto 36px; width: 94px; height: 94px; }
 .platforms { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; }
 .platform {
   position: relative;
@@ -686,6 +715,9 @@ em { font-style: normal; color: var(--bone); }
   .platforms { grid-template-columns: repeat(3, 1fr); }
   .map-head, .ask, .quiz, .sync, .phone-head { grid-template-columns: minmax(0, 1fr); }
   .map-ask { padding-top: 0; }
+  /* The heading takes the full width here, so the pattern stays above it. */
+  #features { --pattern-fade: linear-gradient(#000 30%, transparent), linear-gradient(90deg, transparent, #000 74%); }
+  #features::before { bottom: auto; height: var(--section-space); }
   .covers { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
