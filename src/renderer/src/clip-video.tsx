@@ -6,6 +6,7 @@ import { reachedTopicEnd, topicAt } from "../../shared/topic";
 import { notifyError, useDelayedFlag, useResource } from "./feedback";
 import { ErrorNotice, LoadingRegion, Skeleton } from "./feedback-ui";
 import { useSetting } from "./player-preferences";
+import { PlayFlash } from "./play-flash";
 import { TopicEnd } from "./topic-end";
 import { time } from "./ui-helpers";
 import { recordWatched } from "./watch-progress";
@@ -53,6 +54,7 @@ export function ClipVideo({ citation, control }: { citation: Citation; control: 
   const [failed, setFailed] = useState(false);
   const [topicOver, setTopicOver] = useState(false);
   const [scrubbing, setScrubbing] = useState<number | null>(null);
+  const [playFlash, setPlayFlash] = useState<{ action: "play" | "pause"; key: number } | null>(null);
   const [muted, setMuted] = useSetting("muted", false);
   const [volume] = useSetting("volume", 1);
   const reached = useRef(opensAt);
@@ -96,8 +98,14 @@ export function ClipVideo({ citation, control }: { citation: Citation; control: 
   useImperativeHandle(control, () => ({ leave: () => { player.current?.pause(); return reached.current; } }), []);
 
   // play() is cut short whenever a pause or a new stream comes first, which is expected.
-  const play = () => void player.current?.play().catch(() => undefined);
-  const toggle = () => { if (player.current?.paused) play(); else player.current?.pause(); };
+  // Playing now overrules a seek made while paused whose stream is still loading.
+  const play = () => { holdPaused.current = false; void player.current?.play().catch(() => undefined); };
+  const toggle = () => {
+    const element = player.current;
+    if (!element) return;
+    setPlayFlash({ action: element.paused ? "play" : "pause", key: Date.now() });
+    if (element.paused) play(); else element.pause();
+  };
   const seek = (toMs: number) => {
     const at = Math.round(Math.max(0, Math.min(toMs, durationMs ? durationMs - END_MARGIN_MS : toMs)));
     const element = player.current;
@@ -195,7 +203,8 @@ export function ClipVideo({ citation, control }: { citation: Citation; control: 
       )}
       {buffering && <div className="watch-loading"><LoaderCircle className="spin" size={26} /></div>}
       {failed && <ErrorNotice compact title="Couldn’t play this clip" onRetry={retry} />}
-      {topicOver && topic && <TopicEnd topic={topic} onContinue={play} />}
+      {topicOver && topic && <TopicEnd topic={topic} onContinue={toggle} />}
+      {playFlash && <PlayFlash key={playFlash.key} action={playFlash.action} onDone={() => setPlayFlash(null)} />}
       {ready && !failed && (
         <div className="player-controls">
           <div

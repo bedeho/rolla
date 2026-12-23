@@ -992,7 +992,7 @@ g.node[data-rolla-new] > rect { animation: chart-new 2600ms ease 200ms both; }
 .player-overlay .clip-heading strong { font-size: 15px; }
 .player-overlay .clip-heading > span { font-size: 11px; }
 .player-overlay-actions { display: flex; flex: none; align-items: center; gap: 2px; }
-.player-frame { display: grid; min-height: min(53vw, 480px); place-items: center; background: #080b09; }
+.player-frame { position: relative; display: grid; min-height: min(53vw, 480px); place-items: center; background: #080b09; }
 .player-frame video { display: block; width: 100%; max-height: min(68vh, 600px); }
 .citation-cue { min-height: 76px; padding: 14px 18px 16px; border-top: 1px solid #293129; }
 .citation-cue span { display: block; margin-bottom: 6px; color: #93a37f; font: 500 10.5px "DM Mono", monospace; letter-spacing: 0.08em; text-transform: uppercase; }
