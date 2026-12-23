@@ -9,9 +9,11 @@ Nothing here is automated: accounts, agreements and submissions are the owner's 
 2. Accounts: Apple Developer Program (US$99 a year), Google Play Console (US$25 once). A new personal
    Google account must first run a closed test with 12 testers for 14 days in a row; an organisation's
    account need not.
-3. The privacy policy both stores ask for is
-   <https://github.com/bedeho/rolla/blob/main/docs/PRIVACY.md>. The app links to it in Settings.
-4. Three things only the owner can settle:
+3. The privacy policy both stores ask for is <https://rolla.one/privacy>, made from
+   [docs/PRIVACY.md](../docs/PRIVACY.md) whenever the website is published. The app links to that file in Settings.
+4. The key that signs what goes to Google Play: run `npm run upload-key` in this folder, once. It keeps the
+   key and its password in `~/.private_keys/rolla` and gives GitHub a copy to sign with. Back that folder up.
+5. Three things only the owner can settle:
    - **Counting connections.** Apple's guideline 5.1.1(ii) asks for consent before usage data is collected,
      even anonymous data, and an easy way to take it back. The app counts without asking.
    - **OpenAI.** Guideline 5.1.2(i) asks for permission before personal data goes to an AI company. Playing
@@ -31,18 +33,19 @@ The simulator can't show these, so they are untested until someone does:
 - mobile data at one end, and a network that allows no direct connection
 - a long video with the screen left alone, a phone call in the middle, and coming back an hour later
 - Android at all: it is only compiled so far
+- the iPhone app on an iPad, where Apple's reviewers may open it: pairing, and a video over the whole screen
 
 ## Builds
 
 1. Set the version as [README.md](README.md#versions) says, if this is a new one.
 2. Raise the build number of the store you are uploading to, for every upload: **Build** in Xcode (for the
    whole target, not one configuration), or `versionCode` in `android/app/build.gradle`.
-3. Merge that into `main`, and build from there: `NODE_ENV=production npm run sync`, then:
+3. Merge that into `main`, and build from there:
 
-- **iPhone:** in Xcode, choose the team under Signing, then Product > Archive > Distribute. Test with
+- **iPhone:** `NODE_ENV=production npm run sync`, then in Xcode, choose the team under Signing, then Product > Archive > Distribute. Test with
   TestFlight first.
-- **Android:** in Android Studio, Build > Generate Signed App Bundle. Use Play App Signing, and keep the
-  upload key out of the repository.
+- **Android:** on GitHub, Actions > Android store build > Run workflow. The run keeps the signed bundle for
+  14 days: download it, unzip it and upload the `.aab` to Play Console, with Play App Signing.
 
 When a version is out in a store, tag the commit it was built from (once, if both stores have the same
 code). The tag starts no release: it records what people have.
@@ -87,7 +90,7 @@ Only of footage whose owner agreed: no other instructionals' covers, names or st
 | | Needed |
 |---|---|
 | iPhone | 1 to 10 of 1320 x 2868 (Pro Max), and the same of 1206 x 2622 (Pro): Apple's page is unclear which of the two it requires |
-| iPad | 1 to 10 of 2064 x 2752. Required, because the app also runs on iPad |
+| iPad | None: the app is for iPhone only. Reviewers may still open it on an iPad, where it runs as an iPhone app |
 | Android phone | 2 to 8, at least 1080 wide, no longer than 2.3 times the width |
 | Google Play icon | 512 x 512 PNG, at most 1 MB |
 | Google Play feature graphic | 1024 x 500, JPEG or PNG without transparency |
