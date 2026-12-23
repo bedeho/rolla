@@ -75,6 +75,9 @@ describe('the library as the person watching it sees it', () => {
     const third = add('Heel Hooks Three')
     await labels.refresh()
     expect(reader.read().suggested.map(item => item.id).sort()).toEqual([second.id, third.id].sort())
+    // Changes are told apart by their time, to the millisecond, and a fast computer gets here within the same one.
+    const refreshed = Date.now()
+    while (Date.now() === refreshed) { /* less than a millisecond */ }
     for (const label of ['technique:heel-hook', 'technique:leg-locks']) labels.set(third.id, label, false)
     expect(reader.read().suggested[0].id).toBe(second.id)
     expect(library).toHaveBeenCalledTimes(3)
