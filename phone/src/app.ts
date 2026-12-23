@@ -932,7 +932,7 @@ function renderHome(): void {
   const holder = h('div')
   const draw = () => {
     const all = entries()
-    if (!all.length) { fill(holder, h('p', { class: 'muted' }, `No instructionals on ${computer()} yet.`)); return }
+    if (!all.length) { fill(holder, h('p', { class: 'muted nothing' }, `No instructionals on ${computer()} yet.`)); return }
     const { continuing, recent } = watchShelves(all.map(entry => entry.item))
     const of = (items: PhoneInstructional[], count: number) => pick(items.slice(0, count).map(item => item.id))
     const added = all.some(entry => entry.item.addedAt) ? sortEntries(all, 'recent').slice(0, 12) : []
@@ -1038,7 +1038,7 @@ function renderFavourites(): void {
     }
     refill(holder,
       h('div', { class: 'shelf-head' }, h('h2', {}, 'Instructionals')),
-      favourites.length ? h('div', { class: 'grid' }, ...favourites.map(entry => card(entry, draw))) : h('p', { class: 'muted' }, 'Tap ☆ on an instructional to save it.'),
+      favourites.length ? h('div', { class: 'grid' }, ...favourites.map(entry => card(entry, draw))) : h('p', { class: starredChapters?.length || waiting ? 'muted' : 'muted nothing' }, 'Tap ☆ on an instructional to save it.'),
       (starredChapters || waiting) && h('div', { class: 'shelf-head' }, h('h2', {}, 'Chapters')),
       waiting && (starredProblem ? problem(starredProblem, () => askAgain()) : skeletonRows(3)),
       starredChapters && !starredChapters.length && h('p', { class: 'muted' }, 'Tap ☆ on a chapter to save it.'),
