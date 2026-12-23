@@ -14,6 +14,8 @@
 .instructional-tab img, .instructional-tab svg[aria-hidden] { flex: none; width: 26px; height: 34px; border-radius: 5px; object-fit: cover; opacity: .6; }
 .instructional-tab.selected img, .instructional-tab:hover img { opacity: 1; }
 .instructional-tab svg[aria-hidden] { width: 18px; height: 18px; padding: 0 4px; }
+/* The icon standing in for a missing cover fills the same box, so every tab is as tall. */
+.instructional-tab > button[role="tab"] > svg { width: 26px; height: 34px; padding: 0 8px; }
 .instructional-tab span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .instructional-tab-close { display: grid; flex: none; place-items: center; width: 24px; height: 24px; margin-right: 9px; border-radius: 6px; opacity: .5; }
 .instructional-tab-close:hover { background: rgba(255, 255, 255, .12); opacity: 1; }
