@@ -8,7 +8,7 @@ import { PersonalLibraryReader } from '../src/main/personal-library'
 import { removeTemp } from './helpers/temp'
 
 const roots: string[] = []
-afterEach(() => roots.splice(0).forEach(root => removeTemp(root)))
+afterEach(() => { vi.useRealTimers(); roots.splice(0).forEach(root => removeTemp(root)) })
 async function setUp() {
   const root = mkdtempSync(join(tmpdir(), 'rolla-personal-')); roots.push(root)
   const db = new AppDatabase(join(root, 'library.sqlite'))
@@ -75,12 +75,25 @@ describe('the library as the person watching it sees it', () => {
     const third = add('Heel Hooks Three')
     await labels.refresh()
     expect(reader.read().suggested.map(item => item.id).sort()).toEqual([second.id, third.id].sort())
-    // Changes are told apart by their time, to the millisecond, and a fast computer gets here within the same one.
-    const refreshed = Date.now()
-    while (Date.now() === refreshed) { /* less than a millisecond */ }
     for (const label of ['technique:heel-hook', 'technique:leg-locks']) labels.set(third.id, label, false)
     expect(reader.read().suggested[0].id).toBe(second.id)
     expect(library).toHaveBeenCalledTimes(3)
+  })
+  it('notices labels changed in the same millisecond as it last read them', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: 1_000_000 })
+    const { db, labels, library, reader, first, second } = await setUp()
+    db.recordWatched(first.videoId, 0, 300_000)
+    expect(reader.read().suggested.map(item => item.id)).toEqual([second.id])
+    const applied = labels.library().assignments.filter(item => item.instructionalId === second.id)
+    for (const { labelId } of applied) labels.set(second.id, labelId, false)
+    reader.read()
+    expect(library).toHaveBeenCalledTimes(2)
+    // The same label, put back and removed again.
+    labels.set(second.id, applied[0].labelId, true)
+    reader.read()
+    labels.set(second.id, applied[0].labelId, false)
+    reader.read()
+    expect(library).toHaveBeenCalledTimes(4)
   })
   it('forgets an instructional marked as unwatched, and may suggest it again', async () => {
     const { db, reader, first, second } = await setUp()
