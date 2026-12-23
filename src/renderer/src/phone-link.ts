@@ -200,7 +200,7 @@ export interface PhoneCatalogue {
 /** A starred chapter. title: the video's own when it has no chapters. */
 export interface PhoneFavouriteChapter { instructionalId: string; videoId: string; startMs: number; title: string; volumeLabel: string | null }
 export interface PhoneChapter { title: string; startMs: number }
-/** volumeLabel: the volume's name from its chapters' source, or null ("Video N"). chapters: every one, sorted by start, as Rolla shows them. */
+/** title: made readable from its file name. volumeLabel: the volume's name from its chapters' source, or null ("Video N"). chapters: every one, sorted by start, as Rolla shows them. */
 export interface PhoneVideo { id: string; title: string; durationMs: number | null; volumeLabel: string | null; chapters: PhoneChapter[]; watched: Array<[number, number]> }
 /** A chapter's marks, keyed by video and start (0 for a video without chapters). viewed: null means "from what was watched". */
 export interface PhoneMark { videoId: string; startMs: number; favourite: boolean; viewed: boolean | null }

@@ -149,7 +149,7 @@ if (apply) {
   if (!existsSync(backup)) { const db = new DatabaseSync(dbPath); db.exec(`VACUUM INTO '${backup.replaceAll("'", "''")}'`); db.close() }
   const db = new DatabaseSync(dbPath)
   db.exec(VIDEO_CHAPTERS_SQL)
-  const remove = db.prepare("DELETE FROM video_chapters WHERE video_id=? AND source='bjjfanatics'")
+  const remove = db.prepare("DELETE FROM video_chapters WHERE video_id=? AND source IN ('bjjfanatics','ai')")
   const insert = db.prepare('INSERT INTO video_chapters (id, video_id, ordinal, title, start_ms, source, source_url, volume_label, created_at) VALUES (?,?,?,?,?,?,?,?,?)')
   // A link marks the instructional as that product, as the BJJ Fanatics panel does when you link one
   // by hand. Links the panel made (imported, linked, or downloading) are left as they are.

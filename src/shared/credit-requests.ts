@@ -22,10 +22,18 @@ export const CREDIT_PROMPT_OPENINGS: readonly string[] = [
   'You write quick comprehension checks for someone watching a Brazilian jiu-jitsu instructional.',
   // Flow charts (flow-chart-maker.ts and flow-chart-service.ts).
   'You turn Brazilian jiu-jitsu teaching into flow-chart data for Rolla.',
+  // Chapters for long videos (chapter-draft.ts).
+  'You divide the transcript of a Brazilian jiu-jitsu instructional video into chapters',
   // Diagrams, as versions before flow charts asked for them.
   'You create evidence-backed BJJ diagrams as JSON only',
   'You gather the smallest useful transcript packet for a BJJ diagram request.'
 ]
+
+/**
+ * Requests that carry a video's whole transcript, by how their prompts begin. The server keeps what
+ * these cost and how they ended, but never their text or the answer.
+ */
+export const CREDIT_UNLOGGED_OPENINGS: readonly string[] = ['You divide the transcript of a Brazilian jiu-jitsu instructional video into chapters']
 
 /** The names of the function tools the app gives the model. */
 export const CREDIT_TOOL_NAMES: readonly string[] = [

@@ -282,6 +282,20 @@ describe('a video’s questions', () => {
     expect(sent).toHaveLength(1)
   })
 
+  it('and their answers stay when Rolla makes the chapters itself', async () => {
+    const { db, video, course, service } = setUp()
+    let requests = 0
+    vi.stubGlobal('fetch', async () => { requests++; return reply(JSON.stringify({ segments: [generated(1, ['Which side?'])] })) })
+    service.video(video.id)
+    await service.idle()
+    service.answer(service.video(video.id).questions[0].id, 2, 'window')
+    service.keepQuestions(video.id, () => db.replaceVideoChapters(video.id, 'publisher', [{ title: 'All of it', startMs: 0 }]))
+    expect(service.video(video.id).status).toBe('ready')
+    await service.idle()
+    expect(requests).toBe(1)
+    expect(service.results(course.id).asked).toBe(1)
+  })
+
   it('are written again when the chapters change, and the old answers go with the old questions', async () => {
     const { db, video, course, service } = setUp()
     let requests = 0

@@ -85,6 +85,10 @@ export function quizPauseText(availability: Pick<ApiAvailability, 'source' | 'fi
   return QUIZ_PAUSED.access
 }
 
+/** What a video's questions were written from. */
+const quizFingerprint = (lengthMs: number, chapters: Array<{ startMs: number; title: string }>, lines: Line[]): string =>
+  createHash('sha256').update(JSON.stringify([WATCH_QUIZ_PROMPT_VERSION, lengthMs, chapters.map(chapter => [chapter.startMs, chapter.title]), lines.length, lines[lines.length - 1].endMs])).digest('hex').slice(0, 24)
+
 export interface WatchQuizOptions {
   db: AppDatabase
   openai: OpenAIAccess
@@ -152,7 +156,7 @@ export class WatchQuizService {
     if (!lines.length) return none('no-transcript')
     const chapters = db.videoChapters(video.id)
     const lengthMs = video.durationMs ?? lines[lines.length - 1].endMs
-    const fingerprint = createHash('sha256').update(JSON.stringify([WATCH_QUIZ_PROMPT_VERSION, lengthMs, chapters.map(chapter => [chapter.startMs, chapter.title]), lines.length, lines[lines.length - 1].endMs])).digest('hex').slice(0, 24)
+    const fingerprint = quizFingerprint(lengthMs, chapters, lines)
     const state = db.watchQuizState(video.id)
     if (state?.fingerprint === fingerprint) return state.status === 'ready' ? { videoId: video.id, status: 'ready', detail: null, questions: db.watchQuizQuestions([video.id]) } : none('empty')
     if (this.writing.has(video.id)) return none('preparing')
@@ -162,6 +166,23 @@ export class WatchQuizService {
     const instructional = db.listInstructionals().find(item => item.id === video.instructionalId)
     this.queue = this.queue.then(() => this.write({ id: video.id, title: video.title, instructionalId: video.instructionalId }, instructional?.title ?? '', quizSegments(chapters, lengthMs), lines, fingerprint))
     return none('preparing')
+  }
+
+  /**
+   * Changes a video's chapters and keeps the questions already written for it, and their answers.
+   * For chapters Rolla makes itself: the teaching is the same, so new questions would only cost again.
+   */
+  keepQuestions(videoId: string, change: () => void): void {
+    const { db } = this.options
+    const now = () => {
+      const lines = db.subtitles(videoId)
+      return lines.length ? quizFingerprint(db.getVideo(videoId)?.durationMs ?? lines[lines.length - 1].endMs, db.videoChapters(videoId), lines) : null
+    }
+    const state = db.watchQuizState(videoId)
+    const current = state !== null && state.fingerprint === now()
+    change()
+    const fingerprint = now()
+    if (state && current && fingerprint) db.setWatchQuizState(videoId, { status: state.status, detail: state.detail, fingerprint })
   }
 
   private async write(video: { id: string; title: string; instructionalId: string }, instructional: string, segments: QuizSegment[], lines: Line[], fingerprint: string): Promise<void> {

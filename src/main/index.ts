@@ -18,6 +18,7 @@ import { ChangeRefused } from './flow-chart-changer'
 import { flowChartAnswer } from '../shared/flow-chart-answer'
 import { linkAskMarkers } from '../shared/entity-links'
 import { QuizGenerationService } from './quiz-service'
+import { askForChapters, ChapterMaker } from './chapter-maker'
 import { WatchQuizService, quizPauseText } from './watch-quiz-service'
 import { createCoverThumbnail, MediaProcessor } from './media'
 import { inspectInstructionalFolder, inspectMediaPaths, instructionalFolders, instructionalTitle, type ImportedFile } from './library-import'
@@ -72,6 +73,7 @@ let credit: RollaCredit
 let phone: PhoneViewer | undefined
 let watchState: WatchState
 let watchQuiz: WatchQuizService
+let chapterMaker: ChapterMaker | null = null
 let db: AppDatabase; let processor: ProcessingJobManager; let folderImporter: FolderImportManager; let media: MediaProcessor; let analysis: AnalysisService; let flowCharts: FlowChartService; let quizzes: QuizGenerationService; let window: BrowserWindow | null = null
 const thumbnailJobs = new Set<string>()
 let thumbnailQueue = Promise.resolve()
@@ -120,7 +122,12 @@ async function sessionTitle(firstPrompt: string): Promise<string> {
  */
 function currentAvailability(): ApiAvailability { return apiAvailability(keyMonitor.current(), credit.current()) }
 // A key being checked counts as usable, but says nothing new yet: paused quizzes wait for the result.
-function quizAccessChanged(): void { if (watchQuiz && keyMonitor && credit) watchQuiz.accessChanged(keyMonitor.current().state !== 'checking' && currentAvailability().usable) }
+function quizAccessChanged(): void {
+  if (!watchQuiz || !keyMonitor || !credit) return
+  const usable = keyMonitor.current().state !== 'checking' && currentAvailability().usable
+  watchQuiz.accessChanged(usable)
+  chapterMaker?.accessChanged(usable)
+}
 async function requireOpenAI(): Promise<ApiAvailability> {
   const status = keyMonitor.current()
   let availability = currentAvailability()
@@ -387,6 +394,16 @@ async function bootstrap(): Promise<void> {
   media = new MediaProcessor(db, join(dataRoot(), 'assets'), () => undefined); processor = new ProcessingJobManager(db, join(dataRoot(), 'assets'), join(dataRoot(), 'logs', 'jobs'), video => { log(`${video.title}: ${video.stage}${video.error ? ` — ${video.error}` : ''}`, video.id); sendToRenderer('library:progress', video); if (video.stage === 'ready' || video.stage === 'warning') { labels.schedule(); watchState.changed({ what: 'library' }, 'window') } }, event => sendToRenderer('processing:event', event)); labels = new LabelService(db, () => { sendToRenderer('labels:changed'); watchState.changed({ what: 'labels' }, 'window') }); folderImporter = new FolderImportManager(db, job => { labels.schedule(); const instructional = db.listInstructionals().find(item => item.id === job.instructionalId); if (instructional) queueCoverThumbnail(instructional); sendToRenderer('library:import', job) }, videoId => processor.enqueue(videoId)); processor.recover(); folderImporter.recover(); keyMonitor = new ApiKeyMonitor(apiKey, status => { sendToRenderer('settings:key-status', status); quizAccessChanged() }); void keyMonitor.refresh(); credit = new RollaCredit({ url: CREDITS_URL, device: () => deviceHash(installId), loadToken: loadCreditToken, saveToken: saveCreditToken, onChange: status => { sendToRenderer('credit:status', status); quizAccessChanged() } }); // Credit pays for whichever provider has no key saved; with both keys saved, the server is not asked.
   if (!apiKey()) void credit.refresh(); openai = new OpenAIAccess(apiKey, error => { if (!apiKey()) credit.noteFailure(error); else keyMonitor.noteFailure(error) }, credit); flowCharts = new FlowChartService(db, openai); analysis = new AnalysisService(db, openai, renderAnnotatedFrame, storeCatalog, flowCharts); quizzes = new QuizGenerationService(db, openai)
   watchQuiz = new WatchQuizService({ db, openai, state: watchState, model: async () => { let availability: ApiAvailability; try { availability = await requireOpenAI() } catch { throw new Error(quizPauseText(currentAvailability())) } return usableModel(WATCH_QUIZ_MODEL, availability) }, readSettings, writeSettings, log })
+  chapterMaker = new ChapterMaker({
+    db, log,
+    ask: askForChapters(openai),
+    availability: async () => { try { return await requireOpenAI() } catch { return currentAvailability() } },
+    failed: error => openai.failed(error),
+    emit: making => sendToRenderer('chapters:making', making),
+    saving: (videoId, save) => watchQuiz.keepQuestions(videoId, save),
+    // The phones show the new chapters, and the labels read them.
+    saved: () => { watchState.changed({ what: 'library' }, 'window'); labels.schedule() },
+  })
   // A video converted for playback from a position, for Rolla's player and for phones.
   // Phones pick a quality; Rolla's own player doesn't, and gets 720p.
   const qualities = new PlaybackQualities(runFfmpeg(ffmpegPath))
@@ -469,9 +486,9 @@ async function bootstrap(): Promise<void> {
     log,
     report: problem => youtubeReporter.report(problem),
   })
-  powerMonitor.on('resume', () => downloads.connectionMayBeBack())
+  powerMonitor.on('resume', () => { downloads.connectionMayBeBack(); chapterMaker?.connectionMayBeBack() })
   // A moment after opening: a download that outlived a crash of Rolla ends by itself first.
-  setTimeout(() => downloads.recover(), 3000)
+  setTimeout(() => { downloads.recover(); chapterMaker?.recover() }, 3000)
   const youtubeSource = (value: unknown): YouTubeSource => { if (value !== 'playlist' && value !== 'video') throw new Error('Unknown kind of YouTube link.'); return value }
   ipcMain.handle('youtube:preview', (_, source: unknown, link: unknown) => downloads.preview(youtubeSource(source), String(link)))
   ipcMain.handle('youtube:add', (_, source: unknown, id: unknown) => { if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{2,64}$/.test(id)) throw new Error('Not a YouTube id.'); return downloads.add(youtubeSource(source), id) })
@@ -654,6 +671,12 @@ async function bootstrap(): Promise<void> {
     return status.state === 'checked' ? status.check : checkApiKey('')
   })
   ipcMain.handle('chapters:instructional', (_, id: string) => db.instructionalChapters(id))
+  const maker = (): ChapterMaker => { if (!chapterMaker) throw new Error('Rolla is still starting. Try again in a moment.'); return chapterMaker }
+  ipcMain.handle('chapters:making', (_, id: unknown) => maker().making(String(id)))
+  ipcMain.handle('chapters:making-all', () => maker().list())
+  ipcMain.handle('chapters:make', (_, id: unknown) => maker().start(String(id)))
+  ipcMain.handle('chapters:resume', (_, id: unknown) => maker().resume(String(id)))
+  ipcMain.handle('chapters:stop', (_, id: unknown) => maker().stop(String(id)))
   ipcMain.handle('labels:library', () => labels.library())
   // What Rolla's window changes here it shows itself; the phones are told.
   const labelsEdited = <T>(result: T): T => { watchState.changed({ what: 'labels' }, 'window'); return result }
@@ -724,6 +747,7 @@ function stopWork(): Promise<void> {
     stopPlaybackStreams()
     fanatics?.shutdown()
     updater?.stop()
+    chapterMaker?.shutdown()
     const stopped = Promise.all([processor.shutdown(), folderImporter.shutdown(), youtube?.shutdown()]).then(() => true)
     // Something that never ends must not keep Rolla from quitting, or an update from installing.
     const finished = await Promise.race([stopped, new Promise<false>(resolve => setTimeout(() => resolve(false), STOP_WORK_TIMEOUT_MS))])

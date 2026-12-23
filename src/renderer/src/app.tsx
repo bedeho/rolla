@@ -499,8 +499,16 @@ export function App(): ReactElement {
   const chatLocked = chatBlocker !== null;
   // What each instructional's own conversation on the Watch page shares with this one.
   const watchChat = useMemo(
-    (): WatchChatSettings => ({ model, effort, blocker: chatBlocker, instructionals, onOpenInstructional: openWatch }),
-    [model, effort, chatBlocker?.message, chatBlocker?.action, chatBlocker?.quiet, chatBlocker?.tone, chatBlocker?.hint, instructionals],
+    (): WatchChatSettings => ({
+      model, effort, blocker: chatBlocker, instructionals, onOpenInstructional: openWatch,
+      access: {
+        // Not being able to ask right now passes by itself, so it is no reason to explain or set up anything.
+        ready: !availability || availability.usable || availability.fix === "check-again",
+        payer: availability?.source === "own-key" ? { kind: "own-key" } : creditAccount ? { kind: "credit", account: creditAccount } : null,
+        onSetUp: openKeyDialog,
+      },
+    }),
+    [availability, creditAccount, model, effort, chatBlocker?.message, chatBlocker?.action, chatBlocker?.quiet, chatBlocker?.tone, chatBlocker?.hint, instructionals],
   );
   // A question with no answer after it: the request failed, or the app closed while it ran.
   // Error notes are shown as system messages and are not answers.

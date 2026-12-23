@@ -23,6 +23,11 @@
 //                                             from that round and cost nothing
 //   npm run bench -- charts page              draw every chart so far into a review page
 //
+// Chapters, made on this computer without a paid model (options: npm run bench -- chapters):
+//   npm run bench -- chapters snapshot        copy transcripts and store chapters from your library
+//   npm run bench -- chapters ask [--live]    make them with the paid model as the app does, and score them
+//   npm run bench -- chapters run             score every way of making chapters against the store's
+//
 // Options for run:
 //   --budget USD     stop once this much is spent (default 2). The run stops before a request
 //                    that the question's previous request shows would go over it.
@@ -42,17 +47,23 @@
 // Results go to $ROLLA_BENCH_DIR (default ~/Work/Data/rolla/benchmarks), never into the repo:
 // runs/<time>-<model>-<effort>/ holds results.json (the standard results format, RESULTS_FORMAT
 // in bench/report.ts), report.md and report.html built from it, requests.json (every model request
-// with its tokens, cost and latency) and one JSON file per question with the full answer.
+// with its tokens, cost and latency) and one JSON file per question with the full answer. A run made
+// with uncommitted changes to src or bench also keeps them, as changes.patch.
 // Comparison pages go to comparisons/.
 import { spawn, spawnSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { ROOT, electronBinary } from './lib/common.mjs'
 
+// Chapters need neither Electron nor a key, so they have a script of their own.
+// Making them with the paid model needs both.
+const ASK_CHAPTERS = process.argv[2] === 'chapters' && process.argv[3] === 'ask'
+if (process.argv[2] === 'chapters' && !ASK_CHAPTERS) { await import('./bench-chapters.mjs'); process.exit() }
+
 const CHARTS = process.argv[2] === 'charts'
-const argv = process.argv.slice(CHARTS ? 3 : 2)
-const DATA_DIR = join(resolve(process.env.ROLLA_BENCH_DIR || join(homedir(), 'Work', 'Data', 'rolla', 'benchmarks')), CHARTS ? 'charts' : '')
+const argv = process.argv.slice(CHARTS || ASK_CHAPTERS ? 3 : 2)
+const DATA_DIR = join(resolve(process.env.ROLLA_BENCH_DIR || join(homedir(), 'Work', 'Data', 'rolla', 'benchmarks')), CHARTS ? 'charts' : ASK_CHAPTERS ? 'chapters' : '')
 const LIBRARY = join(ROOT, 'bench', CHARTS ? 'charts.json' : 'library.json')
 const command = argv[0]
 const option = (name, fallback) => { const index = argv.indexOf(`--${name}`); return index >= 0 ? argv[index + 1] : fallback }
@@ -90,12 +101,30 @@ async function buildDrawPage() {
 }
 
 /** The app's own first request for each instructional in bench/charts.json, as benchmark questions. */
-function chartQuestions() {
+async function chartQuestions() {
+  const { INSTRUCTIONAL_MAP_PROMPT } = await import('../src/shared/instructional-map.ts')
   const { instructionals } = JSON.parse(readFileSync(LIBRARY, 'utf8'))
-  const questions = instructionals.map(item => ({ id: item.key, kind: 'chart', instructionalId: item.id, question: 'Map this instructional, then draw the flow chart of its main area.', key: item.noChart ? { noDiagram: true } : { diagram: true }, basis: item.why }))
+  const questions = instructionals.map(item => ({ id: item.key, kind: 'chart', instructionalId: item.id, question: INSTRUCTIONAL_MAP_PROMPT, key: item.noChart ? { noDiagram: true } : { diagram: true }, basis: item.why }))
   const file = join(DATA_DIR, 'questions.json')
   writeFileSync(file, JSON.stringify(questions, null, 2))
   return file
+}
+
+/**
+ * What src and bench hold beyond the last commit, new files included, as a patch. Empty when nothing
+ * is changed. It is worked out in an index of its own, so what is staged stays as it is.
+ */
+function uncommittedChanges() {
+  const dir = mkdtempSync(join(tmpdir(), 'rolla-bench-'))
+  const git = (...args) => {
+    const { status, stdout, stderr } = spawnSync('git', args, { cwd: ROOT, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, env: { ...process.env, GIT_INDEX_FILE: join(dir, 'index') } })
+    if (status !== 0) throw new Error(`git ${args[0]} failed: ${stderr}`)
+    return stdout
+  }
+  try {
+    git('read-tree', 'HEAD'); git('add', '-A', '--', 'src', 'bench')
+    return git('diff', '--cached', '--binary', 'HEAD', '--', 'src', 'bench')
+  } finally { rmSync(dir, { recursive: true, force: true }) }
 }
 
 async function runElectron(env) {
@@ -124,6 +153,16 @@ async function writeComparison(dirs) {
 
 if (!command || command === '--help' || command === 'help') usage()
 
+if (ASK_CHAPTERS) {
+  const budget = Number(option('budget', '1'))
+  if (!Number.isFinite(budget) || budget <= 0) { console.error('--budget must be a positive number of US dollars.'); process.exit(1) }
+  const live = flag('live'), runDir = join(RUNS_DIR, `${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}-ask${live ? '' : '-dry'}`)
+  console.log(`${live ? 'LIVE' : 'Dry'} run, budget $${budget.toFixed(2)}${live ? '' : ' (nothing is spent)'}.`)
+  const code = await runElectron({ BENCH_MODE: 'chapters', BENCH_RUN_DIR: runDir, BENCH_DRY: live ? '0' : '1', BENCH_BUDGET_USD: String(budget), BENCH_VIDEOS: option('videos', '12'), BENCH_KEY_FROM: option('key-from', '') && resolve(option('key-from', '')), BENCH_KEYCHAIN_NAME: option('keychain-name', 'Rolla') })
+  if (code !== 0 || !live) process.exit(code)
+  process.exit(spawnSync(process.execPath, [join(ROOT, 'scripts', 'bench-chapters.mjs'), 'score', join(runDir, 'made.json')], { stdio: 'inherit' }).status ?? 1)
+}
+
 if (command === 'snapshot') {
   process.exit(await runElectron({ BENCH_MODE: 'snapshot', BENCH_LIBRARY: LIBRARY }))
 } else if (command === 'run') {
@@ -135,7 +174,9 @@ if (command === 'snapshot') {
   const budget = Number(option('budget', '2'))
   if (!Number.isFinite(budget) || budget <= 0) { console.error('--budget must be a positive number of US dollars.'); process.exit(1) }
   const commit = spawnSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: ROOT, encoding: 'utf8' }).stdout.trim() || 'unknown'
-  const dirty = spawnSync('git', ['status', '--porcelain', '--', 'src', 'bench'], { cwd: ROOT, encoding: 'utf8' }).stdout.trim() ? '+changes' : ''
+  // Taken before the run starts, as the files may be edited while it goes on.
+  const changes = uncommittedChanges()
+  const dirty = changes ? '+changes' : ''
   // One Electron process runs every model, so the keychain is asked for the saved key once, not
   // once per model. The folders share the time the command started.
   const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
@@ -144,8 +185,10 @@ if (command === 'snapshot') {
   const code = await runElectron({
     BENCH_MODE: 'run', BENCH_RUNS: JSON.stringify(runs), BENCH_DRY: live ? '0' : '1', BENCH_BUDGET_USD: String(budget),
     BENCH_EFFORT: effort, BENCH_ONLY: option('only', ''), BENCH_COMMIT: commit + dirty,
-    BENCH_QUESTIONS: CHARTS ? chartQuestions() : join(ROOT, 'bench', 'questions.json'), BENCH_CHARTS: CHARTS ? '1' : '0', BENCH_FRESH: flag('fresh') ? '1' : '0', BENCH_KEY_FROM: option('key-from', '') && resolve(option('key-from', '')), BENCH_NOTE: option('note', ''), BENCH_KEYCHAIN_NAME: option('keychain-name', 'Rolla'),
+    BENCH_QUESTIONS: CHARTS ? await chartQuestions() : join(ROOT, 'bench', 'questions.json'), BENCH_CHARTS: CHARTS ? '1' : '0', BENCH_FRESH: flag('fresh') ? '1' : '0', BENCH_KEY_FROM: option('key-from', '') && resolve(option('key-from', '')), BENCH_NOTE: option('note', ''), BENCH_KEYCHAIN_NAME: option('keychain-name', 'Rolla'),
   })
+  // Kept with the run, so an experiment that was never committed can be brought back.
+  if (changes) for (const { runDir } of runs) if (existsSync(runDir)) writeFileSync(join(runDir, 'changes.patch'), changes)
   if (code !== 0) process.exit(code)
   if (runs.length > 1) console.log(`[bench] Comparison: ${await writeComparison(runs.map(run => run.runDir))}`)
 } else if (CHARTS && command === 'import') {
