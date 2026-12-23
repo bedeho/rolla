@@ -68,6 +68,19 @@ const svg = (viewBox, body, title) => `<svg xmlns="http://www.w3.org/2000/svg" v
 const WORD_BOX = '0 13 166 72'
 const lockup = (lead, partner, text) => svg('0 0 300 100', `${markBody(lead, partner)}<g transform="translate(118 4) scale(1.05)">${wordBody(text)}</g>`, 'Rolla')
 
+/**
+ * The watermark behind a chart: the lockup in one colour, small and far apart, every other row shifted
+ * by half a tile, so that whatever part of a chart is cropped out has one in it. It is one quiet step
+ * off the ground it is for, and nothing in a chart is drawn in that colour.
+ */
+const WATERMARK = { width: 340, height: 192, logo: 100 }
+const WATERMARK_COLORS = { dark: '#273129', light: '#f4f6f2' }
+function watermark(color) {
+  const { width, height, logo } = WATERMARK; const high = logo / 3
+  const at = (x, y) => `<g transform="translate(${round(x - logo / 2)} ${round(y - high / 2)}) scale(${round(logo / 300 * 100) / 100})">${markBody(color, color)}<g transform="translate(118 4) scale(1.05)">${wordBody(color)}</g></g>`
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${at(width / 4, height / 4)}${at(width * 3 / 4, height * 3 / 4)}</svg>\n`
+}
+
 export function appIconSvg() {
   // macOS app icon grid: 1024 canvas, 824 rounded square at 100, corner radius 185.
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024"><defs>
@@ -141,6 +154,7 @@ function files() {
       [`rolla-pattern-mat-${ground}.svg`, matTile(PATTERN_LINES[ground])],
       [`rolla-pattern-routes-${ground}.svg`, routesTile(PATTERN_LINES[ground])]
     ])),
+    ...Object.fromEntries(Object.entries(WATERMARK_COLORS).map(([ground, color]) => [`rolla-watermark-${ground}.svg`, watermark(color)])),
     'rolla-pattern-routes-lit.svg': routesLit({ line: '#263027', lit: lime, ground: ink })
   }
 }

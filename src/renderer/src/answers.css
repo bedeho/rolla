@@ -546,9 +546,13 @@
 :is(.diagram-stage, .diagram-modal-canvas):is([data-depth="3"], [data-depth="4"])::after { box-shadow: inset 0 0 0 2px var(--chart-inside), inset 0 0 0 6px var(--chart-canvas), inset 0 0 0 7.5px #93a37f, inset 0 0 0 11px var(--chart-canvas), inset 0 0 0 12.5px #71816d; }
 .diagram-modal-canvas > .diagram-camera { position: absolute; inset: 0; }
 .diagram-ghosts { position: absolute; inset: 0; pointer-events: none; }
+/* Rolla's logo in the ground itself, too faint to notice while reading: a crop of any part of a chart
+   has one in it. It stays its own size while the drawing zooms, starts clear of the key, is fitted to
+   the width so that no logo is cut, and is left off the minimised strip. */
+:is(.diagram-stage:not(:has(.minimised)), .diagram-modal-canvas) { background: url("../../../resources/brand/rolla-watermark-dark.svg") 0 26px round repeat; }
 
 /* What stays put while the drawing scrolls, moves or zooms: where you are, and hanging under it in the
-   corner what the lines mean. The view cuts the key off where the drawing ends. */
+   corner Rolla's logo and what the lines mean. The view cuts the key off where the drawing ends. */
 .diagram-view { overflow: clip; }
 .chart-top { position: sticky; z-index: 4; top: var(--trail-top, 0); }
 .chart-top .chart-key {
@@ -557,18 +561,18 @@
   left: 14px;
   display: flex;
   max-width: calc(100% - 28px);
-  flex-wrap: wrap;
-  gap: 4px 18px;
-  margin: 0;
+  align-items: center;
+  gap: 13px;
   padding: 7px 13px 7px 11px;
   border: 1px solid var(--chart-edge);
   border-radius: 8px;
   background: var(--chart-bar);
   color: var(--chart-text);
   font: 600 12.5px/1.4 Manrope, sans-serif;
-  list-style: none;
   pointer-events: none;
 }
+.chart-key img { display: block; width: auto; height: 18px; flex: none; }
+.chart-key ul { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 0; padding: 0 0 0 13px; border-left: 1px solid var(--chart-edge); list-style: none; }
 .chart-key :is(li, li + li) { display: flex; align-items: center; gap: 8px; margin: 0; white-space: nowrap; }
 .chart-key svg { width: 26px; height: 10px; flex: none; }
 /* The drawing starts clear of its key. */
@@ -1027,7 +1031,7 @@ g.node[data-rolla-new] > rect { animation: chart-new 2600ms ease 200ms both; }
 .diagram-shell { container-type: inline-size; }
 @container (max-width: 640px) {
   .diagram-bar { padding-left: 12px; }
-  .chart-key { gap: 2px 14px; }
+  .chart-key ul { gap: 2px 14px; }
   .diagram-hint { flex: 1; white-space: nowrap; text-overflow: ellipsis; }
   .diagram-actions { flex: none; flex-wrap: nowrap; }
   .diagram-actions button { gap: 0; padding: 7px; font-size: 0; }

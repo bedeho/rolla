@@ -1,4 +1,4 @@
-import { app, autoUpdater as nativeUpdater, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, net, powerMonitor, protocol, safeStorage, shell } from 'electron'
+import { app, autoUpdater as nativeUpdater, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, Menu, nativeTheme, net, powerMonitor, protocol, safeStorage, shell } from 'electron'
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, statSync } from 'node:fs'
 import { extname, isAbsolute, join, relative, resolve } from 'node:path'
 import { AppDatabase } from './database'
@@ -29,7 +29,9 @@ import { captureConsole, fileLog } from './main-log'
 import { crashReportsStatus, reportYouTubeProblem, startCrashReports, stopCrashReports } from './crash-reports'
 import type { AnalysisEvent, AppStatus, AnalysisModel, ChartOwner, Diagram, DiagramAnnotation, FolderImportPreview, Instructional, ProcessingLogEntry, QuizGenerationInput, ReasoningEffort, Video, WatchContext } from '../shared/types'
 import { mediaPathFromUrl, mediaUrl } from '../shared/media-url'
+import { chartCredit, chartPicture } from '../shared/chart-picture'
 import { diagramBoxes, mermaidPdfHtml } from '../shared/diagram-pdf'
+import { takeChartPicture } from './chart-picture'
 import { PDF_FONTS } from './pdf-fonts'
 import { DEFAULT_ANALYSIS_MODEL, DEFAULT_REASONING_EFFORT, isAnalysisModel, isReasoningEffort, QUIZ_MODEL, TITLE_MODEL, WATCH_QUIZ_MODEL } from '../shared/models'
 import { apiAvailability, usableModel, type ApiAvailability } from '../shared/api-key'
@@ -345,10 +347,21 @@ function inlineDiagramFrames(svg: string): string {
     return `href="data:image/jpeg;base64,${readFileSync(file).toString('base64')}"`
   })
 }
-async function exportMermaidPdf(title: unknown, svg: unknown, boxes: unknown): Promise<string | null> {
+/** A drawing sent by the window to leave the app, with its name and the instructionals its clips are from. */
+function drawingToShare(title: unknown, svg: unknown, videoIds: unknown): { name: string; svg: string; credit: string } {
   if (typeof svg !== 'string' || !svg.trim().startsWith('<svg') || svg.length > 20_000_000) throw new Error('This diagram can’t be exported.')
-  const name = typeof title === 'string' && title.trim() ? title.trim().slice(0, 120) : 'Diagram'
-  const html = mermaidPdfHtml(name, inlineDiagramFrames(svg), diagramBoxes(boxes), PDF_FONTS)
+  const titles = new Map(db.listInstructionals().map(item => [item.id, item.title]))
+  const from = (Array.isArray(videoIds) ? videoIds : []).filter((id): id is string => typeof id === 'string').map(id => titles.get(db.getVideo(id)?.instructionalId ?? '') ?? '')
+  return { name: typeof title === 'string' && title.trim() ? title.trim().slice(0, 120) : 'Diagram', svg: inlineDiagramFrames(svg), credit: chartCredit(from) }
+}
+async function copyChartPicture(title: unknown, svg: unknown, videoIds: unknown): Promise<void> {
+  const drawing = drawingToShare(title, svg, videoIds)
+  const picture = await takeChartPicture(chartPicture(drawing.name, drawing.svg, drawing.credit, PDF_FONTS))
+  await clipboard.write([new ClipboardItem({ 'image/png': new Blob([new Uint8Array(picture)], { type: 'image/png' }) })])
+}
+async function exportMermaidPdf(title: unknown, svg: unknown, boxes: unknown, videoIds: unknown): Promise<string | null> {
+  const { name, svg: drawn, credit } = drawingToShare(title, svg, videoIds)
+  const html = mermaidPdfHtml(name, drawn, diagramBoxes(boxes), PDF_FONTS, credit)
   const result = await dialog.showSaveDialog(window!, { title: 'Export diagram as PDF', defaultPath: `${name.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '') || 'diagram'}.pdf`, filters: [{ name: 'PDF document', extensions: ['pdf'] }] })
   if (result.canceled || !result.filePath) return null
   // The drawing came from model output: print it with scripts off, in a window that is never shown.
@@ -600,7 +613,8 @@ async function bootstrap(): Promise<void> {
   ipcMain.handle('diagrams:save-annotation', (_, input) => db.saveDiagramAnnotation(input))
   ipcMain.handle('diagrams:delete-annotation', (_, id: string) => db.deleteDiagramAnnotation(id))
   ipcMain.handle('diagrams:export-pdf', (_, id: string) => exportDiagramPdf(id))
-  ipcMain.handle('diagrams:export-mermaid-pdf', (_, title: unknown, svg: unknown, boxes: unknown) => exportMermaidPdf(title, svg, boxes))
+  ipcMain.handle('diagrams:export-mermaid-pdf', (_, title: unknown, svg: unknown, boxes: unknown, videoIds: unknown) => exportMermaidPdf(title, svg, boxes, videoIds))
+  ipcMain.handle('diagrams:copy-picture', (_, title: unknown, svg: unknown, videoIds: unknown) => copyChartPicture(title, svg, videoIds))
   ipcMain.handle('diagrams:open-pdf', async (_, path: unknown) => { const error = await shell.openPath(exportedPdf(path)); if (error) throw new Error(error) })
   ipcMain.handle('diagrams:reveal-pdf', (_, path: unknown) => shell.showItemInFolder(exportedPdf(path)))
   ipcMain.handle('settings:has-key', () => Boolean(apiKey()))

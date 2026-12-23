@@ -5,7 +5,7 @@ import { app, BrowserWindow } from 'electron'
 import { build } from 'esbuild'
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
@@ -35,8 +35,17 @@ async function capture(name, html, fonts) {
   console.log(`site/assets/sheet/${name}.webp  ${Math.round(picture.length / 1024)} KB`)
 }
 
+// The PDF's logo is imported as text, as Vite does it.
+const raw = {
+  name: 'raw',
+  setup(builder) {
+    builder.onResolve({ filter: /\?raw$/ }, args => ({ path: resolve(args.resolveDir, args.path.slice(0, -'?raw'.length)), namespace: 'raw' }))
+    builder.onLoad({ filter: /.*/, namespace: 'raw' }, args => ({ contents: readFileSync(args.path, 'utf8'), loader: 'text' }))
+  },
+}
+
 app.whenReady().then(async () => {
-  await build({ entryPoints: [join(ROOT, 'src', 'site', 'sheet.ts')], outdir: work, bundle: true, format: 'iife', target: 'chrome130', logLevel: 'warning', loader: { '.woff': 'dataurl', '.woff2': 'dataurl' } })
+  await build({ entryPoints: [join(ROOT, 'src', 'site', 'sheet.ts')], outdir: work, bundle: true, format: 'iife', target: 'chrome130', logLevel: 'warning', plugins: [raw], loader: { '.woff': 'dataurl', '.woff2': 'dataurl' } })
   writeFileSync(join(work, 'draw.html'), '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="sheet.css"><body><script src="sheet.js"></script></body>')
   const stills = Object.fromEntries(readdirSync(join(ROOT, 'site', 'assets', 'double-guard')).map(file => [`assets/double-guard/${file}`, `data:image/webp;base64,${readFileSync(join(ROOT, 'site', 'assets', 'double-guard', file), 'base64')}`]))
   const page = new BrowserWindow({ show: false, width: 1400, height: 1000, webPreferences: { offscreen: true } })
