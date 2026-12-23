@@ -283,9 +283,11 @@ em { font-style: normal; color: var(--bone); }
 .prompt-card { padding: 20px 22px; border: 1px solid var(--border-strong); border-radius: 14px; background: var(--surface-2); }
 .prompt-text { margin-top: 8px; font-size: 17px; line-height: 26px; font-weight: 600; color: var(--bone); }
 #features { --pattern-fade: linear-gradient(#000 260px, transparent 620px), linear-gradient(90deg, transparent 38%, #000 74%); }
-/* The app's own chart takes the place of .map-wait once it is fetched (main.js). */
+/* The app's own chart takes the place of .map-wait once it is fetched (main.js), in the same colours. */
 .map-live { margin-top: 40px; }
-.map-wait { position: relative; display: grid; min-height: min(900px, 86vh); place-items: center; overflow: hidden; border: 1px solid var(--border); border-radius: 14px; background: var(--surface-1); }
+/* The full-screen chart lies over the page, its top bar too. */
+.pattern:has(.diagram-modal) { z-index: 60; }
+.map-wait { position: relative; display: grid; min-height: min(900px, 86vh); place-items: center; overflow: hidden; border: 1px solid #4f5f51; border-radius: 14px; background: #212a23; }
 .map-wait img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0.28; }
 .map-wait p { position: relative; font-weight: 600; color: var(--bone); }
 .map-made { max-width: 720px; margin-top: 16px; font-size: 13px; line-height: 20px; color: var(--text-4); }
