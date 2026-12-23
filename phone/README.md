@@ -101,7 +101,8 @@ day, `RELAY_PAGE` in `wrangler.toml` turns that button into a link to it (`GET /
 
 ## Counting outcomes
 
-To learn how often a relay would be needed before paying for one, the phone reports each
+To learn how often a relay would be needed before paying for one, the phone, if its owner allowed it when
+asked after pairing (`phone/src/consent.ts`), reports each
 connection's outcome through its signaling room: `local-network`, `direct`, `relay`, `failed` with its
 cause, or `computer-offline` when the computer stayed away for 15 seconds. With it go the kind of
 computer (`mac`, `windows`, `linux`), of phone (`ios`, `android`) and of network (`wifi`,

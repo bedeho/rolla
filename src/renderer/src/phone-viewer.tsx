@@ -134,7 +134,7 @@ function PhoneDialog({ presence, status, onChange, onClose }: { presence: Presen
         ) : !status.enabled ? (
           <>
             <p>Browse your instructionals and watch them on your phone, iPhone or Android, at home or away. The videos stream straight from this computer to your phone and are never uploaded anywhere.</p>
-            <p className="phone-note">To learn how often phones can&apos;t connect directly, your phone tells Rolla&apos;s phone server how each connection turned out: on the same network, directly, or why not, on Wi-Fi or mobile data, and the kind of phone and computer. Nothing else: no addresses, names or what you watch.</p>
+            <p className="phone-note">To learn how often phones can&apos;t connect directly, your phone can tell Rolla&apos;s phone server how each connection turned out, if you allow it there: on the same network, directly, or why not, on Wi-Fi or mobile data, and the kind of phone and computer. Nothing else: no addresses, names or what you watch.</p>
             {keepAwake}
             <div className="phone-actions">
               <button type="button" className="new" disabled={busy} onClick={() => run("Couldn’t turn on phone viewing", () => window.rolla.phone.setEnabled(true))}>Turn on phone viewing</button>

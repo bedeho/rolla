@@ -7,6 +7,7 @@ import {
 } from '../../src/renderer/src/phone-link'
 import { diagnoseFailure, HOST_PLATFORMS, sdpCandidates, type FailureCause, type HostPlatform, type OutcomeReport } from '../../src/shared/phone-outcome'
 import { PHONE_PROTOCOL, type PhonePairing } from '../../src/shared/phone-pairing'
+import { allowed } from './consent'
 import type { Platform } from './platform'
 
 /** outdated: this client is too old for the Rolla on the computer. */
@@ -136,7 +137,7 @@ function countOffline(): void {
   const own = session
   clearTimeout(offlineTimer)
   offlineTimer = setTimeout(() => {
-    if (own !== session || hostOnline || stage === 'connected' || Date.now() - offlineSettledAt < 3600_000) return
+    if (!allowed('count') || own !== session || hostOnline || stage === 'connected' || Date.now() - offlineSettledAt < 3600_000) return
     offlineSettledAt = Date.now()
     void sendReport({ outcome: 'computer-offline', cause: null, host: hostKind ?? 'other' })
   }, 15_000)
@@ -280,9 +281,9 @@ async function refreshRoute(): Promise<void> {
 
 // ---------- What the phone server is told ----------
 
-/** Tells the phone server how a connection turned out, once (src/shared/phone-outcome.ts). */
+/** Tells the phone server how a connection turned out, once (src/shared/phone-outcome.ts), if the person allowed it. */
 function report(peer: RTCPeerConnection, outcome: OutcomeReport): void {
-  if (reported === peer || socket?.readyState !== WebSocket.OPEN) return
+  if (!allowed('count') || reported === peer || socket?.readyState !== WebSocket.OPEN) return
   reported = peer
   void sendReport(outcome)
 }
