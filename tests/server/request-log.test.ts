@@ -105,12 +105,11 @@ describe('the request log', () => {
     const token = await server.startDevice('ada')
     await server.call('POST', '/v1/responses', { token, body: { ...ask, background: true } })
     await server.call('POST', '/v1/responses', { token, raw: 'not json' })
-    let finish: (response: Response) => void = () => undefined
-    server.respond(() => new Promise<Response>(resolve => { finish = resolve }))
+    const { asked, reply } = server.holdReply()
     const running = server.call('POST', '/v1/responses', { token, body: ask })
-    await new Promise(resolve => setTimeout(resolve, 10))
+    await asked
     await server.call('POST', '/v1/responses', { token, body: ask })
-    finish(openaiReply(USAGE))
+    reply(openaiReply(USAGE))
     await running
     server.raw.prepare('UPDATE accounts SET credit_micros = 0').run()
     await server.call('POST', '/v1/responses', { token, body: ask })

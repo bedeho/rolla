@@ -88,6 +88,15 @@ export function testServer(overrides: Partial<Deps> = {}, env: ConfigEnv = {}) {
     codeFor: (to: string) => /\b(\d{6})\b/.exec(emails.filter(email => email.to === to).at(-1)?.subject ?? '')?.[1] ?? '',
     /** Sets what OpenAI and Stripe answer. */
     respond(handler: typeof upstream) { upstream = handler },
+    /** Keeps OpenAI's answer back until `reply`. `asked` is when the server has sent it the request, however long that takes. */
+    holdReply() {
+      let sentOff: () => void
+      let reply!: (response: Response) => void
+      const asked = new Promise<void>(resolve => { sentOff = resolve })
+      const answer = new Promise<Response>(resolve => { reply = resolve })
+      upstream = () => { sentOff(); return answer }
+      return { asked, reply }
+    },
     /** Waits for work the server left running after it replied, such as charging a stream. */
     async settle() { await Promise.all(background.splice(0)) },
     advance(ms: number) { now += ms },

@@ -21,6 +21,8 @@ describe.skipIf(!existsSync(program) && !process.env.CI)('the bundled yt-dlp', {
   /** Bytes a second for the slow file, and where each request for it started. */
   let throttle = Infinity
   let starts: number[] = []
+  /** How long the server takes over each answer. */
+  let delay = 0
   const media = () => join(root, 'media')
 
   beforeAll(async () => {
@@ -31,7 +33,8 @@ describe.skipIf(!existsSync(program) && !process.env.CI)('the bundled yt-dlp', {
     ffmpeg([...input, '-movflags', '+faststart', 'whole.mp4'])
     // Picture and sound apart, as YouTube has them.
     ffmpeg([...input, '-g', '50', '-f', 'dash', '-seg_duration', '2', 'apart.mpd'])
-    server = createServer((request, response) => {
+    server = createServer(async (request, response) => {
+      if (delay) await new Promise(resolve => setTimeout(resolve, delay))
       const name = decodeURIComponent(new URL(request.url!, 'http://x').pathname.slice(1)).replace(/^slow-/, '')
       const path = join(media(), name)
       if (name === 'refused.mp4') { response.writeHead(403).end(); return }
@@ -83,14 +86,17 @@ describe.skipIf(!existsSync(program) && !process.env.CI)('the bundled yt-dlp', {
   it('joins picture and sound that YouTube has apart into one MP4', async () => {
     const target = folder('apart')
     const seen: Progress[] = []
-    await ytdlp().download('apart.mpd', target, progress => seen.push(progress), never)
+    // Slow enough for progress to be told between the pieces, where the size yt-dlp guesses jumps about.
+    delay = 300
+    try { await ytdlp().download('apart.mpd', target, progress => seen.push(progress), never) } finally { delay = 0 }
     expect(readdirSync(target).sort()).toEqual(['video.info.json', 'video.mp4'])
     const info = streams(join(target, 'video.mp4'))
     expect(info).toContain('Video: h264')
     expect(info).toContain('Audio: aac')
     expect(seen.some(progress => progress.step === 'finishing')).toBe(true)
-    // It never runs backwards from the picture to the sound.
+    // It starts at nothing and never runs backwards, within the picture or from it to the sound.
     const shares = seen.flatMap(progress => (progress.step === 'downloading' && progress.progress !== null ? [progress.progress] : []))
+    expect(shares[0]).toBe(0)
     expect(shares).toEqual([...shares].sort((a, b) => a - b))
   })
 

@@ -96,13 +96,12 @@ describe('the OpenAI proxy', () => {
   it('limits how many requests one account runs at once', async () => {
     const server = testServer({}, { MAX_CONCURRENT_REQUESTS: '1' })
     const token = await server.startDevice('ada')
-    let finish: (response: Response) => void = () => undefined
-    server.respond(() => new Promise<Response>(resolve => { finish = resolve }))
+    const { asked, reply } = server.holdReply()
     const first = server.call('POST', '/v1/responses', { token, body: ask })
-    await new Promise(resolve => setTimeout(resolve, 10))
+    await asked
     const second = await server.call('POST', '/v1/responses', { token, body: ask })
     expect([second.status, await error(second), second.headers.get('Retry-After')]).toEqual([429, 'rate_limit_exceeded', '5'])
-    finish(openaiReply(USAGE))
+    reply(openaiReply(USAGE))
     expect((await first).status).toBe(200)
     server.respond(() => openaiReply(USAGE))
     expect((await server.call('POST', '/v1/responses', { token, body: ask })).status).toBe(200)
@@ -125,10 +124,9 @@ describe('the OpenAI proxy', () => {
   it('does not charge a request twice when it reports its usage after its hold expired', async () => {
     const server = testServer({}, { REQUEST_HOLD_SECONDS: '60' })
     const token = await server.startDevice('ada')
-    let reply: (response: Response) => void = () => {}
-    server.respond(() => new Promise<Response>(resolve => { reply = resolve }))
+    const { asked, reply } = server.holdReply()
     const slow = server.call('POST', '/v1/responses', { token, body: ask })
-    await new Promise(resolve => setTimeout(resolve, 20))
+    await asked
     server.advance(61_000)
     // The next request finds the expired hold and charges its reserve.
     server.respond(() => openaiReply(USAGE))
@@ -356,11 +354,10 @@ describe('streamed replies', () => {
   it('still charges a reply that is not streamed when the app hangs up before it is ready', async () => {
     const server = testServer()
     const token = await server.startDevice('ada')
-    let reply: (response: Response) => void = () => {}
-    server.respond(() => new Promise<Response>(resolve => { reply = resolve }))
+    const { asked, reply } = server.holdReply()
     // The app never reads the answer: the work is handed to waitUntil, which outlives the connection.
     void server.call('POST', '/v1/responses', { token, body: ask }).catch(() => undefined)
-    await new Promise(resolve => setTimeout(resolve, 20))
+    await asked
     reply(openaiReply(USAGE))
     await server.settle()
     expect(server.account('ada').credit_micros).toBe(500_000 - COST)
