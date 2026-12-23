@@ -225,8 +225,8 @@ function isViewed(detail: PhoneInstructionalDetail, part: Part): boolean {
   return markOf(detail, part.video.id, part.startMs)?.viewed ?? coverage(part) >= VIEWED_SHARE
 }
 
-/** The star and the viewed ring of one row. */
-function markButtons(detail: PhoneInstructionalDetail, part: Part, redraw: () => void): HTMLElement[] {
+/** The viewed ring and the star of one row. */
+function markButtons(detail: PhoneInstructionalDetail, part: Part, redraw: () => void): { ring: HTMLElement; star: HTMLElement } {
   const mark = markOf(detail, part.video.id, part.startMs)
   const favourite = mark?.favourite === true
   const share = coverage(part)
@@ -237,68 +237,67 @@ function markButtons(detail: PhoneInstructionalDetail, part: Part, redraw: () =>
     redraw()
     void done.catch(() => undefined).finally(redraw)
   }
-  return [
-    h('button', { class: `star${favourite ? ' on' : ''}`, 'aria-label': favourite ? 'Remove from favourites' : 'Add to favourites', 'aria-pressed': String(favourite), onclick: act({ favourite: !favourite }) }, favourite ? '★' : '☆'),
+  return {
+    star: h('button', { class: `star${favourite ? ' on' : ''}`, 'aria-label': favourite ? 'Remove from favourites' : 'Add to favourites', 'aria-pressed': String(favourite), onclick: act({ favourite: !favourite }) }, favourite ? '★' : '☆'),
     // Setting it back to what the watching says clears the hand-set mark, as in Rolla's outline.
-    h('button', { class: `ring${viewed ? ' viewed' : ''}`, style: `--share:${Math.round(share * 100)}`, 'aria-label': viewed ? 'Viewed: mark as not viewed' : 'Mark as viewed', 'aria-pressed': String(viewed), onclick: act({ viewed: !viewed === share >= VIEWED_SHARE ? null : !viewed }) }, viewed ? '✓' : ''),
-  ]
+    ring: h('button', { class: `ring${viewed ? ' viewed' : ''}`, style: `--share:${Math.round(share * 100)}`, 'aria-label': viewed ? 'Viewed: mark as not viewed' : 'Mark as viewed', 'aria-pressed': String(viewed), onclick: act({ viewed: !viewed === share >= VIEWED_SHARE ? null : !viewed }) }, viewed ? '✓' : ''),
+  }
 }
 
 /**
- * The outline under the player: volumes, each with how much of it was watched, opening to its
- * chapters, each with a star and a viewed ring. The volume playing starts open. Tapping a chapter
- * plays from there.
+ * The chapters under the player, in their volumes when there are several: the one playing starts
+ * open. Tapping a chapter plays from there. The list keeps the chapter playing in view, unless the
+ * person has scrolled away from it.
  */
-function outlineList(detail: PhoneInstructionalDetail, options: { playing: string; onPick(part: Part): void; current(): Part }): { element: HTMLElement; redraw(): void; markCurrent(): void } {
+function outlineList(detail: PhoneInstructionalDetail, options: { playing: string; onPick(part: Part): void; current(): Part }): { element: HTMLElement; redraw(): void; markCurrent(): void; reveal(): void } {
   const element = h('div', { class: 'outline' })
   const rows = new Map<Part, HTMLElement>()
   const open = new Set([options.playing])
+  const sections = outline(detail)
+  const row = (part: Part): HTMLElement => {
+    const { ring, star } = markButtons(detail, part, draw)
+    const item = h('li', {}, ring,
+      h('button', { class: 'chapter', onclick: () => options.onPick(part) },
+        h('span', { class: 'chapter-title' }, part.title),
+        h('span', { class: 'time' }, part.chapter ? clock(part.startMs / 1000) : formatDuration(part.video.durationMs))),
+      star)
+    rows.set(part, item)
+    return item
+  }
   const draw = () => {
     rows.clear()
-    element.replaceChildren(...outline(detail).map(section => {
-      const { video, parts, label } = section
-      const viewed = parts.filter(part => isViewed(detail, part)).length
+    element.replaceChildren(...sections.map(({ video, parts, label }) => {
+      // Nothing to open: the only video, or one without chapters.
+      if (sections.length === 1 || !parts[0].chapter) return h('ol', { class: 'chapters' }, ...parts.map(row))
       const share = video.durationMs ? Math.min(1, watchedTotal(video.watched, video.durationMs) / video.durationMs) : 0
-      // A video without chapters has nothing to open: its own row plays it, and has its marks.
-      const whole = parts[0].chapter ? null : parts[0]
-      const shown = !whole && open.has(video.id)
-      const head = h('button', { class: 'volume-head', 'aria-expanded': whole ? undefined : String(shown), onclick: () => { if (whole) { options.onPick(whole); return } if (shown) open.delete(video.id); else open.add(video.id); draw() } },
-        h('span', { class: 'volume-text' },
-          h('span', { class: 'title' }, label),
-          h('span', { class: 'meta' }, [formatDuration(video.durationMs), parts[0].chapter ? `${viewed}/${parts.length} chapters` : ''].filter(Boolean).join(' · ')),
-          share > 0 && h('span', { class: 'bar-track' }, h('span', { style: `width:${Math.max(1, Math.round(share * 100))}%` })),
-        ),
-        !whole && h('span', { class: `chevron${shown ? ' open' : ''}`, 'aria-hidden': 'true' }, '›'),
-      )
-      const list = shown && h('ol', { class: 'chapters' }, ...parts.map(part => {
-        const row = h('li', {},
-          h('button', { class: 'chapter', onclick: () => options.onPick(part) },
-            h('span', { class: 'time' }, clock(part.startMs / 1000)),
-            h('span', { class: 'chapter-title' }, part.title),
-          ),
-          ...markButtons(detail, part, draw),
-        )
-        rows.set(part, row)
-        return row
-      }))
-      return h('section', { class: `volume${video.id === options.playing ? ' playing' : ''}` }, whole ? h('div', { class: 'volume-row' }, head, ...markButtons(detail, whole, draw)) : head, list)
+      const shown = open.has(video.id)
+      return h('section', { class: `volume${video.id === options.playing ? ' playing' : ''}` },
+        h('button', { class: 'volume-head', 'aria-expanded': String(shown), onclick: () => { if (shown) open.delete(video.id); else open.add(video.id); draw() } },
+          h('span', { class: 'volume-text' },
+            h('span', { class: 'title' }, label),
+            share > 0 && h('span', { class: 'bar-track' }, h('span', { style: `width:${Math.max(1, Math.round(share * 100))}%` }))),
+          h('span', { class: 'meta' }, formatDuration(video.durationMs)),
+          h('span', { class: `chevron${shown ? ' open' : ''}`, 'aria-hidden': 'true' }, '›')),
+        shown && h('ol', { class: 'chapters' }, ...parts.map(row)))
     }))
     markCurrent()
   }
-  // Follows the video from chapter to chapter, but not when the page opens: that starts at its top.
+  const same = (a: Part, b: Part) => a.video.id === b.video.id && a.startMs === b.startMs
+  const rowOf = (part: Part) => [...rows].find(([item]) => same(item, part))?.[1]
+  // Just under the player, with the chapter before it still in sight (scroll-margin in app.css).
+  const reveal = (behavior: ScrollBehavior = 'auto') => rowOf(options.current())?.scrollIntoView({ block: 'start', behavior })
   let marked: Part | null = null
   const markCurrent = () => {
     const now = options.current()
-    let row: HTMLElement | null = null
-    for (const [part, item] of rows) {
-      const active = part.video.id === now.video.id && part.startMs === now.startMs
-      item.classList.toggle('active', active)
-      if (active) row = item
+    for (const [part, item] of rows) item.classList.toggle('active', same(part, now))
+    if (marked && !same(marked, now)) {
+      const before = rowOf(marked)?.getBoundingClientRect()
+      const top = document.querySelector('.player')?.getBoundingClientRect().bottom ?? 0
+      if (before && before.bottom > top && before.top < innerHeight) reveal('smooth')
     }
-    if (marked && marked.startMs !== now.startMs) row?.scrollIntoView({ block: 'nearest' })
     marked = now
   }
-  return { element, redraw: draw, markCurrent }
+  return { element, redraw: draw, markCurrent, reveal }
 }
 
 // ---------- Screens ----------
@@ -350,7 +349,7 @@ function connectionLabel(): string {
   return stage === 'connecting' || stage === 'signaling' ? 'Connecting…' : 'Offline'
 }
 
-function header(title: string, back?: () => void): HTMLElement {
+function header(title: string, back?: () => void, action?: HTMLElement): HTMLElement {
   const badge = h('button', { class: 'connection', onclick: () => go({ name: 'settings' }) })
   const draw = () => {
     const label = connectionLabel()
@@ -363,6 +362,7 @@ function header(title: string, back?: () => void): HTMLElement {
     back && h('button', { class: 'back', onclick: back, 'aria-label': 'Back' }, '‹'),
     h('h1', {}, title),
     screen.name !== 'settings' && badge,
+    action,
     !back && h('button', { class: 'gear', 'aria-label': 'Settings', onclick: () => go({ name: 'settings' }) }, icon('settings')),
   )
 }
@@ -433,7 +433,8 @@ function render(next: Screen): void {
   stopPairing()
   player?.stop()
   player = null
-  leaveFullScreen()
+  // From one video to the next, full screen stays.
+  if (next.name !== 'player' || !connected()) leaveFullScreen()
   screen = next
   // The player fills the screen when the phone is turned sideways (app.css).
   document.body.dataset.screen = next.name
@@ -1371,14 +1372,13 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
       h('button', { class: 'ov-skip', 'aria-label': 'Forward 10 seconds', onclick: (event: Event) => { event.stopPropagation(); skip(10) } }, '+10'),
       h('button', { class: 'ov-skip', 'aria-label': 'Next chapter', onclick: (event: Event) => { event.stopPropagation(); nextChapter() } }, icon('next')),
     ),
-    flashText,
     h('div', { class: 'ov-bottom' },
       h('div', { class: 'timeline' }, bufferedBar, ticks, seek),
       h('div', { class: 'ov-row' }, timeText, h('span', { class: 'ov-spacer' }), ccButton, settingsButton, fullscreenButton),
     ),
   )
-  const playerBox = h('div', { class: 'player' }, video, overlay, subtitle)
   const statusLine = h('p', { class: 'player-status' })
+  const playerBox = h('div', { class: 'player' }, video, overlay, subtitle, statusLine, flashText)
   const outlineView = outlineList(detail, { playing: info.id, onPick: playAt, current: () => currentPart() })
 
   // ----- Showing and hiding the controls -----
@@ -1415,6 +1415,29 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
     const after = parts[parts.indexOf(currentPart()) + 1]
     if (after) { playAt(after); flash(after.title) }
   }
+  // A swipe over the picture: left for the next chapter, right for the one before it.
+  const swipe = (step: 1 | -1) => {
+    const goal = parts[parts.indexOf(currentPart()) + step]
+    if (goal) playAt(goal)
+    flash(goal?.title ?? (step > 0 ? 'Last chapter' : 'First chapter'))
+  }
+  let touch: { id: number; x: number; y: number } | null = null
+  let swipedAt = -Infinity
+  overlay.addEventListener('pointerdown', event => {
+    // Not the timeline, and not the screen's edge, where the iPhone's own swipe goes back.
+    touch = event.isPrimary && event.pointerType !== 'mouse' && event.clientX > 24 && !(event.target as HTMLElement).closest('.ov-bottom') ? { id: event.pointerId, x: event.clientX, y: event.clientY } : null
+  })
+  overlay.addEventListener('pointercancel', () => { touch = null })
+  overlay.addEventListener('pointerup', event => {
+    if (!touch || event.pointerId !== touch.id) return
+    const across = event.clientX - touch.x, down = event.clientY - touch.y
+    touch = null
+    if (Math.abs(across) < 50 || Math.abs(across) < Math.abs(down) * 1.5) return
+    swipedAt = performance.now()
+    swipe(across < 0 ? 1 : -1)
+  })
+  // A swipe is not also a tap on what it ended over.
+  overlay.addEventListener('click', event => { if (performance.now() - swipedAt < 400) event.stopImmediatePropagation() }, true)
   playButton.addEventListener('click', event => { event.stopPropagation(); togglePlay() })
   // Tap: show or hide the controls. Double tap on either side: back or forward 10 s.
   let lastTap = 0
@@ -1637,29 +1660,22 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
     }, (error: Error) => card.replaceChildren(head, h('p', { class: 'error' }, error.message)))
   }
 
-  // ----- About the instructional: which video this is, its star, how far along it is, its labels -----
-  const about = h('section', { class: 'about' })
-  const drawAbout = () => {
-    const { videos, favourite } = detail!
-    const total = videos.reduce((sum, video) => sum + (video.durationMs ?? 0), 0)
-    const watched = videos.reduce((sum, video) => sum + watchedTotal(video.watched, video.durationMs), 0)
-    const share = total ? Math.min(1, watched / total) : 0
-    const labels = entryOf(detail!.id)?.labels ?? []
-    const chips = [...labels.filter(label => label.kind !== 'technique'), ...labels.filter(label => label.kind === 'technique').slice(0, 5)]
-    fill(about,
-      h('div', { class: 'about-head' },
-        h('div', { class: 'about-text' },
-          h('h2', { class: 'video-title' }, section.label),
-          h('p', { class: 'meta' }, [videos.length > 1 ? `Video ${section.index + 1} of ${videos.length}` : '', displayTitle(detail!.title).instructor ?? '', formatDuration(total)].filter(Boolean).join(' · '))),
-        h('button', {
-          class: `star big${favourite ? ' on' : ''}`, 'aria-label': favourite ? 'Remove from favourites' : 'Add to favourites', 'aria-pressed': String(favourite),
-          onclick: () => { const done = setFavourite(detail!.id, !favourite); detail!.favourite = !favourite; drawAbout(); void done.catch(() => { detail!.favourite = favourite }).finally(drawAbout) },
-        }, favourite ? '★' : '☆')),
-      h('span', { class: 'bar-track', role: 'progressbar', 'aria-label': `Watched ${Math.round(share * 100)}% of ${displayTitle(detail!.title).title}`, 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(Math.round(share * 100)) }, h('span', { style: `width:${share > 0 ? Math.max(1, Math.round(share * 100)) : 0}%` })),
-      chips.length > 0 && h('div', { class: 'chips scroll' }, ...chips.map(label => h('button', { class: 'chip', onclick: () => go({ name: 'list', list: { kind: 'label', id: label.id } }) }, label.name))),
-    )
+  // The instructional's star, beside its title.
+  const star = h('button', { class: 'star', onclick: () => {
+    const favourite = detail!.favourite
+    const done = setFavourite(detail!.id, !favourite)
+    detail!.favourite = !favourite
+    drawStar()
+    void done.catch(() => { detail!.favourite = favourite }).finally(drawStar)
+  } })
+  const drawStar = () => {
+    const { favourite } = detail!
+    star.classList.toggle('on', favourite)
+    star.setAttribute('aria-label', favourite ? 'Remove from favourites' : 'Add to favourites')
+    star.setAttribute('aria-pressed', String(favourite))
+    star.textContent = favourite ? '★' : '☆'
   }
-  drawAbout()
+  drawStar()
   outlineView.redraw()
 
   let lastSwitch = performance.now()
@@ -1676,16 +1692,17 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
   }
 
   show(
-    header(displayTitle(detail.title).title, () => history.back()),
+    header(displayTitle(detail.title).title, () => history.back(), star),
     playerBox,
     // Beside the picture, not in it: inside, iPhones cut the sheet off at the picture's edge.
     sheet,
     h('main', { class: 'page player-page' },
-      about,
-      statusLine,
       outlineView.element,
     ),
   )
+  // After the page has scrolled to its top (go), and again when the phone is turned back upright.
+  const reveal = () => requestAnimationFrame(() => { if (player === current && !fillsScreen()) outlineView.reveal() })
+  addEventListener('resize', reveal)
 
   const current: StreamPlayer = new StreamPlayer(video, info, wanted(), {
     onStatus: text => { statusLine.textContent = text },
@@ -1696,6 +1713,7 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
     },
   })
   player = current
+  reveal()
   stageListeners.add(() => { if (connected()) current.reconnect() })
   const applyRate = () => { video.playbackRate = preferences.rate; video.defaultPlaybackRate = preferences.rate }
   applyRate()
@@ -1766,13 +1784,13 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
       detail!.favourite = fresh.favourite
       for (const video of detail!.videos) video.watched = fresh.videos.find(item => item.id === video.id)?.watched ?? video.watched
       outlineView.redraw()
-      drawAbout()
+      drawStar()
     }).catch(() => undefined)
   }, 3000)
   changeListeners.add(event => { if ((event.what === 'marks' || event.what === 'favourites' || event.what === 'watch') && (!event.instructionalId || event.instructionalId === detail!.id)) reload() })
 
   const tick = setInterval(() => {
-    if (player !== current) { clearInterval(tick); if (!player) platform.keepAwake(false); preferenceListeners.delete(onPreferences); flush(); if (subtitlesUrl) URL.revokeObjectURL(subtitlesUrl); return }
+    if (player !== current) { clearInterval(tick); if (!player) platform.keepAwake(false); preferenceListeners.delete(onPreferences); removeEventListener('resize', reveal); flush(); if (subtitlesUrl) URL.revokeObjectURL(subtitlesUrl); return }
     current.sample()
     // Auto: step down before the video runs out if the connection is slower than this quality
     // needs; step up, where the buffered video ends, once the buffer is full and the connection has
