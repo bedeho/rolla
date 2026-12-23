@@ -17,6 +17,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "lint": "eslint . --max-warnings=0",
     "site": "vite build --config src/site/vite.config.ts && node scripts/site-privacy.mjs",
+    "site:sheet": "electron scripts/site-sheet.mjs",
     "test": "node scripts/test.mjs run",
     "check": "npm run lint && npm test && npm run build && npm run smoke",
     "test:watch": "node scripts/test.mjs --watch",
