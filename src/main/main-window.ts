@@ -12,7 +12,12 @@ export interface MainWindowOptions {
   /** Anything else a new window needs before it loads, such as its menu and shortcuts. */
   setUp?: (window: BrowserWindow) => void
   onFullScreen: (fullScreen: boolean) => void
-  onClosed: (window: BrowserWindow) => void
+  /** Whether Rolla is quitting, when closing the window really closes it. */
+  quitting: () => boolean
+  /** The window was closed and is now hidden, with its page still open. */
+  onHidden: () => void
+  /** The window is gone: Rolla is quitting. */
+  onClosed: () => void
 }
 
 const EXTERNAL = new Set(['https:', 'http:', 'mailto:'])
@@ -38,8 +43,26 @@ export function isOwnPage(url: string, page: MainWindowOptions['page']): boolean
   } catch { return false }
 }
 
-// Opens Rolla's window and wires its events. It can run more than once: on macOS the app keeps running after its
-// window is closed, and the Dock icon opens a new one (see reopenMainWindow).
+/**
+ * Closing the window hides it, as in Slack and Spotify: Rolla keeps running, and the window comes back as it
+ * was left (showMainWindow). Only quitting really closes it.
+ */
+function hideOnClose(window: BrowserWindow, options: Pick<MainWindowOptions, 'quitting' | 'onHidden'>): void {
+  window.on('close', event => {
+    if (options.quitting()) return
+    event.preventDefault()
+    // A sign-in window belongs to this one, and would be left on its own.
+    for (const child of window.getChildWindows()) child.close()
+    options.onHidden()
+    // On macOS a full-screen window has a space of its own, which would stay behind, black.
+    if (process.platform === 'darwin' && window.isFullScreen()) {
+      window.once('leave-full-screen', () => window.hide())
+      window.setFullScreen(false)
+    } else window.hide()
+  })
+}
+
+/** Opens Rolla's window and wires its events. */
 export function createMainWindow(options: MainWindowOptions): BrowserWindow {
   const window = new BrowserWindow(options.constructorOptions)
   window.webContents.on('console-message', event => console.error(`[renderer:${event.level}] ${event.sourceId}:${event.lineNumber} ${event.message}`))
@@ -57,7 +80,8 @@ export function createMainWindow(options: MainWindowOptions): BrowserWindow {
     const template = textFieldMenuTemplate(params, word => window.webContents.replaceMisspelling(word))
     if (template) Menu.buildFromTemplate(template).popup({ window })
   })
-  window.once('closed', () => options.onClosed(window))
+  hideOnClose(window, options)
+  window.once('closed', options.onClosed)
   window.on('enter-full-screen', () => options.onFullScreen(true))
   window.on('leave-full-screen', () => options.onFullScreen(false))
   options.setUp?.(window)
@@ -67,8 +91,11 @@ export function createMainWindow(options: MainWindowOptions): BrowserWindow {
   return window
 }
 
-// For the app's activate event (a click on the Dock icon): open a window only when none is open.
-// Windows that are never shown, such as the phone viewer's (phone-viewer.ts), don't count.
-export function reopenMainWindow(create: () => void, background: (window: BrowserWindow) => boolean = () => false): void {
-  if (BrowserWindow.getAllWindows().every(background)) create()
+/** Brings Rolla's window to the front: hidden by closing it, minimised or behind others. */
+export function showMainWindow(window: BrowserWindow): void {
+  // A page that crashed, perhaps while hidden, would be blank.
+  if (window.webContents.isCrashed()) window.webContents.reload()
+  if (window.isMinimized()) window.restore()
+  window.show()
+  window.focus()
 }

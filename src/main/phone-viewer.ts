@@ -173,9 +173,6 @@ export class PhoneViewer {
     }
   }
 
-  /** Whether a window is the hidden phone connection window. */
-  isHostWindow(window: BrowserWindow): boolean { return window === this.host }
-
   stop(): void {
     this.devices.stopPairing()
     this.closeHost()

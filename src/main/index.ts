@@ -61,7 +61,8 @@ import { catalogPath, StoreCatalog, STORES } from './store-catalog'
 import { localInstructionals } from './fanatics-match'
 import { LabelService } from './labels'
 import { PersonalLibraryReader } from './personal-library'
-import { createMainWindow, reopenMainWindow } from './main-window'
+import { createMainWindow, showMainWindow } from './main-window'
+import { addTray } from './tray'
 import type { LabelInput } from '../shared/labels'
 import type { DownloadedVolume } from './fanatics-download'
 
@@ -235,10 +236,9 @@ function handleAiRequest(channel: string, listener: Parameters<typeof ipcMain.ha
   ipcMain.handle(channel, async (...args) => { aiRequests++; try { return await listener(...args) } finally { aiRequests-- } })
 }
 const questions = new Questions(question => sendToRenderer('questions:ask', question))
-/** Asks in Rolla's window, in the app's own dialog. On a Mac whose window is closed, it opens first. */
+/** Asks in Rolla's window, in the app's own dialog. A closed window is shown first. */
 function askPerson(question: Question): Promise<boolean> {
-  if (!window || window.isDestroyed()) createWindow()
-  else if (window.isMinimized()) window.restore()
+  showWindow()
   return questions.ask(question)
 }
 // Whether a message, or anything else longer than a line, is typed and not sent.
@@ -273,8 +273,6 @@ async function checkForUpdates(): Promise<void> {
   if (action === 'restart') await installUpdate()
   else if (action === 'open-page') await updater?.openPage()
 }
-// Opens Rolla's window. activate runs it again after the window was closed on macOS, so it holds only
-// what each window needs: one-time work (bootstrap, IPC handlers, services) stays out of it.
 function createWindow(): void {
   if (process.platform !== 'darwin') nativeTheme.themeSource = 'dark'
   window = createMainWindow({
@@ -284,10 +282,12 @@ function createWindow(): void {
     openExternal: url => void shell.openExternal(url),
     setUp: setUpWindowFrame,
     onFullScreen: fullScreen => sendToRenderer('window:full-screen', fullScreen),
-    // Off macOS, closing the window quits Rolla, which the hidden phone window would otherwise prevent.
-    onClosed: closed => { if (window === closed) { window = null; questions.dismissAll() } if (process.platform !== 'darwin') phone?.stop() }
+    quitting: () => quitting,
+    onHidden: () => sendToRenderer('window:hidden'),
+    onClosed: () => { window = null; questions.dismissAll() }
   })
 }
+function showWindow(): void { if (window) showMainWindow(window) }
 function sendToRenderer(channel: string, ...args: unknown[]): void {
   if (!window || window.isDestroyed() || window.webContents.isDestroyed()) return
   window.webContents.send(channel, ...args)
@@ -746,12 +746,9 @@ async function bootstrap(): Promise<void> {
 }
 if (!isPrimaryInstance) app.quit()
 else {
-  app.on('second-instance', () => {
-    if (!window) return
-    if (window.isMinimized()) window.restore()
-    window.focus()
-  })
-  app.whenReady().then(async () => { const icon = appIconPath(); if (icon && process.platform === 'darwin') app.dock?.setIcon(icon); await bootstrap(); const rootArg = process.argv.find(value => value.startsWith('--import-instructionals-root=')); if (rootArg) { const root = rootArg.slice('--import-instructionals-root='.length); const imports = await importInstructionalRoot(root); console.info(`[import] Imported ${imports.length} instructionals from ${root}.`); app.quit(); return } createWindow(); backfillCoverThumbnails(); startPackagedServices(); labels.schedule(3000); const thumbnailRetry = setInterval(backfillCoverThumbnails, 5 * 60_000); thumbnailRetry.unref(); app.on('activate', () => reopenMainWindow(createWindow, open => phone?.isHostWindow(open) === true)) }).catch(error => { console.error('[import] Failed:', error instanceof Error ? error.message : error); app.exit(1) })
+  // Opening Rolla while it runs, perhaps with its window closed.
+  app.on('second-instance', showWindow)
+  app.whenReady().then(async () => { const icon = appIconPath(); if (icon && process.platform === 'darwin') app.dock?.setIcon(icon); await bootstrap(); const rootArg = process.argv.find(value => value.startsWith('--import-instructionals-root=')); if (rootArg) { const root = rootArg.slice('--import-instructionals-root='.length); const imports = await importInstructionalRoot(root); console.info(`[import] Imported ${imports.length} instructionals from ${root}.`); app.quit(); return } createWindow(); if (process.platform !== 'darwin') addTray(appIconPath(), { open: showWindow, quit: () => app.quit() }); backfillCoverThumbnails(); startPackagedServices(); labels.schedule(3000); const thumbnailRetry = setInterval(backfillCoverThumbnails, 5 * 60_000); thumbnailRetry.unref(); app.on('activate', () => { if (!window?.isVisible()) showWindow() }) }).catch(error => { console.error('[import] Failed:', error instanceof Error ? error.message : error); app.exit(1) })
 }
 let quitting = false
 let stopping: Promise<void> | null = null
@@ -778,4 +775,5 @@ app.on('before-quit', event => {
     // running with no window.
     .finally(() => { quitting = true; setImmediate(() => app.quit()) })
 })
-app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit() })
+// Rolla runs until it is told to quit, window or not. Without a listener Electron would quit.
+app.on('window-all-closed', () => undefined)

@@ -78,6 +78,17 @@ const api: RollaApi = {
 }
 contextBridge.exposeInMainWorld('rolla', api)
 
+// Closing the window only hides it (main/main-window.ts). Videos stop then, and none starts until the
+// window is back: one still loading would otherwise begin to play with nothing on screen.
+let closed = false
+ipcRenderer.on('window:hidden', () => {
+  closed = true
+  if (document.pictureInPictureElement) void document.exitPictureInPicture().catch(() => undefined)
+  for (const video of document.querySelectorAll('video')) video.pause()
+})
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') closed = false })
+document.addEventListener('play', event => { if (closed && event.target instanceof HTMLMediaElement) event.target.pause() }, true)
+
 // On macOS and Windows the window has no title bar: the page's top bar makes room for the window
 // buttons, at its left on macOS and its right on Windows (styles.css .inset-title-bar), except in
 // full screen, where the system hides them. Linux keeps the desktop's title bar (main/window-frame.ts).

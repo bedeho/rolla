@@ -106,9 +106,10 @@ if (process.platform === 'darwin') {
 // Quitting installs it, the way most people will get updates.
 quitting = true
 const exited = new Promise(resolveExit => running.child.exitCode === null ? running.child.on('exit', resolveExit) : resolveExit())
-// On a Mac closing the window leaves the app running, so it is told to quit, as scripts/smoke-app.mjs does.
+// Closing the window leaves the app running, so it is told to quit: on a Mac as scripts/smoke-app.mjs does, elsewhere
+// from its page, because kill() ends the process at once on Windows, before it can start the installer.
 if (process.platform === 'darwin') running.child.kill('SIGTERM')
-else await running.evaluate('setTimeout(() => window.close(), 100), true')
+else await running.evaluate('setTimeout(() => window.rolla.legal.quit(), 100), true')
 await Promise.race([exited, new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 120_000))]).catch(() => finish(1, 'The app did not quit.'))
 info('The app quit; waiting for the update to install…')
 

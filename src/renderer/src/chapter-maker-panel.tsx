@@ -86,7 +86,7 @@ export function ChapterMakerPanel({ making, access }: { making: ChapterMaking; a
   const failed = chaptersFailed(making);
   const text = state === "waiting" && making.retryAt !== null ? `${making.message} Rolla tries again ${untilRetry(making.retryAt, now)}.`
     : state === "failed" ? failed[0]?.detail ?? "It didn’t work."
-      : state === "working" ? "You can keep watching, or close Rolla: it carries on next time."
+      : state === "working" ? "You can keep watching, or close the window: it carries on."
         : heldText(making);
   const done = chaptersDone(making);
   return (

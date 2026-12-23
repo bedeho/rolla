@@ -18,6 +18,13 @@ Rolla transcribes with a speech model (465 MB). The Mac app and the AppImage hav
 - **macOS:** drag Rolla into Applications and open it from there. The app is signed and checked by Apple, so macOS only asks whether you want to open an app downloaded from the internet: click **Open**.
 - **Windows:** the installer isn't signed yet, so SmartScreen says it protected your PC. Click **More info**, then **Run anyway**.
 
+## Closing and quitting
+
+Closing the window only hides it: Rolla keeps running, so transcription, downloads and your phone carry on. Open Rolla again and the window comes back as you left it.
+
+- **macOS:** click Rolla in the Dock to bring it back. To quit, choose **Quit Rolla** in the Rolla menu (⌘Q).
+- **Windows and Linux:** click Rolla's icon beside the clock to bring it back (Windows may keep it under the **^** arrow). To quit, right-click the icon and choose **Quit Rolla**. A Linux desktop that shows no such icons brings the window back when you open Rolla again, and quits with Ctrl+Q.
+
 ## Updates
 
 Rolla checks for new versions by itself, shortly after it opens and then every hour. It downloads them in the background, with the progress in the top bar, and installs them the next time you quit; **Restart to update** in the top bar installs one at once, and asks first if that would interrupt something.

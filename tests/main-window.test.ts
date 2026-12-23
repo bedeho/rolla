@@ -1,24 +1,47 @@
 import { EventEmitter } from 'node:events'
 import { pathToFileURL } from 'node:url'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const open: FakeWindow[] = []
 
 class FakeWindow extends EventEmitter {
-  webContents = Object.assign(new EventEmitter(), { openDevTools: vi.fn(), setWindowOpenHandler: vi.fn() })
+  crashed = false
+  visible = true
+  minimized = false
+  fullScreen = false
+  children: FakeWindow[] = []
+  webContents = Object.assign(new EventEmitter(), { openDevTools: vi.fn(), setWindowOpenHandler: vi.fn(), isCrashed: () => this.crashed, reload: vi.fn() })
   loadURL = vi.fn(async () => undefined)
   loadFile = vi.fn(async () => undefined)
   constructor(public options: unknown) { super(); open.push(this) }
-  close() { open.splice(open.indexOf(this), 1); this.emit('closed') }
+  isMinimized() { return this.minimized }
+  isFullScreen() { return this.fullScreen }
+  getChildWindows() { return this.children }
+  hide = vi.fn(() => { this.visible = false })
+  show = vi.fn(() => { this.visible = true })
+  restore = vi.fn(() => { this.minimized = false })
+  focus = vi.fn()
+  setFullScreen = vi.fn()
+  /** As Electron does it: a close nobody prevents destroys the window. */
+  close() {
+    let prevented = false
+    this.emit('close', { preventDefault: () => { prevented = true } })
+    if (prevented) return
+    open.splice(open.indexOf(this), 1)
+    this.emit('closed')
+  }
 }
 
-vi.mock('electron', () => ({ BrowserWindow: Object.assign(FakeWindow, { getAllWindows: () => [...open] }) }))
+vi.mock('electron', () => ({ BrowserWindow: FakeWindow }))
 
-const { createMainWindow, isOwnPage, reopenMainWindow, windowOpenAction } = await import('../src/main/main-window')
+const { createMainWindow, isOwnPage, showMainWindow, windowOpenAction } = await import('../src/main/main-window')
 
 describe('main window', () => {
   let current: FakeWindow | null
+  let quitting = false
   const fullScreen = vi.fn()
+  const hidden = vi.fn()
+  const reopen = () => showMainWindow(current as never)
   const create = () => {
     current = createMainWindow({
       constructorOptions: { width: 1440 },
@@ -27,52 +50,98 @@ describe('main window', () => {
       openExternal,
       setUp,
       onFullScreen: fullScreen,
-      onClosed: closed => { if (current === (closed as unknown)) current = null }
+      quitting: () => quitting,
+      onHidden: hidden,
+      onClosed: () => { current = null }
     }) as unknown as FakeWindow
   }
 
   const setUp = vi.fn()
   const openExternal = vi.fn()
-  beforeEach(() => { open.length = 0; current = null; fullScreen.mockReset(); setUp.mockReset(); openExternal.mockReset() })
+  beforeEach(() => { open.length = 0; current = null; quitting = false; fullScreen.mockReset(); hidden.mockReset(); setUp.mockReset(); openExternal.mockReset() })
 
-  it('opens a new, wired window from the Dock after the last one was closed', () => {
+  const onPlatform = (platform: NodeJS.Platform) => vi.spyOn(process, 'platform', 'get').mockReturnValue(platform)
+  afterEach(() => { vi.restoreAllMocks() })
+
+  it.each(['darwin', 'win32', 'linux'] as const)('hides when it is closed, and comes back as it was (%s)', platform => {
+    onPlatform(platform)
     create()
     const first = current!
     first.close()
-    expect(current).toBeNull()
+    expect(first.visible).toBe(false)
+    expect(hidden).toHaveBeenCalledOnce()
+    expect(open).toEqual([first])
 
-    reopenMainWindow(create)
-    expect(open).toHaveLength(1)
-    expect(current).not.toBe(first)
+    reopen()
+    expect(current).toBe(first)
+    expect(open).toEqual([first])
+    expect(first.visible).toBe(true)
+    expect(first.focus).toHaveBeenCalledOnce()
+    expect(first.loadFile).toHaveBeenCalledOnce()
+    expect(first.webContents.reload).not.toHaveBeenCalled()
+  })
+
+  it('really closes when Rolla quits', () => {
+    create()
+    const first = current!
+    first.close()
+    quitting = true
+    first.close()
+    expect(open).toHaveLength(0)
+    expect(current).toBeNull()
+  })
+
+  it('loads the page again when it crashed', () => {
+    create()
+    current!.close()
+    current!.crashed = true
+    reopen()
+    expect(current!.webContents.reload).toHaveBeenCalledOnce()
+  })
+
+  it('wires the window it opens', () => {
+    create()
     expect(current!.options).toEqual({ width: 1440 })
     expect(current!.loadFile).toHaveBeenCalledWith('/app/out/renderer/index.html')
     expect(current!.loadURL).not.toHaveBeenCalled()
-    expect(setUp.mock.calls.map(([window]) => window)).toEqual([first, current])
+    expect(setUp).toHaveBeenCalledWith(current)
     current!.emit('enter-full-screen')
     current!.emit('leave-full-screen')
     expect(fullScreen.mock.calls).toEqual([[true], [false]])
   })
 
-  it('opens a window from the Dock when only background windows are left', () => {
+  it('restores a minimised window', () => {
     create()
-    const first = current!
-    const background = new FakeWindow({ show: false })
-    first.close()
-    reopenMainWindow(create, window => (window as unknown) === background)
-    expect(open).toHaveLength(2)
-    expect(current).not.toBe(first)
+    current!.minimized = true
+    reopen()
+    expect(current!.minimized).toBe(false)
+    expect(current!.show).toHaveBeenCalledOnce()
   })
 
-  it('leaves an open window alone', () => {
+  it('leaves full screen before it hides on a Mac, so no black screen stays behind', () => {
+    onPlatform('darwin')
     create()
-    const first = current
-    reopenMainWindow(create)
-    expect(open).toHaveLength(1)
-    expect(current).toBe(first)
+    current!.fullScreen = true
+    current!.close()
+    expect(current!.setFullScreen).toHaveBeenCalledWith(false)
+    expect(current!.hide).not.toHaveBeenCalled()
+    current!.emit('leave-full-screen')
+    expect(current!.hide).toHaveBeenCalledOnce()
+    // Leaving full screen another time does not hide it.
+    current!.emit('leave-full-screen')
+    expect(current!.hide).toHaveBeenCalledOnce()
+  })
+
+  it('closes a sign-in window that belongs to it', () => {
+    create()
+    const signIn = new FakeWindow({ parent: current })
+    current!.children = [signIn]
+    current!.close()
+    expect(open).toEqual([current])
   })
 
   it('opens dev tools only when asked', () => {
-    const window = createMainWindow({ constructorOptions: {}, page: { url: 'http://localhost:5173' }, devTools: true, openExternal: vi.fn(), onFullScreen: vi.fn(), onClosed: vi.fn() }) as unknown as FakeWindow
+    const window = createMainWindow({ constructorOptions: {}, page: { url: 'http://localhost:5173' }, devTools: true, openExternal: vi.fn(), onFullScreen: vi.fn(), quitting: () => false, onHidden: vi.fn(), onClosed: vi.fn() }) as unknown as FakeWindow
     expect(window.webContents.openDevTools).toHaveBeenCalledWith({ mode: 'detach' })
     expect(window.loadURL).toHaveBeenCalledWith('http://localhost:5173')
     create()
