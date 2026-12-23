@@ -1,6 +1,6 @@
 # Disclaimer and limitation of liability
 
-Rolla is free, open source software, provided "as is" under the [MIT License](LICENSE). This page says in plain words what that license already says.
+Rolla is free, open source software, provided "as is" under the [MIT License](LICENSE). This page says in plain words what that license already says, and who is responsible for the videos you use with Rolla.
 
 ## You use Rolla at your own risk
 
@@ -17,6 +17,10 @@ To the fullest extent the law allows, the authors, contributors and copyright ho
 - **Inaccurate content.** Wrong, incomplete or misleading answers, clips, diagrams, quizzes or transcripts.
 - **Injury.** Any injury from practising techniques, whether or not you found them through Rolla. Train with a qualified instructor and a partner you trust.
 - **Indirect and consequential loss,** such as lost profits, lost time or damage to your equipment.
+
+## The videos you use with Rolla
+
+Rolla does not supply, host or sell videos. You are responsible for having the right to use any video you add. Rolla is not intended for use with infringing copies.
 
 ## Keep your own safeguards
 
