@@ -9,6 +9,7 @@ import type { AppDatabase } from './database'
 import type { WatchState } from './watch-state'
 import type { WatchQuizService } from './watch-quiz-service'
 import { placeIn, watchProgress } from './personal-library'
+import { nameVideos } from '../shared/video-names'
 import type { VideoChapter } from '../shared/types'
 import type { LabelLibrary } from '../shared/labels'
 import type { PlaybackOptions } from '../shared/playback-quality'
@@ -102,12 +103,13 @@ export function phoneRpc(context: PhoneRpcContext, method: string, rawParams: un
       if (!instructional) throw new Error('That instructional is no longer in the library.')
       const ranges = db.watchRanges(id)
       const chapters = chaptersByVideo(db.instructionalChapters(id))
-      const videos = db.listVideosInChapterOrder()
-        .filter(video => video.instructionalId === id)
+      const own = db.listVideosInChapterOrder().filter(video => video.instructionalId === id)
+      const { names } = nameVideos(own)
+      const videos = own
         .map(video => {
           const list = chapters.get(video.id) ?? []
           return {
-            id: video.id, title: video.title, durationMs: video.durationMs, volumeLabel: list[0]?.volumeLabel || null,
+            id: video.id, title: names.get(video.id) ?? video.title, durationMs: video.durationMs, volumeLabel: list[0]?.volumeLabel || null,
             chapters: list.map(chapter => ({ title: chapter.title, startMs: chapter.startMs })), watched: ranges[video.id] ?? [],
           }
         })

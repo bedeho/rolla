@@ -4,17 +4,17 @@ Your videos stay yours: Rolla never copies, uploads or changes your videos. It r
 
 Transcripts are made on your computer, from the video's subtitles or with local speech recognition ([whisper.cpp](https://github.com/ggml-org/whisper.cpp)). That costs nothing and needs no internet.
 
-Only when you ask a question, make a quiz, draw a flow chart or play a video with its watch quiz on does Rolla send anything to an AI provider, OpenAI. The watch quiz is on until you turn it off in the player: the first time you play a video, Rolla sends that video's transcript and chapter titles once, to write its questions.
+Only when you ask a question, make a quiz, draw a flow chart, press **Generate chapters** or play a video with its watch quiz on does Rolla send anything to an AI provider, OpenAI. The watch quiz is on until you turn it off in the player: the first time you play a video, Rolla sends that video's transcript and chapter titles once, to write its questions. **Generate chapters** sends the transcript of each long video without chapters once.
 
-| Stays on your computer | Sent to OpenAI (only for chat, quizzes and flow charts) |
+| Stays on your computer | Sent to OpenAI (only for chat, quizzes, flow charts and chapters) |
 | --- | --- |
 | Your video and audio files | Your question and the conversation so far |
-| Transcripts and your library | Transcript excerpts relevant to the question |
+| Transcripts and your library | Transcript excerpts relevant to the question; a video's whole transcript for its watch quiz or its chapters |
 | Your API key (encrypted with your system's keychain) | Up to 3 still frames per request and 12 per answer, when Rolla needs to see the video |
 
 **Your own key:** with your own OpenAI key, OpenAI bills your account for each answer, quiz and flow chart at [their API prices](https://openai.com/api/pricing/). Requests with your own key go straight to OpenAI. Longer conversations and higher effort cost more.
 
-**Free credit:** builds of Rolla connected to a Rolla credits server give each new computer some free credit, so you can try chat, quizzes and flow charts without a key. On credit the server chooses the model and effort (now the cheapest model, Luna), so the app offers no model or effort choice until you add your own key. Requests then go through that server to OpenAI, which sees the same content as above. Once you save a key, your key is used instead and requests skip the server. Rolla works without the server too: with it down, your own key keeps working. The server keeps a hash that identifies the computer and what each request cost, never your questions or answers. A meter in the top bar shows what's left.
+**Free credit:** builds of Rolla connected to a Rolla credits server give each new computer some free credit, so you can try chat, quizzes and flow charts without a key. On credit the server chooses the model and effort (now the cheapest model, Luna), so the app offers no model or effort choice until you add your own key. Requests then go through that server to OpenAI, which sees the same content as above. Once you save a key, your key is used instead and requests skip the server. Rolla works without the server too: with it down, your own key keeps working. The server keeps a hash that identifies the computer and what each request cost. It also keeps what was asked and answered for 30 days, without the still frames, to find and fix problems. Requests for chapters are left out of that: their transcripts and answers are never kept. A meter in the top bar shows what's left.
 
 **Rolla account:** in **AI access** you can sign in with your email and a code we send you. Your credit then goes with you to any computer you sign in on, and the Rolla team can reach you about your account. The server keeps your address, and uses it only for that.
 

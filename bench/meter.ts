@@ -151,6 +151,7 @@ export class SpendMeter {
     let response: Response
     try {
       response = !this.options.dry ? await this.send(input, init)
+        : body.includes('You divide the transcript') ? dryJsonReply(model, index, JSON.stringify({ chapters: [1, 60, 120, 180].map(line => ({ line, title: `Dry run ${line}` })) }))
         : streamed || !body.includes('flow-chart data for Rolla') ? dryReply(model, index) : dryJsonReply(model, index, dryChartAnswer(body.includes(String.raw`{\"positions\":[\"`)))
     } catch (error) { this.onTheWay -= held; throw error }
     const record = (usage: RequestUsage | null) => {

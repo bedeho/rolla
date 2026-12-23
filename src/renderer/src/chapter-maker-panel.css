@@ -1,0 +1,86 @@
+/* "Generate chapters" at the top of the outline (chapter-maker-panel.tsx). */
+
+.make-chapters {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  padding: 10px 13px;
+  overflow: hidden;
+  border: 1px solid #4d5c33;
+  border-radius: 10px;
+  background: #1e2618;
+  color: #f3f6f0;
+  font-family: inherit;
+  text-align: left;
+  transition: border-color var(--motion-fast) ease, background-color var(--motion-fast) ease;
+}
+.make-chapters:hover:not(:disabled) { border-color: #8fae45; background: #263119; }
+.make-chapters:focus-visible { outline: 2px solid #d6ff62; outline-offset: 2px; }
+.make-chapters:disabled { opacity: .6; }
+.make-chapters > svg { flex: none; color: #d6ff62; }
+.make-chapters > span { display: grid; gap: 1px; min-width: 0; }
+.make-chapters strong { font-size: 14.5px; font-weight: 700; }
+.make-chapters small { overflow: hidden; color: #a7b39f; font-size: 12.5px; white-space: nowrap; text-overflow: ellipsis; }
+
+/* The first time someone lands on an instructional it can help: it rises in, glows three times while a
+   light passes over it, and then rests. Reduced motion shows it at rest at once (feedback.css). */
+.make-chapters.greeting {
+  animation: ui-rise-in var(--motion-slow) var(--ease-out) backwards, make-chapters-glow 1.9s ease-in-out .35s 3;
+}
+.make-chapters.greeting::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(105deg, transparent 38%, rgb(214 255 98 / 26%) 50%, transparent 62%);
+  transform: translateX(-100%);
+  pointer-events: none;
+  animation: make-chapters-sweep 1.9s ease-in-out .35s 3;
+}
+.make-chapters.greeting > svg { animation: make-chapters-twinkle 1.9s ease-in-out .35s 3; }
+@keyframes make-chapters-glow {
+  0%, 100% { border-color: #4d5c33; box-shadow: 0 0 0 0 rgb(214 255 98 / 0%); }
+  45% { border-color: #d6ff62; box-shadow: 0 0 0 3px rgb(214 255 98 / 14%), 0 0 24px 2px rgb(214 255 98 / 30%); }
+}
+@keyframes make-chapters-sweep { 0%, 15% { transform: translateX(-100%); } 75%, 100% { transform: translateX(100%); } }
+@keyframes make-chapters-twinkle { 0%, 100% { transform: none; } 45% { transform: scale(1.22) rotate(10deg); } }
+
+/* While it runs, and when it stands still. */
+.making-chapters { display: grid; gap: 9px; padding: 11px 13px 12px; border: 1px solid #2c362c; border-radius: 10px; background: #161c16; animation: ui-fade-in var(--motion) var(--ease-out) backwards; }
+.making-chapters p { margin: 0; }
+.making-chapters-title { display: flex; align-items: center; gap: 8px; min-height: 26px; color: #f3f6f0; font-size: 14px; }
+.making-chapters-title svg { flex: none; color: #d6ff62; }
+.making-chapters-title strong { flex: 1; min-width: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.making-chapters-text { color: #a7b39f; font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+.making-chapters button { height: 28px; padding: 0 11px; border: 1px solid #2c362c; border-radius: 7px; background: transparent; color: #b4c0b1; font-family: inherit; font-size: 12.5px; }
+.making-chapters button:hover:not(:disabled) { border-color: #3b4a39; background: #222a22; color: #fff; }
+.making-chapters button.primary { border-color: #d6ff62; background: #d6ff62; color: #141a10; font-weight: 700; }
+.making-chapters button.primary:hover:not(:disabled) { border-color: #e2ff8c; background: #e2ff8c; color: #141a10; }
+.making-chapters button.quiet { border-color: transparent; }
+.making-chapters button:disabled { opacity: .6; }
+.making-chapters-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
+/* One piece for each video. */
+.making-chapters-bar { display: flex; gap: 3px; }
+.making-chapters-bar i { flex: 1; min-width: 2px; height: 4px; border-radius: 2px; background: #2c362c; transition: background-color var(--motion-slow) ease; }
+.making-chapters-bar i.done { background: #d6ff62; }
+.making-chapters.working .making-chapters-bar i.working { background: #8fae45; animation: making-chapters-breathe 1.6s ease-in-out infinite; }
+.making-chapters-bar i.failed { background: #8b5f55; }
+@keyframes making-chapters-breathe { 50% { opacity: .45; } }
+
+.watch-volume-reading { color: #d6ff62; }
+
+/* What it does, before AI is set up: the outline without chapters, and with them. */
+.modal.question-modal.chapter-explainer { width: min(600px, calc(100vw - 36px)); }
+.chapter-explainer-example { display: grid; grid-template-columns: 1fr 1.25fr; gap: 12px; margin: 10px 0 4px; }
+.chapter-explainer-example figure { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 12px; border: 1px solid #323c31; border-radius: 10px; background: #0f140f; }
+.chapter-explainer-example figure + figure { border-color: #4d5c33; }
+.chapter-explainer-example figcaption { margin-bottom: 4px; color: #8e9b8c; font: 600 11px "DM Mono", monospace; letter-spacing: .08em; text-transform: uppercase; }
+.chapter-explainer-example figure + figure figcaption { color: #d6ff62; }
+.chapter-explainer-video { display: flex; justify-content: space-between; gap: 10px; padding: 8px 9px; border-radius: 7px; background: #1c231c; color: #f3f6f0; font-size: 13px; }
+.chapter-explainer-video strong { overflow: hidden; font-weight: 600; white-space: nowrap; text-overflow: ellipsis; }
+.chapter-explainer-example time { flex: none; color: #8e9b8c; font: 500 12px/1.6 "DM Mono", monospace; }
+.chapter-explainer-example ol { display: grid; gap: 1px; margin: 2px 0 0; padding: 0; list-style: none; }
+.chapter-explainer-example li { display: grid; grid-template-columns: 44px minmax(0, 1fr); padding: 4px 9px; color: #dce5d8; font-size: 12.5px; animation: ui-rise-in var(--motion-slow) var(--ease-out) backwards; }
+.modal.question-modal p.chapter-explainer-terms { color: #a7b39f; font-size: 12.5px; }
+@media (max-width: 560px) { .chapter-explainer-example { grid-template-columns: minmax(0, 1fr); } }

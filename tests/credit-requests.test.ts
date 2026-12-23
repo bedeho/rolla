@@ -10,7 +10,8 @@ import { PROMPTS as FLOW_CHART } from '../src/main/flow-chart-maker'
 import { PICK_PROMPT } from '../src/main/flow-chart-service'
 import { instructions as QUIZ } from '../src/main/quiz-service'
 import { INSTRUCTIONS as WATCH_QUIZ } from '../src/main/watch-quiz-service'
-import { CREDIT_PROMPT_OPENINGS, CREDIT_TOOL_NAMES } from '../src/shared/credit-requests'
+import { CHAPTER_INSTRUCTIONS } from '../src/shared/chapter-draft'
+import { CREDIT_PROMPT_OPENINGS, CREDIT_TOOL_NAMES, CREDIT_UNLOGGED_OPENINGS } from '../src/shared/credit-requests'
 
 const MAIN = join(__dirname, '..', 'src', 'main')
 
@@ -27,10 +28,15 @@ function definedToolNames(): string[] {
 
 describe('what the app sends on Rolla credit', () => {
   it('starts every system prompt the way the server expects', () => {
-    const prompts = { CHAT, TITLE_INSTRUCTIONS, QUIZ, WATCH_QUIZ, PICK_PROMPT, ...FLOW_CHART }
+    const prompts = { CHAT, TITLE_INSTRUCTIONS, QUIZ, WATCH_QUIZ, PICK_PROMPT, CHAPTER_INSTRUCTIONS, ...FLOW_CHART }
     for (const [name, prompt] of Object.entries(prompts)) {
       expect(CREDIT_PROMPT_OPENINGS.some(opening => prompt.startsWith(opening)), `${name} begins “${prompt.slice(0, 60)}”`).toBe(true)
     }
+  })
+
+  it('marks the requests that carry a whole transcript, so that the server keeps none of it', () => {
+    expect(CREDIT_UNLOGGED_OPENINGS.some(opening => CHAPTER_INSTRUCTIONS.startsWith(opening))).toBe(true)
+    expect(CREDIT_UNLOGGED_OPENINGS.every(opening => CREDIT_PROMPT_OPENINGS.includes(opening))).toBe(true)
   })
 
   it('lists every tool the app defines', () => {

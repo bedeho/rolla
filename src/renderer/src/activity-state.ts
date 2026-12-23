@@ -2,9 +2,11 @@
 // it, and its button in the top bar counts it, whatever page is open.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FanaticsDownload } from "../../shared/bjjfanatics";
+import { justFinished, type ChapterMaking } from "../../shared/chapter-maker";
+import { displayTitle } from "../../shared/instructional-title";
 import type { FolderImportJob, Instructional, Video } from "../../shared/types";
 import { buildActivity, isArriving, type Activity, type ActivityAction } from "../../shared/activity";
-import { notifyError } from "./feedback";
+import { notifyError, showToast } from "./feedback";
 import { useSettledImports, useYouTubeImports } from "./youtube-imports";
 
 type Library = Array<Instructional & { videos: Video[] }>;
@@ -31,7 +33,21 @@ export function useActivity(grouped: Library, reload: () => Promise<unknown>, on
   const youtube = useSettledImports(useYouTubeImports(onShow), reload);
   const folders = useLiveList<FolderImportJob>(() => window.rolla.library.imports(), (receive) => window.rolla.library.onImport(receive), (job) => job.id, "Couldn’t check for folder imports");
   const fanatics = useLiveList<FanaticsDownload>(() => window.rolla.fanatics.downloads(), (receive) => window.rolla.fanatics.onDownload(receive), (download) => download.productId, "Couldn’t check the BJJ Fanatics downloads");
-  const activity = useMemo(() => buildActivity({ instructionals: grouped, youtube, folders, fanatics }), [grouped, youtube, folders, fanatics]);
+  const chapters = useLiveList<ChapterMaking>(() => window.rolla.chapters.makingAll(), (receive) => window.rolla.chapters.onMaking(receive), (making) => making.instructionalId, "Couldn’t check which chapters are being made");
+  const activity = useMemo(() => buildActivity({ instructionals: grouped, youtube, folders, fanatics, chapters }), [grouped, youtube, folders, fanatics, chapters]);
+  // Said wherever the person is by then: it can take a while, and a finished run leaves the list.
+  const titles = useRef(grouped);
+  titles.current = grouped;
+  useEffect(() => {
+    const last = new Map<string, ChapterMaking>();
+    return window.rolla.chapters.onMaking((making) => {
+      const before = last.get(making.instructionalId);
+      last.set(making.instructionalId, making);
+      if (!before || !justFinished(before, making)) return;
+      const title = titles.current.find((item) => item.id === making.instructionalId)?.title;
+      showToast("success", "Chapters are ready", { detail: title ? displayTitle(title).title : undefined });
+    });
+  }, []);
   // The library is for what can be watched: an instructional joins it with its first video.
   const library = useMemo(() => grouped.filter((item) => !isArriving(item, youtube, folders)), [grouped, youtube, folders]);
   return { activity, library, arriving: grouped.length - library.length };
@@ -44,6 +60,8 @@ const perform = (action: ActivityAction): Promise<unknown> => {
     case "dismiss-youtube": return window.rolla.youtube.dismiss(action.id);
     case "cancel-fanatics": return window.rolla.fanatics.cancel(action.id);
     case "retry-import": return window.rolla.library.resumeImports(action.id);
+    case "resume-chapters": return window.rolla.chapters.resume(action.id);
+    case "stop-chapters": return window.rolla.chapters.stop(action.id);
     case "delete-instructional": return window.rolla.library.deleteInstructional(action.id);
     case "retry-videos": return Promise.all(action.ids.map((id) => window.rolla.library.retry(id)));
     // It was already asked for once, so the check for a copy in the library isn't made again.
