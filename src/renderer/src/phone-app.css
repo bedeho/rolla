@@ -1,0 +1,33 @@
+/* The phone app's QR code, store buttons and pictures (phone-app.tsx). */
+.phone-qr { display: block; width: 156px; height: 156px; flex: none; border-radius: 8px; }
+
+.store-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.store-button {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 168px;
+  padding: 9px 16px 9px 13px;
+  border: 1px solid #3d483d;
+  border-radius: 8px;
+  background: #1a201b;
+  color: #eff1ed;
+  text-decoration: none;
+  transition: border-color var(--motion-fast) ease;
+}
+a.store-button:hover { border-color: #93a37f; }
+.store-button.soon { background: transparent; }
+.store-button svg { flex: none; width: 24px; height: 24px; }
+.store-text { display: flex; flex-direction: column; }
+.store-text small { color: #aeb7ad; font-size: 11px; line-height: 15px; }
+.store-text strong { font-size: 16px; font-weight: 700; line-height: 20px; letter-spacing: -0.01em; }
+.store-button.soon small { color: #c8ed66; }
+.store-buttons.compact .store-button { gap: 8px; min-width: 0; padding: 7px 13px 7px 11px; }
+.store-buttons.compact svg { width: 18px; height: 18px; }
+.store-buttons.compact strong { font-size: 13px; }
+
+.phone-shot { width: 208px; padding: 7px; border: 1px solid #3d483d; border-radius: 32px; background: #070907; }
+.phone-shot-screen { position: relative; aspect-ratio: 690 / 1501; overflow: hidden; border-radius: 25px; }
+.phone-shot-screen img { display: block; width: 100%; height: 100%; object-fit: cover; }
+/* The phone's own camera cut-out, which screenshots leave out. */
+.phone-shot-screen span { position: absolute; top: 1.7%; left: 38.2%; width: 23.6%; height: 4.1%; border-radius: 999px; background: #000; }

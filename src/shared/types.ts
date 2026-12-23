@@ -8,6 +8,7 @@ import type { LabelDefinition, LabelInput, LabelLibrary } from './labels'
 import type { PlaybackQuality } from './playback-quality'
 import type { FailureCause, HostPlatform } from './phone-outcome'
 import type { PairingResult, PhoneKind } from './phone-pairing'
+import type { PhoneApps } from './phone-apps'
 import type { PlayerPreferences } from './player'
 import type { PendingQuestion } from './question'
 import type { Suggestion } from './suggestions'
@@ -233,6 +234,8 @@ export interface RollaApi {
     removeDevice(id: string): Promise<PhoneViewerStatus>
     /** Forgets every phone, those paired by an older Rolla's link too. */
     resetPairing(): Promise<PhoneViewerStatus>
+    /** Asks the phone server which stores the phone app is in; a change comes through onStatus. */
+    refreshApps(): Promise<PhoneViewerStatus>
     onStatus(listener: (status: PhoneViewerStatus) => void): () => void
   }
 }
@@ -252,6 +255,10 @@ export interface PhoneHostReport { signaling: 'connecting' | 'online' | 'offline
 export interface PhoneViewerStatus {
   /** Whether this build knows a phone server. */
   available: boolean
+  /** The phone server's page, which sends a phone to its store. */
+  page: string | null
+  /** The phone app's pages in the stores, as far as Rolla has heard. */
+  apps: PhoneApps
   enabled: boolean
   /** Whether Rolla keeps the computer from sleeping while phone viewing is on. */
   keepAwake: boolean

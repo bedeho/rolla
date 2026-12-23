@@ -467,6 +467,7 @@ async function bootstrap(): Promise<void> {
   ipcMain.handle('phone:confirm-pairing', (_, accept: unknown) => viewer.confirmPairing(accept === true))
   ipcMain.handle('phone:remove-device', (_, id: unknown) => viewer.removeDevice(String(id)))
   ipcMain.handle('phone:reset-pairing', () => viewer.resetPairing())
+  ipcMain.handle('phone:refresh-apps', () => viewer.refreshApps())
   fanatics = new FanaticsService({ db, downloadsRoot: () => join(dataRoot(), 'bjjfanatics'), ffmpeg: ffmpegPath, appVersion: app.getVersion(), parentWindow: () => window, log, emit: download => sendToRenderer('fanatics:download', download), importDownload: importFanaticsDownload })
   const youtubeReporter = new YouTubeReporter(reportYouTubeProblem)
   const downloads = youtube = new YouTubeService({

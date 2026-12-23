@@ -1107,6 +1107,7 @@ body,
   white-space: nowrap;
 }
 .setup {
+  position: relative;
   max-width: 620px;
   margin: 9vh auto 40px;
   color: #b1baaf;
@@ -1404,6 +1405,30 @@ body,
 }
 .setup-skip:hover {
   color: #dfe5dc;
+}
+/* The phone step: a code to get the app with, and the app itself beside the page where there is room. */
+.setup-phone-app {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  margin-top: 16px;
+  padding: 16px;
+  border: 1px solid #303a30;
+  border-radius: 12px;
+  background: #1a201b;
+}
+.setup-phone-app .phone-qr { width: 124px; height: 124px; }
+.setup-phone-app .store-buttons { margin-top: 12px; }
+.setup-steps li.current .setup-phone-app p { color: #dfe7da; line-height: 1.5; }
+.phone-shot.setup-phone-shot {
+  position: absolute;
+  top: 92px;
+  left: calc(100% + 54px);
+  width: 232px;
+  animation: ui-fade-in var(--motion-slow) var(--ease-out) both;
+}
+@media (max-width: 1259px) {
+  .phone-shot.setup-phone-shot { display: none; }
 }
 
 /* Instructional card: the cover is the card, 3:4 like a typical instructional cover. */

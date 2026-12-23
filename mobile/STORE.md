@@ -49,7 +49,8 @@ git tag mobile-v1.0.0 <commit> && git push origin mobile-v1.0.0
 ```
 
 When a store page is live, put its address in `IOS_APP_PAGE` or `ANDROID_APP_PAGE` in
-[phone/wrangler.toml](../phone/wrangler.toml): the page behind the QR code then links to them.
+[phone/wrangler.toml](../phone/wrangler.toml): the page behind the QR code then links to them, and so do
+the Phone dialog and Get started in every Rolla that has them, without a new release.
 
 ## The listing
 

@@ -72,6 +72,7 @@ const api: RollaApi = {
     confirmPairing: accept => ipcRenderer.invoke('phone:confirm-pairing', accept),
     removeDevice: id => ipcRenderer.invoke('phone:remove-device', id),
     resetPairing: () => ipcRenderer.invoke('phone:reset-pairing'),
+    refreshApps: () => ipcRenderer.invoke('phone:refresh-apps'),
     onStatus: listener => { const handler = (_: Electron.IpcRendererEvent, status: Parameters<typeof listener>[0]) => listener(status); ipcRenderer.on('phone:status', handler); return () => ipcRenderer.removeListener('phone:status', handler) }
   }
 }
