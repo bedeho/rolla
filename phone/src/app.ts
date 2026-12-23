@@ -269,13 +269,10 @@ function outlineList(detail: PhoneInstructionalDetail, options: { playing: strin
     element.replaceChildren(...sections.map(({ video, parts, label }) => {
       // Nothing to open: the only video, or one without chapters.
       if (sections.length === 1 || !parts[0].chapter) return h('ol', { class: 'chapters' }, ...parts.map(row))
-      const share = video.durationMs ? Math.min(1, watchedTotal(video.watched, video.durationMs) / video.durationMs) : 0
       const shown = open.has(video.id)
       return h('section', { class: `volume${video.id === options.playing ? ' playing' : ''}` },
         h('button', { class: 'volume-head', 'aria-expanded': String(shown), onclick: () => { if (shown) open.delete(video.id); else open.add(video.id); draw() } },
-          h('span', { class: 'volume-text' },
-            h('span', { class: 'title' }, label),
-            share > 0 && h('span', { class: 'bar-track' }, h('span', { style: `width:${Math.max(1, Math.round(share * 100))}%` }))),
+          h('span', { class: 'title' }, label),
           h('span', { class: 'meta' }, formatDuration(video.durationMs)),
           h('span', { class: `chevron${shown ? ' open' : ''}`, 'aria-hidden': 'true' }, '›')),
         shown && h('ol', { class: 'chapters' }, ...parts.map(row)))

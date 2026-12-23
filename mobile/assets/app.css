@@ -152,7 +152,7 @@ body:not([data-screen="player"]) .page { padding-bottom: 88px; }
 
 /* Under the player: its chapters. */
 .volume-head { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; }
-.volume-head .volume-text { flex: 1; gap: 5px; }
+.volume-head .title { flex: 1; min-width: 0; font-weight: 600; }
 .volume.playing .title { color: var(--lime); }
 .chapters li { display: flex; align-items: center; gap: 2px; }
 .chapter { display: flex; flex: 1; gap: 12px; min-width: 0; padding: 8px 0; color: var(--soft); font-size: 14px; }
