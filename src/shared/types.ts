@@ -37,9 +37,9 @@ export interface ChapterMark { videoId: string; startMs: number; favourite: bool
 /** Where an instructional was left off, on Rolla's window or a phone. updatedAt: ms since 1970. */
 export interface WatchPlace { videoId: string; positionMs: number; updatedAt: number }
 /** A video to carry on with. number: from 1. chapter: the one at that position, or null if the video has none. */
-export interface ResumePlace { videoId: string; positionMs: number; durationMs: number | null; number: number; label: string | null; chapter: string | null }
-/** One instructional that was opened or watched, on any device; resume is null once it was finished. */
-export interface WatchedInstructional { id: string; videoCount: number; durationMs: number; watchedMs: number; place: WatchPlace | null; resume: ResumePlace | null; lastWatchedAt: number | null }
+export interface ResumePlace { videoId: string; positionMs: number; durationMs: number | null; number: number; chapter: string | null }
+/** One instructional that was opened or watched, on any device; resume is null once it was finished. still: the path of a picture of the video from just before the place to carry on at, or null to show the cover. */
+export interface WatchedInstructional { id: string; videoCount: number; durationMs: number; watchedMs: number; place: WatchPlace | null; resume: ResumePlace | null; still: string | null; lastWatchedAt: number | null }
 /** The library as the person watching it sees it: what they watched, and what is like it (src/shared/suggestions.ts), the best first. */
 export interface PersonalLibrary { watched: WatchedInstructional[]; suggested: Suggestion[] }
 /**

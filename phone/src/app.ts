@@ -663,7 +663,7 @@ function card(entry: Entry, redraw: () => void): HTMLElement {
   )
 }
 
-/** One to carry on with: the chapter it is at, and how far into that video. Tapping it plays from there. */
+/** One to carry on with: the chapter it is at (or the instructor, without chapters), and how far into that video. Tapping it plays from there. */
 function continueCard(entry: Entry): HTMLElement {
   const { item } = entry
   const at = item.resume ?? null
@@ -675,7 +675,7 @@ function continueCard(entry: Entry): HTMLElement {
     coverBox(entry),
     h('span', { class: 'continue-text' },
       h('span', { class: 'title' }, entry.title),
-      (at?.chapter ?? at?.label) && h('span', { class: 'by' }, at?.chapter ?? at?.label),
+      (at?.chapter ?? entry.instructor) && h('span', { class: 'by' }, at?.chapter ?? entry.instructor),
       h('span', { class: 'continue-foot' },
         at?.durationMs ? h('span', { class: 'bar-track' }, h('span', { style: `width:${Math.round(share * 100)}%` })) : null,
         h('span', { class: 'meta' }, where),

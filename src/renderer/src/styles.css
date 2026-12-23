@@ -1519,7 +1519,7 @@ body,
 }
 .instructional:hover .instructional-hover,
 .instructional-cover-frame:focus-within .instructional-hover { opacity: 1; }
-/* The cover plays when clicked; the badge just says so, and lets the click through. */
+/* The card plays when clicked; the badge just says so, and lets the click through. */
 .instructional-hover { pointer-events: none; }
 .instructional-play { display: grid; place-items: center; width: 54px; height: 54px; border-radius: 50%; background: #c8ed66; color: #16200d; box-shadow: 0 8px 24px rgb(0 0 0 / 45%); transform: scale(.92); transition: transform 150ms ease; }
 .instructional:hover .instructional-play { transform: scale(1); }

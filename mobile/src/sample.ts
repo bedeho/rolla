@@ -58,7 +58,7 @@ export function sampleLibrary(): Backend {
     return {
       id: item.id, title: item.title, videoCount: videos.length, durationMs: videos.reduce((sum, video) => sum + video.durationMs, 0), hasCover: true, favourite: favourites.has(item.id),
       watchedMs: videos.reduce((sum, video) => sum + video.watchedMs, 0), place,
-      resume: at && index >= 0 ? { videoId: at.videoId, positionMs: at.positionMs, durationMs: videos[index].durationMs, number: index + 1, label: item.videos[index].title, chapter: chapterAt(item.videos[index], at.positionMs).title } : null,
+      resume: at && index >= 0 ? { videoId: at.videoId, positionMs: at.positionMs, durationMs: videos[index].durationMs, number: index + 1, chapter: chapterAt(item.videos[index], at.positionMs).title } : null,
       lastWatchedAt: watchedAt.get(item.id) ?? null, addedAt: Date.UTC(2026, 0, 1) + content.instructionals.indexOf(item),
     }
   }

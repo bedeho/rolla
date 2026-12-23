@@ -58,7 +58,7 @@ describe('the library on a phone', () => {
     expect(result.instructionals[0]).toEqual({
       id: course.id, title: 'Half guard', videoCount: 2, durationMs: 900_000, hasCover: false, favourite: true, watchedMs: 30_000,
       place: { videoId: one.id, positionMs: 30_000, updatedAt: 77 },
-      resume: { videoId: one.id, positionMs: 30_000, durationMs: 600_000, number: 1, label: 'Volume 1', chapter: 'Intro' },
+      resume: { videoId: one.id, positionMs: 30_000, durationMs: 600_000, number: 1, chapter: 'Intro' },
       lastWatchedAt: expect.any(Number), addedAt: expect.any(Number),
     })
     expect(result.instructionals[1]).toMatchObject({ place: null, resume: null, lastWatchedAt: null })
@@ -67,7 +67,7 @@ describe('the library on a phone', () => {
   it('carries on with the next video once one was finished', () => {
     const { db, course, one, two, call } = setUp()
     db.setWatchPlace(course.id, one.id, 599_000)
-    expect(call('library', {}).instructionals[0].resume).toEqual({ videoId: two.id, positionMs: 0, durationMs: 300_000, number: 2, label: 'Part 2', chapter: null })
+    expect(call('library', {}).instructionals[0].resume).toEqual({ videoId: two.id, positionMs: 0, durationMs: 300_000, number: 2, chapter: null })
     db.setWatchPlace(course.id, two.id, 299_000)
     expect(call('library', {}).instructionals[0].resume).toBeNull()
   })
