@@ -120,9 +120,11 @@ body:not([data-screen="player"]) .page { padding-bottom: 88px; }
 .shelf-head h2 { margin: 0; font-size: 18px; }
 .grid + .shelf-head, .muted + .shelf-head { margin-top: 26px; }
 .more { padding: 6px 0 6px 16px; color: var(--sage); font-size: 13px; font-weight: 600; }
-.shelf-row { display: grid; grid-auto-flow: column; grid-auto-columns: 116px; gap: 12px; margin: 0 -16px; padding: 0 16px; overflow-x: auto; scroll-snap-type: x proximity; scroll-padding: 0 16px; scrollbar-width: none; }
+/* A swipe always comes to rest on a card. The covers can be flicked past several at a time; the wide cards go one by one. */
+.shelf-row { display: grid; grid-auto-flow: column; grid-auto-columns: 116px; gap: 12px; margin: 0 -16px; padding: 0 16px; overflow-x: auto; scroll-snap-type: x mandatory; scroll-padding: 0 16px; scrollbar-width: none; }
 .shelf-row > * { scroll-snap-align: start; }
 .shelf-row.wide { grid-auto-columns: min(88%, 380px); }
+.shelf-row.wide > * { scroll-snap-stop: always; }
 .continue { display: flex; gap: 12px; min-width: 0; padding: 10px; border: 1px solid var(--line); border-radius: 14px; background: var(--mat); }
 .continue .cover-box { width: 78px; }
 .continue .cover-title { padding: 8px; font-size: 11px; }
