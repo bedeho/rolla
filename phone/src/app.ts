@@ -21,6 +21,7 @@ import {
   quizClock, quizNeedsAttention, quizResult, QuizScheduler, quizStuckLabel, rewatchMs, shuffledChoices, withAnswer,
   type QuizSegmentResult, type WatchQuizMode, type WatchQuizQuestion, type WatchQuizSetting, type WatchQuizVideo,
 } from '../../src/shared/watch-quiz'
+import { allow, allowed, answered, type Consent } from './consent'
 import {
   askForRelay, computer, computerKind, connectionState, connectTo, disconnect, forgetHost, onConnected, onEvent, openMedia, rememberHost, rpc,
   serverStatus, setUpConnection, stageListeners, tryAgain, wantsRelay, type Stage,
@@ -492,6 +493,22 @@ function render(next: Screen): void {
     })
   } else if (next.name === 'list') renderList(next.list)
   else ({ home: renderHome, library: renderLibrary, favourites: renderFavourites })[next.name]()
+  if (next.name !== 'player') askToCount()
+}
+
+/** Asks once, on the first page after pairing, whether connections may be counted. It stays until it is answered. */
+function askToCount(): void {
+  if (answered('count') !== null || document.querySelector('.consent')) return
+  const answer = (yes: boolean) => { allow('count', yes); leave(sheet) }
+  const sheet = h('div', { class: 'guide-backdrop consent' },
+    h('div', { class: 'sheet guide', role: 'alertdialog', 'aria-modal': 'true', 'aria-label': 'Help more phones connect?' },
+      h('div', { class: 'sheet-head' }, h('span', {}, 'Help more phones connect?')),
+      h('p', { class: 'consent-text' }, `${COUNT_NOTE} You can change this in Settings.`),
+      h('div', { class: 'consent-actions' },
+        h('button', { class: 'quiet', onclick: () => answer(false) }, "Don't share"),
+        h('button', { class: 'quiet', onclick: () => answer(true) }, 'Share'))))
+  // Over the page, not in it: the page is drawn again when the computer answers.
+  document.body.append(sheet)
 }
 
 // ---------- Pairing and settings ----------
@@ -557,6 +574,9 @@ function confirmSheet(title: string, detail: string, action: string, run: () => 
   no.focus({ preventScroll: true })
 }
 
+const COUNT_NOTE = 'Shares whether connecting worked, on Wi-Fi or mobile data, and the kind of phone and computer. No names, addresses or videos.'
+const QUIZ_NOTE = 'To write the questions, your computer sends the transcript and chapter titles of videos you play here to OpenAI.'
+
 function renderSettings(): void {
   const status = h('section', { class: 'settings-box' })
   let shown = ''
@@ -579,11 +599,21 @@ function renderSettings(): void {
     fill(unpairRow, 'Unpairing…', spinner())
     void unpair()
   }))
+  const permission = (what: Consent, text: string, note: string) => {
+    const value = h('span', { class: 'settings-value' })
+    const button = h('button', { class: 'settings-row settings-switch', role: 'switch', onclick: () => { allow(what, !allowed(what)); say() } }, h('span', {}, text), value)
+    const say = () => { value.textContent = allowed(what) ? 'On' : 'Off'; button.setAttribute('aria-checked', String(allowed(what))) }
+    say()
+    return [button, h('p', { class: 'settings-note' }, note)]
+  }
   show(header('Settings', () => (history.length > 1 ? goBack() : startAtHome())), h('main', { class: 'page settings' },
     status,
     h('section', {},
       row('Pair with another computer', startPairing),
       unpairRow),
+    h('section', {},
+      ...permission('quiz', 'Quizzes', QUIZ_NOTE),
+      ...permission('count', 'Share how connecting went', COUNT_NOTE)),
     h('section', { class: 'settings-about' },
       h('p', {}, link('Help', 'https://rolla.one')),
       h('p', {}, link('Privacy', 'https://github.com/bedeho/rolla/blob/main/docs/PRIVACY.md')),
@@ -1616,11 +1646,11 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
       }),
       chips<PlayerPreferences['subtitleSize']>('Subtitles', [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']], preferences.subtitleSize, size => setPreference({ subtitleSize: size })),
       // Questions while watching, for this instructional: off, or one of the two modes.
-      chips<'off' | WatchQuizMode>('Quiz', [['off', 'Off'], ['chapter', 'After chapters'], ['random', 'At random']], !quizSetting ? null as never : quizSetting.enabled ? quizSetting.mode : 'off', setQuiz),
+      chips<'off' | WatchQuizMode>('Quiz', [['off', 'Off'], ['chapter', 'After chapters'], ['random', 'At random']], !quizSetting ? null as never : quizSetting.enabled && answered('quiz') !== false ? quizSetting.mode : 'off', setQuiz),
       h('div', { class: 'sheet-row' }, h('span', { class: 'sheet-label' }),
         h('div', { class: 'sheet-note' },
           // Only when there will be no questions: otherwise they simply come.
-          quizSetting?.enabled && quizAsked && quizNeedsAttention(quizVideo) && h('span', { class: 'quiz-stuck' }, quizStuckLabel(quizVideo)),
+          quizSetting?.enabled && allowed('quiz') && quizAsked && quizNeedsAttention(quizVideo) && h('span', { class: 'quiz-stuck' }, quizStuckLabel(quizVideo)),
           h('button', { class: 'chip', onclick: (event: Event) => { event.stopPropagation(); showResults() } }, 'Quiz results'))),
     )
   }
@@ -1639,6 +1669,7 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
   const scheduler = new QuizScheduler()
   const loadQuiz = () => {
     if (!quizSetting?.enabled) return
+    if (!allowed('quiz')) { if (answered('quiz') === null) askForQuizzes(); return }
     quizAsked = true
     void rpc('quiz', { videoId: info.id }).then(result => { if (player === current) { quizVideo = result; settingsButton.classList.toggle('quiz-stuck', Boolean(quizSetting?.enabled) && quizNeedsAttention(quizVideo)); if (!sheet.hidden) drawSheet() } }, () => undefined)
   }
@@ -1651,6 +1682,7 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
   void loadQuizSetting()
   changeListeners.add(event => { if (event.what === 'quiz' && (!event.instructionalId || event.instructionalId === detail!.id)) void loadQuizSetting() })
   const setQuiz = (value: 'off' | WatchQuizMode) => {
+    if (value !== 'off' && !allowed('quiz')) { askForQuizzes(value); return }
     const patch = value === 'off' ? { enabled: false } : { enabled: true, mode: value }
     const before = quizSetting
     if (quizSetting) quizSetting = { ...quizSetting, ...patch }
@@ -1663,6 +1695,27 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
     app.append(modal)
   }
   const closeModal = () => { if (modal) leave(modal); modal = null }
+  /** Asks before the first transcript goes to OpenAI, with the video paused. `mode`: what was picked in the settings. */
+  const askForQuizzes = (mode?: WatchQuizMode) => {
+    // Asked at the next start instead, where the page can show it.
+    if (modal || nativeView) return
+    const wasPlaying = !video.paused
+    video.pause()
+    sheet.hidden = true
+    const answer = (yes: boolean) => {
+      allow('quiz', yes)
+      closeModal()
+      if (yes && mode) setQuiz(mode)
+      // Playing asks for the questions.
+      if (wasPlaying) void video.play().catch(() => undefined)
+    }
+    openModal(h('div', { class: 'quiz-card' },
+      h('h3', {}, 'Quizzes while you watch?'),
+      h('p', { class: 'consent-text' }, `${QUIZ_NOTE} You can change this in Settings.`),
+      h('div', { class: 'consent-actions' },
+        h('button', { class: 'quiet', onclick: () => answer(false) }, 'No quizzes'),
+        h('button', { class: 'quiet', onclick: () => answer(true) }, 'Allow quizzes'))))
+  }
   const goTo = (videoId: string, positionMs: number) => {
     if (videoId === info.id) { video.currentTime = positionMs / 1000; void video.play().catch(() => undefined) }
     else go({ name: 'player', instructionalId: detail!.id, videoId, startMs: positionMs }, true)

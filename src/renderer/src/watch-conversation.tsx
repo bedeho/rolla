@@ -8,6 +8,7 @@ import type { AnalysisModel } from "../../shared/models";
 import type { Citation, Instructional, ReasoningEffort, Video, WatchContext } from "../../shared/types";
 import { ChatMessages, Composer } from "./chat";
 import { useChat } from "./use-chat";
+import type { ChapterAccess } from "./chapter-maker-panel";
 import { INSTRUCTIONAL_MAP_PROMPT } from "../../shared/instructional-map";
 import type { ChatBlocker } from "./quizzes";
 import { useResource } from "./feedback";
@@ -22,6 +23,8 @@ export type WatchChatSettings = {
   blocker: ChatBlocker | null;
   instructionals: Instructional[];
   onOpenInstructional: (instructionalId: string) => void;
+  /** What pays for making chapters, and the way to set that up. */
+  access: ChapterAccess;
 };
 
 /** Stages a video stays in: one in any other stage is still being worked on. */

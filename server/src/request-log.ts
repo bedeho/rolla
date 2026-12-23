@@ -3,6 +3,7 @@
 // alone. The system prompt and the tool definitions repeat between requests, so they are kept once
 // in `prompts` and referred to by hash. Nothing here may fail a request: a row that cannot be
 // written is logged and dropped.
+import { CREDIT_UNLOGGED_OPENINGS } from '../../src/shared/credit-requests'
 import { newId, sha256, type Database, type Statement } from './db'
 
 /** The columns written when a request is first recorded. They do not change afterwards. */
@@ -72,7 +73,9 @@ export class RequestLog {
     this.row = { id: this.id, account_id: accountId, created_at: startedAt, user_agent: options.userAgent?.slice(0, 300) ?? null }
   }
 
-  get keepsContent(): boolean { return this.options.contentDays > 0 }
+  /** Set for a request that carries a whole transcript: its text and its answer are never kept. */
+  private unlogged = false
+  get keepsContent(): boolean { return this.options.contentDays > 0 && !this.unlogged }
 
   set(fields: RequestFields): void { Object.assign(this.row, fields) }
 
@@ -97,6 +100,7 @@ export class RequestLog {
       const found = { count: 0, chars: 0 }
       const kept = withoutData(input, found)
       const prompt = system.join('\n\n')
+      this.unlogged = CREDIT_UNLOGGED_OPENINGS.some(opening => prompt.startsWith(opening))
       const tools = Array.isArray(body.tools) && body.tools.length ? JSON.stringify(body.tools) : ''
       const reasoning = body.reasoning as { effort?: unknown } | null | undefined
       this.set({

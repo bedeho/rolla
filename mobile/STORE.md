@@ -13,14 +13,11 @@ Nothing here is automated: accounts, agreements and submissions are the owner's 
    [docs/PRIVACY.md](../docs/PRIVACY.md) whenever the website is published. The app links to that file in Settings.
 4. The key that signs what goes to Google Play: run `npm run upload-key` in this folder, once. It keeps the
    key and its password in `~/.private_keys/rolla` and gives GitHub a copy to sign with. Back that folder up.
-5. Three things only the owner can settle:
-   - **Counting connections.** Apple's guideline 5.1.1(ii) asks for consent before usage data is collected,
-     even anonymous data, and an easy way to take it back. The app counts without asking.
-   - **OpenAI.** Guideline 5.1.2(i) asks for permission before personal data goes to an AI company. Playing
-     a video on the phone has the computer send its transcript to OpenAI, unless the watch quiz is off,
-     and the app doesn't say so.
-   - **A contact address.** Apple's support page must lead to real contact details. rolla.one has GitHub and
-     Discord, but no address.
+5. **A contact address.** Apple's support page must lead to real contact details. rolla.one has GitHub and
+   Discord, but no address.
+
+The app asks before it counts a connection (Apple's guideline 5.1.1(ii)) and before a transcript goes to
+OpenAI (5.1.2(i)), and both can be changed in its Settings. Keep it so: nothing new may be sent without asking.
 
 The rules here were read on the stores' own pages on 23 December 2026. Check them when you start: they change.
 
@@ -55,7 +52,8 @@ git tag mobile-v1.0.0 <commit> && git push origin mobile-v1.0.0
 ```
 
 When a store page is live, put its address in `IOS_APP_PAGE` or `ANDROID_APP_PAGE` in
-[phone/wrangler.toml](../phone/wrangler.toml): the page behind the QR code then links to them.
+[phone/wrangler.toml](../phone/wrangler.toml): the page behind the QR code then links to them, and so do
+the Phone dialog and Get started in every Rolla that has them, without a new release.
 
 ## The listing
 
@@ -114,6 +112,7 @@ it is the most common reason Apple gives for sending an app back. So give both s
 > code" and scan the code on the Mac. The video is in the library and plays.
 >
 > There is no account and no login. The app sells nothing, downloads no videos and doesn't browse the web.
+> It asks before it counts how connecting went, and before a video's transcript goes to OpenAI for quizzes.
 > The camera is used only to scan that code. The local network is used to stream from the user's computer
 > when both are on the same Wi-Fi.
 
@@ -134,8 +133,8 @@ Apple also asks for a contact: name, email and phone number.
 
 **Play Console**
 
-- **Data safety:** App info and performance > Diagnostics, collected, not shared, encrypted in transit, not
-  optional. No account, so no account deletion page is needed.
+- **Data safety:** App info and performance > Diagnostics, collected, not shared, encrypted in transit, optional
+  (the app asks first). No account, so no account deletion page is needed.
 - **App access:** some of it needs a computer: the notes above.
 - **Content rating:** the questionnaire. **Target audience:** 18 and over, or 13 and over, never children.
 - **Ads:** none. **Advertising ID:** not used. **News, government, financial and health features:** none.

@@ -86,7 +86,7 @@ function WorkRow({ item, now, actions, onOpen }: { item: ActivityWork; now: numb
       </div>
       <div className="activity-actions">
         {retry && <button type="button" disabled={busy} onClick={() => actions.run(item.id, retry, "Couldn’t try again")}>Try now</button>}
-        {cancel && <button type="button" disabled={busy} title="Stop downloading. Videos already in your library stay." onClick={() => actions.run(item.id, cancel, "Couldn’t stop the download")}>Cancel</button>}
+        {cancel && <button type="button" disabled={busy} title={cancel.do === "stop-chapters" ? "Stop after the videos being read now. Finished chapters stay." : "Stop downloading. Videos already in your library stay."} onClick={() => actions.run(item.id, cancel, cancel.do === "stop-chapters" ? "Couldn’t stop it" : "Couldn’t stop the download")}>{cancel.do === "stop-chapters" ? "Stop" : "Cancel"}</button>}
       </div>
     </li>
   );
@@ -120,6 +120,7 @@ function ProblemRow({ item, now, actions, onOpen }: { item: ActivityProblem; now
             <RefreshCw size={14} className={busy ? "spin" : undefined} aria-hidden="true" /> Try again
           </button>
         )}
+        {item.open && item.instructionalId && <button type="button" onClick={() => onOpen(item.instructionalId!)}>{item.open}</button>}
         {dismiss && <button type="button" className="quiet" disabled={busy} onClick={() => actions.run(item.id, dismiss.action, `Couldn’t ${dismiss.label.toLowerCase()} it`)}>{dismiss.label}</button>}
       </div>
       {open && (

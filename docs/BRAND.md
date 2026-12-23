@@ -4,7 +4,7 @@ This is how Rolla should look, move and sound. Use it when you design a screen, 
 
 Each section says what is **in place** today and what the **rule** is for new work. Where the app doesn't follow the rule yet, the gap is listed at the end, together with the decisions that are still open.
 
-The logo and the core colours are generated from code in [scripts/brand.mjs](../scripts/brand.mjs). Change them there and run `npm run brand`. Never edit the SVGs in `resources/brand/` by hand.
+The logo, the patterns and the core colours are generated from code in [scripts/brand.mjs](../scripts/brand.mjs). Change them there and run `npm run brand`. Never edit the SVGs in `resources/brand/` by hand.
 
 ## 1. Direction
 
@@ -151,6 +151,30 @@ Reduced motion is respected (`prefers-reduced-motion` in styles.css and feedback
 - The pictures are the users' own instructionals: video frames and clips. Don't add stock photos, illustrations of fighters or AI-generated images.
 - Icons are simple line icons of one stroke weight, in the text colour of their context.
 
+## 9. Patterns
+
+**In place.** Three patterns, drawn from the logo's own strokes in [scripts/brand-patterns.mjs](../scripts/brand-patterns.mjs) and written by `npm run brand` to `resources/brand/` (the website's copies go to `site/assets/brand/`). Each is a small tile with a transparent ground that repeats without a seam.
+
+| Pattern | Drawn from | Use for | Files (`rolla-pattern-…`) |
+| --- | --- | --- | --- |
+| **Chain** | The mark's arms joined tail to tail. A mark forms wherever two of them lock. | The signature pattern: the website's download section, the app's first run, the .dmg window, covers, stickers | `chain-dark`, `-light`, `-moss`, `-lime` |
+| **Mat** | The wordmark's two l's, side by side and turned like tatami | The app's empty screens, panels, small areas | `mat-dark`, `-light` |
+| **Routes** | The shoulder of the wordmark's r, joined end to end into paths | Anything about flow charts, release graphics | `routes-dark`, `-light`, and `routes-lit` (1200×630 artwork with one lime path) |
+
+Tile sizes at full scale: Chain 253×184 px, Mat 72×72 px, Routes 480×360 px. Scale all of a tile, never one side of it.
+
+**Rules.**
+
+- Patterns fill large areas that would otherwise be empty. In the app that means the first run and empty screens, never behind a video, an answer, a chart, a list or a form.
+- One pattern per screen or website section, and never two overlapping.
+- Leave a pattern out where there is already a lot to look at. The website hero has none: the headline and the app window are enough.
+- The lines stay one step off their ground: use the file made for that ground, and don't recolour it or raise its contrast.
+- Text never sits on a visible pattern. Fade the pattern out around it with a mask, or put the text on a solid card.
+- Lime appears in a pattern once at most: the real mark lying in Chain, or the lit path in Routes. Don't use the lit path next to a lime button.
+- To let the mark surface from Chain, put `rolla-mark.svg` on the centre of a tile at 94/253 of the tile's width, as the download section does. The mark itself is still never rotated, recoloured or repeated.
+- Chain on lime is for stickers and merchandise only.
+- Patterns don't move.
+
 ## Checklist for new UI
 
 Before a screen or component ships:
@@ -160,6 +184,7 @@ Before a screen or component ships:
 - [ ] Headings are clearly separated from body text by size and weight.
 - [ ] Copy is in sentence case, plain, and free of internal jargon.
 - [ ] No decorative gradients, glows or grain in the app UI outside the brand moments listed.
+- [ ] A pattern, if there is one, is on an empty screen, and no text sits on its lines.
 - [ ] Animations use the motion tokens and have a reduced-motion fallback.
 - [ ] Body text passes 4.5:1 contrast.
 

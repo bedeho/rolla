@@ -1,3 +1,4 @@
+import type { ChapterMaking } from './chapter-maker'
 import type { DiagramGraph, DiagramKind } from './diagram'
 import type { StillAnnotation } from './still-annotations'
 import type { FanaticsApi } from './bjjfanatics'
@@ -7,6 +8,7 @@ import type { LabelDefinition, LabelInput, LabelLibrary } from './labels'
 import type { PlaybackQuality } from './playback-quality'
 import type { FailureCause, HostPlatform } from './phone-outcome'
 import type { PairingResult, PhoneKind } from './phone-pairing'
+import type { PhoneApps } from './phone-apps'
 import type { PlayerPreferences } from './player'
 import type { PendingQuestion } from './question'
 import type { Suggestion } from './suggestions'
@@ -163,7 +165,18 @@ export interface RollaApi {
   legal: { status(): Promise<{ accepted: boolean; acceptedAt: string | null }>; accept(): Promise<void>; quit(): Promise<void>; onOpen(listener: () => void): () => void }
   community: { sendFeedback(message: string, email: string): Promise<void>; openDiscord(): Promise<void>; crashReports: { /** Reports were on when the window opened, so the page sends its errors too. */ active: boolean; status(): Promise<CrashReportsStatus>; setEnabled(enabled: boolean): Promise<CrashReportsStatus> } }
   settings: { hasApiKey(): Promise<boolean>; keyStatus(): Promise<ApiKeyStatus>; refreshKey(): Promise<ApiKeyStatus>; openBilling(): Promise<void>; creditStatus(): Promise<CreditStatus>; refreshCredit(): Promise<CreditStatus>; askForPlan(email: string): Promise<void>; requestSignInCode(email: string): Promise<void>; signIn(email: string, code: string): Promise<CreditStatus>; signOut(): Promise<CreditStatus>; onCreditStatus(listener: (status: CreditStatus) => void): () => void; onKeyStatus(listener: (status: ApiKeyStatus) => void): () => void; saveApiKey(value: string): Promise<ApiKeyCheck>; removeApiKey(): Promise<ApiKeyStatus>; checkApiKey(value?: string): Promise<ApiKeyCheck> }
-  chapters: { forInstructional(instructionalId: string): Promise<VideoChapter[]> }
+  chapters: {
+    forInstructional(instructionalId: string): Promise<VideoChapter[]>
+    /** Where making an instructional's missing chapters stands (src/shared/chapter-maker.ts). */
+    making(instructionalId: string): Promise<ChapterMaking>
+    /** Every instructional whose chapters are being made, or are stuck. */
+    makingAll(): Promise<ChapterMaking[]>
+    /** Starts on its long videos without chapters. Paused at once, and saved, when nothing can pay yet. */
+    make(instructionalId: string): Promise<ChapterMaking>
+    resume(instructionalId: string): Promise<ChapterMaking>
+    stop(instructionalId: string): Promise<ChapterMaking>
+    onMaking(listener: (making: ChapterMaking) => void): () => void
+  }
   labels: { library(): Promise<LabelLibrary>; set(instructionalId: string, labelId: string, applied: boolean): Promise<LabelLibrary>; create(input: LabelInput): Promise<LabelDefinition>; update(id: string, patch: { name?: string; description?: string }): Promise<LabelDefinition>; delete(id: string): Promise<boolean>; relabel(): Promise<LabelLibrary>; onChanged(listener: () => void): () => void }
   fanatics: FanaticsApi
   youtube: YouTubeApi
@@ -221,6 +234,8 @@ export interface RollaApi {
     removeDevice(id: string): Promise<PhoneViewerStatus>
     /** Forgets every phone, those paired by an older Rolla's link too. */
     resetPairing(): Promise<PhoneViewerStatus>
+    /** Asks the phone server which stores the phone app is in; a change comes through onStatus. */
+    refreshApps(): Promise<PhoneViewerStatus>
     onStatus(listener: (status: PhoneViewerStatus) => void): () => void
   }
 }
@@ -240,6 +255,10 @@ export interface PhoneHostReport { signaling: 'connecting' | 'online' | 'offline
 export interface PhoneViewerStatus {
   /** Whether this build knows a phone server. */
   available: boolean
+  /** The phone server's page, which sends a phone to its store. */
+  page: string | null
+  /** The phone app's pages in the stores, as far as Rolla has heard. */
+  apps: PhoneApps
   enabled: boolean
   /** Whether Rolla keeps the computer from sleeping while phone viewing is on. */
   keepAwake: boolean

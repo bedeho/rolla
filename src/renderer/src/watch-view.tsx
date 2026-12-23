@@ -10,8 +10,12 @@ import { chapterEnds, rangeCoverage, VIEWED_SHARE, type WatchRange } from "../..
 import { mediaUrl, playbackUrl } from "../../shared/media-url";
 import { cloudService, GENERIC_CLOUD } from "../../shared/cloud-storage";
 import { displayTitle } from "../../shared/instructional-title";
+import { nameVideos, type VideoNames } from "../../shared/video-names";
 import { closeTab, openTab, type TabState } from "../../shared/watch-tabs";
 import { WatchConversation, type WatchChatSettings } from "./watch-conversation";
+import { ChapterMakerPanel, type ChapterAccess } from "./chapter-maker-panel";
+import { useChapterMaking } from "./chapter-making";
+import { MADE_CHAPTERS, type ChapterMaking } from "../../shared/chapter-maker";
 import { cueAt, PLAYBACK_RATES, PLAYER_SHORTCUTS, playerCommand, rateLabel, stepRate, type Cue, type SubtitleSize } from "../../shared/player";
 import { filterTerms, highlightParts, matchesTerms } from "../../shared/chapter-filter";
 import { newerSharedPlace, resumePlace, samePlace } from "../../shared/watch-session";
@@ -199,6 +203,8 @@ const OUTLINE_MAX_SHARE = 0.6;
  */
 export function InstructionalWatch({ instructional, videos, active, request, chat }: { instructional: Instructional; videos: Video[]; active: boolean; request?: WatchRequest | null; chat: WatchChatSettings }): ReactElement {
   const outline = useResource(() => window.rolla.chapters.forInstructional(instructional.id), [instructional.id]);
+  // Chapters being made for its long videos: each video's show up as soon as they are saved.
+  const making = useChapterMaking(instructional.id, videos, outline.reload);
   // Null while the chapters are on their way. When they can't be read, the outline lists the videos alone.
   const chapters = outline.data ?? (outline.error ? [] : null);
   const [start] = useState(() => startingParts(instructional.id, videos));
@@ -236,13 +242,16 @@ export function InstructionalWatch({ instructional, videos, active, request, cha
   }, [videos]);
 
   const byVideo = useMemo(() => chaptersByVideo(chapters), [chapters]);
+  // File names made readable, for showing only: the titles in the library stay as they are.
+  const naming = useMemo(() => nameVideos(videos), [videos]);
+  const named = useMemo(() => videos.map((video) => ({ ...video, title: naming.names.get(video.id) ?? video.title })), [videos, naming]);
   const volumeLabel = (videoId: string | null) => {
     const index = videos.findIndex((video) => video.id === videoId);
     return (videoId && byVideo.get(videoId)?.[0]?.volumeLabel) || (index >= 0 ? `Video ${index + 1}` : "No video");
   };
   const partName = (part: Place) => {
     const list = (part.videoId && byVideo.get(part.videoId)) || [];
-    return list[currentChapterIndex(list, part.positionMs)]?.title ?? videos.find((video) => video.id === part.videoId)?.title ?? volumeLabel(part.videoId);
+    return list[currentChapterIndex(list, part.positionMs)]?.title ?? named.find((video) => video.id === part.videoId)?.title ?? volumeLabel(part.videoId);
   };
 
   const front = tabs.active ?? tabs.tabs[0];
@@ -399,7 +408,7 @@ export function InstructionalWatch({ instructional, videos, active, request, cha
             <WatchPlayer
               key={frontPart.id}
               instructionalId={instructional.id}
-              videos={videos}
+              videos={named}
               byVideo={byVideo}
               initial={resume}
               moment={frontPart.moment}
@@ -433,9 +442,12 @@ export function InstructionalWatch({ instructional, videos, active, request, cha
           hidden={wide || side !== "outline"}
           active={active}
           videos={videos}
+          naming={naming}
           chapters={chapters}
           chaptersError={outline.data ? null : outline.error}
           onRetryChapters={() => void outline.reload()}
+          making={making}
+          access={chat.access}
           byVideo={byVideo}
           place={frontPart}
           fileStates={fileStates}
@@ -511,20 +523,29 @@ function OutlineSplitter({ body, width, onResize }: { body: MutableRefObject<HTM
   );
 }
 
+/** With more videos than this and no chapters, finding one by its name is worth a filter. */
+const FILTER_VIDEOS_FROM = 9;
+
 /**
- * The instructional's outline: each volume opens and closes its chapter list, and a filter at
- * the top narrows every list to the chapters whose titles hold the words typed. Clicking a
+ * The instructional's outline: its videos, under the headings of the sections they come in when
+ * there are any (src/shared/video-names.ts). Each volume opens and closes its chapter list, and a
+ * filter at the top narrows every list to the chapters whose titles hold the words typed. Clicking a
  * chapter plays it in the clip in front; its + button, or a ⌘-click, opens it in a new clip.
  */
-function WatchOutline({ instructionalId, hidden, active, videos, chapters, chaptersError, onRetryChapters, byVideo, place, fileStates, onPlay, onOpenPart }: {
+function WatchOutline({ instructionalId, hidden, active, videos, naming, chapters, chaptersError, onRetryChapters, making, access, byVideo, place, fileStates, onPlay, onOpenPart }: {
   instructionalId: string;
   hidden: boolean;
   active: boolean;
   videos: Video[];
+  /** What to call each video, and the sections they fall into. */
+  naming: VideoNames;
   chapters: VideoChapter[] | null;
   /** Why the chapters could not be read, if they could not. */
   chaptersError: unknown;
   onRetryChapters: () => void;
+  /** Making chapters for the long videos that have none. Null until it is known. */
+  making: ChapterMaking | null;
+  access: ChapterAccess;
   byVideo: Map<string, VideoChapter[]>;
   place: Place;
   fileStates: Record<string, VideoFileState>;
@@ -548,12 +569,21 @@ function WatchOutline({ instructionalId, hidden, active, videos, chapters, chapt
   const favourite = (id: string, startMs: number) => marks[markKey(id, startMs)]?.favourite ?? false;
   const chapterCount = chapters?.length ?? 0;
   const source = byVideo.values().next().value?.[0]?.sourceUrl ?? null;
-  const volumeLabel = (item: Video, number: number) => byVideo.get(item.id)?.[0]?.volumeLabel ?? `Video ${number}`;
+  const madeByAi = chapters?.some((chapter) => chapter.source === MADE_CHAPTERS) ?? false;
+  const inTheMaking = new Map(making?.videos.map((item) => [item.videoId, item.status] as const));
+  const nameOf = (item: Video) => naming.names.get(item.id) ?? item.title;
+  const sectioned = naming.sections.some((section) => section.title !== null);
+  // Sections are known by their first video. The one with the playing video opens by itself.
+  const playingSection = naming.sections.find((section) => videoId && section.videoIds.includes(videoId))?.videoIds[0] ?? null;
+  const [openSections, setOpenSections] = useState<Set<string>>(() => new Set(playingSection ? [playingSection] : []));
 
-  // Open the playing volume's chapters when playback reaches it.
+  // Open the playing volume's chapters, and its section, when playback reaches it.
   useEffect(() => {
     if (videoId) setExpanded((open) => (open.has(videoId) ? open : new Set(open).add(videoId)));
   }, [videoId]);
+  useEffect(() => {
+    if (playingSection) setOpenSections((open) => (open.has(playingSection) ? open : new Set(open).add(playingSection)));
+  }, [playingSection]);
   // Keep the playing chapter in view as playback moves through the outline.
   useEffect(() => {
     const row = activeRow.current;
@@ -561,7 +591,7 @@ function WatchOutline({ instructionalId, hidden, active, videos, chapters, chapt
     if (!row || !list || filtering) return;
     const top = row.getBoundingClientRect().top - list.getBoundingClientRect().top + list.scrollTop;
     if (top < list.scrollTop || top + row.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTo({ top: top - list.clientHeight / 3, behavior: "smooth" });
-  }, [videoId, current, expanded, filtering, hidden]);
+  }, [videoId, current, expanded, openSections, filtering, hidden]);
   // "/" jumps to the filter, as in most players and browsers.
   useEffect(() => {
     if (!active || hidden) return;
@@ -581,21 +611,117 @@ function WatchOutline({ instructionalId, hidden, active, videos, chapters, chapt
     return next;
   });
   const withChapters = videos.filter((item) => (byVideo.get(item.id)?.length ?? 0) > 0);
-  const allOpen = withChapters.length > 0 && withChapters.every((item) => expanded.has(item.id));
+  const headings = naming.sections.filter((section) => section.title !== null).map((section) => section.videoIds[0]);
+  const allOpen = withChapters.every((item) => expanded.has(item.id)) && headings.every((id) => openSections.has(id));
+  const toggleSection = (id: string) => setOpenSections((open) => {
+    const next = new Set(open);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  });
 
+  const sectionTitle = new Map(naming.sections.flatMap((section) => section.videoIds.map((id) => [id, section.title] as const)));
   // What the filter leaves: each volume with the chapters that match, or the volume itself when it has no chapters and its name matches.
   const shown = videos.map((item, i) => {
-    const label = volumeLabel(item, i + 1);
+    const name = nameOf(item);
+    const label = byVideo.get(item.id)?.[0]?.volumeLabel ?? name;
+    const number = i + 1;
     const list = byVideo.get(item.id) ?? [];
     const status = chapterStatus(item, list, ranges[item.id], marks);
-    if (!filtering) return { item, label, list, visible: list, show: true, status };
+    if (!filtering) return { item, name, label, number, list, visible: list, show: true, status };
     const visible = list.filter((chapter) => matchesTerms(terms, chapter.title, label) && (!onlyFavourites || favourite(item.id, chapter.startMs)));
-    const show = visible.length > 0 || (!list.length && matchesTerms(terms, label, item.title) && (!onlyFavourites || favourite(item.id, 0)));
-    return { item, label, list, visible, show, status };
+    const show = visible.length > 0 || (!list.length && matchesTerms(terms, label, item.title, sectionTitle.get(item.id) ?? "") && (!onlyFavourites || favourite(item.id, 0)));
+    return { item, name, label, number, list, visible, show, status };
   });
+  const entries = new Map(shown.map((entry) => [entry.item.id, entry]));
   const matchCount = shown.reduce((sum, entry) => sum + (entry.show ? Math.max(entry.visible.length, entry.list.length ? 0 : 1) : 0), 0);
   const firstMatch = shown.find((entry) => entry.show && entry.item.availability === "available");
   const mark = (text: string) => highlightParts(text, terms).map((part, i) => (part.match ? <mark key={i}>{part.text}</mark> : part.text));
+
+  const row = (entry: (typeof shown)[number]) => {
+    const { item, name, label, number, list, visible, show, status } = entry;
+    if (!show) return null;
+    const playing = item.id === videoId;
+    const unavailable = item.availability !== "available";
+    const open = filtering ? visible.length > 0 : list.length > 0 && expanded.has(item.id);
+    const play = (event: ReactMouseEvent) => (wantsNewPart(event.nativeEvent) ? onOpenPart({ videoId: item.id, positionMs: 0 }) : onPlay(item.id, 0));
+    const nowPlaying = playing && !open && videoChapters[current] ? videoChapters[current].title : null;
+    const headActive = playing && (current < 0 || !open);
+    // A volume named by its publisher ("Volume 2") also shows what its file is called, when that says more.
+    const readingNow = !list.length && inTheMaking.get(item.id) === "working";
+    const second = name === label || /^(?:Video|Volume|Part) \d+$/.test(name) ? null : name;
+    return (
+      <li key={item.id} className={`watch-volume${playing ? " playing" : ""}${unavailable ? " unavailable" : ""}${open ? " open" : ""}`}>
+        <div className={`watch-volume-head${headActive ? " active" : ""}`} ref={headActive ? (element) => { activeRow.current = element; } : undefined}>
+          <button
+            className="watch-volume-title"
+            disabled={unavailable && !list.length}
+            aria-expanded={list.length ? open : undefined}
+            // While filtering, every volume with a match stays open.
+            onClick={(event) => (list.length ? !filtering && toggleVolume(item.id) : play(event))}
+            onAuxClick={(event) => { if (event.button === 1 && !unavailable) onOpenPart({ videoId: item.id, positionMs: 0 }); }}
+            title={unavailable ? "The original file is unavailable" : list.length ? `${open ? "Hide" : "Show"} the chapters of ${item.title}` : fileStates[item.id] === "cloud" ? `${item.title} is in ${storedIn(item)} and downloads when played` : `Play ${item.title} (⌘-click to open it in a new tab)`}
+          >
+            {list.length ? <ChevronRight className="watch-volume-chevron" size={16} /> : readingNow ? <LoaderCircle className="watch-volume-reading spin" size={15} aria-hidden="true" /> : <span className="watch-volume-number" aria-hidden="true">{number}</span>}
+            <span>
+              <strong {...tip.props(label)}>{mark(label)}</strong>
+              {readingNow ? <small>Finding the chapters…</small> : (nowPlaying ?? second) && <small {...tip.props(nowPlaying ?? second ?? "")}>{nowPlaying ? <><Play size={10} fill="currentColor" /> {nowPlaying}</> : second}</small>}
+            </span>
+            <time>
+              {fileStates[item.id] === "cloud" && <Cloud size={12} aria-label={`In ${storedIn(item)}`} />}
+              {list.length > 0 && (
+                <em title={`${status.viewedCount} of ${list.length} chapters viewed`}>
+                  <ViewedRing viewed={status.viewedCount === list.length} share={status.viewedCount / list.length} size={13} />
+                  {filtering ? `${visible.length}/${list.length}` : list.length} ch
+                </em>
+              )}
+              {item.durationMs ? clock(item.durationMs) : ""}
+            </time>
+          </button>
+          {!list.length && <ChapterMarkButtons videoId={item.id} title={item.title} state={status.whole} />}
+          {list.length > 0 && !unavailable && (
+            <button
+              className="watch-volume-play"
+              onClick={play}
+              onAuxClick={(event) => { if (event.button === 1) onOpenPart({ videoId: item.id, positionMs: 0 }); }}
+              aria-label={`Play ${item.title} from the start`}
+              title={`Play ${item.title} from the start (⌘-click to open it in a new tab)`}
+            >
+              <Play size={14} fill="currentColor" />
+            </button>
+          )}
+        </div>
+        {open && (
+          <ol className="watch-chapters">
+            {visible.map((chapter) => {
+              const isActive = playing && chapter === videoChapters[current];
+              const openNew = () => onOpenPart({ videoId: item.id, positionMs: chapter.startMs });
+              const state = status.chapters.get(chapter) ?? NO_PROGRESS;
+              return (
+                <li key={chapter.id} className={`watch-chapter${isActive ? " active" : ""}${state.viewed ? " viewed" : ""}`} ref={isActive ? (element) => { activeRow.current = element; } : undefined}>
+                  {unavailable ? <span aria-hidden="true" /> : (
+                    <button className="watch-chapter-new" aria-label={`Open ${chapter.title} in a new tab`} title="Open in a new tab" onClick={openNew}>
+                      <SquarePlus size={15} />
+                    </button>
+                  )}
+                  <button
+                    className="watch-chapter-play"
+                    disabled={unavailable}
+                    onClick={(event) => (wantsNewPart(event.nativeEvent) ? openNew() : onPlay(item.id, chapter.startMs))}
+                    onAuxClick={(event) => { if (event.button === 1) openNew(); }}
+                    aria-current={isActive ? "true" : undefined}
+                  >
+                    <time>{clock(chapter.startMs)}</time>
+                    <span {...tip.props(chapter.title)}>{mark(chapter.title)}</span>
+                  </button>
+                  <ChapterMarkButtons videoId={item.id} startMs={chapter.startMs} title={chapter.title} state={state} />
+                </li>
+              );
+            })}
+          </ol>
+        )}
+      </li>
+    );
+  };
 
   return (
     <aside className="watch-outline" aria-label="Outline" hidden={hidden}>
@@ -606,26 +732,28 @@ function WatchOutline({ instructionalId, hidden, active, videos, chapters, chapt
             {videos.length} video{videos.length === 1 ? "" : "s"}
             {chapters !== null && (chapterCount ? ` · ${chapterCount} chapters` : "")}
             {source && <span title={source}> · from {source.includes("youtube.com/") ? "YouTube" : "BJJ Fanatics"}</span>}
+            {madeByAi && <span title="Chapters Rolla made from the transcripts. AI can put a chapter in the wrong place or misname it."> · by AI</span>}
           </span>
-          {withChapters.length > 0 && !filtering && (
+          {(withChapters.length > 0 || sectioned) && !filtering && (
             <button
-              onClick={() => setExpanded(allOpen ? new Set() : new Set(withChapters.map((item) => item.id)))}
-              title={allOpen ? "Close every volume's chapter list" : "Open every volume's chapter list"}
+              onClick={() => { setExpanded(allOpen ? new Set() : new Set(withChapters.map((item) => item.id))); setOpenSections(allOpen ? new Set() : new Set(headings)); }}
+              title={allOpen ? "Close every list in the outline" : "Open every list in the outline"}
             >
               {allOpen ? <ChevronsDownUp size={14} /> : <ChevronsUpDown size={14} />}
               {allOpen ? "Collapse all" : "Expand all"}
             </button>
           )}
         </div>
-        {chapterCount > 0 && (
+        {making && chapters && <ChapterMakerPanel making={making} access={access} />}
+        {(chapterCount > 0 || videos.length >= FILTER_VIDEOS_FROM) && (
           <label className="watch-filter">
             <Search size={15} aria-hidden="true" />
             <input
               ref={field}
               type="search"
               value={query}
-              placeholder="Filter chapters"
-              aria-label="Filter chapters"
+              placeholder={chapterCount ? "Filter chapters" : "Filter videos"}
+              aria-label={chapterCount ? "Filter chapters" : "Filter videos"}
               spellCheck={false}
               onChange={(event) => setQuery(event.currentTarget.value)}
               onKeyDown={(event) => {
@@ -647,7 +775,7 @@ function WatchOutline({ instructionalId, hidden, active, videos, chapters, chapt
               className={`watch-filter-favourites${onlyFavourites ? " on" : ""}`}
               aria-pressed={onlyFavourites}
               aria-label="Favourites only"
-              title={onlyFavourites ? "Show every chapter" : "Show only your favourite chapters"}
+              title={onlyFavourites ? "Show everything" : `Show only your favourite ${chapterCount ? "chapters" : "videos"}`}
               onClick={(event) => { event.preventDefault(); setOnlyFavourites(!onlyFavourites); }}
             >
               <Star size={14} fill={onlyFavourites ? "currentColor" : "none"} />
@@ -660,95 +788,36 @@ function WatchOutline({ instructionalId, hidden, active, videos, chapters, chapt
         {chapters !== null && Boolean(chaptersError) && (
           <ErrorNotice compact className="watch-outline-error" title="Couldn’t load the chapters" error={chaptersError} onRetry={onRetryChapters} />
         )}
-        {chapters !== null && !chapterCount && !chaptersError && <p className="watch-note">No chapter list for this instructional yet, so the outline shows its videos.</p>}
         {filtering && !matchCount && (
           <p className="watch-note">
-            {!terms.length ? "No favourite chapters yet. Star a chapter to find it here." : `No ${onlyFavourites ? "favourite " : ""}chapters match “${query.trim()}”.`}
+            {!terms.length ? `No favourite ${chapterCount ? "chapters" : "videos"} yet. Star one to find it here.` : `No ${onlyFavourites ? "favourite " : ""}${chapterCount ? "chapters" : "videos"} match “${query.trim()}”.`}
           </p>
         )}
-        {chapters !== null && <ol className="stagger-in">
-          {shown.map(({ item, label, list, visible, show, status }) => {
-            if (!show) return null;
-            const playing = item.id === videoId;
-            const unavailable = item.availability !== "available";
-            const open = filtering ? visible.length > 0 : list.length > 0 && expanded.has(item.id);
-            const play = (event: ReactMouseEvent) => (wantsNewPart(event.nativeEvent) ? onOpenPart({ videoId: item.id, positionMs: 0 }) : onPlay(item.id, 0));
-            const nowPlaying = playing && !open && videoChapters[current] ? videoChapters[current].title : null;
-            const headActive = playing && (current < 0 || !open);
-            return (
-              <li key={item.id} className={`watch-volume${playing ? " playing" : ""}${unavailable ? " unavailable" : ""}${open ? " open" : ""}`}>
-                <div className={`watch-volume-head${headActive ? " active" : ""}`} ref={headActive ? (element) => { activeRow.current = element; } : undefined}>
-                  <button
-                    className="watch-volume-title"
-                    disabled={unavailable && !list.length}
-                    aria-expanded={list.length ? open : undefined}
-                    // While filtering, every volume with a match stays open.
-                    onClick={(event) => (list.length ? !filtering && toggleVolume(item.id) : play(event))}
-                    onAuxClick={(event) => { if (event.button === 1 && !unavailable) onOpenPart({ videoId: item.id, positionMs: 0 }); }}
-                    title={unavailable ? "The original file is unavailable" : list.length ? `${open ? "Hide" : "Show"} the chapters of ${item.title}` : fileStates[item.id] === "cloud" ? `${item.title} is in ${storedIn(item)} and downloads when played` : `Play ${item.title} (⌘-click to open it in a new tab)`}
-                  >
-                    {list.length ? <ChevronRight className="watch-volume-chevron" size={16} /> : <ListVideo size={15} />}
-                    <span>
-                      <strong>{mark(label)}</strong>
-                      <small {...tip.props(nowPlaying ?? item.title)}>{nowPlaying ? <><Play size={10} fill="currentColor" /> {nowPlaying}</> : item.title}</small>
-                    </span>
-                    <time>
-                      {fileStates[item.id] === "cloud" && <Cloud size={12} aria-label={`In ${storedIn(item)}`} />}
-                      {list.length > 0 && (
-                        <em title={`${status.viewedCount} of ${list.length} chapters viewed`}>
-                          <ViewedRing viewed={status.viewedCount === list.length} share={status.viewedCount / list.length} size={13} />
-                          {filtering ? `${visible.length}/${list.length}` : list.length} ch
-                        </em>
-                      )}
-                      {item.durationMs ? clock(item.durationMs) : ""}
-                    </time>
-                  </button>
-                  {!list.length && <ChapterMarkButtons videoId={item.id} title={item.title} state={status.whole} />}
-                  {list.length > 0 && !unavailable && (
-                    <button
-                      className="watch-volume-play"
-                      onClick={play}
-                      onAuxClick={(event) => { if (event.button === 1) onOpenPart({ videoId: item.id, positionMs: 0 }); }}
-                      aria-label={`Play ${item.title} from the start`}
-                      title={`Play ${item.title} from the start (⌘-click to open it in a new tab)`}
-                    >
-                      <Play size={14} fill="currentColor" />
-                    </button>
-                  )}
-                </div>
-                {open && (
-                  <ol className="watch-chapters">
-                    {visible.map((chapter) => {
-                      const isActive = playing && chapter === videoChapters[current];
-                      const openNew = () => onOpenPart({ videoId: item.id, positionMs: chapter.startMs });
-                      const state = status.chapters.get(chapter) ?? NO_PROGRESS;
-                      return (
-                        <li key={chapter.id} className={`watch-chapter${isActive ? " active" : ""}${state.viewed ? " viewed" : ""}`} ref={isActive ? (element) => { activeRow.current = element; } : undefined}>
-                          {unavailable ? <span aria-hidden="true" /> : (
-                            <button className="watch-chapter-new" aria-label={`Open ${chapter.title} in a new tab`} title="Open in a new tab" onClick={openNew}>
-                              <SquarePlus size={15} />
-                            </button>
-                          )}
-                          <button
-                            className="watch-chapter-play"
-                            disabled={unavailable}
-                            onClick={(event) => (wantsNewPart(event.nativeEvent) ? openNew() : onPlay(item.id, chapter.startMs))}
-                            onAuxClick={(event) => { if (event.button === 1) openNew(); }}
-                            aria-current={isActive ? "true" : undefined}
-                          >
-                            <time>{clock(chapter.startMs)}</time>
-                            <span {...tip.props(chapter.title)}>{mark(chapter.title)}</span>
-                          </button>
-                          <ChapterMarkButtons videoId={item.id} startMs={chapter.startMs} title={chapter.title} state={state} />
-                        </li>
-                      );
-                    })}
-                  </ol>
-                )}
-              </li>
-            );
-          })}
-        </ol>}
+        {chapters !== null && (sectioned ? naming.sections.map((section) => {
+          const id = section.videoIds[0];
+          const items = section.videoIds.flatMap((videoIdOf) => entries.get(videoIdOf) ?? []);
+          if (!items.some((entry) => entry.show)) return null;
+          if (section.title === null) return <ol key={id} className="stagger-in">{items.map(row)}</ol>;
+          const open = filtering || openSections.has(id);
+          const parts = items.reduce((sum, entry) => sum + Math.max(1, entry.list.length), 0);
+          const viewed = items.reduce((sum, entry) => sum + (entry.list.length ? entry.status.viewedCount : Number(entry.status.whole.viewed)), 0);
+          const length = items.reduce((sum, entry) => sum + (entry.item.durationMs ?? 0), 0);
+          return (
+            <section key={id} className={`watch-section${open ? " open" : ""}${id === playingSection ? " playing" : ""}`}>
+              <button className="watch-section-head" aria-expanded={open} onClick={() => !filtering && toggleSection(id)}>
+                <ChevronRight className="watch-volume-chevron" size={16} aria-hidden="true" />
+                <strong {...tip.props(section.title)}>{mark(section.title)}</strong>
+                <time title={`${viewed} of ${parts} viewed`}>
+                  {items.some((entry) => !entry.list.length && inTheMaking.get(entry.item.id) === "working")
+                    ? <LoaderCircle className="watch-volume-reading spin" size={13} aria-label="Chapters are being made" />
+                    : <ViewedRing viewed={viewed === parts} share={viewed / parts} size={13} />}
+                  {items.length}{length > 0 && ` · ${clock(length)}`}
+                </time>
+              </button>
+              {open && <ol>{items.map(row)}</ol>}
+            </section>
+          );
+        }) : <ol className="stagger-in">{shown.map(row)}</ol>)}
       </div>
       {tip.node}
     </aside>

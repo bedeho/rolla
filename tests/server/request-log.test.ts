@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { dailyReport, runDaily } from '../../server/src/report'
+import { CHAPTER_INSTRUCTIONS } from '../../src/shared/chapter-draft'
 import { openaiReply, testServer } from './harness'
 
 const SYSTEM = 'You are Rolla, an analyst of BJJ instructionals. Answer from the transcript.'
@@ -81,6 +82,14 @@ describe('the request log', () => {
     await cut.settle()
     expect(String(logOf(cut)[0].request_text)).toMatch(/^q{50}… \[cut: 400 characters in all\]$/)
     expect(cut.raw.prepare('SELECT chars, LENGTH(text) AS kept FROM prompts').get()).toMatchObject({ chars: 400 })
+
+    // A request with a video's whole transcript: what it cost is kept, never its text or its answer.
+    const chapters = testServer()
+    chapters.respond(() => openaiReply(USAGE))
+    await chapters.call('POST', '/v1/responses', { token: await chapters.startDevice('ada'), body: { ...ask, instructions: undefined, input: [{ role: 'developer', content: CHAPTER_INSTRUCTIONS }, { role: 'user', content: '[1] A secret transcript' }] } })
+    await chapters.settle()
+    expect(logOf(chapters)[0]).toMatchObject({ outcome: 'completed', request_text: null, response_text: null, cost_micros: COST, prompt_chars: CHAPTER_INSTRUCTIONS.length })
+    expect(JSON.stringify(logOf(chapters)) + JSON.stringify(chapters.raw.prepare('SELECT * FROM prompts').all())).not.toContain('secret')
 
     const none = testServer({}, { REQUEST_CONTENT_DAYS: '0' })
     none.respond(() => openaiReply(USAGE))

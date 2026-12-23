@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { buildActivity, isArriving, untilRetry, type ActivitySources } from '../src/shared/activity'
+import type { ChapterMaking } from '../src/shared/chapter-maker'
 import type { FolderImportJob, ProcessingStage, Video } from '../src/shared/types'
 import type { YouTubeFailure, YouTubeImport } from '../src/shared/youtube'
 
@@ -75,4 +76,22 @@ it('keeps an instructional out of the library until its first video is there', (
   expect(isArriving(instructional([video('1', 'queued')]), [download()], [])).toBe(false)
   // Empty because someone made it so.
   expect(isArriving(instructional([]), [], [])).toBe(false)
+})
+
+describe('chapters being made', () => {
+  const making = (more: Partial<ChapterMaking>): ChapterMaking => ({ instructionalId: 'a', state: 'working', pause: null, message: null, retryAt: null, stopping: false, leftMicros: 20_000, offer: { videos: 0, costs: [], untranscribed: 0 }, videos: [{ videoId: '1', status: 'done', detail: null }, { videoId: '2', status: 'working', detail: null }], ...more })
+  const list = [instructional([video('1', 'ready'), video('2', 'ready')])]
+  const shown = (more: Partial<ChapterMaking>) => build({ instructionals: list, chapters: [making(more)] })
+  it('are work while they are made, and can be stopped', () => {
+    expect(shown({}).working).toMatchObject([{ status: 'Generating chapters · 2 of 2', current: 'Video 2', progress: 0.5, cancel: { do: 'stop-chapters', id: 'a' } }])
+    expect(shown({ stopping: true }).working).toMatchObject([{ cancel: null }])
+    expect(shown({ state: 'waiting', message: 'No internet.', retryAt: 9 }).waiting).toMatchObject([{ status: expect.stringContaining('No internet.'), retryAt: 9, retry: { do: 'resume-chapters' } }])
+    expect(shown({ state: 'idle', videos: [] })).toEqual({ problems: [], working: [], waiting: [] })
+  })
+  it('need someone when they are paused or failed', () => {
+    expect(shown({ state: 'paused', pause: 'credit', message: 'Used up.' }).problems).toMatchObject([{ summary: 'Chapters paused · 1 of 2 done', reasons: [{ message: 'Used up.' }], retry: null, open: 'Choose how to continue' }])
+    expect(shown({ state: 'paused', pause: 'own-key' }).problems[0]).toMatchObject({ retry: null, open: 'Continue on your key', reasons: [{ message: expect.stringContaining('about $0.02') }] })
+    expect(shown({ state: 'paused', pause: 'own-credit' }).problems).toMatchObject([{ retry: { do: 'resume-chapters', id: 'a' } }])
+    expect(shown({ state: 'failed', videos: [{ videoId: '1', status: 'done', detail: null }, { videoId: '2', status: 'failed', detail: 'Unreadable.' }] }).problems).toMatchObject([{ summary: '1 of 2 videos couldn’t be given chapters', reasons: [{ message: 'Unreadable.', videos: ['Video 2'] }], dismiss: { label: 'Dismiss', action: { do: 'stop-chapters', id: 'a' } } }])
+  })
 })

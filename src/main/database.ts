@@ -11,6 +11,7 @@ import type { Diagram, DiagramAnnotation, DiagramGraph, DiagramStatus, Terminolo
 import { validateDiagramGraph } from '../shared/diagram'
 import { BJJ_TERMS, findTermMatches, TERMINOLOGY_VERSION, expandBjjQuery } from '../shared/terminology'
 import { VIDEO_CHAPTERS_SQL } from './chapters'
+import { MADE_CHAPTERS, type ChapterVideoStatus } from '../shared/chapter-maker'
 import type { InstructionalMap } from '../shared/instructional-map'
 import type { FlowChartResult } from '../shared/flow-chart-answer'
 import type { LabelAssignment, LabelDefinition, LabelInput, LabelKind } from '../shared/labels'
@@ -24,6 +25,8 @@ export interface YouTubeImportRow { id: string; instructionalId: string; source:
 /** `skipped`: left out by hand, by cancelling or dismissing. `downloader` is the yt-dlp version that failed. */
 export type YouTubeItemStatus = 'queued' | 'done' | 'failed' | 'skipped'
 export interface YouTubeItemRow { importId: string; youtubeId: string; position: number; title: string; durationMs: number | null; status: YouTubeItemStatus; problem: YouTubeFailure | null; downloader: string | null; videoId: string | null }
+/** One video whose chapters are being made. attempts counts requests sent for it; paidBy is null until the first. */
+export interface ChapterJobRow { videoId: string; instructionalId: string; status: ChapterVideoStatus; attempts: number; detail: string | null; paidBy: 'own-key' | 'credit' | null }
 export interface FanaticsLinkRow { productId: string; instructionalId: string | null; title: string; status: string; error: string | null; updatedAt: string }
 // Per-transcript totals, stored on the transcripts row so the source catalogue
 // does not rescan every segment in the library each time a tool runs.
@@ -142,6 +145,9 @@ export class AppDatabase {
       CREATE TABLE IF NOT EXISTS watch_quiz_videos (video_id TEXT PRIMARY KEY, status TEXT NOT NULL, detail TEXT, fingerprint TEXT NOT NULL, updated_at INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS watch_quiz_settings (instructional_id TEXT PRIMARY KEY, enabled INTEGER NOT NULL, mode TEXT NOT NULL, updated_at INTEGER NOT NULL);
     `)
+    // Long videos whose chapters are being made (src/main/chapter-maker.ts), from the button until the
+    // run is over, so that a restart goes on where it was. paid_by: what paid when it started.
+    this.db.exec('CREATE TABLE IF NOT EXISTS chapter_jobs (video_id TEXT PRIMARY KEY, instructional_id TEXT NOT NULL, position INTEGER NOT NULL, status TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, detail TEXT, paid_by TEXT, created_at INTEGER NOT NULL)')
     try { this.db.exec('ALTER TABLE instructionals ADD COLUMN cover_path TEXT') } catch { /* existing database already has the column */ }
     try { this.db.exec('ALTER TABLE instructionals ADD COLUMN cover_thumbnail_path TEXT') } catch { /* existing database already has the column */ }
     try { this.db.exec('ALTER TABLE sessions ADD COLUMN conversation_id TEXT') } catch { /* existing database already has the column */ }
@@ -222,6 +228,7 @@ export class AppDatabase {
     const videoIds = (this.db.prepare('SELECT id FROM videos WHERE instructional_id=?').all(id) as Array<{ id: string }>).map(video => video.id)
     const tx = this.db.transaction(() => {
       for (const videoId of videoIds) { this.db.prepare('DELETE FROM chapter_marks WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM video_chapters WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM transcript_fts WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM transcript_segments WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM transcripts WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM derivatives WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM visual_frames WHERE video_id=?').run(videoId); this.deleteWatchQuiz(videoId) }
+      this.db.prepare('DELETE FROM chapter_jobs WHERE instructional_id=?').run(id)
       this.db.prepare('DELETE FROM videos WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM folder_import_items WHERE import_id IN (SELECT id FROM folder_import_jobs WHERE instructional_id=?)').run(id); this.db.prepare('DELETE FROM folder_import_jobs WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM instructional_labels WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM label_runs WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM instructional_favourites WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM watch_places WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM watch_quiz_settings WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM youtube_items WHERE import_id IN (SELECT id FROM youtube_imports WHERE instructional_id=?)').run(id); this.db.prepare('DELETE FROM youtube_imports WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM instructionals WHERE id=?').run(id)
     }); tx(); return videoIds
   }
@@ -295,14 +302,40 @@ export class AppDatabase {
   clearLabelRuns(): void { this.db.prepare('DELETE FROM label_runs').run() }
   /** Chapters of every video in an instructional, ordered by video and start time. */
   instructionalChapters(instructionalId: string): VideoChapter[] { return this.db.prepare('SELECT c.id,c.video_id as videoId,c.ordinal,c.title,c.start_ms as startMs,c.source,c.source_url as sourceUrl,c.volume_label as volumeLabel FROM video_chapters c JOIN videos v ON v.id=c.video_id WHERE v.instructional_id=? ORDER BY c.video_id, c.start_ms, c.ordinal').all(instructionalId) as VideoChapter[] }
-  /** Replace one video's chapters from a source; chapters from other sources stay. */
+  /** Replace one video's chapters from a source; chapters from other sources stay, except those made by AI, which give way to a publisher's. */
   replaceVideoChapters(videoId: string, source: string, chapters: Array<{ title: string; startMs: number }>, extra: { sourceUrl?: string | null; volumeLabel?: string | null } = {}): void {
     this.db.transaction(() => {
-      this.db.prepare('DELETE FROM video_chapters WHERE video_id=? AND source=?').run(videoId, source)
+      this.db.prepare('DELETE FROM video_chapters WHERE video_id=? AND source IN (?,?)').run(videoId, source, MADE_CHAPTERS)
       const insert = this.db.prepare('INSERT INTO video_chapters (id,video_id,ordinal,title,start_ms,source,source_url,volume_label,created_at) VALUES (?,?,?,?,?,?,?,?,?)')
       const createdAt = now()
       ;[...chapters].sort((a, b) => a.startMs - b.startMs).forEach((chapter, ordinal) => insert.run(randomUUID(), videoId, ordinal, chapter.title, Math.max(0, Math.round(chapter.startMs)), source, extra.sourceUrl ?? null, extra.volumeLabel ?? null, createdAt))
     })()
+  }
+  /** An instructional's videos of at least this length without chapters, in the order they are taught, with how much was transcribed of each. */
+  unchapteredVideos(instructionalId: string, minMs: number): Array<{ id: string; characters: number }> {
+    const rows = this.db.prepare(`SELECT v.id, (SELECT coalesce(sum(length(s.text)),0) FROM transcript_segments s WHERE s.video_id=v.id) as characters FROM videos v
+      WHERE v.instructional_id=? AND v.duration_ms>=? AND NOT EXISTS (SELECT 1 FROM video_chapters c WHERE c.video_id=v.id)`).all(instructionalId, minMs) as Array<{ id: string; characters: number }>
+    if (rows.length < 2) return rows
+    const order = new Map(this.listVideosInChapterOrder().map((video, index) => [video.id, index]))
+    return rows.sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0))
+  }
+  /** The videos whose chapters are being made, those asked for first at the front. */
+  chapterJobs(instructionalId?: string): ChapterJobRow[] {
+    return this.db.prepare(`SELECT video_id as videoId, instructional_id as instructionalId, status, attempts, detail, paid_by as paidBy FROM chapter_jobs ${instructionalId ? 'WHERE instructional_id=?' : ''} ORDER BY created_at, instructional_id, position`).all(...(instructionalId ? [instructionalId] : [])) as ChapterJobRow[]
+  }
+  addChapterJobs(instructionalId: string, videoIds: string[]): void {
+    const at = Date.now()
+    const insert = this.db.prepare("INSERT OR IGNORE INTO chapter_jobs (video_id,instructional_id,position,status,created_at) VALUES (?,?,?,'waiting',?)")
+    this.db.transaction(() => videoIds.forEach((videoId, index) => insert.run(videoId, instructionalId, index, at)))()
+  }
+  updateChapterJob(videoId: string, patch: Partial<Pick<ChapterJobRow, 'status' | 'attempts' | 'detail' | 'paidBy'>>): void {
+    const columns = { status: 'status', attempts: 'attempts', detail: 'detail', paidBy: 'paid_by' } as const
+    const keys = (Object.keys(patch) as Array<keyof typeof columns>).filter(key => patch[key] !== undefined)
+    if (keys.length) this.db.prepare(`UPDATE chapter_jobs SET ${keys.map(key => `${columns[key]}=?`).join(', ')} WHERE video_id=?`).run(...keys.map(key => patch[key]), videoId)
+  }
+  removeChapterJobs(videoIds: string[]): void {
+    const remove = this.db.prepare('DELETE FROM chapter_jobs WHERE video_id=?')
+    this.db.transaction(() => videoIds.forEach(videoId => remove.run(videoId)))()
   }
   /** BJJ Fanatics products and the instructional each became. Links to deleted instructionals are left out. */
   fanaticsLinks(): FanaticsLinkRow[] { return this.db.prepare('SELECT f.product_id as productId,f.instructional_id as instructionalId,f.title,f.status,f.error,f.updated_at as updatedAt FROM fanatics_links f WHERE f.instructional_id IS NULL OR f.instructional_id IN (SELECT id FROM instructionals)').all() as FanaticsLinkRow[] }

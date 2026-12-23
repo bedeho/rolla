@@ -14,6 +14,8 @@
 .instructional-tab img, .instructional-tab svg[aria-hidden] { flex: none; width: 26px; height: 34px; border-radius: 5px; object-fit: cover; opacity: .6; }
 .instructional-tab.selected img, .instructional-tab:hover img { opacity: 1; }
 .instructional-tab svg[aria-hidden] { width: 18px; height: 18px; padding: 0 4px; }
+/* The icon standing in for a missing cover fills the same box, so every tab is as tall. */
+.instructional-tab > button[role="tab"] > svg { width: 26px; height: 34px; padding: 0 8px; }
 .instructional-tab span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .instructional-tab-close { display: grid; flex: none; place-items: center; width: 24px; height: 24px; margin-right: 9px; border-radius: 6px; opacity: .5; }
 .instructional-tab-close:hover { background: rgba(255, 255, 255, .12); opacity: 1; }
@@ -253,7 +255,9 @@
 .watch-volume-chevron { color: #8e9b8c; transition: transform .15s ease; }
 .watch-volume.open .watch-volume-chevron { transform: rotate(90deg); color: #dce5d8; }
 .watch-volume-title span { display: grid; gap: 1px; min-width: 0; }
-.watch-volume-title strong { font-size: 15px; }
+.watch-volume-title strong { overflow: hidden; font-size: 14.5px; white-space: nowrap; text-overflow: ellipsis; }
+.watch-volume-title .watch-volume-number { display: block; color: #667263; font: 500 12px "DM Mono", monospace; text-align: right; }
+.watch-volume.playing .watch-volume-number { color: #c8d3c6; }
 .watch-volume-title small { display: flex; align-items: center; gap: 5px; overflow: hidden; color: #8e9b8c; font-size: 12.5px; white-space: nowrap; text-overflow: ellipsis; }
 .watch-volume-title small svg { flex: none; }
 .watch-volume.playing .watch-volume-title small { color: #c8d3c6; }
@@ -262,6 +266,19 @@
 .watch-volume-title time em { color: #667263; font-style: normal; }
 .watch-volume .watch-volume-play { display: grid; flex: none; place-items: center; width: 32px; height: 32px; margin-right: 4px; border-radius: 7px; color: #8e9b8c; }
 .watch-volume .watch-volume-play:hover { background: #33402f; color: #fff; }
+
+/* A section of the course: its heading opens and closes the videos under it. */
+.watch-section { margin-bottom: 4px; border-radius: 10px; }
+.watch-section > ol { padding: 0 0 6px 8px; animation: ui-expand-in var(--motion) var(--ease-out) both; }
+.watch-section .watch-volume { margin-bottom: 1px; }
+.watch-section-head { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; align-items: center; gap: 10px; width: 100%; padding: 11px 12px 11px 10px; border: 0; border-radius: 9px; background: transparent; color: #dce5d8; text-align: left; font: inherit; }
+.watch-section-head:hover { background: #222a22; }
+.watch-section-head:focus-visible { outline: 2px solid rgba(255, 255, 255, .6); outline-offset: -2px; }
+.watch-section-head strong { overflow: hidden; font-size: 15px; white-space: nowrap; text-overflow: ellipsis; }
+.watch-section-head time { display: inline-flex; align-items: center; gap: 6px; color: #8e9b8c; font: 500 12px "DM Mono", monospace; }
+.watch-section.open .watch-volume-chevron { color: #dce5d8; }
+.watch-section.open > .watch-section-head .watch-volume-chevron { transform: rotate(90deg); }
+.watch-section:not(.open).playing .watch-section-head { background: #2a3429; }
 
 /* A chapter: the button that opens it in a new tab first, shown on hover, then its time and title. */
 .watch-chapters { margin: 0 0 8px 6px !important; padding-bottom: 4px !important; }

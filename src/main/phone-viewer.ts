@@ -20,6 +20,7 @@ import type { WatchState } from './watch-state'
 import type { LabelLibrary } from '../shared/labels'
 import { isPlaybackQuality, type PlaybackOptions, type PlaybackQuality } from '../shared/playback-quality'
 import { FAILURE_CAUSES, hostPlatform, type FailureCause } from '../shared/phone-outcome'
+import { NO_PHONE_APPS, readPhoneApps, type PhoneApps } from '../shared/phone-apps'
 
 /** What phone viewing keeps in Rolla's settings file. */
 interface PhoneSettings { enabled: boolean; keepAwake: boolean }
@@ -55,6 +56,8 @@ export interface PhoneViewerOptions {
 }
 
 const READ_BYTES = 256 * 1024
+/** How long the phone server's word on the stores is good for before it is asked again. */
+const APPS_FRESH_MS = 10 * 60_000
 
 interface OpenStream { reader: ReadableStreamDefaultReader<Uint8Array>; abort: AbortController; pending: Uint8Array | null }
 
@@ -69,6 +72,9 @@ export class PhoneViewer {
   private report: PhoneHostReport = { signaling: 'connecting', phones: [], error: null }
   private streams = new Map<number, OpenStream>()
   private nextStream = 1
+  private apps: PhoneApps = NO_PHONE_APPS
+  private appsAt = 0
+  private askingApps: Promise<void> | null = null
 
   constructor(private readonly options: PhoneViewerOptions) {
     const saved = options.readSettings().phoneViewer as (Partial<PhoneSettings> & Partial<SavedPhones>) | undefined
@@ -93,6 +99,8 @@ export class PhoneViewer {
     const { on } = this
     return {
       available: Boolean(this.options.phoneUrl),
+      page: this.options.phoneUrl,
+      apps: this.apps,
       enabled: this.settings.enabled,
       keepAwake: this.settings.keepAwake,
       awake: this.blocker !== null && powerSaveBlocker.isStarted(this.blocker),
@@ -136,6 +144,33 @@ export class PhoneViewer {
     this.closeHost()
     this.apply()
     return this.status()
+  }
+
+  /**
+   * Asks the phone server which stores the phone app is in. Only when Rolla is about to show it, and
+   * without anything about the person. With no answer, what was known stays.
+   */
+  async refreshApps(): Promise<PhoneViewerStatus> {
+    const { phoneUrl } = this.options
+    if (phoneUrl && Date.now() - this.appsAt > APPS_FRESH_MS) {
+      this.askingApps ??= this.askApps(phoneUrl).finally(() => { this.askingApps = null })
+      await this.askingApps
+    }
+    return this.status()
+  }
+
+  private async askApps(phoneUrl: string): Promise<void> {
+    try {
+      const answer = await fetch(new URL('/status', phoneUrl), { signal: AbortSignal.timeout(8000) })
+      if (!answer.ok) throw new Error(`HTTP ${answer.status}`)
+      const apps = readPhoneApps(await answer.json())
+      this.appsAt = Date.now()
+      if (apps.ios === this.apps.ios && apps.android === this.apps.android) return
+      this.apps = apps
+      this.emit()
+    } catch (error) {
+      console.warn("[phone] Couldn't ask which stores the app is in:", error instanceof Error ? error.message : error)
+    }
   }
 
   /** Whether a window is the hidden phone connection window. */

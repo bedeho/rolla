@@ -9,8 +9,10 @@
 //                      the app's own AnalysisService, metering every model request. BENCH_RUNS lists
 //                      the models to run one after the other, each into its own folder, all in this
 //                      one process so the keychain is asked for each saved key at most once.
+// BENCH_MODE=chapters  makes chapters for some of the chapter benchmark's test videos as the app does.
 // BENCH_MODE=import    copies the flow charts already saved in Rolla's chats into the chart folder.
 // BENCH_MODE=page      draws every chart there with the app's own renderer, for the review page.
+import { createHash } from 'node:crypto'
 import { app, safeStorage } from 'electron'
 import Database from 'better-sqlite3'
 import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
@@ -21,6 +23,13 @@ import { AnalysisService } from '../src/main/analysis'
 import { OpenAIAccess } from '../src/main/openai-access'
 import { renderAnnotatedFrame } from '../src/main/annotation-render'
 import type { AnalysisModel, ReasoningEffort } from '../src/shared/models'
+import { askForChapters } from '../src/main/chapter-maker'
+import { chapterCostMicros } from '../src/shared/chapter-maker'
+import { draftChapters, requestsFor, type DraftChapter } from '../src/shared/chapter-draft'
+import { displayTitle } from '../src/shared/instructional-title'
+import { nameVideos } from '../src/shared/video-names'
+import { CHAPTER_MODEL } from '../src/shared/models'
+import { sampleOf, type BenchVideo } from './chapters'
 import { BudgetReached, SpendMeter } from './meter'
 import { scoreAnswer, type Question } from './score'
 import { copyLibrary, drawCharts, importSavedCharts, saveChart } from './charts'
@@ -233,6 +242,45 @@ async function run(model: AnalysisModel, runDir: string): Promise<void> {
   console.log(`[bench] Done: ${dry ? 'nothing spent (dry run)' : `$${meter.spentUsd.toFixed(3)} spent`}. Report: ${join(runDir, 'report.md')}`)
 }
 
+/** At most this many requests in all, retries included, for each video asked for. */
+const REQUESTS_PER_VIDEO = 2
+
+/** Makes chapters for test videos of as many instructors as there are, and saves them with what they cost. bench-chapters.mjs scores them. */
+async function makeChapters(): Promise<void> {
+  const dir = env('BENCH_DATA_DIR'), runDir = env('BENCH_RUN_DIR'), dry = env('BENCH_DRY') === '1', wanted = Number(env('BENCH_VIDEOS'))
+  const corpus = JSON.parse(readFileSync(join(dir, 'corpus.json'), 'utf8')) as { videos: BenchVideo[] }
+  const videos = sampleOf(corpus.videos.filter(video => video.split === 'test'), text => createHash('sha1').update(text).digest('hex')).slice(0, wanted)
+  const characters = (video: BenchVideo) => video.lines.reduce((sum, line) => sum + line.text.length, 0)
+  const estimatedUsd = videos.reduce((sum, video) => sum + chapterCostMicros(characters(video), requestsFor(characters(video))), 0) / 1e6
+  console.log(`[bench] ${videos.length} videos, ${new Set(videos.map(video => video.group)).size} instructors, ${videos.reduce((sum, video) => sum + requestsFor(characters(video)), 0)} requests, about $${estimatedUsd.toFixed(3)}.`)
+  const key = dry ? 'dry-run-key' : await savedKey()
+  let sent = 0
+  const counted: typeof fetch = (input, init) => { if (++sent > videos.length * REQUESTS_PER_VIDEO) throw new BudgetReached('Benchmark budget of requests spent.'); return realFetch(input, init) }
+  const meter = new SpendMeter({ budgetUsd: Number(env('BENCH_BUDGET_USD')), dry, fetch: counted, replies: keptReplies(join(dir, 'replies', 'paid'), false) })
+  globalThis.fetch = meter.fetch
+  const ask = askForChapters(new OpenAIAccess(() => key))
+  const made: Array<{ id: string; ms: number; chapters: DraftChapter[] | null; error?: string }> = []
+  let next = 0
+  await Promise.all(Array.from({ length: 4 }, async () => {
+    while (next < videos.length) {
+      const video = videos[next++], started = Date.now()
+      const name = nameVideos([{ id: video.id, title: video.title, sourcePath: `/course/${video.title}.mp4` }]).names.get(video.id) ?? video.title
+      try {
+        const chapters = await draftChapters(ask, { instructional: displayTitle(video.instructional).title, name, lines: video.lines, durationMs: video.durationMs })
+        made.push({ id: video.id, ms: Date.now() - started, chapters })
+        console.log(`[bench] ${name}: ${chapters.length} chapters in ${((Date.now() - started) / 1000).toFixed(0)} s`)
+      } catch (error) {
+        made.push({ id: video.id, ms: Date.now() - started, chapters: null, error: error instanceof Error ? error.message : String(error) })
+        console.log(`[bench] ${name}: failed, ${error instanceof Error ? error.message : error}`)
+      }
+    }
+  }))
+  await meter.settle()
+  mkdirSync(runDir, { recursive: true })
+  writeFileSync(join(runDir, 'made.json'), JSON.stringify({ at: new Date().toISOString(), model: CHAPTER_MODEL, estimatedUsd, spentUsd: meter.spentUsd, requests: meter.requests, videos: made }, null, 1))
+  console.log(`[bench] ${dry ? 'Dry run' : `$${meter.spentUsd.toFixed(3)} spent`}, ${meter.requests.length} requests. ${runDir}`)
+}
+
 // The keychain entry that protects Rolla's saved keys belongs to the app's name. A key saved
 // before the app was renamed is still protected by the entry of its old name.
 app.setName(env('BENCH_KEYCHAIN_NAME', 'Rolla'))
@@ -242,6 +290,7 @@ app.whenReady().then(async () => {
   try {
     const mode = env('BENCH_MODE')
     if (mode === 'snapshot') await snapshot()
+    else if (mode === 'chapters') await makeChapters()
     else if (mode === 'import') await importSavedCharts(join(env('BENCH_IMPORT_FROM', '') || ROLLA_DATA, 'library.sqlite'), env('BENCH_DATA_DIR'), env('BENCH_NOTE', ''))
     else if (mode === 'page') await drawCharts(env('BENCH_DATA_DIR'), env('BENCH_DRAW_PAGE'), JSON.parse(readFileSync(env('BENCH_LIBRARY'), 'utf8')).instructionals)
     else {

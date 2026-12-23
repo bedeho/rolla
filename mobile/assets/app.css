@@ -102,6 +102,15 @@ a.primary { text-decoration: none; }
 .settings-box .relay { align-items: flex-start; }
 .settings-row { width: 100%; min-height: 48px; border-bottom: 1px solid var(--line); font-weight: 600; }
 .settings-about p { margin: 0 0 10px; }
+.settings-switch { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-bottom: 0; }
+.settings-value { color: var(--faint); }
+.settings-switch[aria-checked="true"] .settings-value { color: var(--lime); }
+.settings .settings-note { width: 100%; margin: 0; padding: 0 0 12px; border-bottom: 1px solid var(--line); color: var(--faint); font-size: 13px; }
+
+/* Asking to send something: both answers look the same. */
+.consent-actions { display: flex; gap: 10px; }
+.consent-actions .quiet { flex: 1; min-height: 46px; margin: 4px 0 0; text-align: center; }
+.consent-text { margin: 0; color: var(--soft); }
 
 .toast { position: fixed; right: 16px; bottom: calc(76px + var(--safe-bottom)); left: 16px; z-index: 50; width: fit-content; max-width: 420px; margin: 0 auto; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--raised); color: var(--bone); font-size: 14px; }
 
