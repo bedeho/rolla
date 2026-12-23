@@ -12,7 +12,7 @@ export const ACTOR_PALETTES: Record<DiagramPalette, Record<DiagramActor, string>
     you: "#4DB8FF",
     opponent: "#FF9A4D",
     both: "#C69BFF",
-    result: "#B8C0CC",
+    result: "#C3CBD6",
   },
   // The same hues, dark enough to read on white and to stay apart when printed.
   print: {
@@ -27,11 +27,11 @@ export const ACTOR_PALETTES: Record<DiagramPalette, Record<DiagramActor, string>
 export const ON_ACTOR: Record<DiagramPalette, string> = { screen: "#101410", print: "#ffffff" };
 // A transition's card under its header band: the same surface and words as a state.
 const BAND_CARD: Record<DiagramPalette, { surface: string; text: string }> = {
-  screen: { surface: "#151a16", text: "#eff1ed" },
+  screen: { surface: "#121712", text: "#eff1ed" },
   print: { surface: "#ffffff", text: "#141a12" },
 };
 
-const LEGEND_TEXT: Record<DiagramPalette, string> = { screen: "#aeb7ad", print: "#3a4636" };
+const LEGEND_TEXT: Record<DiagramPalette, string> = { screen: "#b9c3b5", print: "#3a4636" };
 
 const ACTOR_LEGEND: Record<DiagramActor, string> = {
   you: "You move",
@@ -175,7 +175,7 @@ function buildActorBand(
 }
 
 const POSITION_TAG: Record<DiagramPalette, { start: string; onStart: string; foot: string; finish: string; unruled: string; unruledLine: string; surface: string; line: string }> = {
-  screen: { start: "#d6ff62", onStart: "#16200d", foot: "#202821", finish: "#d6ff62", unruled: "#e8c66a", unruledLine: "#8a7434", surface: "#151a16", line: "#303831" },
+  screen: { start: "#d6ff62", onStart: "#16200d", foot: "#1d251e", finish: "#d6ff62", unruled: "#e8c66a", unruledLine: "#8a7434", surface: "#121712", line: "#4f5f51" },
   print: { start: "#141a12", onStart: "#ffffff", foot: "#eef1ec", finish: "#141a12", unruled: "#7a5a00", unruledLine: "#b08a2e", surface: "#ffffff", line: "#8c9a85" },
 };
 // Drawn like ACTOR_ICON: a flag, a question mark, a minus.
@@ -459,9 +459,15 @@ function decorateActorTransitions(svg: string, palette: DiagramPalette): string 
   return decorated ? serializeDiagramSvg(parsed) : svg;
 }
 
-// The key to the arrow colours: one quiet row under the diagram, wrapped when the diagram is narrow.
+/** What the lines in a chart mean, in the order they are explained. */
+export function lineKey(actors: DiagramActor[], palette: DiagramPalette, yours: boolean): { words: string; color: string; dashes: string | null }[] {
+  const items = actors.map((actor) => ({ words: ACTOR_LEGEND[actor], color: ACTOR_PALETTES[palette][actor], dashes: actor === "result" ? "5 4" : null }));
+  return yours ? [...items, { words: "Added by you", color: YOURS[palette].edge, dashes: "5 4" }] : items;
+}
+
+// The key as part of the drawing, for paper: one quiet row under it, wrapped when it is narrow. On
+// screen the key stays in the corner while the drawing moves (chart-key.tsx).
 function embedActorLegend(svg: string, actors: DiagramActor[], palette: DiagramPalette, yours: boolean): string {
-  const colors = ACTOR_PALETTES[palette];
   if (!actors.length) return svg;
   const parsed = parseDiagramSvg(svg);
   if (!parsed) return svg;
@@ -482,9 +488,7 @@ function embedActorLegend(svg: string, actors: DiagramActor[], palette: DiagramP
   legend.setAttribute("aria-label", "What the arrow colours mean");
   let column = 0;
   let row = 0;
-  const items: { words: string; color: string; dashes: string | null }[] = actors.map((actor) => ({ words: ACTOR_LEGEND[actor], color: colors[actor], dashes: actor === "result" ? "5 4" : null }));
-  if (yours) items.push({ words: "Added by you", color: YOURS[palette].edge, dashes: "5 4" });
-  for (const { words, color, dashes } of items) {
+  for (const { words, color, dashes } of lineKey(actors, palette, yours)) {
     // About 6.4 units a letter at this size; close enough to keep items apart.
     const itemWidth = 26 + words.length * 6.4 + 22;
     if (column > 0 && column + itemWidth > width - inset * 2) {
@@ -811,28 +815,25 @@ export function decorateMermaidSvg(
   actors: DiagramActor[],
   palette: DiagramPalette = "screen",
   feet: string[] = [],
+  withKey = palette === "print",
 ): string {
   // Decorations are conveniences, never a reason to hide a diagram that
   // Mermaid itself successfully rendered. Return the original SVG if an SVG
   // variation from Mermaid cannot be safely post-processed.
   try {
-    const decorated = embedActorLegend(
-      decorateDiagramNodeCopyButtons(
-        decoratePositions(
-          decorateDiagramCitations(
-            decorateActorTransitions(
-              removeMermaidPreviewSpacers(svg),
-              palette,
-            ),
+    const drawn = decorateDiagramNodeCopyButtons(
+      decoratePositions(
+        decorateDiagramCitations(
+          decorateActorTransitions(
+            removeMermaidPreviewSpacers(svg),
+            palette,
           ),
-          palette,
-          feet,
         ),
+        palette,
+        feet,
       ),
-      actors,
-      palette,
-      svg.includes(YOURS_MARK),
     );
+    const decorated = withKey ? embedActorLegend(drawn, actors, palette, svg.includes(YOURS_MARK)) : drawn;
     return hasWellFormedSvg(decorated) ? decorated : svg;
   } catch {
     return svg;
