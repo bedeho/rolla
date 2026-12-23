@@ -35,7 +35,7 @@ writeFileSync(join(www, 'index.html'), `<!doctype html>
   <title>Rolla</title>
 </head>
 <body>
-  <div id="app"></div>
+  <div id="app"><div class="status" id="starting"><img class="status-mark" src="icon.svg" alt="Rolla" /></div></div>
   <script type="module" src="app.js"></script>
 </body>
 </html>

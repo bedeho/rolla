@@ -25,7 +25,7 @@ import {
   askForRelay, computer, computerKind, connectionState, connectTo, connectToSample, disconnect, forgetHost, onConnected, onEvent, openMedia, rememberHost, rpc,
   serverStatus, setUpConnection, stageListeners, tryAgain, wantsRelay, type Stage,
 } from './connection'
-import { app, fill, h, link, show, toast, type Child } from './dom'
+import { app, enterAs, fill, h, leave, link, problem, show, skeletonCards, skeletonRows, slide, smoothly, spinner, toast, type Child } from './dom'
 import { openPairingLink, pairScreen, stopPairing, type PairScreens } from './pair'
 import type { Platform } from './platform'
 
@@ -153,7 +153,8 @@ async function loadPreferences(): Promise<void> {
 function setPreference(patch: Partial<PlayerPreferences>): void {
   preferences = { ...preferences, ...patch }
   for (const listener of [...preferenceListeners]) listener()
-  void rpc('setPreferences', patch).then(saved => { preferences = saved }, () => undefined)
+  // It holds here until the player asks the computer again.
+  void rpc('setPreferences', patch).then(saved => { preferences = saved }, () => toast(`That wasn't saved on ${computer()}.`))
 }
 
 /**
@@ -170,6 +171,15 @@ function throttled(action: () => void, ms: number): () => void {
 }
 
 const details = new Map<string, PhoneInstructionalDetail>()
+
+/** What was watched while the connection was gone, to send once it is back. */
+let unsent: Array<{ videoId: string; startMs: number; endMs: number }> = []
+function recordWatched(part: (typeof unsent)[number]): void { void rpc('record', part).catch(() => { unsent.push(part) }) }
+function sendUnsent(): void {
+  const parts = unsent
+  unsent = []
+  for (const part of parts) recordWatched(part)
+}
 
 async function setFavourite(id: string, favourite: boolean): Promise<void> {
   const item = library?.find(entry => entry.id === id)
@@ -271,13 +281,28 @@ function outlineList(detail: PhoneInstructionalDetail, options: { playing: strin
       if (sections.length === 1 || !parts[0].chapter) return h('ol', { class: 'chapters' }, ...parts.map(row))
       const shown = open.has(video.id)
       return h('section', { class: `volume${video.id === options.playing ? ' playing' : ''}` },
-        h('button', { class: 'volume-head', 'aria-expanded': String(shown), onclick: () => { if (shown) open.delete(video.id); else open.add(video.id); draw() } },
+        h('button', { class: 'volume-head', 'aria-expanded': String(shown), onclick: () => void toggle(video.id) },
           h('span', { class: 'title' }, label),
           h('span', { class: 'meta' }, formatDuration(video.durationMs)),
           h('span', { class: `chevron${shown ? ' open' : ''}`, 'aria-hidden': 'true' }, '›')),
-        shown && h('ol', { class: 'chapters' }, ...parts.map(row)))
+        shown && h('ol', { class: 'chapters', 'data-volume': video.id }, ...parts.map(row)))
     }))
     markCurrent()
+  }
+  const listOf = (id: string) => [...element.querySelectorAll<HTMLElement>('[data-volume]')].find(list => list.dataset.volume === id)
+  const toggle = async (id: string) => {
+    const list = listOf(id)
+    if (list) {
+      list.parentElement?.querySelector('.chevron')?.classList.remove('open')
+      await slide(list, false)
+      open.delete(id)
+      draw()
+    } else {
+      open.add(id)
+      draw()
+      const opened = listOf(id)
+      if (opened) void slide(opened, true)
+    }
   }
   const same = (a: Part, b: Part) => a.video.id === b.video.id && a.startMs === b.startMs
   const rowOf = (part: Part) => [...rows].find(([item]) => same(item, part))?.[1]
@@ -324,13 +349,19 @@ const scrollKey = (value: Screen) => (value.name === 'list' ? `list:${value.list
 
 function go(next: Screen, replace = false): void {
   scrolls.set(scrollKey(screen), scrollY)
+  enterAs(next.name === 'player' && screen.name === 'player' ? 'none' : isTab(next) ? 'fade' : 'forward')
   if (replace) history.replaceState(next, '')
   else history.pushState(next, '')
   render(next)
   scrollTo(0, isTab(next) ? scrolls.get(scrollKey(next)) ?? 0 : 0)
 }
+/** Back by a button in the page. The iPhone's swipe back moves the page by itself. */
+let backPressed = false
+function goBack(): void { backPressed = true; history.back() }
 window.addEventListener('popstate', event => {
   scrolls.set(scrollKey(screen), scrollY)
+  enterAs(backPressed || platform.kind === 'android' ? 'back' : 'none')
+  backPressed = false
   const next = screenFrom(event.state)
   render(next)
   scrollTo(0, next.name === 'player' ? 0 : scrolls.get(scrollKey(next)) ?? 0)
@@ -408,6 +439,7 @@ function statusScreen(): HTMLElement {
     h('img', { class: 'status-mark', src: 'icon.svg', alt: '' }),
     h('h2', {}, title),
     detail && h('p', {}, detail),
+    ['signaling', 'connecting'].includes(connectionState().stage) && spinner(),
     ...stageActions(),
     library ? h('button', { class: 'quiet', onclick: () => go({ name: 'home' }, true) }, 'Back to your library') : h('button', { class: 'quiet', onclick: () => go({ name: 'settings' }) }, 'Settings'),
   )
@@ -455,7 +487,12 @@ function render(next: Screen): void {
   if (next.name === 'player') {
     // A short gap is bridged by what is buffered (StreamPlayer.reconnect); anything longer is explained.
     stageListeners.add(() => { const { stage } = connectionState(); if (stage !== 'connected' && stage !== 'connecting' && stage !== 'signaling') render(screen) })
-    void renderPlayer(next)
+    void renderPlayer(next).catch((error: unknown) => {
+      console.error(error)
+      if (screen !== next) return
+      leaveFullScreen()
+      show(header('Rolla', goBack), h('main', { class: 'page' }, problem("Couldn't play this video.", () => render(next))))
+    })
   } else if (next.name === 'list') renderList(next.list)
   else ({ home: renderHome, library: renderLibrary, favourites: renderFavourites })[next.name]()
 }
@@ -465,7 +502,7 @@ function render(next: Screen): void {
 function pairScreens(): PairScreens {
   return {
     onPaired: paired => {
-      void platform.save(paired.pairing)
+      void platform.save(paired.pairing).catch(() => toast("Couldn't save the pairing. You'll have to pair again next time."))
       forgetLibrary()
       forgetHost()
       if (paired.hostName || paired.platform) rememberHost(paired.hostName || null, paired.platform)
@@ -493,6 +530,7 @@ function forgetLibrary(copyToo = true): void {
   starredChapters = null
   catalogueStale = true
   details.clear()
+  unsent = []
   coverCache.clear()
   for (const url of coverUrls.values()) URL.revokeObjectURL(url)
   coverUrls.clear()
@@ -504,7 +542,7 @@ async function unpair(): Promise<void> {
   if (connected() && pairing?.device) await Promise.race([rpc('unpair', {}).catch(() => undefined), new Promise(resolve => setTimeout(resolve, 2000))])
   disconnect()
   pairing = null
-  await platform.save(null)
+  await platform.save(null).catch(() => toast("Couldn't remove the pairing from this phone. Try again."))
   forgetLibrary()
   forgetHost()
   startAtHome()
@@ -512,7 +550,7 @@ async function unpair(): Promise<void> {
 
 /** Asks before something that can't be undone. */
 function confirmSheet(title: string, detail: string, action: string, run: () => void): void {
-  const close = () => backdrop.remove()
+  const close = () => leave(backdrop)
   const no = h('button', { class: 'chip', onclick: close }, 'Cancel')
   const backdrop = h('div', { class: 'guide-backdrop', onclick: (event: Event) => { if (event.target === backdrop) close() } },
     h('div', { class: 'sheet guide', role: 'alertdialog', 'aria-modal': 'true', 'aria-label': title, onkeydown: (event: KeyboardEvent) => { if (event.key === 'Escape') close() } },
@@ -542,11 +580,17 @@ function renderSettings(): void {
       h('button', { class: 'primary', onclick: () => { disconnect(); forgetLibrary(false); startAtHome() } }, pairing ? 'Back to your library' : 'Pair with your computer'))
   } else { stageListeners.add(draw); draw() }
   const row = (text: string, action: () => void) => h('button', { class: 'settings-row', onclick: action }, text)
-  show(header('Settings', () => (history.length > 1 ? history.back() : startAtHome())), h('main', { class: 'page settings' },
+  // It waits a moment for the computer to answer.
+  const unpairRow = row('Unpair this phone', () => confirmSheet('Unpair this phone?', 'You can pair it again at any time.', 'Unpair', () => {
+    unpairRow.disabled = true
+    fill(unpairRow, 'Unpairing…', spinner())
+    void unpair()
+  }))
+  show(header('Settings', () => (history.length > 1 ? goBack() : startAtHome())), h('main', { class: 'page settings' },
     status,
     !sample && h('section', {}, 
       row('Pair with another computer', startPairing),
-      row('Unpair this phone', () => confirmSheet('Unpair this phone?', 'You can pair it again at any time.', 'Unpair', () => void unpair()))) || h('section'),
+      unpairRow) || h('section'),
     h('section', { class: 'settings-about' },
       h('p', {}, link('Help', 'https://rolla.one')),
       h('p', {}, link('Privacy', 'https://github.com/bedeho/rolla/blob/main/docs/PRIVACY.md')),
@@ -574,6 +618,10 @@ let catalogue: PhoneCatalogue | null = null
 let catalogueStale = true
 let catalogueUnsupported = false
 let starredChapters: PhoneFavouriteChapter[] | null = null
+/** Why the page on show lacks one of these, and how to ask for it again. */
+let catalogueProblem = ''
+let starredProblem = ''
+let askAgain: () => void = () => undefined
 
 /** An instructional with its clean title, its instructor and its labels. */
 interface Entry extends LibraryEntry { item: PhoneInstructional; instructor: string | null }
@@ -646,7 +694,7 @@ function card(entry: Entry, redraw: () => void): HTMLElement {
   const open = () => openInstructional(item.id)
   const star = h('button', {
     class: `card-star${item.favourite ? ' on' : ''}`, 'aria-label': item.favourite ? 'Remove from favourites' : 'Add to favourites', 'aria-pressed': String(item.favourite),
-    onclick: (event: Event) => { event.stopPropagation(); const done = setFavourite(item.id, !item.favourite); redraw(); void done.catch(() => undefined).finally(redraw) },
+    onclick: (event: Event) => { event.stopPropagation(); const done = setFavourite(item.id, !item.favourite); smoothly(redraw); void done.catch(() => undefined).finally(redraw) },
   }, item.favourite ? '★' : '☆')
   return h('div', { class: 'card', role: 'button', tabindex: '0', onclick: open, onkeydown: (event: KeyboardEvent) => { if (event.key === 'Enter' && event.target === event.currentTarget) open() } },
     coverBox(entry,
@@ -732,7 +780,7 @@ const listChoices = new Map<string, ListChoice>()
 function filteredList(key: string, list: Entry[], redraw: () => void, options: { given?: string; refine?: Choice[]; matches?: (entry: Entry, id: string) => boolean } = {}): HTMLElement[] {
   const choice = listChoices.get(key) ?? { status: 'any', sort: options.given ? 'given' : 'title', refine: null }
   listChoices.set(key, choice)
-  const change = (patch: Partial<ListChoice>) => { Object.assign(choice, patch); redraw() }
+  const change = (patch: Partial<ListChoice>) => { Object.assign(choice, patch); smoothly(redraw) }
   const refine = (options.refine ?? []).filter(item => item.count < list.length || item.id === choice.refine)
   if (choice.refine && !refine.some(item => item.id === choice.refine)) choice.refine = null
   const refined = choice.refine ? list.filter(entry => options.matches!(entry, choice.refine!)) : list
@@ -786,7 +834,7 @@ const sameData = (shown: unknown, answer: unknown) => JSON.stringify(shown) === 
 function libraryPage(title: string, back: (() => void) | undefined, page: HTMLElement[], draw: () => void): void {
   const own = screen
   const body = h('div')
-  const notice = h('p', { class: 'muted' }, 'Loading your library…')
+  const notice = h('div', {}, skeletonCards())
   const update = () => {
     if (screen !== own) return
     if (!library) { if (body.firstChild !== notice) body.replaceChildren(notice); return }
@@ -795,7 +843,8 @@ function libraryPage(title: string, back: (() => void) | undefined, page: HTMLEl
   }
   show(header(title, back), offlineNotice(), h('main', { class: 'page' }, body), tabBar())
   update()
-  const load = async () => {
+  const load = async (asked = false) => {
+    if (!library) fill(notice, skeletonCards())
     try {
       const result = await rpc('library', {})
       rememberHost(result.hostName, result.platform)
@@ -803,7 +852,9 @@ function libraryPage(title: string, back: (() => void) | undefined, page: HTMLEl
       library = result.instructionals
       keep('library', library)
     } catch (error) {
-      if (!library) { notice.className = 'error'; notice.textContent = (error as Error).message }
+      if (screen !== own) return
+      if (!library) fill(notice, problem((error as Error).message, () => loadAll()))
+      else if (asked && connected()) toast("Couldn't refresh your library.")
       return
     }
     update()
@@ -811,6 +862,7 @@ function libraryPage(title: string, back: (() => void) | undefined, page: HTMLEl
   const loadCatalogue = async () => {
     if (!catalogueStale) return
     catalogueStale = false
+    if (catalogueProblem) { catalogueProblem = ''; update() }
     try {
       const result = await rpc('catalogue', {})
       if (sameData(catalogue, result)) return
@@ -819,21 +871,23 @@ function libraryPage(title: string, back: (() => void) | undefined, page: HTMLEl
       catalogueUnsupported = false
     } catch (error) {
       if (/^Unknown request/.test((error as Error).message)) catalogueUnsupported = true
-      else catalogueStale = true
+      else { catalogueStale = true; catalogueProblem = (error as Error).message }
     }
     update()
   }
   const loadStarred = async () => {
     if (own.name !== 'favourites') return
+    if (starredProblem) { starredProblem = ''; update() }
     try {
       const result = await rpc('favouriteChapters', {})
       if (sameData(starredChapters, result)) return
       starredChapters = result
       keep('starred', starredChapters)
-    } catch { return }
+    } catch (error) { starredProblem = (error as Error).message }
     update()
   }
-  const loadAll = () => { void load(); void loadCatalogue(); void loadStarred() }
+  const loadAll = () => { void load(true); void loadCatalogue(); void loadStarred() }
+  askAgain = loadAll
   if (connected()) loadAll()
   // Connected again: the copy on show may be old, and pictures may be missing.
   let was = connected()
@@ -900,11 +954,12 @@ function renderLibrary(): void {
     }
     const offered = catalogue ? GROUPINGS.map(item => ({ ...item, groups: groupsOf(item.id) })).filter(item => item.groups.length) : []
     const shown = offered.find(item => item.id === grouping)
-    const choose = (id: typeof grouping) => { grouping = id; localStorage.setItem(GROUPING_KEY, id); draw() }
+    const choose = (id: typeof grouping) => { grouping = id; localStorage.setItem(GROUPING_KEY, id); smoothly(draw) }
     refill(holder,
       offered.length > 0 && h('div', { class: 'chips scroll', 'data-shelf': 'groupings' }, ...[...offered, { id: 'all' as const, name: 'All' }].map(item =>
         h('button', { class: `chip${item.id === (shown?.id ?? 'all') ? ' on' : ''}`, 'aria-pressed': String(item.id === (shown?.id ?? 'all')), onclick: () => choose(item.id) }, item.name))),
       catalogueUnsupported && h('p', { class: 'muted' }, `Update Rolla on ${computer()} to browse by instructor.`),
+      !catalogue && catalogueProblem && connected() && problem("Couldn't load instructors and techniques.", () => askAgain()),
       ...(shown ? groupShelves(shown.groups, draw) : filteredList('all', all, draw)))
   }
   libraryPage('Library', undefined, [input, holder], draw)
@@ -931,7 +986,7 @@ function renderList(list: ListRef): void {
       const { continuing, recent } = watchShelves(all.map(entry => entry.item))
       const seen = [...continuing, ...recent].sort((a, b) => lastWatched(b) - lastWatched(a))
       refill(holder, ...filteredList(key, pick(seen.map(item => item.id)), draw, { given: 'Last watched' }))
-    } else if (!catalogue) refill(holder, h('p', { class: 'muted' }, 'Loading…'))
+    } else if (!catalogue) refill(holder, catalogueProblem ? problem(catalogueProblem, () => askAgain()) : skeletonCards())
     else if (list.kind === 'area') {
       const inside = groupsOf('area').find(group => group.list.kind === 'area' && group.list.id === list.id)?.entries ?? []
       refill(holder, ...filteredList(key, inside, draw, { given: 'Most relevant', refine: techniquesIn(inside, list.id), matches: hasLabel }))
@@ -942,24 +997,27 @@ function renderList(list: ListRef): void {
       refill(holder, ...filteredList(key, inside, draw, kind === 'technique' ? { refine: instructorsIn(inside), matches: hasLabel } : { refine: areasIn(inside), matches: inArea }))
     }
   }
-  libraryPage(title(), () => history.back(), [holder], draw)
+  libraryPage(title(), goBack, [holder], draw)
 }
 
 function renderFavourites(): void {
   const holder = h('div')
   const draw = () => {
     const favourites = entries().filter(entry => entry.item.favourite)
+    // An older Rolla doesn't know of starred chapters: then the page is without them.
+    const waiting = !starredChapters && connected() && !/^Unknown request/.test(starredProblem)
     const byInstructional = new Map<string, PhoneFavouriteChapter[]>()
     for (const chapter of starredChapters ?? []) byInstructional.set(chapter.instructionalId, [...(byInstructional.get(chapter.instructionalId) ?? []), chapter])
     const unstar = (chapter: PhoneFavouriteChapter) => {
       starredChapters = (starredChapters ?? []).filter(item => item !== chapter)
-      draw()
+      smoothly(draw)
       void rpc('setMark', { videoId: chapter.videoId, startMs: chapter.startMs, favourite: false }).catch((error: Error) => { toast(error.message); starredChapters = [chapter, ...(starredChapters ?? [])]; draw() })
     }
     refill(holder,
       h('div', { class: 'shelf-head' }, h('h2', {}, 'Instructionals')),
       favourites.length ? h('div', { class: 'grid' }, ...favourites.map(entry => card(entry, draw))) : h('p', { class: 'muted' }, 'Tap ☆ on an instructional to save it.'),
-      starredChapters && h('div', { class: 'shelf-head' }, h('h2', {}, 'Chapters')),
+      (starredChapters || waiting) && h('div', { class: 'shelf-head' }, h('h2', {}, 'Chapters')),
+      waiting && (starredProblem ? problem(starredProblem, () => askAgain()) : skeletonRows(3)),
       starredChapters && !starredChapters.length && h('p', { class: 'muted' }, 'Tap ☆ on a chapter to save it.'),
       ...[...byInstructional].map(([id, chapters]) => h('section', { class: 'volume' },
         h('div', { class: 'volume-text' }, h('span', { class: 'title' }, entryOf(id)?.title ?? '')),
@@ -1038,7 +1096,7 @@ class StreamPlayer {
     private video: HTMLVideoElement,
     private info: PhoneVideo,
     quality: PlaybackQuality,
-    private handlers: { onStatus(text: string): void; onQuality(sending: PlaybackQuality): void; onStall(): void },
+    private handlers: { onStatus(text: string): void; onProblem(text: string): void; onQuality(sending: PlaybackQuality): void; onStall(): void },
   ) {
     this.requested = quality
     const Managed = window.ManagedMediaSource
@@ -1180,7 +1238,8 @@ class StreamPlayer {
     this.streamOpenedAt = this.lastEventAt = performance.now()
     // The first moments of a stream are the computer starting ffmpeg, not the connection.
     this.measureFrom = this.streamOpenedAt + 2000
-    if (!keepBefore) this.handlers.onStatus('Loading…')
+    this.handlers.onProblem('')
+    if (!keepBefore) this.handlers.onStatus('')
     const stream = openMedia({ kind: 'play', videoId: this.info.id, startMs, quality: this.requested }, {
       initialCredit: this.granted,
       onStart: start => {
@@ -1199,7 +1258,8 @@ class StreamPlayer {
       onError: message => {
         if (generation !== this.generation || this.stopped) return
         this.cut = true
-        this.handlers.onStatus(connected() ? message : 'Reconnecting…')
+        if (connected()) this.handlers.onProblem(message)
+        else this.handlers.onStatus('Reconnecting…')
       },
       onStatus: status => { if (status === 'downloading') this.handlers.onStatus(`Downloading to ${computer()}…`) },
     })
@@ -1231,7 +1291,7 @@ class StreamPlayer {
         const before = this.video.currentTime - 30
         if (before > 1) buffer.remove(0, before)
         else setTimeout(() => this.pump(), 1000)
-      } else { console.error(error); this.handlers.onStatus("Couldn't play this video.") }
+      } else { console.error(error); this.handlers.onProblem("Couldn't play this video.") }
     }
     this.topUp()
   }
@@ -1290,9 +1350,9 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
   let detail = details.get(target.instructionalId)
   // Carrying on where it was left off needs the place as it is now: it may have moved on another device.
   if (!detail || target.startMs === null) {
-    show(header(named?.title ?? '', () => history.back()), h('div', { class: 'player' }, h('div', { class: 'video' })), h('main', { class: 'page' }, h('p', { class: 'muted' }, 'Loading…')))
+    show(header(named?.title ?? '', goBack), h('div', { class: 'player waiting' }, h('div', { class: 'video' }), spinner()), h('main', { class: 'page player-page' }, skeletonRows(6)))
     try { detail = await rpc('instructional', { id: target.instructionalId }); details.set(detail.id, detail) } catch (error) {
-      if (!detail) { if (screen === target) show(header('Rolla', () => history.back()), h('p', { class: 'page error' }, (error as Error).message)); return }
+      if (!detail) { if (screen === target) show(header(named?.title ?? 'Rolla', goBack), h('main', { class: 'page' }, problem((error as Error).message, () => render(target)))); return }
     }
   }
   if (player || screen !== target) return
@@ -1303,7 +1363,7 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
     const start = target.videoId === null ? startingPoint(videos, detail.place)
       : (detail.place?.videoId === target.videoId ? resumePoint(videos, detail.place) : null) ?? { videoId: target.videoId, positionMs: 0 }
     if (start) go({ ...target, videoId: start.videoId, startMs: start.positionMs }, true)
-    else show(header(named?.title ?? detail.title, () => history.back()), h('p', { class: 'page muted' }, 'No videos in this instructional yet.'))
+    else show(header(named?.title ?? detail.title, goBack), h('p', { class: 'page muted' }, 'No videos in this instructional yet.'))
     return
   }
   const sections = outline(detail)
@@ -1356,7 +1416,7 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
   const ticks = h('div', { class: 'ticks' }, ...(durationS ? section.parts.filter(part => part.chapter && part.startMs > 0).map(part => h('span', { style: `left:${(part.startMs / 1000 / durationS) * 100}%` })) : []))
   const bufferedBar = h('div', { class: 'buffered' })
   const timeText = h('span', { class: 'ov-time' })
-  const ccButton = h('button', { class: 'ov-button cc', 'aria-label': 'Subtitles', disabled: true, title: 'Loading subtitles…' }, 'CC')
+  const ccButton = h('button', { class: 'ov-button cc', 'aria-label': 'Subtitles', disabled: true }, 'CC')
   const settingsButton = h('button', { class: 'ov-button', 'aria-label': 'Settings' }, icon('settings'))
   const fullscreenButton = h('button', { class: 'ov-button', 'aria-label': 'Full screen' }, icon('fullscreen'))
   const sheet = h('div', { class: 'sheet', hidden: true })
@@ -1375,7 +1435,25 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
     ),
   )
   const statusLine = h('p', { class: 'player-status' })
-  const playerBox = h('div', { class: 'player' }, video, overlay, subtitle, statusLine, flashText)
+  const problemBox = h('div', { class: 'player-problem', hidden: true })
+  const playerBox = h('div', { class: 'player' }, video, overlay, subtitle, spinner(), statusLine, flashText, problemBox)
+
+  // ----- Waiting for video, and what went wrong with it -----
+  let trouble = ''
+  let waitTimer: ReturnType<typeof setTimeout> | undefined
+  const drawWaiting = () => {
+    const starved = !video.ended && (video.seeking || video.readyState < HTMLMediaElement.HAVE_FUTURE_DATA)
+    // What has arrived plays on; the problem shows once it runs out.
+    const stuck = starved && trouble !== ''
+    if (problemBox.hidden === stuck) {
+      problemBox.hidden = !stuck
+      if (stuck) fill(problemBox, problem(trouble, () => go({ ...target, startMs: Math.round((video.readyState === HTMLMediaElement.HAVE_NOTHING ? startMs / 1000 : video.currentTime) * 1000) }, true)))
+    }
+    if (!starved || stuck) { clearTimeout(waitTimer); waitTimer = undefined; playerBox.classList.remove('waiting') }
+    // Most waits are over before anyone would notice.
+    else waitTimer ??= setTimeout(() => playerBox.classList.add('waiting'), 300)
+  }
+  for (const name of ['waiting', 'seeking', 'seeked', 'canplay', 'playing', 'timeupdate', 'ended']) video.addEventListener(name, drawWaiting)
   const outlineView = outlineList(detail, { playing: info.id, onPick: playAt, current: () => currentPart() })
 
   // ----- Showing and hiding the controls -----
@@ -1475,17 +1553,32 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
     drawSubtitle()
   }
   let subtitlesUrl = ''
-  void rpc('subtitles', { videoId: info.id }).then(cues => {
-    if (player !== current) return
-    subtitlesUrl = URL.createObjectURL(new Blob([webVtt(cues)], { type: 'text/vtt' }))
-    trackElement.src = subtitlesUrl
-    hasSubtitles = cues.length > 0
-    ccButton.disabled = !hasSubtitles
-    ccButton.title = hasSubtitles ? 'Subtitles' : 'No subtitles yet'
-    applySubtitles()
-  }, () => { ccButton.title = "Couldn't load the subtitles" })
+  let subtitlesFailed = false
+  const loadSubtitles = () => {
+    subtitlesFailed = false
+    ccButton.disabled = true
+    ccButton.classList.add('loading')
+    void rpc('subtitles', { videoId: info.id }).then(cues => {
+      if (player !== current) return
+      ccButton.classList.remove('loading')
+      subtitlesUrl = URL.createObjectURL(new Blob([webVtt(cues)], { type: 'text/vtt' }))
+      trackElement.src = subtitlesUrl
+      hasSubtitles = cues.length > 0
+      ccButton.disabled = !hasSubtitles
+      ccButton.setAttribute('aria-label', hasSubtitles ? 'Subtitles' : 'No subtitles yet')
+      applySubtitles()
+    }, () => {
+      if (player !== current) return
+      // The button then asks for them again.
+      subtitlesFailed = true
+      ccButton.disabled = false
+      ccButton.classList.remove('loading')
+      if (preferences.subtitles) toast("Couldn't load the subtitles. Tap CC to try again.")
+    })
+  }
   ccButton.addEventListener('click', event => {
     event.stopPropagation()
+    if (subtitlesFailed) { loadSubtitles(); return }
     setPreference({ subtitles: !preferences.subtitles })
     flash(preferences.subtitles ? 'Subtitles on' : 'Subtitles off')
     showControls()
@@ -1566,8 +1659,9 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
   changeListeners.add(event => { if (event.what === 'quiz' && (!event.instructionalId || event.instructionalId === detail!.id)) void loadQuizSetting() })
   const setQuiz = (value: 'off' | WatchQuizMode) => {
     const patch = value === 'off' ? { enabled: false } : { enabled: true, mode: value }
+    const before = quizSetting
     if (quizSetting) quizSetting = { ...quizSetting, ...patch }
-    void rpc('setQuizSetting', { instructionalId: detail!.id, ...patch }).then(saved => { quizSetting = saved; if (saved.enabled && !video.paused) loadQuiz() }, () => void loadQuizSetting())
+    void rpc('setQuizSetting', { instructionalId: detail!.id, ...patch }).then(saved => { quizSetting = saved; if (saved.enabled && !video.paused) loadQuiz() }, (error: Error) => { quizSetting = before; if (!sheet.hidden) drawSheet(); toast(error.message) })
   }
   // Over the whole page, not the picture: upright, the picture is too short for a question.
   const openModal = (content: HTMLElement) => {
@@ -1575,7 +1669,7 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
     modal = h('div', { class: 'quiz-modal', role: 'dialog', 'aria-modal': 'true' }, content)
     app.append(modal)
   }
-  const closeModal = () => { modal?.remove(); modal = null }
+  const closeModal = () => { if (modal) leave(modal); modal = null }
   const goTo = (videoId: string, positionMs: number) => {
     if (videoId === info.id) { video.currentTime = positionMs / 1000; void video.play().catch(() => undefined) }
     else go({ name: 'player', instructionalId: detail!.id, videoId, startMs: positionMs }, true)
@@ -1587,7 +1681,7 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
     const answer = (choice: number | null) => {
       const result = quizResult(question, choice)
       if (quizVideo) quizVideo = { ...quizVideo, questions: withAnswer(quizVideo.questions, question.id, result, Date.now()) }
-      void rpc('quizAnswer', { questionId: question.id, choice }).catch(() => undefined)
+      void rpc('quizAnswer', { questionId: question.id, choice }).catch(() => toast("That answer wasn't saved."))
     }
     const close = (then: 'continue' | 'rewatch') => {
       const ended = endPending
@@ -1634,7 +1728,7 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
   const showResults = () => {
     sheet.hidden = true
     video.pause()
-    const card = h('div', { class: 'quiz-card' }, h('p', { class: 'muted' }, 'Loading…'))
+    const card = h('div', { class: 'quiz-card' })
     const head = h('div', { class: 'quiz-head' }, h('strong', {}, 'Quiz results'), h('span', { class: 'ov-spacer' }), h('button', { class: 'chip', onclick: closeModal }, 'Done'))
     openModal(card)
     const labels = { correct: 'Right', wrong: 'Missed', skipped: 'Skipped' }
@@ -1644,17 +1738,21 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
         h('span', { class: 'quiz-row-text' },
           h('strong', {}, entry.title),
           h('small', {}, [entry.videoLabel, review ? `${entry.concept} · from ${quizClock(entry.rewatchMs)}` : `${entry.correct} of ${entry.asked} right`].filter(Boolean).join(' · '))))
-    void rpc('quizResults', { instructionalId: detail!.id }).then(results => {
-      fill(card,
-        head,
-        results.asked > 0 && h('p', { class: 'quiz-score' }, h('b', {}, String(results.correct)), ` of ${results.correct + results.wrong} right${results.skipped ? ` · ${results.skipped} skipped` : ''}`),
-        h('p', { class: 'quiz-advice' }, results.advice),
-        results.review.length > 0 && h('h4', {}, 'Watch again'),
-        ...results.review.map(entry => row(entry, true)),
-        results.segments.length > 0 && h('h4', {}, 'All questions'),
-        ...results.segments.map(entry => row(entry, false)),
-      )
-    }, (error: Error) => card.replaceChildren(head, h('p', { class: 'error' }, error.message)))
+    const load = () => {
+      fill(card, head, skeletonRows(4))
+      void rpc('quizResults', { instructionalId: detail!.id }).then(results => {
+        fill(card,
+          head,
+          results.asked > 0 && h('p', { class: 'quiz-score' }, h('b', {}, String(results.correct)), ` of ${results.correct + results.wrong} right${results.skipped ? ` · ${results.skipped} skipped` : ''}`),
+          h('p', { class: 'quiz-advice' }, results.advice),
+          results.review.length > 0 && h('h4', {}, 'Watch again'),
+          ...results.review.map(entry => row(entry, true)),
+          results.segments.length > 0 && h('h4', {}, 'All questions'),
+          ...results.segments.map(entry => row(entry, false)),
+        )
+      }, (error: Error) => fill(card, head, problem(error.message, load)))
+    }
+    load()
   }
 
   // The instructional's star, beside its title.
@@ -1689,7 +1787,7 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
   }
 
   show(
-    header(displayTitle(detail.title).title, () => history.back(), star),
+    header(displayTitle(detail.title).title, goBack, star),
     playerBox,
     // Beside the picture, not in it: inside, iPhones cut the sheet off at the picture's edge.
     sheet,
@@ -1703,6 +1801,7 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
 
   const current: StreamPlayer = new StreamPlayer(video, info, wanted(), {
     onStatus: text => { statusLine.textContent = text },
+    onProblem: text => { trouble = text; drawWaiting() },
     onQuality: () => { if (!sheet.hidden) drawSheet() },
     onStall: () => {
       if (choice === 'auto') autoStep(-1, 'now')
@@ -1710,6 +1809,8 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
     },
   })
   player = current
+  video.addEventListener('error', () => { if (player === current) { trouble = "Couldn't play this video."; drawWaiting() } })
+  drawWaiting()
   reveal()
   stageListeners.add(() => { if (connected()) current.reconnect() })
   const applyRate = () => { video.playbackRate = preferences.rate; video.defaultPlaybackRate = preferences.rate }
@@ -1717,6 +1818,7 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
   // Settings changed here or on another device.
   const onPreferences = () => { applyRate(); applySubtitles(); if (!sheet.hidden) drawSheet() }
   preferenceListeners.add(onPreferences)
+  loadSubtitles()
   void rpc('playback', { videoId: info.id }).then(result => { options = result; if (!sheet.hidden) drawSheet() }).catch(() => undefined)
   video.addEventListener('play', () => { platform.keepAwake(true); playButton.replaceChildren(icon('pause')); playButton.setAttribute('aria-label', 'Pause'); showControls(); if (!quizAsked) loadQuiz() })
   video.addEventListener('pause', () => { platform.keepAwake(false); playButton.replaceChildren(icon('play')); playButton.setAttribute('aria-label', 'Play'); overlay.classList.add('shown'); clearTimeout(hideTimer) })
@@ -1732,7 +1834,7 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
   let rangeStart: number | null = null
   let last = video.currentTime
   const flush = () => {
-    if (rangeStart !== null && last - rangeStart > 1) void rpc('record', { videoId: info.id, startMs: Math.round(rangeStart * 1000), endMs: Math.round(last * 1000) }).catch(() => undefined)
+    if (rangeStart !== null && last - rangeStart > 1) recordWatched({ videoId: info.id, startMs: Math.round(rangeStart * 1000), endMs: Math.round(last * 1000) })
     rangeStart = null
   }
   let lastPlaceSaved = 0
@@ -1816,7 +1918,7 @@ export async function start(on: Platform, saved: PhonePairing | null, linkOpened
   platform = on
   pairing = saved
   setUpConnection(platform)
-  onConnected(() => { catalogueStale = true; void loadPreferences() })
+  onConnected(() => { catalogueStale = true; void loadPreferences(); sendUnsent() })
   onEvent(changed)
   // After a reload (phones reload pages left in the background), the screen it was on, and the
   // player where the instructional was left off rather than where it was opened.

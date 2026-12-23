@@ -279,3 +279,75 @@ body:not([data-screen="player"]) .page { padding-bottom: 88px; }
 
 /* Upright, the chapters under the picture already say which volume it is. */
 @media (orientation: portrait) { body:not(.full) .ov-volume { display: none; } }
+
+/* ---------- Waiting ---------- */
+.spinner { display: inline-block; flex: none; width: 22px; height: 22px; margin: 8px; border: 3px solid var(--line); border-top-color: var(--lime); border-radius: 50%; animation: turn 800ms linear infinite; }
+.settings-row .spinner { width: 16px; height: 16px; margin: 0 0 0 10px; border-width: 2px; vertical-align: -3px; }
+.settings-row:disabled { color: var(--faint); }
+/* Over the picture, or around the play button while the controls show. */
+.player > .spinner { display: none; position: absolute; top: calc(50% - 26px); left: calc(50% - 26px); z-index: 2; width: 52px; height: 52px; margin: 0; border-color: rgba(255, 255, 255, 0.25); border-top-color: var(--lime); }
+.player.waiting > .spinner { display: block; }
+.player.waiting > .overlay.shown ~ .spinner { display: none; }
+.ov-play { position: relative; }
+.player.waiting .ov-play::after { content: ""; position: absolute; inset: -4px; border: 3px solid transparent; border-top-color: var(--lime); border-radius: 50%; animation: turn 800ms linear infinite; }
+.ov-button.loading { animation: pulse 1.2s ease-in-out infinite; }
+/* The shape of what is on its way. Shown only if it takes a moment. */
+.skeleton { animation: appear 200ms 150ms both; }
+.skeleton i { display: block; background: var(--raised); animation: pulse 1.4s ease-in-out infinite; }
+.skeleton .cover-box { margin-bottom: 8px; }
+.skeleton .line { height: 11px; margin-bottom: 6px; border-radius: 6px; }
+.skeleton .line.short { width: 55%; }
+.skeleton.rows span { display: flex; align-items: center; gap: 12px; min-height: 46px; }
+.skeleton.rows .dot { flex: none; width: 22px; height: 22px; border-radius: 50%; }
+.skeleton.rows .line { flex: 0 1 62%; margin: 0; }
+.skeleton.rows span:nth-child(even) .line { flex-basis: 44%; }
+
+/* ---------- What went wrong ---------- */
+.problem { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin: 4px 0 14px; }
+.problem p { margin: 0; }
+.status .problem { align-items: center; }
+.player-problem { position: absolute; inset: 0; z-index: 6; display: grid; place-items: center; padding: 12px; background: rgba(6, 8, 6, 0.86); text-align: center; }
+.player-problem .problem { align-items: center; margin: 0; }
+
+/* ---------- Motion ---------- */
+@keyframes turn { to { transform: rotate(1turn); } }
+@keyframes pulse { 50% { opacity: 0.45; } }
+@keyframes appear { from { opacity: 0; } }
+@keyframes vanish { to { opacity: 0; } }
+@keyframes from-right { from { opacity: 0; transform: translateX(28px); } }
+@keyframes from-left { from { opacity: 0; transform: translateX(-28px); } }
+@keyframes rise { from { transform: translateY(100%); } }
+@keyframes sink { to { transform: translateY(100%); } }
+@keyframes pop { from { opacity: 0; transform: scale(0.95); } }
+@keyframes lift { from { opacity: 0; transform: translateY(10px); } }
+
+/* From screen to screen. The bars stay where they are. */
+#app { overflow-x: clip; }
+#app[data-enter="fade"] > :is(.page, .status) { animation: appear 180ms ease-out; }
+#app[data-enter="forward"] > :is(.page, .status) { animation: from-right 220ms cubic-bezier(0.2, 0.8, 0.3, 1); }
+#app[data-enter="back"] > :is(.page, .status) { animation: from-left 220ms cubic-bezier(0.2, 0.8, 0.3, 1); }
+#app:not([data-enter="none"]) > .bar h1 { animation: appear 180ms ease-out; }
+/* What lies over the page. Without `allow-discrete` (iOS 17) these close at once. */
+.sheet { animation: rise 240ms cubic-bezier(0.2, 0.8, 0.3, 1); transition: transform 180ms ease-in, display 180ms allow-discrete; }
+.sheet[hidden] { transform: translateY(100%); }
+.guide-backdrop, .quiz-modal { animation: appear 180ms ease-out; }
+.quiz-card { animation: pop 220ms cubic-bezier(0.2, 0.8, 0.3, 1); }
+.toast { animation: lift 200ms ease-out; }
+/* In the player, clear of its settings, which come up from the bottom. */
+body[data-screen="player"] .toast { top: calc(var(--safe-top) + 62px); bottom: auto; }
+.leaving { pointer-events: none; animation: vanish 170ms ease-in forwards; }
+.leaving .sheet { animation: sink 170ms ease-in forwards; }
+.flash, .player-problem, .offline { animation: appear 140ms ease-out; transition: opacity 160ms, display 160ms allow-discrete; }
+.flash[hidden], .player-problem[hidden] { opacity: 0; }
+.quiz-verdict { animation: lift 200ms ease-out; }
+.quiz-choice, .chip, .star, .card-star, .ring { transition: background-color 150ms, border-color 150ms, color 150ms, opacity 150ms, transform 120ms; }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: 180ms; }
+/* Pressed. */
+:is(button, .card):not(:disabled):active { opacity: 0.6; }
+:is(.primary, .quiet, .chip, .star, .card-star, .ring, .ov-play, .ov-skip, .quiz-choice, .quiz-action):not(:disabled):active { transform: scale(0.95); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0s !important; }
+  #app > *, #app > .bar h1, .sheet, .guide-backdrop, .quiz-modal, .quiz-card, .toast, .flash, .player-problem, .offline, .quiz-verdict { animation: none !important; }
+  .leaving, .leaving .sheet { animation: none !important; opacity: 0; }
+}
