@@ -115,6 +115,10 @@ function diagramTitle(source: string): string {
 const MIN_ZOOM = 0.5;
 /** Enough to read a chart with every system open, which is many screens wide. */
 const MAX_ZOOM = 8;
+/** How far, in pixels, a press moves before it drags the drawing rather than clicks what is under it.
+    A finger is never quite still. */
+const MOUSE_DRAG = 4;
+const FINGER_DRAG = 10;
 /** How wide a clip's player opens, in pixels. */
 const PLAYER_WIDTH = 420;
 const PREVIEW_PLACEHOLDER = `data:image/svg+xml,${encodeURIComponent(
@@ -212,6 +216,8 @@ function MermaidDiagram({
   const canvas = useRef<HTMLDivElement>(null);
   const diagramElement = useRef<HTMLDivElement>(null);
   const [dragging, setDragging] = useState(false);
+  /** The press now ending moved the drawing, so it is not a click on the card it began on. */
+  const dragged = useRef(false);
   const normalizedSource = useMemo(
     () => normalizeMermaidSource(source),
     [source],
@@ -1059,13 +1065,7 @@ function MermaidDiagram({
                   setDragging(false);
                   return;
                 }
-                if (
-                  event.target instanceof Element &&
-                  event.target.closest(
-                    "[data-rolla-citation], [data-rolla-copy-node], [data-rolla-system], [data-rolla-leave]",
-                  )
-                )
-                  return;
+                dragged.current = false;
                 if (event.button !== 0) return;
                 dragStart.current = {
                   x: event.clientX,
@@ -1073,11 +1073,21 @@ function MermaidDiagram({
                   panX: panRef.current.x,
                   panY: panRef.current.y,
                 };
-                event.currentTarget.setPointerCapture(event.pointerId);
-                setDragging(true);
               }}
               onPointerMove={(event) => {
                 if (!dragStart.current) return;
+                // Let go outside the view, before the press had become a drag.
+                if (!event.buttons) {
+                  dragStart.current = null;
+                  return;
+                }
+                if (!dragged.current) {
+                  const moved = Math.hypot(event.clientX - dragStart.current.x, event.clientY - dragStart.current.y);
+                  if (moved < (event.pointerType === "mouse" ? MOUSE_DRAG : FINGER_DRAG)) return;
+                  dragged.current = true;
+                  event.currentTarget.setPointerCapture(event.pointerId);
+                  setDragging(true);
+                }
                 updatePan({
                   x:
                     dragStart.current.panX +
@@ -1089,14 +1099,21 @@ function MermaidDiagram({
                     dragStart.current.y,
                 });
               }}
-              onPointerUp={(event) => {
+              onPointerUp={() => {
                 dragStart.current = null;
-                event.currentTarget.releasePointerCapture(event.pointerId);
                 setDragging(false);
               }}
               onPointerCancel={() => {
                 dragStart.current = null;
                 setDragging(false);
+              }}
+              // The browser's own dragging of links would end ours.
+              onDragStart={(event) => event.preventDefault()}
+              onClickCapture={(event) => {
+                if (!dragged.current) return;
+                dragged.current = false;
+                event.preventDefault();
+                event.stopPropagation();
               }}
             >
               <div className="diagram-camera" ref={fullCamera}>
