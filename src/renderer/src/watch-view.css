@@ -226,7 +226,7 @@
 /* The same chat as the Conversations page, fitted to the panel. */
 .watch-chat { min-width: 0; background: #151a16; }
 .watch-chat[hidden] { display: none; }
-.watch-chat .messages { --chat-gutter: 18px; padding-top: 20px; padding-bottom: 20px; }
+.watch-chat .messages { --chat-gutter: 18px; --chat-top: 20px; padding-bottom: 20px; }
 .watch-chat .composer, .watch-chat .composer-blocker { width: calc(100% - 28px); }
 .watch-chat .composer { margin-bottom: 14px; }
 .watch-chat .message.user { max-width: 92%; }

@@ -576,10 +576,14 @@ body,
   padding: 6px 9px;
 }
 /* The conversation runs in the same centred column as the chat box below it, up to 960px. The
-   scrollbar's 12px always comes out of the right padding, so the edges line up either way. */
+   scrollbar's 12px always comes out of the right padding, so the edges line up either way.
+   Sticky things stop below the top padding, which would leave a strip of the chart showing above
+   its bar: --trail-top (answers.css) takes the bar back up over it. */
 .messages {
   --chat-gutter: max(30px, calc((100% - 960px) / 2));
-  padding: 30px calc(var(--chat-gutter) - 12px) 30px var(--chat-gutter);
+  --chat-top: 30px;
+  --trail-top: calc(-1 * var(--chat-top));
+  padding: var(--chat-top) calc(var(--chat-gutter) - 12px) 30px var(--chat-gutter);
   scrollbar-gutter: stable;
   min-height: 0;
   overflow: auto;
