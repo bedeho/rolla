@@ -1,6 +1,8 @@
 /* The Watch page's top row: every open instructional as a tab, scrolling sideways when there are
-   many. The tab in front is lighter and joins the row of its clips below it. */
-.instructional-tabs { flex: none; display: flex; align-items: flex-end; gap: 3px; padding: 8px 16px 0; overflow-x: auto; border-bottom: 1px solid #2c362c; background: #080a08; scrollbar-width: thin; scrollbar-color: #2c362c transparent; }
+   many. The tab in front is lighter and joins the row of its clips below it. The line under the
+   row is a shadow on its last pixel, not a border: tabs reach over it, and reaching over a border
+   would make the row scroll up and down too. */
+.instructional-tabs { flex: none; display: flex; align-items: flex-end; gap: 3px; padding: 8px 16px 1px; overflow: auto hidden; box-shadow: inset 0 -1px #2c362c; background: #080a08; scrollbar-width: thin; scrollbar-color: #2c362c transparent; }
 .instructional-tab { position: relative; display: flex; flex: 0 1 250px; align-items: center; min-width: 185px; margin-bottom: -1px; border: 1px solid #1a201a; border-bottom-color: #2c362c; border-radius: 10px 10px 0 0; background: #111611; color: #8f9b8c; transition: background .12s, color .12s; }
 .instructional-tab:hover { background: #171e17; color: #e6ede1; }
 /* Back to the page a clip was left from, such as the chat, before the tabs. */
