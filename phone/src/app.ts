@@ -127,7 +127,7 @@ function loadCover(image: HTMLImageElement): void {
 // settings (phone-link.ts). The phone keeps copies of what it shows, changes them through the
 // computer, and reloads them when the computer says they changed, on any device.
 
-let preferences: PlayerPreferences = { rate: 1, subtitles: false, subtitleSize: 'medium' }
+let preferences: PlayerPreferences = { rate: 1, subtitles: true, subtitleSize: 'medium' }
 const preferenceListeners = new Set<() => void>()
 /** What the screen on show wants to hear of changes; cleared with each new screen. */
 const changeListeners = new Set<(event: PhoneEvent) => void>()

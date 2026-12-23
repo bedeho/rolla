@@ -105,9 +105,9 @@ export function sampleLibrary(): Backend {
     preferences: () => preferences,
     setPreferences: patch => preferences = { ...preferences, ...patch },
     playback: () => ({ qualities: ['360p'], original: false, sourceHeight: 360, encoders: {} }),
-    quizSetting: ({ instructionalId }) => quizzes.get(instructionalId) ?? { enabled: false, mode: 'chapter' },
+    quizSetting: ({ instructionalId }) => quizzes.get(instructionalId) ?? { enabled: true, mode: 'chapter' },
     setQuizSetting: ({ instructionalId, ...patch }) => {
-      const setting = { ...(quizzes.get(instructionalId) ?? { enabled: false, mode: 'chapter' as const }), ...patch }
+      const setting = { ...(quizzes.get(instructionalId) ?? { enabled: true, mode: 'chapter' as const }), ...patch }
       quizzes.set(instructionalId, setting)
       return setting
     },
