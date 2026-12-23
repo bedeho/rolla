@@ -1,7 +1,7 @@
 import { useLayoutEffect, type RefObject } from "react";
 
 /* What the top bar holds changes with the window and with the app's state: open instructional
-   tabs, the setup pill, the key or credit badge. Rather than guess widths with breakpoints,
+   tabs, the setup pill, the credit meter. Rather than guess widths with breakpoints,
    step it through ever more compact layouts (`data-compact` 0 to `steps`, styled in CSS) until
    nothing overflows it. */
 export function useFitTopbar(ref: RefObject<HTMLElement | null>, steps: number): void {

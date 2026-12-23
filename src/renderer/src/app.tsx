@@ -17,6 +17,7 @@ import {
   MessageSquare,
   MonitorPlay,
   Plus,
+  Sparkles,
   Trash2,
   Eraser,
 } from "lucide-react";
@@ -46,7 +47,8 @@ import { closeTab, keepTabs, openTab, type TabState } from "../../shared/watch-t
 import { useLabels } from "./label-state";
 import { AccessDialog } from "./access-dialog";
 import { askPerson } from "./question";
-import { CreditArrivedNotice, CreditBadge, LowCreditNotice } from "./ai-access";
+import { CreditArrivedNotice, LowCreditNotice } from "./ai-access";
+import { CreditMeter } from "./credit-meter";
 import { CommunityButtons } from "./community";
 import { AppStatusPill } from "./app-status";
 import { useFitTopbar } from "./topbar-fit";
@@ -714,7 +716,12 @@ export function App(): ReactElement {
             <span className="setup-count">{setupStepsDone}/{setupSteps.length}</span>
           </button>
         )}
-        <CommunityButtons />
+        <CommunityButtons>
+          {/* Only while free credit pays: with a key saved there is nothing of Rolla's to run out. */}
+          {availability?.source === "credit" && creditStatus && creditStatus.state !== "off" && (
+            <CreditMeter status={creditStatus} checking={recheckingKey} onCheckAgain={() => void recheckKey()} onManageAccess={openKeyDialog} />
+          )}
+        </CommunityButtons>
       </nav>
       {libraryError !== null && (
         <div className="shell-banner">
@@ -1021,7 +1028,7 @@ export function App(): ReactElement {
                     >
                       <span>Paid by</span>
                       <strong>
-                        {availability.source === "credit" && creditStatus ? <CreditBadge status={creditStatus} /> : "Your key"}
+                        {availability.source === "credit" ? <><Sparkles /> Free credit</> : "Your key"}
                       </strong>
                     </button>
                   )}

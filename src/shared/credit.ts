@@ -73,3 +73,40 @@ export function creditPercent(account: CreditAccount): number {
   if (account.grantedMicros <= 0) return 0
   return Math.max(0, Math.min(100, Math.floor((account.remainingMicros / account.grantedMicros) * 100)))
 }
+
+/** The free credit as the top bar shows it: a word or a share beside the bar, and the panel behind it. */
+export interface CreditSummary {
+  /** plain: nothing to say about the amount yet, or nothing wrong. The rest are coloured. */
+  tone: 'plain' | 'low' | 'empty' | 'wait'
+  /** Beside the bar: "62%", "Used up". Empty while the server is asked for the first time. */
+  short: string
+  /** At the top of the panel: "62% left". */
+  long: string
+  /** What it means, in the panel. */
+  text: string
+  /** What puts it right, beside using an own key: asking the server again, or signing in. */
+  fix: 'check-again' | 'sign-in' | null
+}
+
+export function creditSummary(status: Exclude<CreditStatus, { state: 'off' }>, now = Date.now()): CreditSummary {
+  switch (status.state) {
+    case 'starting': return { tone: 'plain', short: '', long: '', text: 'Checking how much is left…', fix: null }
+    case 'unreachable': return { tone: 'low', short: 'Offline', long: 'Offline', text: status.message, fix: 'check-again' }
+    case 'sign-in-required': return { tone: 'low', short: 'Sign in', long: 'Sign in', text: status.message, fix: 'sign-in' }
+  }
+  const { account } = status
+  const wait = creditWait(account)
+  if (wait) {
+    const arrives = `Arrives ${creditReturn(wait.at, now).short}`
+    return { tone: 'wait', short: arrives, long: arrives, text: creditWaitText(wait, now), fix: null }
+  }
+  if (!account.usable) {
+    return account.grantedMicros > 0
+      ? { tone: 'empty', short: 'Used up', long: 'Used up', text: 'Everything you made stays yours. Add your own OpenAI key to make more.', fix: null }
+      : { tone: 'empty', short: 'Not available', long: 'Not available', text: 'There is no free credit for this computer right now. Add your own OpenAI key instead.', fix: null }
+  }
+  const percent = `${creditPercent(account)}%`
+  return account.low
+    ? { tone: 'low', short: percent, long: `${percent} left`, text: 'Running low. Add your own OpenAI key to keep going when it runs out.', fix: null }
+    : { tone: 'plain', short: percent, long: `${percent} left`, text: 'Pays for questions, quizzes, flow charts and chapters. It is given once and does not refill.', fix: null }
+}

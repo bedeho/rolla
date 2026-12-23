@@ -199,8 +199,8 @@ body,
 .inset-title-bar :is(.modal-backdrop, .diagram-modal, .player-backdrop, .diagram-frame-backdrop, .floating-video-player) { -webkit-app-region: no-drag; }
 /* Compact layouts of the top bar, applied one step at a time until its contents fit (see
    topbar-fit.ts): first the Feedback and Discord labels go, then everything tightens and the setup
-   pill keeps only its count, and last the page buttons and the key keep only their icons, which
-   carry their names as titles. */
+   pill keeps only its count, and last the page buttons keep only their icons, which carry their names
+   as titles. The credit meter does the same in credit-meter.css. */
 .topbar[data-compact="1"] { gap: 24px; }
 .topbar:is([data-compact="2"], [data-compact="3"]) { gap: 14px; padding-right: 18px; }
 .topbar:is([data-compact="2"], [data-compact="3"]) .view-switcher { gap: 2px; }
@@ -208,15 +208,6 @@ body,
 .topbar:is([data-compact="2"], [data-compact="3"]) .setup-pill .nav-label { display: none; }
 .topbar:is([data-compact="2"], [data-compact="3"]) .setup-pill .setup-count { margin-left: 0; }
 .topbar[data-compact="3"] .view-switcher .nav-label { display: none; }
-.key-missing {
-  margin-left: 6px;
-  padding: 1px 7px;
-  border-radius: 999px;
-  background: #5b3b16;
-  color: #ffd79a;
-  font-size: 11px;
-  font-weight: 700;
-}
 .key-actions {
   display: flex;
   gap: 8px;
