@@ -1,6 +1,6 @@
 // The Rolla app for iPhone and Android: the phone client (phone/src/app.ts), shipped inside the app,
 // with what a web page can't have: the camera scanner, the phone's own secret storage, a kept copy
-// of the library, a screen that turns and stays on, and a sample library to look around in.
+// of the library, and a screen that turns and stays on.
 import { App } from '@capacitor/app'
 import { Capacitor, registerPlugin, SystemBars } from '@capacitor/core'
 import { Network } from '@capacitor/network'
@@ -9,7 +9,6 @@ import { indexedDbCache } from '../../phone/src/cache'
 import { h, problem, show, toast } from '../../phone/src/dom'
 import type { Platform, ScanResult } from '../../phone/src/platform'
 import { readPairing, readPairingLink } from '../../src/shared/phone-pairing'
-import { sampleLibrary } from './sample'
 
 /** This app's own native code: ios/App/App/RollaNative.swift and android/…/RollaNativePlugin.java. */
 interface RollaNative {
@@ -50,7 +49,6 @@ async function open(): Promise<void> {
       void (on ? SystemBars.hide() : SystemBars.show())
     },
     cache: indexedDbCache('rolla'),
-    sample: sampleLibrary,
   }
   // Only links that pair: anything else that opens the app just opens it.
   const pairs = (url: string | undefined): url is string => url !== undefined && readPairingLink(url)?.kind === 'pair'

@@ -132,5 +132,5 @@ try { await setUpYtdlp() } catch (error) { die(`yt-dlp is not set up: ${error.me
 
 console.log('\nSetup complete. Next:\n')
 console.log('  npm run dev        launch the app')
-console.log('  npm run demo       create a small sample library to import')
+console.log('  npm run demo       create a small demo library to test with')
 console.log('  npm run doctor     re-check your environment if something breaks\n')

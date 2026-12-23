@@ -27,7 +27,7 @@ npm run dev          # launches the app
 
 If anything goes wrong, run `npm run doctor`. It checks each part of your setup and tells you how to fix what it finds.
 
-You can also write the sample instructional to a folder with `npm run demo` (it goes to `local-data/demo-library/`) and import it yourself.
+No videos to hand? Write a small demo instructional to a folder with `npm run demo` (it goes to `local-data/demo-library/`) and import it yourself.
 
 ## Configuration
 
@@ -49,13 +49,13 @@ are valid, is in [CONFIGURATION.md](CONFIGURATION.md).
 
 | What | Where |
 | --- | --- |
-| Library database, transcripts, thumbnails, logs, encrypted API key, and the sample instructional if you added it | `~/Library/Application Support/Rolla/` on macOS, `%APPDATA%\Rolla\` on Windows, `~/.config/Rolla/` on Linux |
+| Library database, transcripts, thumbnails, logs, and encrypted API key | `~/Library/Application Support/Rolla/` on macOS, `%APPDATA%\Rolla\` on Windows, `~/.config/Rolla/` on Linux |
 | Whisper model (packaged app) | Inside the app on macOS and in the AppImage. Downloaded by the installer to `%LOCALAPPDATA%\Rolla\whisper\` on Windows and `/var/lib/rolla/whisper/` with the `.deb`. The `.pkg` of Rolla 0.3.1 and older put it in `/Library/Application Support/Rolla/whisper/` |
 | Whisper runtime and model (from source) | `resources/whisper/` in the repository (git-ignored) |
 | YouTube downloader | `yt-dlp/` in the app's resources; from source, `resources/yt-dlp/` in the repository (git-ignored) |
 | Videos downloaded from YouTube | `youtube/` in the data folder above. Deleting an instructional leaves them, and adding it again uses them |
 | Store catalogue | `resources/catalog/store-catalog.sqlite` (committed to the repository; shipped inside the app) |
-| Sample library from `npm run demo` | `local-data/demo-library/` (git-ignored) |
+| Demo library from `npm run demo` | `local-data/demo-library/` (git-ignored) |
 
 Your original videos are referenced where they are and are never copied.
 
@@ -110,18 +110,18 @@ npm run typecheck
 npm run check        # lint + tests + typecheck + production build + launch smoke test
 ```
 
-`npm run smoke` launches the production build with a throwaway data folder and fails on any renderer error. `SMOKE_LIBRARY=local-data/demo-library npm run smoke` additionally imports the sample library and waits until every video has a transcript. CI runs both.
+`npm run smoke` launches the production build with a throwaway data folder and fails on any renderer error. `SMOKE_LIBRARY=local-data/demo-library npm run smoke` additionally imports the demo library and waits until every video has a transcript. CI runs both.
 
 ## Building the app
 
 ```bash
 npm run setup        # if you haven't already: the app bundles this Whisper build
 npm run dist         # → dist/, for the platform you run it on (see below)
-npm run demo         # a sample library to test with
+npm run demo         # a demo library to test with
 npm run smoke:app -- dist/Rolla-<version>-mac-arm64.dmg --library local-data/demo-library
 ```
 
-`npm run dist` packages Rolla for the computer it runs on: a `.dmg` and an update zip on macOS, an installer on Windows, an AppImage and a `.deb` on Linux. The app never downloads the Whisper model. The Windows installer and the `.deb` download it when they install, check its size and SHA-256, and fail the installation if they can't ([resources/installer/](../resources/installer/)). The Mac app and the AppImage, which have no install step, carry the model `npm run setup` downloaded. The `.dmg` opens to a window with Rolla, an arrow to the Applications folder and Rolla's icon on the volume; `npm run brand` draws its background. The model's address, checksum and size are defined once, in [whisper-model.conf](../resources/installer/whisper-model.conf). The first time, `npm run dist` builds the app's own ffmpeg (about 5 minutes, longer on Windows; see [Licenses](#licenses) for why). On Linux that needs `nasm` and `zlib1g-dev`, and on an Intel Mac `nasm` (`brew install nasm`). On Windows it needs [MSYS2](https://www.msys2.org) with `pacman -S --needed make diffutils tar xz mingw-w64-x86_64-gcc mingw-w64-x86_64-nasm`. `npm run smoke:app` runs the packaged app the way a user would (pass the `.dmg`, which it opens and runs Rolla from without installing, checking the window people see, or `dist/win-unpacked` or `dist/linux-unpacked`), imports the sample library, and checks transcription and video playback. Without an installed model it uses the one from `npm run setup`. The release workflow runs each installer for real on its CI machine, then runs `smoke:app --installed` on the installed app. It then checks that the installed app updates itself: `node scripts/update-test.mjs <installed app> --feed <folder>` serves a build packaged as version 99.0.0 (`ROLLA_VERSION=99.0.0 ROLLA_DIST_DIR=dist-update npm run dist`) from a local web server, points the app's updater at it with `ROLLA_UPDATE_URL` instead of GitHub, waits for the download, quits, and checks the installed version. The AppImage must download only what changed. An unsigned Mac build must announce the new version instead. It also installs the newest published release older than the build ([scripts/previous-release.mjs](../scripts/previous-release.mjs)) and checks that it updates itself to the new build, the update people with Rolla installed will actually get. Installing from the command line skips the check macOS and Windows make before they open a download, so `node scripts/check-signatures.mjs <file>...` makes it: Gatekeeper must accept the `.dmg`, the app in it and the app in the update zip as notarized, with the ticket stapled, and Windows must find a valid signature on the installer and the app. A release stops there unless the repository variable `ROLLA_ALLOW_UNSIGNED` is `true` ([CONFIGURATION.md](CONFIGURATION.md)).
+`npm run dist` packages Rolla for the computer it runs on: a `.dmg` and an update zip on macOS, an installer on Windows, an AppImage and a `.deb` on Linux. The app never downloads the Whisper model. The Windows installer and the `.deb` download it when they install, check its size and SHA-256, and fail the installation if they can't ([resources/installer/](../resources/installer/)). The Mac app and the AppImage, which have no install step, carry the model `npm run setup` downloaded. The `.dmg` opens to a window with Rolla, an arrow to the Applications folder and Rolla's icon on the volume; `npm run brand` draws its background. The model's address, checksum and size are defined once, in [whisper-model.conf](../resources/installer/whisper-model.conf). The first time, `npm run dist` builds the app's own ffmpeg (about 5 minutes, longer on Windows; see [Licenses](#licenses) for why). On Linux that needs `nasm` and `zlib1g-dev`, and on an Intel Mac `nasm` (`brew install nasm`). On Windows it needs [MSYS2](https://www.msys2.org) with `pacman -S --needed make diffutils tar xz mingw-w64-x86_64-gcc mingw-w64-x86_64-nasm`. `npm run smoke:app` runs the packaged app the way a user would (pass the `.dmg`, which it opens and runs Rolla from without installing, checking the window people see, or `dist/win-unpacked` or `dist/linux-unpacked`), imports the demo library, and checks transcription and video playback. Without an installed model it uses the one from `npm run setup`. The release workflow runs each installer for real on its CI machine, then runs `smoke:app --installed` on the installed app. It then checks that the installed app updates itself: `node scripts/update-test.mjs <installed app> --feed <folder>` serves a build packaged as version 99.0.0 (`ROLLA_VERSION=99.0.0 ROLLA_DIST_DIR=dist-update npm run dist`) from a local web server, points the app's updater at it with `ROLLA_UPDATE_URL` instead of GitHub, waits for the download, quits, and checks the installed version. The AppImage must download only what changed. An unsigned Mac build must announce the new version instead. It also installs the newest published release older than the build ([scripts/previous-release.mjs](../scripts/previous-release.mjs)) and checks that it updates itself to the new build, the update people with Rolla installed will actually get. Installing from the command line skips the check macOS and Windows make before they open a download, so `node scripts/check-signatures.mjs <file>...` makes it: Gatekeeper must accept the `.dmg`, the app in it and the app in the update zip as notarized, with the ticket stapled, and Windows must find a valid signature on the installer and the app. A release stops there unless the repository variable `ROLLA_ALLOW_UNSIGNED` is `true` ([CONFIGURATION.md](CONFIGURATION.md)).
 
 `npm run catalog` reads BJJ Fanatics' public product list once (about 13 requests, spaced out, identified as an automated agent as its `agents.md` asks) and compiles it into a SQLite file with a ready-made search index. The app opens that file read-only: clients never contact the store. At the first search, the app also reads each description's chapter list ([store-chapters.ts](../src/main/store-chapters.ts)) into an index in memory, so the chat can suggest an instructional for the chapters it spends on a topic. That takes a fraction of a second and is not in the file, so changing how the lists are read needs no new catalogue.
 

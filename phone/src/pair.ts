@@ -1,5 +1,5 @@
 // The screens that pair this phone with a computer: scan the code Rolla shows there, or type it and
-// compare a number. There is also a sample library, for anyone without a computer to hand.
+// compare a number.
 import { formatMatchingNumber, readPairingCode, readPairingLink, roomForSecret, type PairingLink } from '../../src/shared/phone-pairing'
 import { h, link, show, spinner, type Child } from './dom'
 import { pairWith, type Paired } from './pair-link'
@@ -8,7 +8,6 @@ import type { Platform } from './platform'
 export interface PairScreens {
   /** What to do with a new pairing. */
   onPaired(paired: Paired): void
-  onSample: () => void
   /** Leave, when there is something to go back to. */
   onCancel?: () => void
 }
@@ -36,8 +35,7 @@ export function pairScreen(platform: Platform, screens: PairScreens, problem = '
     h('button', { class: 'quiet', onclick: () => codeScreen(platform, screens) }, 'Type the code'),
     screens.onCancel && h('button', { class: 'quiet', onclick: screens.onCancel }, 'Cancel'),
     h('div', { class: 'pair-more' },
-      h('p', {}, link('Get Rolla for your computer', 'https://rolla.one')),
-      h('button', { class: 'quiet', onclick: screens.onSample }, 'Try a sample library')),
+      h('p', {}, link('Get Rolla for your computer', 'https://rolla.one'))),
   )
 }
 

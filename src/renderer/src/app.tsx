@@ -178,10 +178,6 @@ export function App(): ReactElement {
   }, [availability, model]);
   const [libraryLoaded, setLibraryLoaded] = useState(false);
   const [importRequested, setImportRequested] = useState(false);
-  // The sample instructional: pending from the click until its first video shows up.
-  const [sampleJobId, setSampleJobId] = useState<string | null>(null);
-  const [samplePending, setSamplePending] = useState(false);
-  const [sampleError, setSampleError] = useState("");
   // Without these two answers the app can't tell whether AI features work, so a failure says so
   // and offers another try instead of leaving the setup state unknown.
   const loadKeyStatus = () =>
@@ -437,37 +433,6 @@ export function App(): ReactElement {
     showLibrary();
     setImportRequested(true);
   };
-  const trySample = async () => {
-    if (samplePending) return;
-    setSamplePending(true);
-    setSampleError("");
-    try {
-      const job = await window.rolla.library.importSample();
-      setSampleJobId(job.id);
-      // The sample is on its way even if this refresh fails; the next poll picks it up.
-      await load().catch((error) => console.warn("Library refresh after the sample failed", error));
-    } catch (error) {
-      setSamplePending(false);
-      setSampleError(
-        `Couldn’t create the sample: ${error instanceof Error ? error.message : String(error)}`,
-      );
-    }
-  };
-  useEffect(() => {
-    if (samplePending && videos.length) setSamplePending(false);
-  }, [samplePending, videos.length]);
-  useEffect(
-    () =>
-      window.rolla.library.onImport((job) => {
-        if (job.id !== sampleJobId) return;
-        if (job.status === "failed" || job.status === "paused") {
-          setSamplePending(false);
-          setSampleError(job.error || "Couldn’t import the sample.");
-        }
-        if (job.status === "completed") setSamplePending(false);
-      }),
-    [sampleJobId],
-  );
   // What fixes a key that cannot be used: a new key, or another check of the same one.
   const keyFix = availability?.fix ?? "set-up-access";
   const keyAction = {
@@ -749,9 +714,6 @@ export function App(): ReactElement {
             <SetupChecklist
               setup={setup}
               onAddInstructional={openImport}
-              onTrySample={() => void trySample()}
-              samplePending={samplePending}
-              sampleError={sampleError}
               onShowLibrary={showActivity}
               keyAction={keyAction}
               onManageAccess={openKeyDialog}
@@ -1067,9 +1029,6 @@ export function App(): ReactElement {
             reload={load}
             importRequested={importRequested}
             onImportRequestHandled={() => setImportRequested(false)}
-            onTrySample={() => void trySample()}
-            samplePending={samplePending}
-            sampleError={sampleError}
             labels={labels}
             labelFilter={labelFilter}
             onLabelFilterChange={setLabelFilter}
