@@ -45,6 +45,7 @@ import { forgetClips, loadSharedPlaces, loadWatchTabs, saveWatchTabs } from "./w
 import { closeTab, keepTabs, openTab, type TabState } from "../../shared/watch-tabs";
 import { useLabels } from "./label-state";
 import { AccessDialog } from "./access-dialog";
+import { askPerson } from "./question";
 import { CreditArrivedNotice, CreditBadge, LowCreditNotice } from "./ai-access";
 import { CommunityButtons } from "./community";
 import { AppStatusPill } from "./app-status";
@@ -588,9 +589,7 @@ export function App(): ReactElement {
     const session = sessions.find((item) => item.id === id);
     if (
       !session ||
-      !window.confirm(
-        `Delete “${session.title}”? This permanently removes its chat history.`,
-      )
+      !(await askPerson({ title: `Delete “${session.title}”?`, detail: "This permanently removes its chat history.", confirm: "Delete conversation", danger: true }))
     )
       return;
     setDeletingSessionId(id);

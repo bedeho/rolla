@@ -11,6 +11,7 @@ import { LABEL_KINDS, normalizeLabelText } from "../../shared/labels";
 import type { LabelState } from "./label-state";
 import { notifyError, usePresence, type PresenceState } from "./feedback";
 import { ErrorNotice, LoadingRegion, Skeleton, SkeletonText } from "./feedback-ui";
+import { askPerson } from "./question";
 import "./labels.css";
 
 /** How long a chip or dialog takes to animate out before it goes (see labels.css and feedback.css). */
@@ -387,8 +388,8 @@ export function LabelsPage({ state, onShowInstructionals, embedded = false }: { 
   const relabel = () => {
     state.relabel().catch((cause: unknown) => notifyError("Labelling again didn’t finish", cause, { label: "Try again", onAction: relabel }));
   };
-  const remove = (label: LabelDefinition) => {
-    if (!window.confirm(`Delete the label “${label.name}”? It is removed from every instructional.`)) return;
+  const remove = async (label: LabelDefinition) => {
+    if (!(await askPerson({ title: `Delete the label “${label.name}”?`, detail: "It is removed from every instructional.", confirm: "Delete label", danger: true }))) return;
     setDeleting((current) => new Set(current).add(label.id));
     state
       .remove(label.id)
@@ -492,7 +493,7 @@ export function LabelsPage({ state, onShowInstructionals, embedded = false }: { 
                         {!label.builtin && (
                           <span className="label-card-actions">
                             <button type="button" className="label-icon-button" aria-label={`Edit ${label.name}`} disabled={busy} onClick={() => { setEditing(label.id); setCreating(false); }}><Pencil size={14} /></button>
-                            <button type="button" className="label-icon-button danger" aria-label={`Delete ${label.name}`} disabled={busy} onClick={() => remove(label)}>
+                            <button type="button" className="label-icon-button danger" aria-label={`Delete ${label.name}`} disabled={busy} onClick={() => void remove(label)}>
                               {busy ? <RefreshCw size={14} className="spin" /> : <Trash2 size={14} />}
                             </button>
                           </span>
