@@ -218,7 +218,7 @@ describe("mermaidPdfHtml", () => {
     expect(html).toMatch(new RegExp(`Page 2 of ${pages}[^<]* · continues from page 1, on page 3`));
     // Only inline images and styles may load.
     expect(html).toContain("default-src 'none'; img-src data:");
-    // White paper: nothing paints a background behind the diagram.
+    // White paper: nothing but the watermark is behind the diagram.
     expect(html).not.toMatch(/background:#(?!fff)/);
   });
 
@@ -232,5 +232,16 @@ describe("mermaidPdfHtml", () => {
     const html = mermaidPdfHtml("Small", '<svg viewBox="0 0 400 300"><g/></svg>');
     expect((html.match(/<section class="page">/g) ?? []).length).toBe(1);
     expect(html).not.toContain("Overview");
+  });
+
+  it("carries the logo and a link to Rolla on every page, the overview too", () => {
+    const html = mermaidPdfHtml("Guard passing", svg, [], "", "From Passing <Basics>");
+    const pages = html.match(/<section class="page">/g)!.length;
+    expect(pages).toBeGreaterThan(2);
+    expect(html.match(/<a class="brand" href="https:\/\/rolla\.one">rolla\.one<svg/g)).toHaveLength(pages);
+    // The watermark is behind the drawing, under each page's header.
+    expect(html).toMatch(/\.page::before\{[^}]*inset:17mm 0 0;background:url\("data:image\/svg\+xml,/);
+    // Last in the caption: a long caption is cut from its end.
+    expect(html.match(/ · From Passing &#60;Basics&#62;<\/p>/g)).toHaveLength(pages);
   });
 });

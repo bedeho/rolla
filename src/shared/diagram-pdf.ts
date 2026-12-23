@@ -8,6 +8,17 @@
 // - The bands are packed several to a page where they fit, in reading order, and labelled 1a, 1b, …
 // - Several pages start with an overview that shows where each piece sits, and every page names
 //   the pages it continues from and on.
+// - Every page carries Rolla's logo and address, beside its caption: printed pages get separated.
+//   Behind the drawing the logo is repeated as a watermark, too faint to get in the way of reading.
+
+import lockupLight from "../../resources/brand/rolla-lockup-light.svg?raw";
+import watermarkLight from "../../resources/brand/rolla-watermark-light.svg?raw";
+
+/** Where a chart that has left the app says it came from. */
+export const ROLLA_ADDRESS = "rolla.one";
+
+/** An SVG file's text as a CSS image. */
+export const cssImage = (svg: string): string => `url("data:image/svg+xml,${encodeURIComponent(svg.trim())}")`;
 
 export type DiagramBox = { x: number; y: number; width: number; height: number };
 /** One piece of the diagram on a page, in the diagram's viewBox units. */
@@ -269,7 +280,7 @@ export function diagramBoxes(value: unknown): DiagramBox[] {
     .map(({ x, y, width, height }) => ({ x, y, width, height }));
 }
 
-function escapeHtml(value: string): string {
+export function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (character) => `&#${character.charCodeAt(0)};`);
 }
 
@@ -285,9 +296,10 @@ const DIAGRAM_PRINT_CSS = `
 /**
  * The printable pages for a diagram drawn in print colours. `svg` must already carry its images as
  * data: URLs; `boxes` are its boxes and labels in viewBox units, which page breaks avoid; `fonts` are
- * the @font-face rules for the fonts its labels were measured in.
+ * the @font-face rules for the fonts its labels were measured in; `credit` names the instructionals
+ * the chart was made from.
  */
-export function mermaidPdfHtml(title: string, svg: string, boxes: DiagramBox[] = [], fonts = ""): string {
+export function mermaidPdfHtml(title: string, svg: string, boxes: DiagramBox[] = [], fonts = "", credit = ""): string {
   const viewBox = svgViewBox(svg);
   if (!viewBox) throw new Error("The diagram has no size to lay out.");
   const plan = planDiagramPdf(viewBox, boxes);
@@ -298,8 +310,11 @@ export function mermaidPdfHtml(title: string, svg: string, boxes: DiagramBox[] =
     /^<svg\b/i,
     `<svg width="${(region.width * scale).toFixed(2)}" height="${(region.height * scale).toFixed(2)}" viewBox="${region.x} ${region.y} ${region.width} ${region.height}" preserveAspectRatio="xMinYMin meet"`,
   ));
+  // The credit comes last, so it is what a caption too long for its line loses.
+  const from = credit ? ` · ${escapeHtml(credit)}` : "";
+  const brand = `<a class="brand" href="https://${ROLLA_ADDRESS}">${ROLLA_ADDRESS}${lockupLight.trim()}</a>`;
   const page = (caption: string, body: string, flow = "column") =>
-    `<section class="page"><p class="caption">${caption}</p><div class="sheet ${flow}">${body}</div></section>`;
+    `<section class="page"><header class="page-head"><p class="caption">${caption}${from}</p>${brand}</header><div class="sheet ${flow}">${body}</div></section>`;
   const name = `<strong>${escapeHtml(title)}</strong>`;
   const pageCount = plan.pages.length;
   const allParts = plan.pages.flatMap((item) => item.parts);
@@ -342,8 +357,13 @@ html,body{margin:0;padding:0;background:#fff}
 body{font:9pt -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#2b3328}
 .page{box-sizing:border-box;width:${pageWidth}mm;height:${pageHeight - 0.5}mm;padding:${PAGE_MARGIN_MM}mm;overflow:hidden;break-after:page;display:flex;flex-direction:column}
 .page:last-child{break-after:auto}
-.caption{margin:0;height:${CAPTION_MM}mm;line-height:${CAPTION_MM - 2}mm;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.sheet{flex:1;min-height:0;display:flex;align-items:flex-start;justify-content:center;gap:${PART_GAP_PX}px}
+.page{position:relative}
+.page::before{position:absolute;inset:${PAGE_MARGIN_MM + CAPTION_MM}mm 0 0;background:${cssImage(watermarkLight)} round repeat;content:""}
+.page-head{flex:none;display:flex;justify-content:space-between;gap:8mm;height:${CAPTION_MM}mm;line-height:${CAPTION_MM - 2}mm}
+.caption{flex:1;min-width:0;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.brand{flex:none;display:flex;align-items:center;gap:2.5mm;height:${CAPTION_MM - 2}mm;color:#51604e;font-size:8pt;font-weight:600;text-decoration:none}
+.brand svg{display:block;width:auto;height:100%}
+.sheet{position:relative;flex:1;min-height:0;display:flex;align-items:flex-start;justify-content:center;gap:${PART_GAP_PX}px}
 .sheet.column{flex-direction:column;align-items:center;justify-content:flex-start}
 .sheet.row{flex-direction:row}
 .sheet svg{display:block;overflow:hidden}

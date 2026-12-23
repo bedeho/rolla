@@ -9,13 +9,15 @@ import "@fontsource/dm-mono/latin-500.css";
 import { drawMermaid, measureDiagramBoxes } from "../renderer/src/mermaid-draw";
 import { ACTOR_PALETTES, type DiagramPalette, embedMermaidStateFrames, mermaidEvidenceReferences, normalizeMermaidSource, reserveMermaidPreviewSpace, withoutClips } from "../renderer/src/mermaid-svg";
 import { diagramActorsInSource } from "../shared/diagram-actors";
-import { mermaidPdfHtml, planDiagramPdf, svgViewBox } from "../shared/diagram-pdf";
+import watermarkDark from "../../resources/brand/rolla-watermark-dark.svg?raw";
+import { cssImage, mermaidPdfHtml, planDiagramPdf, svgViewBox } from "../shared/diagram-pdf";
 import { flowChartAnswer } from "../shared/flow-chart-answer";
 import { DOUBLE_GUARD, DOUBLE_GUARD_SHEET, pictureOf } from "./double-guard";
 
 const screenStyles = (ground: string) => `
   html, body { background: ${ground} }
-  .caption { visibility: hidden }
+  .page-head { visibility: hidden }
+  .page::before { background-image: ${cssImage(watermarkDark)} }
   ${Object.entries(ACTOR_PALETTES.screen).map(([actor, color]) => `.edgeLabel[data-rolla-actor="${actor}"] .label, .edgeLabel[data-rolla-actor="${actor}"] .label * { color: ${color}; fill: ${color} }`).join("\n")}`;
 
 /** The page as HTML in each palette. `stills` are the pictures as data: URLs, by where the page keeps them; `ground` is what the app draws charts on. */

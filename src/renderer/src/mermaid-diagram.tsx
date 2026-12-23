@@ -21,7 +21,7 @@ import { ChartAsk } from "./chart-ask";
 import { ChartKey } from "./chart-key";
 import { ChartInAppContext } from "./chart-owner";
 import { ClipTabContext } from "./watch-opener";
-import { usePresence } from "./feedback";
+import { notifyError, usePresence } from "./feedback";
 import { ErrorBoundary } from "./feedback-ui";
 import { reportPdfExport } from "./pdf-export";
 import { type FloatingPlayer, FloatingVideoPlayers, type PlayerConnector } from "./video-players";
@@ -30,7 +30,7 @@ import { type Direction, enterView, leaveView, type Passage, passageBetween } fr
 import { PassageNote, SystemTrail } from "./system-trail";
 import { onPinch } from "./pinch";
 import { zoomInPlace } from "./zoom-in-place";
-import { embedMermaidStateFrames, mermaidEvidenceReferences, type MermaidStatePreview, normalizeMermaidSource, reserveMermaidPreviewSpace, withoutClips } from "./mermaid-svg";
+import { type DiagramPalette, embedMermaidStateFrames, mermaidEvidenceReferences, type MermaidStatePreview, normalizeMermaidSource, reserveMermaidPreviewSpace, withoutClips } from "./mermaid-svg";
 
 export function DiagramDrawer({
   hidden,
@@ -198,6 +198,7 @@ function MermaidDiagram({
   const [floatingPlayers, setFloatingPlayers] = useState<FloatingPlayer[]>([]);
   const [connectors, setConnectors] = useState<PlayerConnector[]>([]);
   const [copied, setCopied] = useState(false);
+  const [copying, setCopying] = useState(false);
   const [viewing, setViewing] = useState(false);
   // The full-screen view fades in and out instead of appearing at once.
   const fullScreen = usePresence(viewing, 180);
@@ -768,18 +769,23 @@ function MermaidDiagram({
 
   // What is on show is what is saved, so a system's PDF is named after it.
   const chartTitle = [diagramTitle(normalizedSource), ...path.map((system) => system.title)].join(", ");
-  const savePdf = async (): Promise<string | null> => {
-    // The diagram as shown, drawn again in print colours: with the state frames when they are
-    // on, without them (and without their room) when they are off.
+  const videoIds = [...new Set(allReferences.map(({ citation }) => citation.videoId))];
+  // The diagram as shown, drawn again to leave the app: with the state frames when they are on,
+  // without them (and without their room) when they are off.
+  const drawCopy = async (palette: DiagramPalette): Promise<string> => {
     const withImages = showImages && stateReferences.length > 0;
-    let printSvg = await drawMermaid(
-      `${id.current}-print-${nextDiagramId++}`,
+    const copy = await drawMermaid(
+      `${id.current}-${palette}-${nextDiagramId++}`,
       withImages ? presentationSource : shownSource,
       actors,
-      "print",
+      palette,
+      true,
     );
-    if (withImages) printSvg = embedMermaidStateFrames(printSvg, stateReferences, frames.current);
-    return window.rolla.diagrams.exportMermaidPdf(chartTitle, printSvg, measureDiagramBoxes(printSvg));
+    return withImages ? embedMermaidStateFrames(copy, stateReferences, frames.current) : copy;
+  };
+  const savePdf = async (): Promise<string | null> => {
+    const printSvg = await drawCopy("print");
+    return window.rolla.diagrams.exportMermaidPdf(chartTitle, printSvg, measureDiagramBoxes(printSvg), videoIds);
   };
   const exportPdf = async () => {
     setExporting(true);
@@ -806,6 +812,18 @@ function MermaidDiagram({
     await copyText(normalizedSource);
     setCopied(true);
     window.setTimeout(() => setCopied(false), 2_000);
+  };
+
+  const copyPicture = async () => {
+    setCopying(true);
+    try {
+      await window.rolla.diagrams.copyPicture(chartTitle, await drawCopy("screen"), videoIds);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2_000);
+    } catch (copyError) {
+      notifyError("Couldn’t copy the picture", copyError);
+    }
+    setCopying(false);
   };
 
   const copyDiagramNode = (
@@ -877,7 +895,7 @@ function MermaidDiagram({
   const chartTop = (fullScreenView: boolean) => (
     <div className="chart-top">
       {systems.length > 0 && <SystemTrail systems={systems} here={here} spread={spread} escape={fullScreenView} onGo={goTo} />}
-      {actors.length > 0 && <ChartKey actors={actors} yours={normalizedSource.includes(YOURS_MARK)} />}
+      <ChartKey actors={actors} yours={normalizedSource.includes(YOURS_MARK)} />
     </div>
   );
   const passageNote = note && <PassageNote key={note.count} direction={note.direction} title={note.title} top={note.top} />;
@@ -889,6 +907,17 @@ function MermaidDiagram({
       title={showImages ? "Hide the clips inside the states" : "Show the clips inside the states"}
     >
       {showImages ? <ImageOff /> : <ImageIcon />} {showImages ? "Hide clips" : "Show clips"}
+    </button>
+  );
+  const copyButton = inApp && (
+    <button
+      type="button"
+      onClick={() => void copyPicture()}
+      disabled={!svg || copying || framesLoading}
+      aria-busy={copying || undefined}
+      title="Copy the whole chart as a picture, to paste in a message or a post"
+    >
+      {copying ? <LoaderCircle className="spin" /> : <Copy />} {copying ? "Copying…" : copied ? "Copied" : "Copy picture"}
     </button>
   );
   const exportButton = inApp && (
@@ -980,14 +1009,7 @@ function MermaidDiagram({
             </button>
             {!minimised && systemButtons}
             {!minimised && imagesButton}
-            {!minimised && inApp && <button
-              type="button"
-              onClick={() => void copySource()}
-              aria-label="Copy Mermaid source"
-              title="Copy the diagram's source"
-            >
-              <Copy /> {copied ? "Copied" : "Copy"}
-            </button>}
+            {!minimised && copyButton}
             {!minimised && exportButton}
             <button
               type="button"
@@ -1135,9 +1157,7 @@ function MermaidDiagram({
             </div>
             {canChange && <ChartAsk source={source} inside={path.at(-1)?.title ?? null} changes={changes} onChanged={showChange} />}
             <div className="diagram-modal-actions">
-              {inApp && <button type="button" onClick={() => void copySource()}>
-                <Copy /> {copied ? "Copied" : "Copy"}
-              </button>}
+              {copyButton}
               {systemButtons}
               {imagesButton}
               {exportButton}

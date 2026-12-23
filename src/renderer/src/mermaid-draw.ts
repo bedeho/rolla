@@ -17,13 +17,15 @@ type DiagramColors = {
   stateBorder: string;
   decision: string;
   group: string;
+  /** What a group's frame is filled with: `group` as a tint, so the watermark on the ground shows through. */
+  groupTint: string;
   groupBorder: string;
   text: string;
   textMuted: string;
   groupTitle: string;
   line: string;
   /** The frame of the system the reader is inside of. */
-  inside: string;
+  insideTint: string;
   insideBorder: string;
 };
 const COLORS: Record<DiagramPalette, DiagramColors> = {
@@ -35,12 +37,13 @@ const COLORS: Record<DiagramPalette, DiagramColors> = {
     stateBorder: "#4f5f51",
     decision: "#3d4b3f",
     group: "#28322a",
+    groupTint: "rgb(239 241 237 / 3.6%)",
     groupBorder: "#46554a",
     text: "#eff1ed",
     textMuted: "#b9c3b5",
     groupTitle: "#b3c2ab",
     line: "#a3b39c",
-    inside: "#252f24",
+    insideTint: "rgb(239 241 237 / 2%)",
     insideBorder: "#d6ff62",
   },
   print: {
@@ -49,12 +52,13 @@ const COLORS: Record<DiagramPalette, DiagramColors> = {
     stateBorder: "#8c9a85",
     decision: "#e8eee4",
     group: "#f7f8f6",
+    groupTint: "rgb(20 26 18 / 3.5%)",
     groupBorder: "#c7d0c4",
     text: "#141a12",
     textMuted: "#3a4636",
     groupTitle: "#51604e",
     line: "#3a4636",
-    inside: "#ffffff",
+    insideTint: "none",
     insideBorder: "#3a4636",
   },
 };
@@ -82,10 +86,10 @@ function themeCss(colors: DiagramColors, palette: DiagramPalette): string {
     .node.rollaJunctionOpponent rect, .node.rollaJunctionOpponent .label-container path { fill: ${actors.opponent}; }
     .node.rollaJunctionYou .nodeLabel, .node.rollaJunctionYou .nodeLabel p, .node.rollaJunctionOpponent .nodeLabel, .node.rollaJunctionOpponent .nodeLabel p { color: ${onActor}; }
     .node.rollaJunctionYou text, .node.rollaJunctionOpponent text { fill: ${onActor}; }
-    .cluster rect { rx: 14px; ry: 14px; stroke-width: 1px; }
+    .cluster rect { rx: 14px; ry: 14px; fill: ${colors.groupTint}; stroke-width: 1px; }
     .cluster.rollaSystem rect { fill: none; stroke: ${colors.stateBorder}; stroke-dasharray: 6 5; }
     .cluster.rollaSystem .cluster-label { display: none; }
-    .cluster.rollaInside rect { fill: ${colors.inside}; stroke: ${colors.insideBorder}; stroke-width: 1.5px; stroke-dasharray: none; }
+    .cluster.rollaInside rect { fill: ${colors.insideTint}; stroke: ${colors.insideBorder}; stroke-width: 1.5px; stroke-dasharray: none; }
     .cluster-label .nodeLabel, .cluster-label .nodeLabel p, .cluster-label span { font-family: ${MONO}; font-size: 11px; font-weight: 500; letter-spacing: 0.08em; text-transform: uppercase; color: ${colors.groupTitle}; }
     [id*="flowchart-ROLLA_START"] circle { transform-box: fill-box; transform-origin: center; transform: scale(0.5); }
     [id*="flowchart-ROLLA_START"] .label { display: none; }
