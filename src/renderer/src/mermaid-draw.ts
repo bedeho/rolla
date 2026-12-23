@@ -191,7 +191,7 @@ export function measureDiagramBoxes(svg: string): DiagramBox[] {
     const viewBox = root.viewBox.baseVal;
     const frame = root.getBoundingClientRect();
     return [
-      ...root.querySelectorAll("g.node, g.edgeLabel, .cluster-label, .diagram-actor-legend-svg"),
+      ...root.querySelectorAll("g.node, g.edgeLabel, .cluster-label, .rolla-system-tab, .diagram-actor-legend-svg"),
     ].flatMap((element) => {
       const box = element.getBoundingClientRect();
       if (!box.width || !box.height) return [];
