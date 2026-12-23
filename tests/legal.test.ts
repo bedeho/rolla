@@ -23,6 +23,7 @@ describe('agreeing to the disclaimer', () => {
     expect(DISCLAIMER_TEXT).toBe(readFileSync(join(ROOT, 'DISCLAIMER.md'), 'utf8'))
     expect(LICENSE_TEXT).toBe(readFileSync(join(ROOT, 'LICENSE'), 'utf8'))
     expect(DISCLAIMER_TEXT).toMatch(/Cyber security failures/)
+    expect(DISCLAIMER_TEXT).toContain('You are responsible for having the right to use any video you add.')
   })
 })
 

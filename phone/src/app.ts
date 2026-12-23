@@ -576,6 +576,7 @@ function confirmSheet(title: string, detail: string, action: string, run: () => 
 
 const COUNT_NOTE = 'Shares whether connecting worked, on Wi-Fi or mobile data, and the kind of phone and computer. No names, addresses or videos.'
 const QUIZ_NOTE = 'To write the questions, your computer sends the transcript and chapter titles of videos you play here to OpenAI.'
+const VIDEOS_NOTE = 'Rolla doesn’t supply, host or sell videos. You are responsible for having the right to use any video you add. Rolla is not intended for use with infringing copies.'
 
 function renderSettings(): void {
   const status = h('section', { class: 'settings-box' })
@@ -618,6 +619,8 @@ function renderSettings(): void {
       h('p', {}, link('Help', 'https://rolla.one')),
       h('p', {}, link('Privacy', 'https://github.com/bedeho/rolla/blob/main/docs/PRIVACY.md')),
       h('p', {}, link('Open source', 'https://github.com/bedeho/rolla')),
+      h('p', {}, link('Disclaimer', 'https://github.com/bedeho/rolla/blob/main/DISCLAIMER.md')),
+      h('p', { class: 'meta' }, VIDEOS_NOTE),
       h('p', { class: 'meta' }, `Rolla ${platform.version}`)),
   ))
 }
