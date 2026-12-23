@@ -1,0 +1,50 @@
+// Draws the website's printed sheet with the app's own chart and PDF code (npm run site:sheet), into
+// site/assets/sheet: print.webp is the page as it comes out of the printer, screen.webp the same page
+// in the app's colours. Run it again when the chart, its colours or the PDF layout change.
+import { app, BrowserWindow } from 'electron'
+import { build } from 'esbuild'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const ROOT = fileURLToPath(new URL('..', import.meta.url))
+const OUT = join(ROOT, 'site', 'assets', 'sheet')
+/** A4 in CSS pixels, and how wide the pictures are: twice the widest the sheet is shown. */
+const PAGE = { width: 793, height: 1121 }
+const WIDTH = 1200
+
+const work = mkdtempSync(join(tmpdir(), 'rolla-sheet-'))
+const done = code => { rmSync(work, { recursive: true, force: true }); app.exit(code) }
+const fail = error => { console.error(error); done(1) }
+process.on('unhandledRejection', fail)
+process.on('uncaughtException', fail)
+app.setPath('userData', join(work, 'profile'))
+app.commandLine.appendSwitch('force-color-profile', 'srgb')
+
+async function capture(name, html, fonts) {
+  const file = join(work, `${name}.html`)
+  writeFileSync(file, html.replace('<style>', () => `<style>${fonts}`))
+  const window = new BrowserWindow({ show: false, width: PAGE.width, height: PAGE.height, webPreferences: { offscreen: true } })
+  await window.loadFile(file)
+  await window.webContents.executeJavaScript('Promise.all([document.fonts.ready, ...[...document.querySelectorAll("image")].map(image => image.decode?.())]).then(() => true)')
+  window.webContents.debugger.attach()
+  const { data } = await window.webContents.debugger.sendCommand('Page.captureScreenshot', { format: 'webp', quality: 84, captureBeyondViewport: true, clip: { x: 0, y: 0, ...PAGE, scale: WIDTH / PAGE.width } })
+  const picture = Buffer.from(data, 'base64')
+  writeFileSync(join(OUT, `${name}.webp`), picture)
+  console.log(`site/assets/sheet/${name}.webp  ${Math.round(picture.length / 1024)} KB`)
+}
+
+app.whenReady().then(async () => {
+  await build({ entryPoints: [join(ROOT, 'src', 'site', 'sheet.ts')], outdir: work, bundle: true, format: 'iife', target: 'chrome130', logLevel: 'warning', loader: { '.woff': 'dataurl', '.woff2': 'dataurl' } })
+  writeFileSync(join(work, 'draw.html'), '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="sheet.css"><body><script src="sheet.js"></script></body>')
+  const stills = Object.fromEntries(readdirSync(join(ROOT, 'site', 'assets', 'double-guard')).map(file => [`assets/double-guard/${file}`, `data:image/webp;base64,${readFileSync(join(ROOT, 'site', 'assets', 'double-guard', file), 'base64')}`]))
+  const page = new BrowserWindow({ show: false, width: 1400, height: 1000, webPreferences: { offscreen: true } })
+  await page.loadFile(join(work, 'draw.html'))
+  const [, ground] = readFileSync(join(ROOT, 'src', 'renderer', 'src', 'answers.css'), 'utf8').match(/--chart-canvas:\s*(#\w+)/)
+  const pages = await page.webContents.executeJavaScript(`drawSheet(${JSON.stringify(stills)}, ${JSON.stringify(ground)})`)
+  mkdirSync(OUT, { recursive: true })
+  const fonts = readFileSync(join(work, 'sheet.css'), 'utf8')
+  await Promise.all(Object.entries(pages).map(([name, html]) => capture(name, html, fonts)))
+  done(0)
+}).catch(fail)
