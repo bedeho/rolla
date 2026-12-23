@@ -1,0 +1,34 @@
+/* The brand's patterns (docs/BRAND.md, "Patterns"). In the app they fill screens that would otherwise
+   be empty, and nothing else: the first run, a library with nothing in it and a new conversation. They
+   fade out behind text, and the screen's own content never sits in the same layer. */
+.first-run::before,
+.chat.new-analysis::before,
+.library-main:has(.drop-empty:not(.search-empty))::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+
+/* First run: Chain. The notice is a card of its own, so nothing has to fade. */
+.first-run { isolation: isolate; }
+.first-run::before {
+  position: fixed;
+  background: url("../../../resources/brand/rolla-pattern-chain-dark.svg") 50% 50% / 253px 184px;
+}
+
+/* Empty screens: Mat, clear of the middle, where the welcome is, and of the edges with controls. */
+.chat.new-analysis,
+.library-main:has(.drop-empty:not(.search-empty)) { position: relative; isolation: isolate; }
+.chat.new-analysis::before,
+.library-main:has(.drop-empty:not(.search-empty))::before {
+  background: url("../../../resources/brand/rolla-pattern-mat-dark.svg") 50% 0 / 72px 72px;
+  mask-image: radial-gradient(460px 300px at 50% var(--pattern-clear, 44%), transparent 60%, #000), linear-gradient(transparent var(--pattern-top, 0px), #000 calc(var(--pattern-top, 0px) + 120px));
+  mask-composite: intersect;
+}
+/* The library's row of tabs stays plain. */
+.library-main:has(.drop-empty:not(.search-empty))::before { --pattern-top: 62px; }
+/* It leaves with the welcome when the first question is sent. */
+.chat.new-analysis::before { transition: opacity var(--motion) var(--ease-in); }
+.chat.starting-analysis::before { opacity: 0; }
