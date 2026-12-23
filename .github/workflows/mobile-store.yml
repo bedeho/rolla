@@ -1,0 +1,69 @@
+name: Android store build
+
+# Builds the signed app bundle that is uploaded to Google Play by hand (mobile/STORE.md). Start it on
+# GitHub: Actions > Android store build > Run workflow, on main. It uploads nothing to Google: the
+# bundle is kept with the run for 14 days.
+#
+# It signs with two repository secrets, which `npm run upload-key` in mobile/ sets:
+# ANDROID_UPLOAD_KEY_P12 (base64) and ANDROID_UPLOAD_KEY_PASSWORD.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bundle:
+    name: Signed app bundle
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .nvmrc
+
+      - name: Install dependencies
+        run: npm ci && npm ci --prefix mobile
+
+      - name: Check the version is the same everywhere
+        run: npm run version:check --prefix mobile
+
+      - name: Build the interface
+        working-directory: mobile
+        env:
+          NODE_ENV: production
+          ROLLA_SKIP_ICON: '1'
+        run: node build.mjs && npx cap sync android
+
+      - name: Get the upload key
+        env:
+          KEY: ${{ secrets.ANDROID_UPLOAD_KEY_P12 }}
+        run: |
+          if [ -z "$KEY" ]; then echo "::error::There is no upload key yet: run 'npm run upload-key' in mobile/."; exit 1; fi
+          printf '%s' "$KEY" | base64 --decode > "$RUNNER_TEMP/upload.p12"
+
+      # The image has the Android SDK. Capacitor 8 needs Java 21.
+      - name: Build and sign
+        working-directory: mobile/android
+        env:
+          ROLLA_UPLOAD_KEY: ${{ runner.temp }}/upload.p12
+          ROLLA_UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          ./gradlew --no-daemon :app:bundleRelease
+          # jarsigner succeeds for an unsigned file too, so look for what it says.
+          "$JAVA_HOME/bin/jarsigner" -verify app/build/outputs/bundle/release/app-release.aab | tee /dev/stderr | grep -q 'jar verified'
+
+      - name: Remove the upload key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/upload.p12"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: rolla-android
+          path: mobile/android/app/build/outputs/bundle/release/app-release.aab
+          retention-days: 14
+          if-no-files-found: error
