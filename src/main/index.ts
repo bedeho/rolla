@@ -26,7 +26,7 @@ import { FolderImportManager } from './folder-import-manager'
 import { migrateLegacyDataFolder, rebaseLegacyDataPaths } from './legacy-data'
 import { captureConsole, fileLog } from './main-log'
 import { crashReportsStatus, reportYouTubeProblem, startCrashReports, stopCrashReports } from './crash-reports'
-import type { AnalysisEvent, AppStatus, AnalysisModel, ChartOwner, Diagram, DiagramAnnotation, FolderImportJob, FolderImportPreview, Instructional, ProcessingLogEntry, QuizGenerationInput, ReasoningEffort, Video, WatchContext } from '../shared/types'
+import type { AnalysisEvent, AppStatus, AnalysisModel, ChartOwner, Diagram, DiagramAnnotation, FolderImportPreview, Instructional, ProcessingLogEntry, QuizGenerationInput, ReasoningEffort, Video, WatchContext } from '../shared/types'
 import { mediaPathFromUrl, mediaUrl } from '../shared/media-url'
 import { diagramBoxes, mermaidPdfHtml } from '../shared/diagram-pdf'
 import { PDF_FONTS } from './pdf-fonts'
@@ -42,13 +42,12 @@ import { acceptsCurrentDisclaimer, DISCLAIMER_VERSION, type DisclaimerAcceptance
 import { checkApiKey, fallbackSessionTitle, formatProblem } from './openai-check'
 import { keyFor } from '../shared/api-key-format'
 import { ffmpegPath } from './ffmpeg'
-import { installedModelDir, whisperMissing } from './whisper'
+import { installedModelDir } from './whisper'
 import { AppUpdater, RELEASES_URL, testFeed, updateMode } from './updater'
 import { checkResult, restartWarnings } from './update-prompts'
 import { Questions } from './questions'
 import { appMenuTemplate, windowFrameOptions, windowShortcut } from './window-frame'
 import { autoUpdater } from 'electron-updater'
-import { createSampleInstructional, SAMPLE_INSTRUCTIONAL_TITLE, sampleInstructionalFolder, sampleIsComplete } from './sample-library'
 import { FanaticsService } from './bjjfanatics'
 import { YouTubeService } from './youtube'
 import { YouTubeReporter } from './youtube-report'
@@ -75,28 +74,6 @@ let watchState: WatchState
 let watchQuiz: WatchQuizService
 let db: AppDatabase; let processor: ProcessingJobManager; let folderImporter: FolderImportManager; let media: MediaProcessor; let analysis: AnalysisService; let flowCharts: FlowChartService; let quizzes: QuizGenerationService; let window: BrowserWindow | null = null
 const thumbnailJobs = new Set<string>()
-let sampleImport: Promise<FolderImportJob> | null = null
-/**
- * Adds the sample instructional to the library, for people trying Rolla before importing their own
- * videos. The videos are generated once into the data folder (they must stay there: videos are
- * referenced in place). If the sample is already in the library, returns its import instead of
- * adding it twice.
- */
-async function importSampleInstructional(): Promise<FolderImportJob> {
-  const parent = join(dataRoot(), 'sample-library')
-  const folder = sampleInstructionalFolder(parent)
-  const inLibrary = new Set(db.listInstructionals().map(item => item.id))
-  const existing = db.listFolderImports().find(job => job.folder === folder && job.status !== 'failed' && inLibrary.has(job.instructionalId))
-  if (existing) return existing
-  if (!sampleIsComplete(parent)) {
-    if (!ffmpegPath) throw new Error('FFmpeg is missing, so the sample videos cannot be created.')
-    // Narrate a lesson only when local Whisper can transcribe it; otherwise both get subtitles.
-    await createSampleInstructional(parent, { ffmpeg: ffmpegPath, speak: !whisperMissing() })
-  }
-  const job = db.createFolderImport(folder, SAMPLE_INSTRUCTIONAL_TITLE)
-  folderImporter.enqueue(job.id)
-  return job
-}
 let thumbnailQueue = Promise.resolve()
 // Keep all data in another folder (tests, or a second profile). Set before anything reads userData.
 if (process.env.ROLLA_USER_DATA_DIR) app.setPath('userData', resolve(process.env.ROLLA_USER_DATA_DIR))
@@ -529,7 +506,6 @@ async function bootstrap(): Promise<void> {
   ipcMain.handle('library:inspect-files', (_, paths: string[]) => inspectMediaPaths(paths))
   ipcMain.handle('library:preview-folders', (_, paths: string[]) => previewInstructionalFolders(paths))
   ipcMain.handle('library:queue-folders', (_, folders: Array<{ folder: string; title: string }>) => { const jobs = folders.map(item => db.createFolderImport(item.folder, item.title)); for (const job of jobs) folderImporter.enqueue(job.id); return jobs })
-  ipcMain.handle('library:import-sample', () => { sampleImport ??= importSampleInstructional().finally(() => { sampleImport = null }); return sampleImport })
   ipcMain.handle('library:imports', () => db.listFolderImports())
   ipcMain.handle('library:queue-health', () => folderImporter.health())
   ipcMain.handle('library:resume-imports', (_, id: unknown) => { folderImporter.resume(typeof id === 'string' ? id : undefined); return folderImporter.health() })

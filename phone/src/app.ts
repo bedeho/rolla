@@ -22,7 +22,7 @@ import {
   type QuizSegmentResult, type WatchQuizMode, type WatchQuizQuestion, type WatchQuizSetting, type WatchQuizVideo,
 } from '../../src/shared/watch-quiz'
 import {
-  askForRelay, computer, computerKind, connectionState, connectTo, connectToSample, disconnect, forgetHost, onConnected, onEvent, openMedia, rememberHost, rpc,
+  askForRelay, computer, computerKind, connectionState, connectTo, disconnect, forgetHost, onConnected, onEvent, openMedia, rememberHost, rpc,
   serverStatus, setUpConnection, stageListeners, tryAgain, wantsRelay, type Stage,
 } from './connection'
 import { app, enterAs, fill, h, leave, link, problem, show, skeletonCards, skeletonRows, slide, smoothly, spinner, toast, type Child } from './dom'
@@ -47,10 +47,8 @@ function clock(seconds: number): string {
 
 // ---------- The phone's copy of the library (cache.ts) ----------
 
-// The sample library is never copied: it would be shown as the computer's.
-const copying = () => (connectionState().sample ? undefined : platform.cache)
-function keep(key: string, value: unknown): void { void copying()?.set(key, value) }
-async function kept<T>(key: string): Promise<T | null> { return (await copying()?.get<T>(key)) ?? null }
+function keep(key: string, value: unknown): void { void platform.cache.set(key, value) }
+async function kept<T>(key: string): Promise<T | null> { return (await platform.cache.get<T>(key)) ?? null }
 
 // ---------- Covers ----------
 
@@ -140,7 +138,7 @@ function changed(event: PhoneEvent): void {
 }
 /** Keeps the phone's copy of the library right from any screen: the app may be closed from the player. */
 const refreshCopy = throttled(() => {
-  if (!copying() || !connected()) return
+  if (!connected()) return
   void rpc('library', {}).then(result => keep('library', result.instructionals), () => undefined)
 }, 30_000)
 
@@ -371,8 +369,7 @@ const openInstructional = (id: string) => go({ name: 'player', instructionalId: 
 
 /** Said at the top of every page, only while there is something to say. How it is connected is in Settings. */
 function connectionLabel(): string {
-  const { stage, sample } = connectionState()
-  if (sample) return 'Sample'
+  const { stage } = connectionState()
   if (stage === 'connected') return ''
   return stage === 'connecting' || stage === 'signaling' ? 'Connecting…' : 'Offline'
 }
@@ -470,7 +467,7 @@ function render(next: Screen): void {
   stageListeners.clear()
   changeListeners.clear()
   coversMissing.clear()
-  if (!pairing && !connectionState().sample) { pairScreen(platform, pairScreens()); return }
+  if (!pairing) { pairScreen(platform, pairScreens()); return }
   if (next.name === 'settings') { renderSettings(); return }
   // A list can be shown from the phone's copy; a video needs the computer.
   if (!connected() && (next.name === 'player' || !library)) {
@@ -510,7 +507,6 @@ function pairScreens(): PairScreens {
       connectTo(pairing)
       startAtHome()
     },
-    onSample: () => { forgetLibrary(false); connectToSample(platform.sample()); startAtHome() },
     onCancel: pairing ? () => startAtHome() : undefined,
   }
 }
@@ -524,7 +520,7 @@ function startAtHome(): void {
 }
 
 /** Drops what is shown of a library, and the phone's copy of it. */
-function forgetLibrary(copyToo = true): void {
+function forgetLibrary(): void {
   library = null
   catalogue = null
   starredChapters = null
@@ -534,7 +530,7 @@ function forgetLibrary(copyToo = true): void {
   coverCache.clear()
   for (const url of coverUrls.values()) URL.revokeObjectURL(url)
   coverUrls.clear()
-  if (copyToo) void platform.cache.clear()
+  void platform.cache.clear()
 }
 
 async function unpair(): Promise<void> {
@@ -562,7 +558,6 @@ function confirmSheet(title: string, detail: string, action: string, run: () => 
 }
 
 function renderSettings(): void {
-  const { sample } = connectionState()
   const status = h('section', { class: 'settings-box' })
   let shown = ''
   const draw = () => {
@@ -575,10 +570,8 @@ function renderSettings(): void {
     shown = text
     fill(status, h('strong', {}, title), (detail || how) && h('p', {}, detail || how), ...stageActions())
   }
-  if (sample) {
-    fill(status, h('strong', {}, 'This is a sample library'),
-      h('button', { class: 'primary', onclick: () => { disconnect(); forgetLibrary(false); startAtHome() } }, pairing ? 'Back to your library' : 'Pair with your computer'))
-  } else { stageListeners.add(draw); draw() }
+  stageListeners.add(draw)
+  draw()
   const row = (text: string, action: () => void) => h('button', { class: 'settings-row', onclick: action }, text)
   // It waits a moment for the computer to answer.
   const unpairRow = row('Unpair this phone', () => confirmSheet('Unpair this phone?', 'You can pair it again at any time.', 'Unpair', () => {
@@ -588,9 +581,9 @@ function renderSettings(): void {
   }))
   show(header('Settings', () => (history.length > 1 ? goBack() : startAtHome())), h('main', { class: 'page settings' },
     status,
-    !sample && h('section', {}, 
+    h('section', {},
       row('Pair with another computer', startPairing),
-      unpairRow) || h('section'),
+      unpairRow),
     h('section', { class: 'settings-about' },
       h('p', {}, link('Help', 'https://rolla.one')),
       h('p', {}, link('Privacy', 'https://github.com/bedeho/rolla/blob/main/docs/PRIVACY.md')),

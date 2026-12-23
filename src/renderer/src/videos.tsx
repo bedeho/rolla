@@ -61,7 +61,6 @@ import {
 import { FanaticsPanel } from "./fanatics-panel";
 import { AddInstructionalButton, YouTubePanel } from "./youtube-panel";
 import type { YouTubeSource } from "../../shared/youtube";
-import { SampleButton } from "./setup-checklist";
 import { clearWatched, setInstructionalFavourite, useFavouriteInstructionals, useWatched } from "./watch-progress";
 import { watchedPercent } from "../../shared/watch-ranges";
 import { daysAgo, lastWatched, timeLeft, watchShelves } from "../../shared/watch-next";
@@ -104,9 +103,6 @@ export function Videos({
   reload,
   importRequested,
   onImportRequestHandled,
-  onTrySample,
-  samplePending,
-  sampleError,
   labels,
   labelFilter,
   onLabelFilterChange,
@@ -126,9 +122,6 @@ export function Videos({
   // page shows, then clear it so returning to the page doesn't reopen it.
   importRequested: boolean;
   onImportRequestHandled: () => void;
-  onTrySample: () => void;
-  samplePending: boolean;
-  sampleError: string;
   labels: LabelState;
   labelFilter: string[];
   onLabelFilterChange: (next: string[]) => void;
@@ -683,13 +676,7 @@ export function Videos({
             >
               <ShoppingBag size={17} /> Synchronize Your BJJ Fanatics Account
             </button>
-            <SampleButton pending={samplePending} onClick={onTrySample} />
           </div>
-          {sampleError && (
-            <p className="setup-error" role="alert">
-              {sampleError}
-            </p>
-          )}
         </div>
       )}
       {grouped.length > 0 && !filteredGrouped.length && (view === "favourites" && !favouriteCount ? (

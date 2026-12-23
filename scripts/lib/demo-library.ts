@@ -1,10 +1,9 @@
-// Generates Rolla's sample instructional, so people can try the app before importing their own.
+// Generates a small instructional to test Rolla with (`npm run demo`, scripts/demo.mjs). It is not in the app.
 // It is one folder with a cover and two short videos with test-pattern pictures:
 //   01 has an embedded subtitle track, so it gets a transcript without Whisper;
 //   02 has spoken narration and no subtitles, so it exercises local Whisper. The narration comes
 //      from the system's own voice (see speechCommand). Without `speak`, or where no voice is
 //      available, 02 gets subtitles too.
-// Used by the app's "Try with a sample" button and by `npm run demo` (scripts/demo.mjs).
 //
 // Keep this file to node: imports and type annotations only: `npm run demo` loads it directly
 // with Node's --experimental-strip-types, which cannot follow imports of other .ts files.
@@ -30,11 +29,11 @@ export function speechCommand(platform: NodeJS.Platform, text: string, base: str
   return { command: 'espeak-ng', args: ['-s', '150', '-w', file, text], file }
 }
 
-export const SAMPLE_INSTRUCTIONAL_TITLE = 'Demo - Closed Guard Fundamentals'
+export const DEMO_INSTRUCTIONAL_TITLE = 'Demo - Closed Guard Fundamentals'
 const COVER = 'cover.jpg'
 
-interface SampleLesson { file: string; spoken: boolean; lines: string[] }
-const LESSONS: SampleLesson[] = [
+interface DemoLesson { file: string; spoken: boolean; lines: string[] }
+const LESSONS: DemoLesson[] = [
   {
     file: '01 Hip bump sweep.mp4',
     spoken: false,
@@ -61,7 +60,7 @@ const LESSONS: SampleLesson[] = [
   },
 ]
 
-export interface SampleOptions {
+export interface DemoOptions {
   /** The ffmpeg executable. */
   ffmpeg: string
   /** Narrate the second lesson with the system's voice instead of giving it subtitles. */
@@ -70,12 +69,12 @@ export interface SampleOptions {
   onLesson?: (file: string, transcript: 'spoken' | 'subtitles') => void
 }
 
-/** The folder the sample instructional is written to inside `parent`. */
-export const sampleInstructionalFolder = (parent: string): string => join(parent, SAMPLE_INSTRUCTIONAL_TITLE)
+/** The folder the demo instructional is written to inside `parent`. */
+export const demoInstructionalFolder = (parent: string): string => join(parent, DEMO_INSTRUCTIONAL_TITLE)
 
-/** Whether `parent` already holds a complete sample instructional. */
-export function sampleIsComplete(parent: string): boolean {
-  const folder = sampleInstructionalFolder(parent)
+/** Whether `parent` already holds a complete demo instructional. */
+export function demoIsComplete(parent: string): boolean {
+  const folder = demoInstructionalFolder(parent)
   return [COVER, ...LESSONS.map(lesson => lesson.file)].every(file => existsSync(join(folder, file)))
 }
 
@@ -90,11 +89,11 @@ const srtTime = (seconds: number): string => {
 const VIDEO_CODECS = [['-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p'], ['-c:v', 'mpeg4', '-q:v', '5']]
 
 /**
- * Writes the sample instructional into `parent` and returns its folder. The videos are built in a
+ * Writes the demo instructional into `parent` and returns its folder. The videos are built in a
  * staging folder and moved into place at the end, so an interrupted run never leaves a half-written
- * sample for an import to pick up. An existing sample is replaced.
+ * demo for an import to pick up. An existing demo is replaced.
  */
-export async function createSampleInstructional(parent: string, options: SampleOptions): Promise<string> {
+export async function createDemoInstructional(parent: string, options: DemoOptions): Promise<string> {
   const ffmpeg = (args: string[]) => exec(options.ffmpeg, ['-hide_banner', '-loglevel', 'error', '-y', ...args], { maxBuffer: 16 * 1024 * 1024 })
   const encode = async (inputs: string[], maps: string[], extra: string[]) => {
     let lastError: unknown
@@ -105,8 +104,8 @@ export async function createSampleInstructional(parent: string, options: SampleO
   }
   mkdirSync(parent, { recursive: true })
   // Inside `parent`, so the final rename stays on one filesystem.
-  const work = mkdtempSync(join(parent, '.sample-'))
-  const staging = join(work, SAMPLE_INSTRUCTIONAL_TITLE)
+  const work = mkdtempSync(join(parent, '.demo-'))
+  const staging = join(work, DEMO_INSTRUCTIONAL_TITLE)
   mkdirSync(staging)
   try {
     await ffmpeg(['-f', 'lavfi', '-i', 'testsrc2=size=1280x720', '-frames:v', '1', join(staging, COVER)])
@@ -132,7 +131,7 @@ export async function createSampleInstructional(parent: string, options: SampleO
       )
       options.onLesson?.(lesson.file, 'subtitles')
     }
-    const folder = sampleInstructionalFolder(parent)
+    const folder = demoInstructionalFolder(parent)
     rmSync(folder, { recursive: true, force: true })
     renameSync(staging, folder)
     return folder
