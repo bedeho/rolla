@@ -70,7 +70,7 @@ When a store page is live, put its address in `IOS_APP_PAGE` or `ANDROID_APP_PAG
 ## Notes for the reviewer
 
 > Rolla plays videos from the user's own computer, where the free, open-source Rolla desktop app runs. To
-> review it without a computer, tap "No computer nearby? Look around a sample library" on the first
+> review it without a computer, tap "Try a sample library" on the first
 > screen. All features work there: browsing, search, favourites, playback, subtitles and quizzes.
 >
 > To review it with a computer: install Rolla from https://rolla.one, click Phone in its top bar, and scan

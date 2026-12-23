@@ -30,17 +30,14 @@ export function pairScreen(platform: Platform, screens: PairScreens, problem = '
     } catch (error) { pairScreen(platform, screens, message(error)) }
   }
   page('Pair with your computer',
-    h('ol', { class: 'pair-steps' },
-      h('li', {}, 'Open ', h('strong', {}, 'Rolla'), ' on your computer.'),
-      h('li', {}, 'Click ', h('strong', {}, 'Phone'), ' in the top bar.'),
-      h('li', {}, 'Scan the code it shows.')),
+    h('p', {}, 'Open Rolla on your computer and click ', h('strong', {}, 'Phone'), '.'),
     problem && h('p', { class: 'error', role: 'alert' }, problem),
     h('button', { class: 'primary', onclick: () => void scan() }, 'Scan the code'),
-    h('button', { class: 'quiet', onclick: () => codeScreen(platform, screens) }, 'Type the code instead'),
+    h('button', { class: 'quiet', onclick: () => codeScreen(platform, screens) }, 'Type the code'),
     screens.onCancel && h('button', { class: 'quiet', onclick: screens.onCancel }, 'Cancel'),
     h('div', { class: 'pair-more' },
-      h('p', {}, 'Rolla plays the instructionals on your own computer. ', link('Get Rolla for your computer', 'https://rolla.one'), '.'),
-      h('button', { class: 'quiet', onclick: screens.onSample }, 'No computer nearby? Look around a sample library')),
+      h('p', {}, link('Get Rolla for your computer', 'https://rolla.one')),
+      h('button', { class: 'quiet', onclick: screens.onSample }, 'Try a sample library')),
   )
 }
 
@@ -51,10 +48,10 @@ function codeScreen(platform: Platform, screens: PairScreens, typed = '', proble
     event.preventDefault()
     const code = readPairingCode(input.value)
     if (code) void pair(platform, screens, { server: platform.server, code, token: null })
-    else codeScreen(platform, screens, input.value, 'The code has 8 letters and digits, such as ABCD-2345. It never has 0, 1, I, L, O or U.')
+    else codeScreen(platform, screens, input.value, 'Check the code. It has 8 letters and numbers.')
   }
   page('Type the code',
-    h('p', {}, 'Rolla shows it beside the picture to scan.'),
+    h('p', {}, "It's next to the QR code on your computer."),
     h('form', { class: 'pair-form', onsubmit: submit }, input,
       problem && h('p', { class: 'error', role: 'alert' }, problem),
       h('button', { class: 'primary', type: 'submit' }, 'Pair')),
@@ -66,7 +63,7 @@ function codeScreen(platform: Platform, screens: PairScreens, typed = '', proble
 /** Acts on a scanned code or an opened link. */
 export function openPairingLink(platform: Platform, screens: PairScreens, text: string): void {
   const read = readPairingLink(text)
-  if (!read) { pairScreen(platform, screens, "That isn't a code from Rolla. Scan the one in Rolla's Phone window on your computer."); return }
+  if (!read) { pairScreen(platform, screens, "That isn't a Rolla code."); return }
   void usePairingLink(platform, screens, read)
 }
 
@@ -81,10 +78,10 @@ async function pair(platform: Platform, screens: PairScreens, target: { server: 
   document.body.dataset.screen = 'pair'
   const own = running = new AbortController()
   const cancel = h('button', { class: 'quiet', onclick: () => pairScreen(platform, screens) }, 'Cancel')
-  page('Pairing…', h('p', {}, 'Finding your computer.'), cancel)
+  page('Pairing…', cancel)
   try {
     const paired = await pairWith(platform, target, number => {
-      if (own === running) page('Compare the number', h('output', { class: 'pair-number' }, formatMatchingNumber(number)), h('p', {}, 'Rolla on your computer shows a number too. If it is the same, click ', h('strong', {}, 'Yes, pair it'), ' there.'), cancel)
+      if (own === running) page('Compare the number', h('output', { class: 'pair-number' }, formatMatchingNumber(number)), h('p', {}, 'Same number on your computer? Click ', h('strong', {}, 'Yes, pair it'), ' there.'), cancel)
     }, own.signal)
     if (own !== running) return
     running = null
