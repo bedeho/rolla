@@ -57,7 +57,7 @@ export class PersonalLibraryReader {
     // Partly watched long ago, before Rolla kept places, is not new either.
     const candidates = progress.filter(item => lastWatched(item) === 0 && watchStatus(item) === 'new').map(item => item.id)
     const suggested = watched.length && candidates.length
-      ? suggest(this.currentIndex(), watched.map(item => ({ id: item.id, lastWatchedAt: lastWatched(item), watchedMs: Math.max(item.watchedMs, item.place?.positionMs ?? 0) })), candidates)
+      ? suggest(this.currentIndex(), watched.map(item => ({ id: item.id, lastWatchedAt: lastWatched(item), watchedMs: item.watchedMs })), candidates)
       : []
     return { watched, suggested }
   }

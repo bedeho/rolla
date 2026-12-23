@@ -39,6 +39,17 @@ describe('the library as the person watching it sees it', () => {
     expect(suggested.map(item => item.id)).toEqual([second.id])
     expect(suggested[0]).toMatchObject({ because: first.id, themes: expect.arrayContaining(['Heel hook']) })
   })
+  it('goes by what was played, not by how far in something was left', async () => {
+    const { db, labels, reader, first, second, passing, add } = await setUp()
+    add('Knee Cut Passing Two')
+    await labels.refresh()
+    db.recordWatched(first.videoId, 0, 400_000)
+    // Skipped nearly to the end, and played for two seconds.
+    db.recordWatched(passing.videoId, 580_000, 582_000)
+    db.setWatchPlace(passing.id, passing.videoId, 582_000)
+    const suggested = reader.read().suggested.map(item => item.id)
+    expect(suggested[0]).toBe(second.id)
+  })
   it('reads the labels again only when they or the library changed', async () => {
     const { db, labels, library, reader, first, second, add } = await setUp()
     db.recordWatched(first.videoId, 0, 300_000)
