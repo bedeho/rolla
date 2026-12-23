@@ -1,5 +1,6 @@
-// AI access: how answers are paid for. Free Rolla credit (its meter and the notice when it runs
-// low) and the Rolla plan, which is not available yet: asking for it only tells the Rolla team.
+// AI access: how answers are paid for. Free Rolla credit (its bar and the notice when it runs low;
+// the meter in the top bar is in credit-meter.tsx) and the Rolla plan, which is not available yet:
+// asking for it only tells the Rolla team.
 // The dialog that holds them is in access-dialog.tsx, the user's own key in own-key-card.tsx.
 import { useEffect, useRef, useState, type ReactElement } from "react";
 import { Sparkles } from "lucide-react";
@@ -12,9 +13,9 @@ import "./ai-access.css";
 const NOTICE_EXIT_MS = 180;
 
 /** The credit left, as a bar; an empty dashed track while free credit is on its way. */
-export function CreditBar({ account, size = "small" }: { account: CreditAccount; size?: "small" | "large" }): ReactElement {
+export function CreditBar({ account, size }: { account: CreditAccount; size: "medium" | "large" }): ReactElement {
   const percent = creditPercent(account);
-  const state = creditWait(account) ? "waiting" : !account.usable ? "empty" : account.low ? "low" : "ok";
+  const state = creditWait(account) ? "waiting" : !account.usable ? "used-up" : account.low ? "low" : "ok";
   return (
     <span
       className={`credit-bar ${size} ${state}`}
@@ -26,33 +27,6 @@ export function CreditBar({ account, size = "small" }: { account: CreditAccount;
     >
       <span style={{ width: `${percent}%` }} />
     </span>
-  );
-}
-
-/** Free credit at a glance, on the button under the chat box that opens AI access. */
-export function CreditBadge({ status }: { status: CreditStatus }): ReactElement {
-  if (status.state !== "ready")
-    return (
-      <>
-        <Sparkles /> Free credit
-        {status.state === "unreachable" && <span className="key-missing">offline</span>}
-        {status.state === "sign-in-required" && <span className="key-missing">sign in</span>}
-      </>
-    );
-  const { account } = status;
-  const wait = creditWait(account);
-  return (
-    <>
-      <Sparkles /> Free credit
-      <CreditBar account={account} />
-      {wait ? (
-        <span className="credit-wait-label">{creditReturn(wait.at).short}</span>
-      ) : !account.usable ? (
-        <span className="key-missing">used up</span>
-      ) : (
-        <span className={`credit-left${account.low ? " low" : ""}`}>{creditPercent(account)}%</span>
-      )}
-    </>
   );
 }
 

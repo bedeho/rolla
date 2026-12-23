@@ -1,0 +1,41 @@
+/* The free credit left, in the top bar (credit-meter.tsx), and the panel it opens. */
+.credit-meter { position: relative; }
+.credit-meter-button { font-size: 14px; }
+.credit-meter-button.open { background: #252d25; color: #f6f8f3; }
+/* Named in words; the icon stands in for them only when the bar is crowded (see topbar-fit.ts). */
+.credit-meter-button svg { display: none; }
+.topbar:is([data-compact="2"], [data-compact="3"]) .credit-meter-button svg { display: block; }
+.topbar:is([data-compact="2"], [data-compact="3"]) .credit-meter-name { display: none; }
+.topbar[data-compact="3"] .credit-meter-button .credit-bar { display: none; }
+/* Quiet while there is plenty: the bright green is kept for the panel. */
+.credit-bar.medium { flex: none; width: 64px; height: 6px; }
+.credit-bar.medium.ok > span { background: #aebba9; }
+.credit-meter-amount { color: #eff1ed; font-weight: 700; font-variant-numeric: tabular-nums; }
+.credit-meter-amount[data-tone="low"] { color: #ffd79a; }
+.credit-meter-amount[data-tone="empty"] { color: #ff9d8a; }
+.credit-meter-amount[data-tone="wait"] { color: #b9cdf5; }
+
+/* Over the page and its drawer; dialogs that open after it cover it. */
+.credit-meter-panel {
+  position: absolute;
+  z-index: 45;
+  top: calc(100% + 8px);
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 348px;
+  padding: 18px 18px 16px;
+  border: 1px solid #3a4639;
+  border-radius: 14px;
+  background: #1b221c;
+  box-shadow: 0 18px 50px rgb(0 0 0 / 50%);
+  transform-origin: top right;
+}
+.credit-meter-panel[data-presence="exiting"] { animation-duration: 120ms; }
+.credit-meter-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-size: 15px; }
+.credit-meter-head strong { color: #f2f5ef; font-weight: 700; }
+.credit-meter-panel p { margin: 0; color: #b4c0b1; font-size: 13.5px; line-height: 1.5; }
+.credit-meter-panel .access-actions { margin-top: 4px; }
+/* The top bar moves the window, which would swallow the click there that closes the panel. */
+.inset-title-bar .topbar:has(.credit-meter-panel) { -webkit-app-region: no-drag; }

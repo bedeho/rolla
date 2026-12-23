@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { creditsServerUrl, RollaCredit } from '../src/main/rolla-credit'
 import type { CreditStatus } from '../src/shared/credit'
 import { apiAvailability, usableModel } from '../src/shared/api-key'
-import { creditPercent, creditReturn, creditWaitText, type FreeCreditWait } from '../src/shared/credit'
+import { creditPercent, creditReturn, creditSummary, creditWaitText, type FreeCreditWait } from '../src/shared/credit'
 
 const account = (remaining: number, extra: Partial<{ usable: boolean; low: boolean; grantedMicros: number; email: string | null; freeCreditWait: FreeCreditWait | null }> = {}) => ({ remainingMicros: remaining, grantedMicros: 500_000, usable: remaining > 0, low: remaining <= 100_000, email: null, ...extra })
 const json = (status: number, body: unknown) => ({ ok: status >= 200 && status < 300, status, json: async () => body })
@@ -143,7 +143,7 @@ describe('RollaCredit', () => {
 })
 
 describe('free credit in what the app offers', () => {
-  const ready = (remaining: number, extra = {}): CreditStatus => ({ state: 'ready', account: account(remaining, extra), checkedAt: '2026-12-18T00:00:00Z' })
+  const ready = (remaining: number, extra = {}): Extract<CreditStatus, { state: 'ready' }> => ({ state: 'ready', account: account(remaining, extra), checkedAt: '2026-12-18T00:00:00Z' })
   const noKey = { state: 'missing' } as const
 
   it('offers everything on free credit while some is left, with Luna only', () => {
@@ -174,6 +174,22 @@ describe('free credit in what the app offers', () => {
     expect(creditReturn(now + 60_000, now)).toEqual({ short: 'soon', long: 'in a few minutes' })
     // A server older than the wait, or credit that is off, still reads as before.
     expect(apiAvailability(noKey, ready(0, { grantedMicros: 0, freeCreditWait: null })).fix).toBe('set-up-access')
+  })
+
+  it('sums the credit up for the top bar, whatever state it is in', () => {
+    const now = new Date(2026, 11, 21, 15, 0).getTime()
+    expect(creditSummary(ready(312_400), now)).toMatchObject({ tone: 'plain', short: '62%', long: '62% left', text: expect.stringContaining('does not refill'), fix: null })
+    expect(creditSummary(ready(60_000), now)).toMatchObject({ tone: 'low', short: '12%', long: '12% left', text: expect.stringContaining('Running low') })
+    // What is left can be too little for another request: that is used up, not "1% left".
+    expect(creditSummary(ready(6_000, { usable: false }), now)).toMatchObject({ tone: 'empty', short: 'Used up', long: 'Used up', text: expect.stringContaining('Add your own OpenAI key') })
+    // Never given is not the same as used up.
+    expect(creditSummary(ready(0, { grantedMicros: 0 }), now)).toMatchObject({ tone: 'empty', short: 'Not available' })
+    const wait = { reason: 'daily-budget' as const, at: new Date(2026, 11, 22, 14, 17).getTime() }
+    expect(creditSummary(ready(0, { grantedMicros: 0, freeCreditWait: wait }), now)).toEqual({ tone: 'wait', short: 'Arrives tomorrow', long: 'Arrives tomorrow', text: creditWaitText(wait, now), fix: null })
+    // No amount is known in these, so none is shown.
+    expect(creditSummary({ state: 'starting' }, now)).toMatchObject({ tone: 'plain', short: '', long: '', fix: null })
+    expect(creditSummary({ state: 'unreachable', message: 'No server.' }, now)).toMatchObject({ short: 'Offline', text: 'No server.', fix: 'check-again' })
+    expect(creditSummary({ state: 'sign-in-required', message: 'Linked to an email.' }, now)).toMatchObject({ short: 'Sign in', text: 'Linked to an email.', fix: 'sign-in' })
   })
 
   it('offers to check again when the server cannot be reached', () => {

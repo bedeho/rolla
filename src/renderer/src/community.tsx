@@ -1,5 +1,5 @@
 // The right end of the top bar: watch on your phone, send feedback to the Rolla team, or join Rolla's Discord.
-import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { CheckCircle2, MessageCircleHeart } from "lucide-react";
 import { DISCORD_INVITE_URL } from "../../shared/community";
@@ -111,8 +111,8 @@ function FeedbackDialog({ presence, onClose }: { presence: PresenceState; onClos
   );
 }
 
-/** The Feedback and Discord buttons at the right of the top bar. */
-export function CommunityButtons(): ReactElement {
+/** The Phone, Feedback and Discord buttons at the right of the top bar, after whatever is given to stand before them. */
+export function CommunityButtons({ children }: { children?: ReactNode }): ReactElement {
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   // The dialog stays mounted while it animates out.
   const feedback = usePresence(feedbackOpen);
@@ -128,6 +128,7 @@ export function CommunityButtons(): ReactElement {
   };
   return (
     <div className="community-buttons">
+      {children}
       <PhoneButton />
       <button type="button" className="nav" title="Send feedback" onClick={() => setFeedbackOpen(true)}>
         <MessageCircleHeart /> <span className="community-label">Feedback</span>

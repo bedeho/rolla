@@ -7,8 +7,6 @@ import type { CreditAccount } from './credit'
 export const MADE_CHAPTERS = 'ai'
 /** A video at least this long is worth chapters. Shorter ones are about one thing: their name says it. */
 export const MIN_CHAPTERED_MS = 20 * 60_000
-/** Shown before starting once it would take more than this share of the credit left. */
-export const LARGE_SHARE = 0.5
 
 /** What one instructional's chapters could still be made for, and the likely price. */
 export interface ChapterOffer {
@@ -82,32 +80,21 @@ export function videosCovered(costs: number[], account: CreditAccount): number {
 /** What pays: free credit with its account, the person's own key, or nothing yet. */
 export type ChapterPayer = { kind: 'credit'; account: CreditAccount } | { kind: 'own-key' } | null
 
-/** The line under the button: how much there is to do and what it takes. */
+/** The line under the button: how much there is to do, and the price for someone who is billed for it. Rolla's credit names none. */
 export function offerText(offer: ChapterOffer, payer: ChapterPayer): string {
   const what = videosText(offer.videos)
-  if (!payer) return what
-  const cost = total(offer.costs)
-  if (payer.kind === 'own-key') return `${what} · ${dollarsText(cost)} on your OpenAI key`
-  const { account } = payer
-  if (!account.usable || account.grantedMicros <= 0) return what
-  const percent = Math.max(1, Math.round((cost / account.grantedMicros) * 100))
-  return `${what} · about ${percent}% of your free credit`
+  return payer?.kind === 'own-key' ? `${what} · ${dollarsText(total(offer.costs))} on your OpenAI key` : what
 }
 
-/** Asked before starting when the credit left does not pay for everything, or this takes most of it. Null when there is nothing to ask. */
+/** Asked before starting when the credit left does not pay for everything. Null when there is nothing to ask. */
 export function creditQuestion(offer: ChapterOffer, payer: ChapterPayer): { title: string; message: string } | null {
   if (payer?.kind !== 'credit' || !payer.account.usable) return null
   const covered = videosCovered(offer.costs, payer.account)
-  if (covered < offer.videos) {
-    return {
-      title: covered ? `Your credit covers about ${covered} of ${videosText(offer.videos)}` : 'Your credit may not cover a whole video',
-      message: 'Rolla starts from the first and pauses when the credit runs out. Chapters that are finished stay yours, and you can continue later.',
-    }
+  if (covered >= offer.videos) return null
+  return {
+    title: covered ? `Your credit covers about ${covered} of ${videosText(offer.videos)}` : 'Your credit may not cover a whole video',
+    message: 'Rolla starts from the first and pauses when the credit runs out. Chapters that are finished stay yours, and you can continue later.',
   }
-  const share = total(offer.costs) / payer.account.remainingMicros
-  return share > LARGE_SHARE
-    ? { title: `This takes about ${Math.round(share * 100)}% of the credit you have left`, message: 'The same credit pays for questions, quizzes and flow charts. Finished chapters are saved and never cost again.' }
-    : null
 }
 
 // ---------- How far it is ----------
