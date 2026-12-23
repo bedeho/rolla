@@ -7,7 +7,7 @@ import type { AcceptedPlugin, Rule } from 'postcss'
 import { defineConfig } from 'vite'
 
 const root = resolve(__dirname, '../..')
-const drawnWith = ['src/site/chart.tsx', ...['mermaid-diagram.tsx', 'chart-ask.tsx', 'mermaid-svg.ts', 'mermaid-draw.ts', 'system-trail.tsx', 'system-passage.ts', 'feedback-ui.tsx'].map(file => `src/renderer/src/${file}`)]
+const drawnWith = ['src/site/chart.tsx', ...['mermaid-diagram.tsx', 'chart-ask.tsx', 'chart-key.tsx', 'mermaid-svg.ts', 'mermaid-draw.ts', 'system-trail.tsx', 'system-passage.ts', 'feedback-ui.tsx'].map(file => `src/renderer/src/${file}`)]
   .map(file => readFileSync(resolve(root, file), 'utf8')).join('\n') + ' rolla-chart rollaOutside'
 
 /**

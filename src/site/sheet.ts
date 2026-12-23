@@ -13,13 +13,13 @@ import { mermaidPdfHtml, planDiagramPdf, svgViewBox } from "../shared/diagram-pd
 import { flowChartAnswer } from "../shared/flow-chart-answer";
 import { DOUBLE_GUARD, DOUBLE_GUARD_SHEET, pictureOf } from "./double-guard";
 
-const SCREEN = `
-  html, body { background: #101410 }
+const screenStyles = (ground: string) => `
+  html, body { background: ${ground} }
   .caption { visibility: hidden }
   ${Object.entries(ACTOR_PALETTES.screen).map(([actor, color]) => `.edgeLabel[data-rolla-actor="${actor}"] .label, .edgeLabel[data-rolla-actor="${actor}"] .label * { color: ${color}; fill: ${color} }`).join("\n")}`;
 
-/** The page as HTML in each palette. `stills` are the pictures as data: URLs, by where the page keeps them. */
-async function drawSheet(stills: Record<string, string>): Promise<Record<DiagramPalette, string>> {
+/** The page as HTML in each palette. `stills` are the pictures as data: URLs, by where the page keeps them; `ground` is what the app draws charts on. */
+async function drawSheet(stills: Record<string, string>, ground: string): Promise<Record<DiagramPalette, string>> {
   const { text, citations } = flowChartAnswer({ ...DOUBLE_GUARD, charts: [DOUBLE_GUARD_SHEET] });
   const source = normalizeMermaidSource(text.match(/```mermaid\n([\s\S]*?)\n```/)![1]);
   const references = mermaidEvidenceReferences(source, new Map(citations.flatMap((citation) => (citation.id ? [[citation.id, citation] as const] : []))));
@@ -35,7 +35,7 @@ async function drawSheet(stills: Record<string, string>): Promise<Record<Diagram
   // The screen's drawing is put on the print's page, whatever is drawn around it on either.
   const screen = (await draw("screen")).replace(/(<svg\b[^>]*\bviewBox=")[^"]*/i, `$1${paper.x} ${paper.y} ${paper.width} ${paper.height}`);
   const { title } = DOUBLE_GUARD_SHEET;
-  return { print: mermaidPdfHtml(title, print, boxes), screen: mermaidPdfHtml(title, screen, boxes).replace("</style>", () => `${SCREEN}</style>`) };
+  return { print: mermaidPdfHtml(title, print, boxes), screen: mermaidPdfHtml(title, screen, boxes).replace("</style>", () => `${screenStyles(ground)}</style>`) };
 }
 
 Object.assign(window, { drawSheet });

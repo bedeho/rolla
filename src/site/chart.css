@@ -1,7 +1,7 @@
 /* The live chart's place on the website. */
 .rolla-chart { --trail-top: 68px; color: #c8d3c6; font: 400 14px/1.6 Manrope, sans-serif; text-align: left; }
 .rolla-chart .diagram-shell { margin: 0; scroll-margin-top: 80px; }
-.rolla-chart .diagram-modal .system-trail { --trail-top: 0; }
+.rolla-chart .diagram-modal .chart-top { --trail-top: 0; }
 .rolla-chart button { cursor: pointer; }
 
 /* A phone is too narrow for a whole chart: it keeps a size that can be read, and scrolls sideways. */

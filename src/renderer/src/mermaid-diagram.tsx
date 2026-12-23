@@ -15,9 +15,10 @@ import { createPortal } from "react-dom";
 import { AlertTriangle, ChevronsDownUp, ChevronsUpDown, Copy, FileDown, FoldVertical, Image as ImageIcon, ImageOff, LoaderCircle, Maximize2, X, Play, UnfoldVertical } from "lucide-react";
 import type { ChartUpdate, ChatSession, Citation, Instructional } from "../../shared/types";
 import { diagramActorsInSource } from "../../shared/diagram-actors";
-import { chartFromSource, changesIn, foldSystems, insideSystem, systemPath, systemsIn, systemOpenAtFirst } from "../../shared/flow-chart";
+import { chartFromSource, changesIn, foldSystems, insideSystem, systemPath, systemsIn, systemOpenAtFirst, YOURS_MARK } from "../../shared/flow-chart";
 import { DiagramSkeleton, DiagramWorkspace } from "./diagram-workspace";
 import { ChartAsk } from "./chart-ask";
+import { ChartKey } from "./chart-key";
 import { ChartInAppContext } from "./chart-owner";
 import { ClipTabContext } from "./watch-opener";
 import { usePresence } from "./feedback";
@@ -846,8 +847,12 @@ function MermaidDiagram({
       {spread ? <FoldVertical /> : <UnfoldVertical />} {spread ? "Fold systems" : "Open all"}
     </button>
   );
-  const trail = (fullScreenView: boolean) => systems.length > 0 && (
-    <SystemTrail systems={systems} here={here} spread={spread} escape={fullScreenView} onGo={goTo} />
+  // Where you are and what the lines mean: both stay in place while the drawing moves under them.
+  const chartTop = (fullScreenView: boolean) => (
+    <div className="chart-top">
+      {systems.length > 0 && <SystemTrail systems={systems} here={here} spread={spread} escape={fullScreenView} onGo={goTo} />}
+      {actors.length > 0 && <ChartKey actors={actors} yours={normalizedSource.includes(YOURS_MARK)} />}
+    </div>
   );
   const passageNote = note && <PassageNote key={note.count} direction={note.direction} title={note.title} top={note.top} />;
   const imagesButton = inApp && stateReferences.length > 0 && (
@@ -969,7 +974,8 @@ function MermaidDiagram({
             </button>
           </div>
         </div>
-        {!minimised && trail(false)}
+        <div className="diagram-view">
+        {!minimised && chartTop(false)}
         <div className="diagram-stage" ref={stage} data-depth={minimised ? 0 : path.length}>
           <div className="diagram-camera" ref={camera}>
         <div
@@ -1002,6 +1008,7 @@ function MermaidDiagram({
           <div className="diagram-ghosts" ref={ghosts} aria-hidden="true" />
           {!viewing && passageNote}
         </div>
+        </div>
         {!minimised && canChange && <ChartAsk source={source} inside={path.at(-1)?.title ?? null} changes={changes} onChanged={showChange} />}
         {!viewing && clickTip.node}
       </div>
@@ -1019,7 +1026,7 @@ function MermaidDiagram({
             aria-label="Diagram full-screen view"
             onMouseDown={(event) => event.stopPropagation()}
           >
-            {trail(true)}
+            {chartTop(true)}
             <div
               className="diagram-modal-canvas"
               data-depth={path.length}

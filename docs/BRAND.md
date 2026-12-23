@@ -157,8 +157,8 @@ Reduced motion is respected (`prefers-reduced-motion` in styles.css and feedback
 
 | Pattern | Drawn from | Use for | Files (`rolla-pattern-…`) |
 | --- | --- | --- | --- |
-| **Chain** | The mark's arms joined tail to tail. A mark forms wherever two of them lock. | The signature pattern: the website's download section, the app's first run, the .dmg window, covers, stickers | `chain-dark`, `-light`, `-moss`, `-lime` |
-| **Mat** | The wordmark's two l's, side by side and turned like tatami | The app's empty screens, panels, small areas | `mat-dark`, `-light` |
+| **Chain** | The mark's arms joined tail to tail. A mark forms wherever two of them lock. | The signature pattern: the website's download section, the app's first run, pairing in the phone app, the .dmg window, covers, stickers | `chain-dark`, `-light`, `-moss`, `-lime` |
+| **Mat** | The wordmark's two l's, side by side and turned like tatami | Empty screens in the app and the phone app, panels, small areas | `mat-dark`, `-light` |
 | **Routes** | The shoulder of the wordmark's r, joined end to end into paths | Anything about flow charts, release graphics | `routes-dark`, `-light`, and `routes-lit` (1200×630 artwork with one lime path) |
 
 Tile sizes at full scale: Chain 253×184 px, Mat 72×72 px, Routes 480×360 px. Scale all of a tile, never one side of it.
