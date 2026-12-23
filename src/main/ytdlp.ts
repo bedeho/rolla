@@ -172,17 +172,20 @@ export class Ytdlp {
     let part = 0
     const output = await this.run([
       '--newline', '--progress', '--progress-delta', '0.5',
-      '--progress-template', `download:${PROGRESS} %(progress.status)s %(progress.downloaded_bytes)s %(progress.total_bytes,progress.total_bytes_estimate)s %(progress.speed)s`,
+      '--progress-template', `download:${PROGRESS} %(progress.status)s %(progress.downloaded_bytes)s %(progress.total_bytes,progress.total_bytes_estimate)s %(progress.speed)s %(progress.fragment_index)s %(progress.fragment_count)s`,
       '--progress-template', `postprocess:${PROGRESS} finishing`,
       '--format', FORMAT, '--merge-output-format', 'mp4', '--ffmpeg-location', this.options.ffmpeg,
       '--no-playlist', '--match-filters', '!is_live', '--write-info-json', '--no-mtime', '--continue',
       '--paths', folder, '--output', 'video.%(ext)s', this.videoUrl(id),
     ], signal, line => {
       if (!line.startsWith(PROGRESS)) return
-      const [, status, done, total, speed] = line.split(' ')
+      const [, status, done, total, speed, piece, pieces] = line.split(' ')
       if (status === 'finishing') { onProgress({ step: 'finishing', progress: null, bytesPerSecond: null }); return }
       const number = (value: string | undefined) => (Number.isFinite(Number(value)) && value !== '' ? Number(value) : null)
-      const share = number(total) ? Math.min(1, (number(done) ?? 0) / number(total)!) : null
+      // A video that comes in pieces has no known size, only a guess that jumps about: the first
+      // piece is a tiny header, and yt-dlp takes the rest to be as small. So its pieces are counted.
+      const [got, all] = number(pieces) ? [number(piece), number(pieces)] : [number(done), number(total)]
+      const share = all ? Math.min(1, (got ?? 0) / all) : null
       // The sound is small next to the picture, so it gets the last tenth.
       onProgress({ step: 'downloading', progress: share === null ? null : part === 0 ? share * 0.9 : 0.9 + share * 0.1, bytesPerSecond: number(speed) })
       if (status === 'finished') part++
