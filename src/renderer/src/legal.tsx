@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import ReactMarkdown, { type Components } from "react-markdown";
-import { ChevronDown, HeartHandshake, KeyRound, Package } from "lucide-react";
+import { ChevronDown, Film, HeartHandshake, KeyRound, Package } from "lucide-react";
 import rollaMark from "../../../resources/brand/rolla-mark.svg";
 import { DISCLAIMER_TEXT, LICENSE_TEXT } from "../../shared/legal";
 import { errorText, usePresence, type PresenceState } from "./feedback";
@@ -67,6 +67,7 @@ function LegalDocuments({ tab, onTab, className }: { tab: LegalTab; onTab: (tab:
 
 const POINTS: { icon: ReactElement; title: string; text: string }[] = [
   { icon: <Package />, title: "It comes as is", text: "Rolla has no warranty of any kind. It can have bugs and security flaws, and its answers can be wrong." },
+  { icon: <Film />, title: "You bring the videos", text: "Rolla doesn't supply, host or sell videos. You are responsible for having the right to use any video you add." },
   { icon: <KeyRound />, title: "Your computer and keys are yours to protect", text: "Keep your computer and accounts secure, set a spending limit with your AI provider, and revoke any key you think is exposed." },
   { icon: <HeartHandshake />, title: "Train safely", text: "Practise techniques with a qualified instructor and a partner you trust." },
 ];

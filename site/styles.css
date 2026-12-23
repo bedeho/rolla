@@ -283,9 +283,11 @@ em { font-style: normal; color: var(--bone); }
 .prompt-card { padding: 20px 22px; border: 1px solid var(--border-strong); border-radius: 14px; background: var(--surface-2); }
 .prompt-text { margin-top: 8px; font-size: 17px; line-height: 26px; font-weight: 600; color: var(--bone); }
 #features { --pattern-fade: linear-gradient(#000 260px, transparent 620px), linear-gradient(90deg, transparent 38%, #000 74%); }
-/* The app's own chart takes the place of .map-wait once it is fetched (main.js). */
+/* The app's own chart takes the place of .map-wait once it is fetched (main.js), in the same colours. */
 .map-live { margin-top: 40px; }
-.map-wait { position: relative; display: grid; min-height: min(900px, 86vh); place-items: center; overflow: hidden; border: 1px solid var(--border); border-radius: 14px; background: var(--surface-1); }
+/* The full-screen chart lies over the page, its top bar too. */
+.pattern:has(.diagram-modal) { z-index: 60; }
+.map-wait { position: relative; display: grid; min-height: min(900px, 86vh); place-items: center; overflow: hidden; border: 1px solid #4f5f51; border-radius: 14px; background: #212a23; }
 .map-wait img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0.28; }
 .map-wait p { position: relative; font-weight: 600; color: var(--bone); }
 .map-made { max-width: 720px; margin-top: 16px; font-size: 13px; line-height: 20px; color: var(--text-4); }
@@ -310,7 +312,190 @@ em { font-style: normal; color: var(--bone); }
 }
 .state-time { color: var(--text-3); }
 
-/* ---------- Band 2: ask across instructionals ---------- */
+/* ---------- Band 2: the chart on paper ---------- */
+/* A scene that follows the page's scroll: main.js sets the numbers below on .print, from 0 to 1. Every
+   number falls back to how the scene ends, the sheet lying on the mat, which is what is shown without
+   JavaScript or with less motion. All of it is sized from the sheet, so it looks alike at any width. */
+.print {
+  --stage-height: clamp(460px, 100svh - var(--nav-h) - 40px, 800px);
+  --stage-top: calc(var(--nav-h) + (100svh - var(--nav-h) - var(--stage-height)) / 2);
+  --tilt: -3.2deg;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 420px;
+  gap: 40px 72px;
+}
+.print-track { grid-area: 1 / 1; min-width: 0; }
+.print-copy { grid-area: 1 / 2; align-self: start; display: flex; flex-direction: column; justify-content: center; min-height: var(--stage-height); }
+.print.is-live .print-track { height: calc(var(--stage-height) + 210vh); }
+.print.is-live .print-stage, .print.is-live .print-copy { position: sticky; top: var(--stage-top); }
+
+.print-uses { display: grid; gap: 22px; margin: 36px 0 0; padding: 28px 0 0; border-top: 1px solid var(--border); list-style: none; }
+.print-use { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 18px; align-items: start; }
+.print-use strong { display: block; font-size: 17px; line-height: 24px; font-weight: 700; color: var(--bone); }
+.print-use p { font-size: 15px; line-height: 23px; color: var(--text-3); }
+.print-use > div { opacity: calc(0.7 + 0.3 * min(1, var(--m) * 3)); }
+
+/* Pen strokes draw themselves: --m is how far the whole mark is, --a when a stroke begins and --k how
+   many times faster than the mark it goes. */
+.pen { width: 40px; height: 40px; }
+.pen path, .sheet-marks path {
+  --drawn: clamp(0, (var(--m) - var(--a)) * var(--k), 1);
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 1px 2px;
+  stroke-dashoffset: calc(1px - 1px * var(--drawn));
+  opacity: min(1, var(--drawn) * 40);
+}
+.pen path { stroke: var(--lime-quiet); stroke-width: 2.6; }
+.pen .is-faint { stroke: var(--border-strong); stroke-dasharray: none; opacity: 1; }
+.sheet-marks path { stroke: #3f6a0c; stroke-width: 7; }
+.sheet-marks .is-marker { stroke: var(--lime); stroke-width: 19; stroke-linecap: butt; mix-blend-mode: multiply; }
+
+.print-stage {
+  container-type: size;
+  position: relative;
+  isolation: isolate;
+  height: var(--stage-height);
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface-1);
+}
+
+/* The mat, seen from above: vinyl tiles pressed with a tatami weave, and light from the top left. */
+.print-mat {
+  position: absolute;
+  inset: 0;
+  opacity: var(--mat, 1);
+  transform: scale(calc(1.12 - 0.12 * var(--mat, 1)));
+  background:
+    radial-gradient(120% 100% at 24% 8%, rgba(214, 235, 190, 0.17), transparent 58%),
+    radial-gradient(130% 120% at 40% 40%, transparent 45%, rgba(6, 9, 6, 0.62)),
+    linear-gradient(90deg, transparent calc(9% - 2px), rgba(5, 8, 5, 0.85) calc(9% - 2px) calc(9% + 1px), rgba(190, 215, 170, 0.14) calc(9% + 1px) calc(9% + 2px), transparent calc(9% + 2px)),
+    linear-gradient(transparent calc(17% - 2px), rgba(5, 8, 5, 0.85) calc(17% - 2px) calc(17% + 1px), rgba(190, 215, 170, 0.14) calc(17% + 1px) calc(17% + 2px), transparent calc(17% + 2px)),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='16'%3E%3Cg fill='none' stroke-linecap='round' stroke-width='3'%3E%3Cpath stroke='%23172015' d='M3 2.6v4M9 10.6v4'/%3E%3Cpath stroke='%23334230' stroke-width='2.2' d='M2.6 2v3.8M8.6 10v3.8'/%3E%3C/g%3E%3C/svg%3E") 0 0 / 12px 16px,
+    #26321f;
+}
+
+/* Where the sheet is, and everything that keeps its place beside it. */
+.print-place {
+  --w: min(84cqw, (100cqh - 132px) / 1.4142);
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: var(--w);
+  height: calc(var(--w) * 1.4142);
+  margin: calc(var(--w) * -0.7071 - 14px) 0 0 calc(var(--w) * -0.5);
+  perspective: 1800px;
+  transform: translateY(calc(20px * var(--window, 0)));
+}
+.sheet, .sheet-shadow, .sheet-flat, .sheet-half, .sheet-quad, .sheet-face, .sheet-back, .sheet-creases, .sheet-marks, .sheet-screen { position: absolute; }
+.sheet, .sheet-shadow {
+  inset: 0;
+  transform:
+    translate(calc(25% * var(--fold-y, 0)), calc(25% * var(--fold-x, 0)))
+    rotate(calc(var(--tilt) * var(--lay, 1)))
+    scale(var(--scale, 1.04));
+}
+.sheet, .sheet-half, .sheet-quad { transform-style: preserve-3d; }
+.sheet-shadow::before, .sheet-shadow::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: calc(50% + 50% * var(--open-x, 1));
+  height: calc(50% + 50% * var(--open-y, 1));
+  border-radius: calc(2px + 12px * var(--window, 0));
+  background: rgba(0, 0, 0, 0.5);
+}
+/* One shadow close in where the sheet touches, one that spreads as it is lifted. */
+.sheet-shadow::before { box-shadow: 0 2px 5px rgba(0, 0, 0, calc(0.6 - 0.4 * var(--lift, 0))); }
+.sheet-shadow::after { box-shadow: calc(6px + 14px * var(--lift, 0)) calc(12px + 34px * var(--lift, 0)) calc(24px + 56px * var(--lift, 0)) rgba(0, 0, 0, 0.5); }
+
+/* Flat, the sheet is one picture. While it folds it is four, joined along the creases. */
+.sheet-flat { inset: 0; overflow: hidden; border-radius: 2px 2px calc(2px + 12px * var(--window, 0)) calc(2px + 12px * var(--window, 0)); }
+.sheet-flat img { width: 100%; height: 100%; }
+.sheet-print { clip-path: inset(0 0 calc(100% - 100% * var(--sweep, 1)) 0); }
+.sheet-half { display: none; top: 0; width: 50%; height: 100%; }
+.is-folding .sheet-half { display: block; }
+.is-folding .sheet-flat { visibility: hidden; }
+/* Safari only sorts panels by depth if each has a transform, so the still ones have one too. */
+.sheet-half.is-left { left: 0; transform: translateZ(0); }
+.sheet-half.is-right { left: 50%; transform-origin: 0 50%; transform: rotateY(calc(-180deg * var(--fold-y, 0))) translateZ(calc(-1.5px * var(--fold-y, 0))); }
+.sheet-quad { left: 0; width: 100%; height: 50%; }
+.sheet-quad.is-top { top: 0; transform: translateZ(0); }
+.sheet-quad.is-bottom { top: 50%; transform-origin: 50% 0; transform: rotateX(calc(180deg * var(--fold-x, 0))) translateZ(calc(-0.5px * var(--fold-x, 0))); }
+.sheet-face, .sheet-back { inset: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden; background: #fcfcf9; box-shadow: 0 0 0 0.7px #cfd3c6; }
+.sheet-face, .sheet-back { overflow: hidden; }
+.sheet-quad img { position: absolute; width: 200%; max-width: none; height: 200%; }
+.is-right .sheet-quad img { left: -100%; }
+.sheet-quad.is-bottom img { top: -100%; }
+/* The print shows faintly through the back, the wrong way round. */
+.sheet-back { transform: rotateY(180deg); background: linear-gradient(120deg, #f6f7f1, #e9ebe2); }
+.sheet-back img { opacity: 0.09; transform: scaleX(-1); }
+.is-left .sheet-back img { transform-origin: 25% 50%; }
+.is-right .sheet-back img { transform-origin: 75% 50%; }
+/* A panel turned away from the light is darker. */
+.sheet-face::after, .sheet-back::after { content: ""; position: absolute; inset: 0; background: linear-gradient(rgba(16, 22, 15, 0.35), #10160f); }
+.is-top > .sheet-face::after, .is-top > .sheet-back::after { background: linear-gradient(90deg, rgba(16, 22, 15, 0.35), #10160f); }
+.is-bottom > .sheet-face::after, .is-bottom > .sheet-back::after { opacity: calc(0.42 * var(--turn-x, 0)); }
+.is-top > .sheet-face::after, .is-top > .sheet-back::after { opacity: calc(0.34 * var(--turn-y, 0)); }
+
+/* What folding leaves behind, and the light over the page. */
+.sheet-creases {
+  inset: 0;
+  opacity: var(--creases, 1);
+  background:
+    linear-gradient(90deg, transparent 49.2%, rgba(35, 45, 30, 0.2) 49.9%, rgba(255, 255, 255, 0.5) 50.05%, transparent 50.5%),
+    linear-gradient(transparent 49.7%, rgba(255, 255, 255, 0.5) 49.95%, rgba(35, 45, 30, 0.22) 50.1%, transparent 50.6%),
+    linear-gradient(90deg, rgba(40, 52, 34, 0.02), rgba(40, 52, 34, 0.09) 50%, transparent 50%, rgba(40, 52, 34, 0.07)),
+    linear-gradient(rgba(40, 52, 34, 0), rgba(40, 52, 34, 0.05) 50%, rgba(40, 52, 34, 0.1) 50%, rgba(40, 52, 34, 0.03));
+}
+.sheet-marks { inset: 0; width: 100%; height: 100%; }
+
+/* On the screen first: a line runs down the chart and leaves paper behind it. */
+.sheet-screen { inset: 0; clip-path: inset(calc(100% * var(--sweep, 1)) 0 0 0); }
+.sheet-sweep { position: absolute; left: 0; right: 0; top: calc(100% * var(--sweep, 1)); height: 2px; margin-top: -1px; background: var(--lime); box-shadow: 0 0 18px 3px rgba(214, 255, 98, 0.55), 0 -26px 40px 6px rgba(214, 255, 98, 0.2); opacity: var(--sweeping, 0); }
+.sheet-pick { position: absolute; left: 14.6%; top: 26.1%; width: 18.6%; height: 12.1%; border-radius: calc(var(--w) * 0.012); box-shadow: 0 0 0 2px var(--lime), 0 0 26px rgba(214, 255, 98, 0.35); opacity: var(--pick, 0); }
+
+.print-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 42px;
+  padding: 0 8px 0 14px;
+  /* The chart viewer's own colours (--chart-* in the app's answers.css). */
+  border-bottom: 1px solid #3d4b3f;
+  border-radius: 14px 14px 0 0;
+  background: #334035;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--bone);
+  opacity: var(--window, 0);
+}
+.print-bar::after { content: ""; position: absolute; inset: -1px -1px calc(var(--w) * -1.4142 - 1px); border: 1px solid #4f5f51; border-radius: 15px; pointer-events: none; }
+.print-bar span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.print-pdf { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px solid #566858; border-radius: 8px; font-size: 12px; color: color-mix(in srgb, var(--ink) calc(100% * var(--press, 0)), var(--bone)); background: color-mix(in srgb, var(--lime) calc(100% * var(--press, 0)), transparent); }
+.print-pdf svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.print-pointer { position: absolute; left: calc(26% + (100% - 26% - 34px) * var(--reach, 1)); top: calc(34% - (34% + 22px) * var(--reach, 1)); width: 26px; height: 26px; fill: var(--ink); stroke: var(--bone); stroke-width: 1.6; stroke-linejoin: round; filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.5)); opacity: var(--pointer, 0); transform: scale(calc(1 - 0.14 * var(--press, 0))); transform-origin: 20% 10%; }
+
+/* A belt keeps the corner down. */
+.print-belt { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; opacity: min(1, var(--belt, 1) * 4); transform: translate(calc(70% * (1 - var(--belt, 1))), calc(20% * (1 - var(--belt, 1)))) rotate(calc(-9deg * (1 - var(--belt, 1)))); }
+.print-belt path { fill: none; }
+.print-belt .belt-shade { stroke: rgba(0, 0, 0, 0.42); stroke-width: 154; transform: translate(8px, 20px); filter: blur(12px); }
+
+.print-steps { position: absolute; left: 50%; bottom: 16px; display: flex; width: max-content; margin: 0; padding: 7px 14px; transform: translateX(-50%); border: 1px solid var(--border-strong); border-radius: 999px; background: rgba(17, 21, 18, 0.92); font-family: var(--mono); font-size: 11px; line-height: 16px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-4); list-style: none; }
+.print-steps li { transition: color var(--motion) var(--ease-out); }
+.print-steps li + li::before { content: ""; display: inline-block; width: 18px; height: 1px; margin: 0 9px; vertical-align: 4px; background: var(--border-strong); }
+.print-steps li.is-now, .print:not(.is-live) .print-steps li:last-child { color: var(--lime-quiet); }
+
+/* ---------- Band 3: ask across instructionals ---------- */
 .ask { display: grid; grid-template-columns: 420px minmax(0, 1fr); gap: 40px 72px; align-items: start; }
 .ask-try { margin-top: 32px; }
 .ask-questions { display: flex; flex-direction: column; gap: 10px; margin-top: 20px; }
@@ -713,7 +898,11 @@ em { font-style: normal; color: var(--bone); }
 
 @media (max-width: 1080px) {
   .platforms { grid-template-columns: repeat(3, 1fr); }
-  .map-head, .ask, .quiz, .sync, .phone-head { grid-template-columns: minmax(0, 1fr); }
+  .map-head, .ask, .print, .quiz, .sync, .phone-head { grid-template-columns: minmax(0, 1fr); }
+  /* The heading, then the scene, then what the marks on the sheet are for. */
+  .print-copy { display: contents; }
+  .print-track, .print .band-copy { grid-area: auto; }
+  .print-uses { order: 1; margin: 0; padding: 0; border: 0; }
   .map-ask { padding-top: 0; }
   /* The heading takes the full width here, so the pattern stays above it. */
   #features { --pattern-fade: linear-gradient(#000 30%, transparent), linear-gradient(90deg, transparent, #000 74%); }
@@ -739,6 +928,9 @@ em { font-style: normal; color: var(--bone); }
 }
 
 @media (max-width: 640px) {
+  .print { --stage-height: clamp(460px, 146vw, 100svh - var(--nav-h) - 32px); --tilt: -2.4deg; }
+  .print-steps { padding: 6px 12px; bottom: 14px; }
+  .print-steps li + li::before { width: 8px; margin: 0 7px; }
   .facts-grid { grid-template-columns: 1fr; }
   .fact, .fact:nth-child(odd) { border-left: 0; padding-left: 0; }
   .fact + .fact { border-top: 1px solid var(--border); }
@@ -787,3 +979,17 @@ em { font-style: normal; color: var(--bone); }
   .phone-row::-webkit-scrollbar { display: none; }
   .phone-shot, .phone-shot:nth-child(2) { flex: 0 0 min(72vw, 280px); margin-top: 0; scroll-snap-align: start; }
 }
+
+/* The privacy policy (site/privacy.html) */
+.policy { padding-top: clamp(48px, 7vw, 88px); padding-bottom: clamp(80px, 11vw, 144px); font-size: 17px; line-height: 1.65; color: var(--text-2); }
+.policy > * { max-width: 720px; }
+.policy h1 { margin-bottom: 24px; font-size: clamp(34px, 5vw, 52px); line-height: 1.1; }
+.policy p + p, .policy-table { margin-top: 20px; }
+.policy-table + p { margin-top: 28px; }
+.policy strong { color: var(--bone); }
+.policy-table { overflow-x: auto; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-1); }
+.policy table { width: 100%; border-collapse: collapse; font-size: 15px; }
+.policy th, .policy td { width: 50%; padding: 14px 18px; text-align: left; vertical-align: top; }
+.policy th { color: var(--bone); }
+.policy td { border-top: 1px solid var(--border); }
+.policy th + th, .policy td + td { border-left: 1px solid var(--border); }

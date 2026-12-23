@@ -12,6 +12,15 @@ export const DOUBLE_GUARD: FlowChartResult = {
   clips: Object.fromEntries(Object.entries(clips).map(([id, clip]) => [id, { ...clip, text: "" }])),
 };
 
+/** From double guard to the back, and what they do on the way: the part of the chart on the printed sheet. */
+const ON_SHEET = ["m1", "p1n2", "p1n3", "x1", "m5", "x3", "m4e1"];
+export const DOUBLE_GUARD_SHEET: FlowChart = {
+  title: "Double guard to the back",
+  scope: chart.scope,
+  positions: (chart as FlowChart).positions.filter(({ id }) => ON_SHEET.includes(id)).map((position) => ({ ...position, system: undefined })),
+  moves: (chart as FlowChart).moves.filter(({ from, to }) => ON_SHEET.includes(from) && ON_SHEET.includes(to)),
+};
+
 /** Where each position's still is, from the page. */
 export const pictureOf = (videoId: string, atMs: number): string | null => {
   const id = Object.entries(clips).find(([, clip]) => clip.videoId === videoId && clip.atMs === atMs)?.[0];

@@ -408,7 +408,9 @@
 /* ---------- Diagrams ---------- */
 /* A diagram on its way: a gray canvas with node-shaped boxes, and what is happening. */
 .diagram-skeleton { margin: 0 0 16px; }
-.diagram-skeleton-canvas { position: relative; overflow: hidden; border: 1px solid #293129; border-radius: 14px; background: #101410; }
+.diagram-skeleton-canvas { position: relative; overflow: hidden; border: 1px solid #4f5f51; border-radius: 14px; background: #212a23; }
+/* In the viewer the frame and ground are already there. */
+.diagram-shell .diagram-skeleton-canvas { border: 0; border-radius: 0; }
 .diagram-skeleton-node, .diagram-skeleton-link { position: absolute; }
 .diagram-skeleton-link { transform-origin: left center; opacity: .7; }
 .diagram-skeleton-status { display: flex; align-items: center; gap: 7px; margin: 8px 2px 0; color: #aab5a2; font-size: 12.5px; }

@@ -387,13 +387,26 @@
 /* ---------- Diagrams ----------
    The drawing's own colours and shapes are set where it is drawn (mermaid-draw.ts); here is the
    card it sits in, and what changes as you point at and play its states. */
+/* The viewer is lighter than the page it sits on, in steps: the drawing, where you are, the header. */
+:is(.diagram-shell, .diagram-modal-content) {
+  --chart-canvas: #212a23;
+  --chart-trail: #29342b;
+  --chart-bar: #334035;
+  --chart-edge: #4f5f51;
+  --chart-rule: #3d4b3f;
+  --chart-text: #eff1ed;
+  --chart-quiet: #c3cdbf;
+  --chart-hover: #435244;
+  --chart-inside: #d6ff62;
+  --chart-inside-bar: #33401f;
+}
 .diagram-shell {
   margin: 18px 0 22px;
   /* Not hidden: the bar that says where you are stays in view while a tall chart scrolls. */
   overflow: clip;
-  border: 1px solid #293129;
+  border: 1px solid var(--chart-edge);
   border-radius: 14px;
-  background: #101410;
+  background: var(--chart-canvas);
 }
 .diagram-bar {
   display: flex;
@@ -402,7 +415,8 @@
   gap: 12px;
   min-height: 44px;
   padding: 6px 8px 6px 16px;
-  border-bottom: 1px solid #1f2620;
+  border-bottom: 1px solid var(--chart-rule);
+  background: var(--chart-bar);
 }
 .diagram-hint {
   display: inline-flex;
@@ -410,7 +424,7 @@
   align-items: center;
   gap: 8px;
   overflow: hidden;
-  color: #8e9b8c;
+  color: var(--chart-quiet);
   font: 400 11.5px/1.4 "DM Mono", monospace;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -419,7 +433,7 @@
   flex: none;
   width: 11px;
   height: 11px;
-  color: #93a37f;
+  color: inherit;
   fill: currentColor;
 }
 .diagram-actions,
@@ -438,19 +452,19 @@
   border: 0;
   border-radius: 8px;
   background: transparent;
-  color: #aeb7ad;
+  color: var(--chart-quiet);
   font: 600 12px Manrope, sans-serif;
   transition: background-color 140ms ease, color 140ms ease;
 }
 .diagram-actions button:hover,
 .diagram-modal-actions button:hover {
-  background: #1a201b;
-  color: #eff1ed;
+  background: var(--chart-hover);
+  color: var(--chart-text);
 }
 .diagram-actions button:disabled,
 .diagram-modal-actions button:disabled {
   background: transparent;
-  color: #aeb7ad;
+  color: var(--chart-quiet);
   opacity: 0.5;
 }
 .diagram-actions svg,
@@ -527,17 +541,42 @@
   pointer-events: none;
   transition: box-shadow 320ms ease;
 }
-:is(.diagram-stage, .diagram-modal-canvas):is([data-depth="1"], [data-depth="2"], [data-depth="3"], [data-depth="4"])::after { box-shadow: inset 0 0 0 2px #d6ff62; }
-:is(.diagram-stage, .diagram-modal-canvas)[data-depth="2"]::after { box-shadow: inset 0 0 0 2px #d6ff62, inset 0 0 0 6px #101410, inset 0 0 0 7.5px #93a37f; }
-:is(.diagram-stage, .diagram-modal-canvas):is([data-depth="3"], [data-depth="4"])::after { box-shadow: inset 0 0 0 2px #d6ff62, inset 0 0 0 6px #101410, inset 0 0 0 7.5px #93a37f, inset 0 0 0 11px #101410, inset 0 0 0 12.5px #71816d; }
+:is(.diagram-stage, .diagram-modal-canvas):is([data-depth="1"], [data-depth="2"], [data-depth="3"], [data-depth="4"])::after { box-shadow: inset 0 0 0 2px var(--chart-inside); }
+:is(.diagram-stage, .diagram-modal-canvas)[data-depth="2"]::after { box-shadow: inset 0 0 0 2px var(--chart-inside), inset 0 0 0 6px var(--chart-canvas), inset 0 0 0 7.5px #93a37f; }
+:is(.diagram-stage, .diagram-modal-canvas):is([data-depth="3"], [data-depth="4"])::after { box-shadow: inset 0 0 0 2px var(--chart-inside), inset 0 0 0 6px var(--chart-canvas), inset 0 0 0 7.5px #93a37f, inset 0 0 0 11px var(--chart-canvas), inset 0 0 0 12.5px #71816d; }
 .diagram-modal-canvas > .diagram-camera { position: absolute; inset: 0; }
 .diagram-ghosts { position: absolute; inset: 0; pointer-events: none; }
 
-/* Where you are: always over the drawing, and in lime once you are inside something. */
+/* What stays put while the drawing scrolls, moves or zooms: where you are, and hanging under it in the
+   corner what the lines mean. The view cuts the key off where the drawing ends. */
+.diagram-view { overflow: clip; }
+.chart-top { position: sticky; z-index: 4; top: var(--trail-top, 0); }
+.chart-top .chart-key {
+  position: absolute;
+  top: calc(100% + 12px);
+  left: 14px;
+  display: flex;
+  max-width: calc(100% - 28px);
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  margin: 0;
+  padding: 7px 13px 7px 11px;
+  border: 1px solid var(--chart-edge);
+  border-radius: 8px;
+  background: var(--chart-bar);
+  color: var(--chart-text);
+  font: 600 12.5px/1.4 Manrope, sans-serif;
+  list-style: none;
+  pointer-events: none;
+}
+.chart-key :is(li, li + li) { display: flex; align-items: center; gap: 8px; margin: 0; white-space: nowrap; }
+.chart-key svg { width: 26px; height: 10px; flex: none; }
+/* The drawing starts clear of its key. */
+.chart-top:has(.chart-key) + .diagram-stage .diagram { padding-top: 62px; }
+.chart-top:has(.chart-key) + .diagram-modal-canvas .diagram-modal-svg { top: 62px; }
+
+/* Where you are, in lime once you are inside something. */
 .system-trail {
-  position: sticky;
-  z-index: 4;
-  top: var(--trail-top, 0);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -545,29 +584,27 @@
   min-height: 48px;
   margin: 0;
   padding: 7px 16px;
-  border-bottom: 1px solid #1f2620;
-  background: #131813;
-  color: #aeb7ad;
+  border-bottom: 1px solid var(--chart-rule);
+  background: var(--chart-trail);
+  color: var(--chart-quiet);
   font: 500 13px/1.35 Manrope, sans-serif;
   transition: background-color 320ms ease;
 }
 .system-trail svg { width: 14px; height: 14px; flex: none; }
-.system-trail:not([data-depth="0"]) { padding-left: 8px; border-bottom-color: #d6ff62; background: #1c2415; }
+.system-trail:not([data-depth="0"]) { padding-left: 8px; border-bottom-color: var(--chart-inside); background: var(--chart-inside-bar); }
 .system-trail button { display: inline-flex; align-items: center; gap: 6px; border: 0; border-radius: 8px; transition: background-color 140ms ease, color 140ms ease; }
-.trail-here { display: inline-flex; align-items: center; gap: 7px; color: #eff1ed; font-weight: 700; }
-.trail-here svg { color: #93a37f; }
+.trail-here { display: inline-flex; align-items: center; gap: 7px; color: var(--chart-text); font-weight: 700; }
 .trail-out { flex: none; min-height: 34px; padding: 0 12px 0 10px; background: #d6ff62; color: #111512; font: 800 13px Manrope, sans-serif; }
 .trail-out:hover { background: #e4ff91; }
 .trail-out kbd { margin-left: 2px; padding: 1px 5px; border-radius: 4px; background: rgb(17 21 18 / 14%); font: 500 10.5px "DM Mono", monospace; }
 .system-trail ol { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: 4px; margin: 0; padding: 0; list-style: none; }
-.system-trail li { display: flex; align-items: center; margin: 0; }
-.system-trail li button { min-height: 30px; padding: 0 9px; background: transparent; color: #c8d3c6; font: 600 13px Manrope, sans-serif; }
-.system-trail li button:hover { background: #263027; color: #eff1ed; }
-.trail-step { color: #71816d; }
-.trail-current { display: inline-flex; align-items: baseline; gap: 8px; padding: 0 8px; color: #eff1ed; font-size: 16px; font-weight: 800; letter-spacing: -0.01em; animation: trail-arrive 420ms cubic-bezier(0.22, 1, 0.36, 1) both; }
-.trail-current small { color: #d6ff62; font: 500 11px "DM Mono", monospace; letter-spacing: 0.08em; text-transform: uppercase; }
-.trail-depth { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; color: #aeb7ad; font: 400 11.5px "DM Mono", monospace; }
-.trail-depth svg { color: #93a37f; }
+.system-trail :is(li, li + li) { display: flex; align-items: center; margin: 0; }
+.system-trail li button { min-height: 30px; padding: 0 9px; background: transparent; color: var(--chart-quiet); font: 600 13px Manrope, sans-serif; }
+.system-trail li button:hover { background: var(--chart-hover); color: var(--chart-text); }
+.trail-step { color: var(--chart-quiet); }
+.trail-current { display: inline-flex; align-items: baseline; gap: 8px; padding: 0 8px; color: var(--chart-text); font-size: 16px; font-weight: 800; letter-spacing: -0.01em; animation: trail-arrive 420ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.trail-current small { color: var(--chart-inside); font: 500 11px "DM Mono", monospace; letter-spacing: 0.08em; text-transform: uppercase; }
+.trail-depth { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; color: var(--chart-quiet); font: 400 11.5px "DM Mono", monospace; }
 @keyframes trail-arrive { from { opacity: 0; transform: translateX(-10px); } }
 
 /* Said over the drawing while the camera moves. */
@@ -604,25 +641,25 @@
 
 /* ---------- Changing a chart ----------
    Under the drawing: what was changed, and a line to ask for something else. */
-.chart-ask { display: grid; gap: 8px; padding: 10px 12px 12px; border-top: 1px solid #1f2620; background: #101410; font: 500 13.5px/1.4 Manrope, sans-serif; }
+.chart-ask { display: grid; gap: 8px; padding: 10px 12px 12px; border-top: 1px solid var(--chart-rule); background: var(--chart-trail); font: 500 13.5px/1.4 Manrope, sans-serif; }
 .chart-ask svg { width: 15px; height: 15px; flex: none; }
-.chart-ask form { display: flex; align-items: center; gap: 10px; min-height: 42px; margin: 0; padding: 0 5px 0 13px; border: 1px solid #293129; border-radius: 11px; background: #151a16; color: #93a37f; transition: border-color 140ms ease; }
-.chart-ask form:focus-within { border-color: #71816d; }
+.chart-ask form { display: flex; align-items: center; gap: 10px; min-height: 42px; margin: 0; padding: 0 5px 0 13px; border: 1px solid var(--chart-edge); border-radius: 11px; background: #151a16; color: #93a37f; transition: border-color 140ms ease; }
+.chart-ask form:focus-within { border-color: #93a37f; }
 .chart-ask input { min-width: 0; flex: 1; height: 40px; padding: 0; border: 0; outline: 0; background: transparent; color: #eff1ed; font: inherit; text-overflow: ellipsis; }
 .chart-ask input::placeholder { color: #8d988b; }
 .chart-ask-status { flex: 1; color: #c8d3c6; }
 .chart-ask form button { display: grid; width: 32px; height: 32px; flex: none; place-items: center; padding: 0; border: 0; border-radius: 8px; background: #d6ff62; color: #111512; transition: background-color 140ms ease, color 140ms ease; }
 .chart-ask form button:disabled { background: #202821; color: #71816d; }
-.chart-ask-said { display: flex; align-items: center; gap: 8px; margin: 0; padding: 0 2px; color: #aeb7ad; font-size: 13px; }
+.chart-ask-said { display: flex; align-items: center; gap: 8px; margin: 0; padding: 0 2px; color: var(--chart-quiet); font-size: 13px; }
 .chart-ask-said span { min-width: 0; }
 .chart-ask-said.done { color: #eff1ed; }
 .chart-ask-said.done > svg { color: #d6ff62; }
 .chart-ask-said.refused { color: #ffb07a; }
 .chart-ask-said button { display: inline-flex; flex: none; align-items: center; gap: 5px; margin-left: auto; padding: 5px 9px; border: 0; border-radius: 7px; background: transparent; color: #c8d3c6; font: 600 12.5px Manrope, sans-serif; }
-.chart-ask-said button:hover { background: #202821; color: #eff1ed; }
+.chart-ask-said button:hover { background: var(--chart-hover); color: var(--chart-text); }
 .chart-ask-said button svg { width: 13px; height: 13px; }
 /* While a change is made, the drawing it will replace waits. */
-.diagram-stage:has(+ .chart-ask[data-working="change"]) > .diagram-camera { opacity: 0.55; transition: opacity 240ms ease; }
+.diagram-view:has(+ .chart-ask[data-working="change"]) .diagram-camera { opacity: 0.55; transition: opacity 240ms ease; }
 /* What a change added or joined, for a moment after it is drawn. */
 g.node[data-rolla-new] > rect { animation: chart-new 2600ms ease 200ms both; }
 @keyframes chart-new { 0%, 60% { stroke: #d6ff62; stroke-width: 3px; filter: drop-shadow(0 0 9px rgb(214 255 98 / 55%)); } }
@@ -761,15 +798,16 @@ g.node[data-rolla-new] > rect { animation: chart-new 2600ms ease 200ms both; }
   width: min(1400px, 100%);
   height: 100%;
   overflow: hidden;
-  border: 1px solid #303831;
+  border: 1px solid var(--chart-edge);
   border-radius: 14px;
-  background: #101410;
+  background: var(--chart-canvas);
   box-shadow: 0 20px 80px rgb(0 0 0 / 60%);
 }
 .diagram-modal-actions {
   flex: none;
   padding: 8px;
-  border-top: 1px solid #1f2620;
+  border-top: 1px solid var(--chart-rule);
+  background: var(--chart-bar);
 }
 .diagram-modal-canvas {
   position: relative;
@@ -806,7 +844,7 @@ g.node[data-rolla-new] > rect { animation: chart-new 2600ms ease 200ms both; }
 .diagram-zoom-help {
   margin-left: auto;
   padding-right: 10px;
-  color: #8e9b8c;
+  color: var(--chart-quiet);
   font: 400 11px "DM Mono", monospace;
 }
 
@@ -989,6 +1027,7 @@ g.node[data-rolla-new] > rect { animation: chart-new 2600ms ease 200ms both; }
 .diagram-shell { container-type: inline-size; }
 @container (max-width: 640px) {
   .diagram-bar { padding-left: 12px; }
+  .chart-key { gap: 2px 14px; }
   .diagram-hint { flex: 1; white-space: nowrap; text-overflow: ellipsis; }
   .diagram-actions { flex: none; flex-wrap: nowrap; }
   .diagram-actions button { gap: 0; padding: 7px; font-size: 0; }

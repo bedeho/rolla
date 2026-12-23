@@ -132,7 +132,7 @@
       </div>
     </section>
 
-    <!-- What it does: two bands that draw what Rolla makes, in HTML rather than screenshots -->
+    <!-- What it does: three bands that draw what Rolla makes, in HTML rather than screenshots -->
     <section class="section pattern pattern-routes" id="features">
       <div class="wrap-wide">
         <!-- Band 1: the app's own flow chart, live (src/site, built by "npm run site") -->
@@ -163,10 +163,91 @@
           <p class="map-made">The chart view is the one in the app, showing The Double Guard Pull System by Tommi Pulkkanen.</p>
         </div>
 
-        <!-- Band 2: one question, answered from several instructionals side by side -->
+        <!-- Band 2: one part of that chart on paper. Scrolling turns it from the screen into a sheet, folds
+             it and lays it on the mat (main.js); without that it lies there from the start. The two
+             pictures are drawn by the app's own chart and PDF code ("npm run site:sheet"). -->
+        <div class="band print" data-print>
+          <div class="print-copy">
+            <div class="band-copy reveal">
+              <p class="eyebrow">02 · Take it to the mat</p>
+              <h3 class="band-title">Click it on screen. Drill it on paper.</h3>
+              <p class="band-text">Save a chart as a PDF and it prints on A4, pictures and all. Fold it up, put it in your gym bag and keep it beside you on the mat.</p>
+            </div>
+            <ul class="print-uses">
+              <li class="print-use" style="--m: var(--m1, 1)">
+                <svg class="pen" viewBox="0 0 48 48" aria-hidden="true"><path class="is-faint" d="M10 11c-1 9-1 17 0 26 M18 10c0 9-1 18 0 27 M26 11c-1 9 0 17 0 26 M34 10c0 9-1 18 1 27 M4 32c12-5 24-11 38-17"/><path style="--a: 0; --k: 6" pathLength="1" d="M10 11c-1 9-1 17 0 26"/><path style="--a: .17; --k: 6" pathLength="1" d="M18 10c0 9-1 18 0 27"/><path style="--a: .34; --k: 6" pathLength="1" d="M26 11c-1 9 0 17 0 26"/><path style="--a: .51; --k: 6" pathLength="1" d="M34 10c0 9-1 18 1 27"/><path style="--a: .68; --k: 4" pathLength="1" d="M4 32c12-5 24-11 38-17"/></svg>
+                <div><strong>Drilling</strong><p>Pick one line and count your reps.</p></div>
+              </li>
+              <li class="print-use" style="--m: var(--m2, 1)">
+                <svg class="pen" viewBox="0 0 48 48" aria-hidden="true"><path class="is-faint" d="M27 6C15 4 5 12 5 24s10 20 21 19 18-10 17-21S33 6 20 7 M18 19c1-5 11-6 12 0 1 5-6 5-6 11 M24 35.500l.2.4"/><path style="--a: 0; --k: 2" pathLength="1" d="M27 6C15 4 5 12 5 24s10 20 21 19 18-10 17-21S33 6 20 7"/><path style="--a: .5; --k: 3" pathLength="1" d="M18 19c1-5 11-6 12 0 1 5-6 5-6 11"/><path style="--a: .85; --k: 7" pathLength="1" d="M24 35.500l.2.4"/></svg>
+                <div><strong>Problem solving</strong><p>Find where you got stuck and what comes next.</p></div>
+              </li>
+              <li class="print-use" style="--m: var(--m3, 1)">
+                <svg class="pen" viewBox="0 0 48 48" aria-hidden="true"><path class="is-faint" d="M13 41C17 30 21 18 25 6c4 12 7 23 12 34C27 34 17 27 7 19c12 0 23-1 35-1-10 7-20 15-30 23"/><path style="--a: 0; --k: 1.2" pathLength="1" d="M13 41C17 30 21 18 25 6c4 12 7 23 12 34C27 34 17 27 7 19c12 0 23-1 35-1-10 7-20 15-30 23"/></svg>
+                <div><strong>Your own notes</strong><p>Star what works for you and write in the rest.</p></div>
+              </li>
+            </ul>
+          </div>
+
+          <div class="print-track">
+            <div class="print-stage" role="img" aria-label="Part of the chart, Double guard to the back, turns from the app's dark screen into a printed A4 sheet. It is folded in four, then opened out on the mat, where a pen has counted reps beside one move, circled a position with a question mark and starred another.">
+              <div class="print-mat"></div>
+              <div class="print-place">
+                <div class="sheet-shadow"></div>
+                <div class="sheet">
+                  <div class="sheet-half is-left">
+                    <div class="sheet-quad is-top"><div class="sheet-face"><img src="assets/sheet/print.webp" alt="" loading="lazy" decoding="async"></div></div>
+                    <div class="sheet-quad is-bottom"><div class="sheet-face"><img src="assets/sheet/print.webp" alt="" loading="lazy" decoding="async"></div><div class="sheet-back"><img src="assets/sheet/print.webp" alt="" loading="lazy" decoding="async"></div></div>
+                  </div>
+                  <div class="sheet-half is-right">
+                    <div class="sheet-quad is-top"><div class="sheet-face"><img src="assets/sheet/print.webp" alt="" loading="lazy" decoding="async"></div><div class="sheet-back"><img src="assets/sheet/print.webp" alt="" loading="lazy" decoding="async"></div></div>
+                    <div class="sheet-quad is-bottom"><div class="sheet-face"><img src="assets/sheet/print.webp" alt="" loading="lazy" decoding="async"></div><div class="sheet-back"><img src="assets/sheet/print.webp" alt="" loading="lazy" decoding="async"></div></div>
+                  </div>
+                  <div class="sheet-flat">
+                    <img class="sheet-print" src="assets/sheet/print.webp" alt="" width="1200" height="1696" loading="lazy" decoding="async">
+                    <div class="sheet-creases"></div>
+                    <svg class="sheet-marks" viewBox="0 0 1200 1696" aria-hidden="true">
+                      <g style="--m: var(--m1, 1)">
+                        <path class="is-marker" style="--a: 0; --k: 5" pathLength="1" d="M738 704c50-3 100 1 152-2"/>
+                        <path class="is-marker" style="--a: .2; --k: 5" pathLength="1" d="M738 721c32-2 62 1 96-1"/>
+                        <path style="--a: .4; --k: 10" pathLength="1" d="M622 662c-3 24-4 48-2 74"/>
+                        <path style="--a: .5; --k: 10" pathLength="1" d="M644 660c-1 26-3 50-1 77"/>
+                        <path style="--a: .6; --k: 10" pathLength="1" d="M666 663c-3 24-2 47-2 72"/>
+                        <path style="--a: .7; --k: 10" pathLength="1" d="M689 659c0 26-3 52 0 78"/>
+                        <path style="--a: .84; --k: 6.5" pathLength="1" d="M604 722c34-13 68-29 104-47"/>
+                      </g>
+                      <g style="--m: var(--m2, 1)">
+                        <path style="--a: 0; --k: 2.2" pathLength="1" d="M742 1062c-92-16-172 34-176 118-3 80 66 124 150 122 88-2 142-52 138-126-4-78-78-122-172-106"/>
+                        <path style="--a: .46; --k: 4.5" pathLength="1" d="M890 1140c6-34 66-40 70 0 3 32-38 32-37 72"/>
+                        <path style="--a: .7; --k: 12" pathLength="1" d="M923 1240l1 3"/>
+                        <path class="is-marker" style="--a: .78; --k: 9" pathLength="1" d="M626 1337c46-3 92 1 142-2"/>
+                        <path class="is-marker" style="--a: .89; --k: 9" pathLength="1" d="M626 1354c24-2 50 1 76-1"/>
+                      </g>
+                      <g style="--m: var(--m3, 1)">
+                        <path style="--a: 0; --k: 1.2" pathLength="1" d="M322 1060c10-28 20-56 29-86 10 30 19 56 32 84-26-16-50-34-75-54 30-1 60-2 91-2-26 18-50 38-78 58"/>
+                      </g>
+                    </svg>
+                    <img class="sheet-screen" src="assets/sheet/screen.webp" alt="" width="1200" height="1696" loading="lazy" decoding="async">
+                    <div class="sheet-sweep"></div>
+                    <div class="sheet-pick"></div>
+                  </div>
+                </div>
+                <div class="print-bar">
+                  <span>Double guard to the back</span>
+                  <span class="print-pdf"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7zM14 2v4a2 2 0 0 0 2 2h4M12 18v-6m-3 3 3 3 3-3"/></svg>PDF</span>
+                </div>
+                <svg class="print-pointer" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2.5v17.200l4.700-4.200 3 6.700 3.100-1.400-3-6.500 6.300-.5z"/></svg>
+                <svg class="print-belt" viewBox="0 0 1200 1696" aria-hidden="true"><path class="belt-shade" d="M1470-420C1430 200 1462 780 1412 1060C1372 1280 1226 1390 1182 1550C1158 1640 1150 1712 1146 1792"/><path d="M1470-420C1430 200 1462 780 1412 1060C1372 1280 1226 1390 1182 1550C1158 1640 1150 1712 1146 1792" stroke="#8f9484" stroke-width="154"/><path d="M1470-420C1430 200 1462 780 1412 1060C1372 1280 1226 1390 1182 1550C1158 1640 1150 1712 1146 1792" stroke="#dfe2d6" stroke-width="148"/><path d="M1470-420C1430 200 1462 780 1412 1060C1372 1280 1226 1390 1182 1550C1158 1640 1150 1712 1146 1792" stroke="#c3c8b8" stroke-width="122"/><path d="M1470-420C1430 200 1462 780 1412 1060C1372 1280 1226 1390 1182 1550C1158 1640 1150 1712 1146 1792" stroke="#e3e6da" stroke-width="118"/><path d="M1470-420C1430 200 1462 780 1412 1060C1372 1280 1226 1390 1182 1550C1158 1640 1150 1712 1146 1792" stroke="#c3c8b8" stroke-width="92"/><path d="M1470-420C1430 200 1462 780 1412 1060C1372 1280 1226 1390 1182 1550C1158 1640 1150 1712 1146 1792" stroke="#e5e8dd" stroke-width="88"/><path d="M1470-420C1430 200 1462 780 1412 1060C1372 1280 1226 1390 1182 1550C1158 1640 1150 1712 1146 1792" stroke="#c3c8b8" stroke-width="62"/><path d="M1470-420C1430 200 1462 780 1412 1060C1372 1280 1226 1390 1182 1550C1158 1640 1150 1712 1146 1792" stroke="#e6e9de" stroke-width="58"/><path d="M1470-420C1430 200 1462 780 1412 1060C1372 1280 1226 1390 1182 1550C1158 1640 1150 1712 1146 1792" stroke="#c3c8b8" stroke-width="32"/><path d="M1470-420C1430 200 1462 780 1412 1060C1372 1280 1226 1390 1182 1550C1158 1640 1150 1712 1146 1792" stroke="#e5e8dd" stroke-width="28"/><path d="M1470-420C1430 200 1462 780 1412 1060C1372 1280 1226 1390 1182 1550C1158 1640 1150 1712 1146 1792" stroke="#c3c8b8" stroke-width="3"/><path pathLength="100" d="M1470-420C1430 200 1462 780 1412 1060C1372 1280 1226 1390 1182 1550C1158 1640 1150 1712 1146 1792" stroke="#161a15" stroke-width="155" stroke-dasharray="0 88.6 7.9 100"/><path pathLength="100" d="M1470-420C1430 200 1462 780 1412 1060C1372 1280 1226 1390 1182 1550C1158 1640 1150 1712 1146 1792" stroke="#eef0e8" stroke-width="156" stroke-dasharray="0 90.1 .7 .8 .7 100"/><path pathLength="100" d="M1470-420C1430 200 1462 780 1412 1060C1372 1280 1226 1390 1182 1550C1158 1640 1150 1712 1146 1792" stroke="#b4baa8" stroke-width="146" stroke-dasharray="0 99.1 .25 100"/></svg>
+              </div>
+              <ol class="print-steps" aria-hidden="true"><li>Screen</li><li>Paper</li><li>Bag</li><li>Mat</li></ol>
+            </div>
+          </div>
+        </div>
+
+        <!-- Band 3: one question, answered from several instructionals side by side -->
         <div class="band ask">
           <div class="band-copy reveal">
-            <p class="eyebrow">02 · Ask across instructionals</p>
+            <p class="eyebrow">03 · Ask across instructionals</p>
             <h3 class="band-title">Ask the question no single instructional answers.</h3>
             <p class="band-text">Rolla reads every instructional you own, not just one. Ask how to react to a defence and it lines up what each instructor teaches, where they agree and where they don't, with the clip for each.</p>
             <ul class="checks">
@@ -595,7 +676,7 @@
             </ul>
           </div>
         </div>
-        <p class="footnote reveal">Watching on your phone, video goes from your computer straight to the phone, encrypted: Rolla's server only introduces the two and never sees it. With your own key, requests go straight to the provider and they bill you at their API prices. The full breakdown, including crash reports, is in the <a href="https://github.com/bedeho/rolla#your-videos-stay-yours">README</a>, and you can check every word of it in the code.</p>
+        <p class="footnote reveal">Watching on your phone, video goes from your computer straight to the phone, encrypted: Rolla's server only introduces the two and never sees it. With your own key, requests go straight to the provider and they bill you at their API prices. The full breakdown, including crash reports, is in the <a href="/privacy">privacy policy</a>, and you can check every word of it in the code.</p>
       </div>
     </section>
 
@@ -762,6 +843,7 @@
           <span class="eyebrow">Project</span>
           <a href="https://github.com/bedeho/rolla">GitHub</a>
           <a href="https://github.com/bedeho/rolla/blob/main/CONTRIBUTING.md">Contributing</a>
+          <a href="/privacy">Privacy policy</a>
           <a href="https://github.com/bedeho/rolla/blob/main/DISCLAIMER.md">Disclaimer</a>
           <a href="https://discord.gg/mEstyPm8h6">Discord</a>
         </div>
@@ -769,6 +851,7 @@
     </div>
     <div class="wrap footer-base">
       <span>Rolla isn't affiliated with any instructor, academy or video platform. Instructional titles, covers and stills belong to their owners.</span>
+      <span>Rolla doesn't supply, host or sell videos. You are responsible for having the right to use any video you add. Rolla is not intended for use with infringing copies.</span>
       <span>Rolla is provided as is, without warranty, and you use it at your own risk. We can't take responsibility for how it is used or for any loss from using it, including, but not limited to, loss from cyber security failures. <a href="https://github.com/bedeho/rolla/blob/main/DISCLAIMER.md">Read the full disclaimer</a>.</span>
     </div>
   </footer>

@@ -1,11 +1,12 @@
 name: Website
 
 # Publishes site/ to GitHub Pages. The site is static HTML, CSS and JS, except for its live flow
-# chart: that is the app's own, built from src/site into site/assets/chart.
+# chart, which is the app's own, built from src/site into site/assets/chart, and the privacy policy,
+# made from docs/PRIVACY.md.
 on:
   push:
     branches: [main]
-    paths: ["site/**", "src/site/**", "src/shared/**", "src/renderer/**", "package-lock.json", ".github/workflows/pages.yml"]
+    paths: ["site/**", "src/site/**", "docs/PRIVACY.md", "scripts/site-privacy.mjs", "src/shared/**", "src/renderer/**", "package-lock.json", ".github/workflows/pages.yml"]
   workflow_dispatch:
 
 permissions:
@@ -27,7 +28,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with: { node-version-file: .nvmrc, cache: npm }
-      # Only what builds the chart is run, not the app's own install steps.
+      # Only what builds the chart and the policy is run, not the app's own install steps.
       - run: npm ci --ignore-scripts
       - run: npm run site
       - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5

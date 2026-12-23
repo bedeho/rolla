@@ -25,6 +25,7 @@ rmSync(www, { recursive: true, force: true })
 mkdirSync(www, { recursive: true })
 for (const file of ['app.css', 'chevron.svg']) cpSync(join(assets, file), join(www, file))
 cpSync(join(ROOT, 'phone/public/icon.svg'), join(www, 'icon.svg'))
+for (const pattern of ['chain', 'mat']) cpSync(join(ROOT, `resources/brand/rolla-pattern-${pattern}-dark.svg`), join(www, `pattern-${pattern}.svg`))
 writeFileSync(join(www, 'index.html'), `<!doctype html>
 <html lang="en">
 <head>

@@ -693,7 +693,7 @@ export function Videos({
         </div>
       ))}
       {(() => {
-        const card = (id: string, subline: "instructor" | "techniques", personalised: { resume?: WatchedInstructional; suggestion?: Suggestion } = {}) => {
+        const card = (id: string, namesInstructor: boolean, personalised: { resume?: WatchedInstructional; suggestion?: Suggestion } = {}) => {
           const item = itemById.get(id);
           if (!item) return null;
           const like = personalised.suggestion && entryById.get(personalised.suggestion.because)?.title;
@@ -702,7 +702,7 @@ export function Videos({
               key={id}
               item={item}
               layout={layout}
-              subline={subline}
+              namesInstructor={namesInstructor}
               seen={watchedIds.has(id)}
               progress={personalised.resume}
               suggestion={personalised.suggestion && { themes: personalised.suggestion.themes, like: like ?? null }}
@@ -737,7 +737,7 @@ export function Videos({
                 action={ids.length > shelfLimit && showAll(() => setView(options.all))}
                 items={ids.slice(0, layout === "list" ? shelfLimit : HOME_SHELF_ITEMS)}
                 columns={columns}
-                card={(id) => card(id, "instructor", options.suggestions ? { suggestion: suggestionOf.get(id) } : {})}
+                card={(id) => card(id, true, options.suggestions ? { suggestion: suggestionOf.get(id) } : {})}
                 plain={layout === "list" ? listClass : undefined}
               />
             );
@@ -753,7 +753,7 @@ export function Videos({
                   action={continuing.size > wide && showAll(() => setView("watched"))}
                   items={[...continuing.keys()].slice(0, HOME_SHELF_ITEMS)}
                   columns={wide}
-                  card={(id) => card(id, "instructor", { resume: continuing.get(id) })}
+                  card={(id) => card(id, true, { resume: continuing.get(id) })}
                   wide
                 />
               )}
@@ -767,7 +767,7 @@ export function Videos({
         if (!shelved)
           return (
             <div className={`${listClass} library-flat`}>
-              {displayedEntries.map((entry) => card(entry.id, oneInstructor ? "techniques" : "instructor", view === "suggested" ? { suggestion: suggestionOf.get(entry.id) } : {}))}
+              {displayedEntries.map((entry) => card(entry.id, !oneInstructor, view === "suggested" ? { suggestion: suggestionOf.get(entry.id) } : {}))}
             </div>
           );
         return (
@@ -779,7 +779,7 @@ export function Videos({
                 action={showAll(() => setView("recent"))}
                 items={newest.slice(0, layout === "list" ? shelfLimit : HOME_SHELF_ITEMS).map((entry) => entry.id)}
                 columns={columns}
-                card={(id) => card(id, "instructor")}
+                card={(id) => card(id, true)}
                 plain={layout === "list" ? listClass : undefined}
               />
             )}
@@ -810,7 +810,7 @@ export function Videos({
                   )}
                   items={open || layout === "grid" ? shelf.items : shelf.items.slice(0, shelfLimit)}
                   columns={columns}
-                  card={(id) => card(id, groupBy === "instructor" && shelf.id !== "other" ? "techniques" : "instructor")}
+                  card={(id) => card(id, groupBy !== "instructor" || shelf.id === "other")}
                   plain={open || layout === "list" ? listClass : undefined}
                 />
               );
@@ -1076,7 +1076,7 @@ function InstructionalCard({
   labels,
   onEditLabels,
   layout,
-  subline,
+  namesInstructor,
   seen,
   progress,
   suggestion,
@@ -1091,13 +1091,13 @@ function InstructionalCard({
   labels: LabelState;
   onEditLabels: () => void;
   layout: LibraryLayout;
-  /** The card's second line. A shelf that already names the instructor shows techniques instead. */
-  subline: "instructor" | "techniques";
+  /** Off on a shelf that already names the instructor. */
+  namesInstructor: boolean;
   /** It was opened or watched, on any device. */
   seen: boolean;
   /** Set on a card to carry on with, which shows where it was left when that is known. */
   progress?: WatchedInstructional;
-  /** Set on a suggested card, which says what it has in common with what was watched. */
+  /** Set on a suggestion: a row says what it has in common with what was watched, a card only in its tooltip. */
   suggestion?: { themes: string[]; like: string | null };
 }): ReactElement {
   // A picture whose file can't be loaded falls back to the next: from the still to the cover, and then the placeholder.
@@ -1154,7 +1154,7 @@ function InstructionalCard({
       {missing} file{missing === 1 ? "" : "s"} offline
     </span>
   );
-  // Labels come strongest first: the two techniques the instructional is most about.
+  // For a row, which has a column for them. Labels come strongest first: the two techniques the instructional is most about.
   const techniques = labelAssignments
     .map((assignment) => labels.byId.get(assignment.labelId))
     .filter((label) => label?.kind === "technique")
@@ -1165,12 +1165,11 @@ function InstructionalCard({
   const themes = suggestion?.themes.join(" · ");
   const because = suggestion?.like ? `Like ${suggestion.like}${themes ? `: ${suggestion.themes.join(", ")}` : ""}` : undefined;
   // Without chapters there is no name for the place: a video's title is its file's name, and its number is below.
-  const sub = resume ? resume.chapter ?? instructor : row ? instructor : suggestion ? instructor || themes : subline === "techniques" ? techniques || instructor : instructor || techniques;
-  const size = [
+  const sub = resume ? resume.chapter ?? instructor : row || namesInstructor ? instructor : null;
+  const meta = [
     `${count} video${count === 1 ? "" : "s"}`,
     duration ? runtimeLabel(duration) : null,
   ].filter(Boolean).join(" · ");
-  const meta = !row && themes && instructor ? themes : size;
 
   // Whether there is time for it now, and how fresh it still is.
   const left = resume && (resume.positionMs > 0 ? timeLeft(resume.positionMs, resume.durationMs) : "Up next");
@@ -1352,15 +1351,15 @@ function InstructionalCard({
       <button className="instructional-name" title={item.title} onClick={count ? onWatch : add}>
         {title}
       </button>
-      <p className="instructional-sub" title={sub ?? undefined}>{sub}</p>
+      <p className="instructional-sub" title={(!row && because) || (sub ?? undefined)}>{sub}</p>
       {row && <p className="instructional-techniques" title={because ?? techniques}>{themes || techniques}</p>}
       {progress ? (
         <div className="instructional-place">
           {left && <strong>{left}</strong>}
           <p title={place}>{place}</p>
         </div>
-      ) : (
-        <p className="instructional-meta" title={!row && because ? because : meta}>{meta}</p>
+      ) : (row || !suggestion) && (
+        <p className="instructional-meta" title={meta}>{meta}</p>
       )}
       {row && (
         <div className="instructional-row-actions">

@@ -576,6 +576,7 @@ function confirmSheet(title: string, detail: string, action: string, run: () => 
 
 const COUNT_NOTE = 'Shares whether connecting worked, on Wi-Fi or mobile data, and the kind of phone and computer. No names, addresses or videos.'
 const QUIZ_NOTE = 'To write the questions, your computer sends the transcript and chapter titles of videos you play here to OpenAI.'
+const VIDEOS_NOTE = 'Rolla doesn’t supply, host or sell videos. You are responsible for having the right to use any video you add. Rolla is not intended for use with infringing copies.'
 
 function renderSettings(): void {
   const status = h('section', { class: 'settings-box' })
@@ -618,6 +619,8 @@ function renderSettings(): void {
       h('p', {}, link('Help', 'https://rolla.one')),
       h('p', {}, link('Privacy', 'https://github.com/bedeho/rolla/blob/main/docs/PRIVACY.md')),
       h('p', {}, link('Open source', 'https://github.com/bedeho/rolla')),
+      h('p', {}, link('Disclaimer', 'https://github.com/bedeho/rolla/blob/main/DISCLAIMER.md')),
+      h('p', { class: 'meta' }, VIDEOS_NOTE),
       h('p', { class: 'meta' }, `Rolla ${platform.version}`)),
   ))
 }
@@ -932,7 +935,7 @@ function renderHome(): void {
   const holder = h('div')
   const draw = () => {
     const all = entries()
-    if (!all.length) { fill(holder, h('p', { class: 'muted' }, `No instructionals on ${computer()} yet.`)); return }
+    if (!all.length) { fill(holder, h('p', { class: 'muted nothing' }, `No instructionals on ${computer()} yet.`)); return }
     const { continuing, recent } = watchShelves(all.map(entry => entry.item))
     const of = (items: PhoneInstructional[], count: number) => pick(items.slice(0, count).map(item => item.id))
     const added = all.some(entry => entry.item.addedAt) ? sortEntries(all, 'recent').slice(0, 12) : []
@@ -1038,7 +1041,7 @@ function renderFavourites(): void {
     }
     refill(holder,
       h('div', { class: 'shelf-head' }, h('h2', {}, 'Instructionals')),
-      favourites.length ? h('div', { class: 'grid' }, ...favourites.map(entry => card(entry, draw))) : h('p', { class: 'muted' }, 'Tap ☆ on an instructional to save it.'),
+      favourites.length ? h('div', { class: 'grid' }, ...favourites.map(entry => card(entry, draw))) : h('p', { class: starredChapters?.length || waiting ? 'muted' : 'muted nothing' }, 'Tap ☆ on an instructional to save it.'),
       (starredChapters || waiting) && h('div', { class: 'shelf-head' }, h('h2', {}, 'Chapters')),
       waiting && (starredProblem ? problem(starredProblem, () => askAgain()) : skeletonRows(3)),
       starredChapters && !starredChapters.length && h('p', { class: 'muted' }, 'Tap ☆ on a chapter to save it.'),
