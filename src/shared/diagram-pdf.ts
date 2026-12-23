@@ -2,8 +2,9 @@
 // the paper, and that can be read once printed:
 // - A diagram that stays legible on one page is scaled onto it.
 // - A bigger one is printed at a legible size, cut into bands along its main direction (like lines
-//   of text), each trimmed to the part with something in it. Breaks fall in the gaps between boxes,
-//   so no box or label is cut in two.
+//   of text), each trimmed to the part with something in it. Breaks fall in the gaps between boxes:
+//   the breaks are chosen together, and the print made a little smaller if need be, so that a box or
+//   label is cut in two only when every layout tried would cut one.
 // - The bands are packed several to a page where they fit, in reading order, and labelled 1a, 1b, …
 // - Several pages start with an overview that shows where each piece sits, and every page names
 //   the pages it continues from and on.
@@ -35,9 +36,11 @@ export const MIN_LEGIBLE_SCALE = 0.55;
 const MAX_SCALE = 1;
 // Clear space kept between a page break and the nearest box, in diagram units.
 const BREAK_CLEARANCE = 6;
-// A page is never cut shorter than this share of the space it has, so a run of boxes that leaves
-// no gap does not produce slivers of pages.
+// Where the only gaps within reach would leave a piece shorter than this share of the space it has,
+// breaking through a box is weighed too, so a run of boxes that leaves no gap still gets printed.
 const MIN_PAGE_FILL = 0.35;
+// How much smaller the print is made at each try for a layout that cuts no box.
+const SCALE_STEP = 0.95;
 // Room kept around the boxes when a band is trimmed to them, for the arrows that leave them.
 const CROP_MARGIN = 24;
 // Pieces: the label above each piece, and the space between pieces, in CSS pixels.
@@ -52,35 +55,109 @@ function contentArea(orientation: DiagramPdfPlan["orientation"]): { width: numbe
   };
 }
 
-/**
- * Where to break one axis into pieces of at most `span`: as late in each piece as possible, but in
- * a gap between boxes (`blocked` are the boxes' extents along this axis). Only a box longer than a
- * whole piece forces a break through it.
- */
-export function pageBreaks(start: number, length: number, span: number, blocked: Array<[number, number]>): Array<[number, number]> {
-  const end = start + length;
-  const inBox = (at: number) => blocked.some(([from, to]) => at > from - BREAK_CLEARANCE && at < to + BREAK_CLEARANCE);
-  const spans: Array<[number, number]> = [];
-  let from = start;
-  while (end - from > span + 1e-6) {
-    const limit = from + span;
-    const earliest = from + span * MIN_PAGE_FILL;
-    const candidates = [limit, ...blocked.map(([boxStart]) => boxStart - BREAK_CLEARANCE)]
-      .filter((at) => at > earliest && at <= limit && !inBox(at));
-    const at = candidates.length ? Math.max(...candidates) : limit;
-    spans.push([from, at]);
-    from = at;
+/** How many of the sorted `values` are less than `limit`. */
+function countBelow(values: number[], limit: number): number {
+  let [low, high] = [0, values.length];
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (values[middle] < limit) low = middle + 1;
+    else high = middle;
   }
-  spans.push([from, end]);
-  return spans;
+  return low;
 }
 
-type Option = DiagramPdfPlan & { parts: number };
+/**
+ * The best way to break one axis into pieces of at most `span`, given the boxes' extents along it
+ * (`blocked`). `add` puts the piece between two breaks onto a layout, with the number of boxes the
+ * break after it cuts, and `compare` says which of two layouts is better; of two equals, the one
+ * that breaks later is kept. Taking the latest gap each time is not enough: where a band ends
+ * decides which boxes are in it, and so whether it can be broken across without cutting one.
+ */
+export function bestBreaks<Layout>(
+  start: number,
+  length: number,
+  span: number,
+  blocked: Array<[number, number]>,
+  empty: Layout,
+  add: (layout: Layout, from: number, to: number, cuts: number) => Layout,
+  compare: (a: Layout, b: Layout) => number,
+): Layout {
+  const end = start + length;
+  const starts = blocked.map(([from]) => from).sort((a, b) => a - b);
+  const ends = blocked.map(([, to]) => -to).sort((a, b) => a - b);
+  // Boxes with `at` inside them, or less than `margin` from them.
+  const within = (at: number, margin: number) => countBelow(starts, at + margin) + countBelow(ends, margin - at) - blocked.length;
+  // Just before a box or just after one: a break anywhere else does no better than one of these.
+  const breaks = [...new Set(blocked.flatMap(([from, to]) => [from - BREAK_CLEARANCE, to + BREAK_CLEARANCE]))]
+    .filter((at) => at > start && at < end)
+    .sort((a, b) => a - b)
+    .map((at) => ({ at, cuts: within(at, 0), clear: !within(at, BREAK_CLEARANCE) }));
+  const gaps = breaks.filter(({ clear }) => clear);
+
+  // The best layout up to each break reached so far. They are taken from the start on, so a layout
+  // is final by the time it is built upon.
+  const best = new Map([[start, empty]]);
+  const waiting = [start];
+  let whole: Layout | undefined;
+  while (waiting.length) {
+    const from = waiting.splice(waiting.indexOf(Math.min(...waiting)), 1)[0];
+    const layout = best.get(from)!;
+    const limit = from + span;
+    const last = limit >= end - 1e-6;
+    if (last) {
+      const finished = add(layout, from, end, 0);
+      if (!whole || compare(finished, whole) <= 0) whole = finished;
+    }
+    const reachable = ({ at }: { at: number }) => at > from && at <= limit;
+    const filled = ({ at }: { at: number }) => at > from + span * MIN_PAGE_FILL;
+    const next = gaps.filter(reachable);
+    if (!last && !next.some(filled)) {
+      // The latest break, and every earlier one that cuts fewer boxes than all those after it.
+      const through = breaks.filter((item) => !item.clear && reachable(item) && filled(item)).reverse();
+      let fewest = Infinity;
+      for (const item of through.length ? through : [{ at: limit, cuts: within(limit, 0), clear: false }]) {
+        if (item.cuts >= fewest) continue;
+        fewest = item.cuts;
+        next.push(item);
+      }
+    }
+    for (const { at, cuts } of next) {
+      const longer = add(layout, from, at, cuts);
+      const known = best.get(at);
+      if (!known) waiting.push(at);
+      if (!known || compare(longer, known) <= 0) best.set(at, longer);
+    }
+  }
+  return whole!;
+}
+
+/** Pieces laid out so far. Each leads back to the one before it, down to an empty layout. */
+type Layout = {
+  /** Boxes that the breaks run through. */
+  cuts: number;
+  /** Strips left out between two pieces, with nothing in them but the arrows that cross. */
+  skips: number;
+  pages: number;
+  parts: number;
+  /** How much of the last page is taken, in CSS pixels. */
+  used: number;
+  piece: DiagramBox | null;
+  before: Layout | null;
+};
+const NOTHING_LAID_OUT: Layout = { cuts: 0, skips: 0, pages: 0, parts: 0, used: Infinity, piece: null, before: null };
+type Faults = { cuts: number; skips: number };
+// A box cut in two is worst. A strip left out is as bad as another page: an arrow that crosses it
+// cannot be followed from one piece to the next.
+const compareFaults = (a: Faults, aPages: number, b: Faults, bPages: number) =>
+  a.cuts - b.cuts || aPages + a.skips - (bPages + b.skips) || a.skips - b.skips;
+const compareLayouts = (a: Layout, b: Layout) => compareFaults(a, a.pages, b, b.pages) || a.parts - b.parts || a.used - b.used;
+
+type Option = { plan: DiagramPdfPlan; cuts: number; skips: number; parts: number };
 
 /**
  * Bands across the diagram's main direction (`axis` is the direction the bands follow, the way a
- * line of text follows x), each trimmed to the boxes in it and split again if still too big, then
- * packed onto pages in reading order.
+ * line of text follows x), each trimmed to the boxes in it and split again if still too big. Each
+ * page is filled across with as many pieces as fit, in reading order.
  */
 function bandPlan(orientation: DiagramPdfPlan["orientation"], axis: "x" | "y", scale: number, viewBox: DiagramBox, boxes: DiagramBox[]): Option {
   const area = contentArea(orientation);
@@ -95,35 +172,40 @@ function bandPlan(orientation: DiagramPdfPlan["orientation"], axis: "x" | "y", s
   const [acrossStart, acrossLength] = horizontal ? [viewBox.y, viewBox.height] : [viewBox.x, viewBox.width];
   const touches = ([from, to]: [number, number], start: number, end: number) => from < end && to > start;
 
-  const pieces: DiagramBox[] = [];
-  for (const [bandStart, bandEnd] of pageBreaks(alongStart, alongLength, alongRoom, boxes.map(along))) {
-    const inside = boxes.filter((box) => touches(along(box), bandStart, bandEnd));
-    if (boxes.length && !inside.length) continue;
+  const room = horizontal ? area.height : area.width;
+  const place = (layout: Layout, piece: DiagramBox): Layout => {
+    const size = horizontal ? piece.height * scale + PART_LABEL_PX : piece.width * scale;
+    const fits = layout.used + PART_GAP_PX + size <= room + 0.01;
+    return {
+      cuts: layout.cuts,
+      skips: layout.skips,
+      pages: layout.pages + (fits ? 0 : 1),
+      parts: layout.parts + 1,
+      used: fits ? layout.used + PART_GAP_PX + size : size,
+      piece,
+      before: layout,
+    };
+  };
+  const skip = (layout: Layout, between: boolean): Layout => (between ? { ...layout, skips: layout.skips + 1 } : layout);
+  const addBand = (before: Layout, bandStart: number, bandEnd: number, bandCuts: number): Layout => {
+    const layout = { ...before, cuts: before.cuts + bandCuts };
+    const inside = boxes.filter((box) => touches(along(box), bandStart, bandEnd)).map(across);
+    if (boxes.length && !inside.length) return skip(layout, bandStart > alongStart && bandEnd < alongStart + alongLength);
     // Only the part of the band with something in it, plus a margin for the arrows around it.
-    const from = inside.length ? Math.max(acrossStart, Math.min(...inside.map((box) => across(box)[0])) - CROP_MARGIN) : acrossStart;
-    const to = inside.length ? Math.min(acrossStart + acrossLength, Math.max(...inside.map((box) => across(box)[1])) + CROP_MARGIN) : acrossStart + acrossLength;
-    for (const [pieceStart, pieceEnd] of pageBreaks(from, to - from, acrossRoom, inside.map(across))) {
-      if (boxes.length && !inside.some((box) => touches(across(box), pieceStart, pieceEnd))) continue;
-      pieces.push(horizontal
+    const from = inside.length ? Math.max(acrossStart, Math.min(...inside.map(([boxStart]) => boxStart)) - CROP_MARGIN) : acrossStart;
+    const to = inside.length ? Math.min(acrossStart + acrossLength, Math.max(...inside.map(([, boxEnd]) => boxEnd)) + CROP_MARGIN) : acrossStart + acrossLength;
+    return bestBreaks(from, to - from, acrossRoom, inside, layout, (so, pieceStart, pieceEnd, cuts) => {
+      const next = { ...so, cuts: so.cuts + cuts };
+      if (boxes.length && !inside.some((extent) => touches(extent, pieceStart, pieceEnd))) return skip(next, pieceStart > from && pieceEnd < to);
+      return place(next, horizontal
         ? { x: bandStart, y: pieceStart, width: bandEnd - bandStart, height: pieceEnd - pieceStart }
         : { x: pieceStart, y: bandStart, width: pieceEnd - pieceStart, height: bandEnd - bandStart });
-    }
-  }
+    }, compareLayouts);
+  };
+  const laidOut = bestBreaks(alongStart, alongLength, alongRoom, boxes.map(along), NOTHING_LAID_OUT, addBand, compareLayouts);
 
-  // Fill each page across with as many pieces as fit, in order.
-  const room = horizontal ? area.height : area.width;
-  const size = (piece: DiagramBox) => (horizontal ? piece.height * scale + PART_LABEL_PX : piece.width * scale);
-  const groups: DiagramBox[][] = [];
-  let used = Infinity;
-  for (const piece of pieces) {
-    if (used + PART_GAP_PX + size(piece) > room + 0.01) {
-      groups.push([piece]);
-      used = size(piece);
-    } else {
-      groups.at(-1)!.push(piece);
-      used += PART_GAP_PX + size(piece);
-    }
-  }
+  const groups: DiagramBox[][] = Array.from({ length: laidOut.pages }, () => []);
+  for (let layout: Layout | null = laidOut; layout?.piece; layout = layout.before) groups[layout.pages - 1].unshift(layout.piece);
   const pages = groups.map((group, index): DiagramPdfPage => ({
     parts: group.map((piece, slot) => ({ ...piece, label: `${index + 1}${String.fromCharCode(97 + (slot % 26))}` })),
     flow: horizontal ? "column" : "row",
@@ -132,27 +214,41 @@ function bandPlan(orientation: DiagramPdfPlan["orientation"], axis: "x" | "y", s
       ...(index < groups.length - 1 ? [{ arrow: "on", page: index + 2 }] : []),
     ],
   }));
-  return { orientation, scale, layout: "bands", parts: pieces.length, pages };
+  return { plan: { orientation, scale, layout: "bands", pages }, cuts: laidOut.cuts, skips: laidOut.skips, parts: laidOut.parts };
 }
 
 export function planDiagramPdf(viewBox: DiagramBox, boxes: DiagramBox[] = []): DiagramPdfPlan {
   const box = { ...viewBox, width: Math.max(1, viewBox.width), height: Math.max(1, viewBox.height) };
-  const options = (["portrait", "landscape"] as const).flatMap((orientation): Option[] => {
+  const fits = (["portrait", "landscape"] as const).map((orientation) => {
     const area = contentArea(orientation);
-    const fitWidth = area.width / box.width;
-    const fitHeight = area.height / box.height;
-    const whole = Math.min(fitWidth, fitHeight);
-    if (whole >= MIN_LEGIBLE_SCALE)
-      return [{ orientation, scale: Math.min(whole, MAX_SCALE), layout: "single", parts: 1, pages: [{ parts: [{ ...box, label: "" }], flow: "column", continues: [] }] }];
-    // As large as it can be while one dimension still fits a page, within the legible range.
-    const scale = Math.min(MAX_SCALE, Math.max(MIN_LEGIBLE_SCALE, Math.max(fitWidth, fitHeight)));
-    return [bandPlan(orientation, "x", scale, box, boxes), bandPlan(orientation, "y", scale, box, boxes)];
+    return { orientation, width: area.width / box.width, height: area.height / box.height };
   });
-  // Fewest pages; then the largest print; then the fewest cuts.
-  const [best] = options.sort((a, b) => a.pages.length - b.pages.length || b.scale - a.scale || a.parts - b.parts);
-  const { parts: _parts, ...plan } = best;
-  void _parts;
-  return plan;
+  const fitsWhole = ({ width, height }: (typeof fits)[number]) => Math.min(width, height) >= MIN_LEGIBLE_SCALE;
+  const options = fits.flatMap((fit): Option[] => {
+    const { orientation } = fit;
+    if (fitsWhole(fit))
+      return [{
+        plan: { orientation, scale: Math.min(fit.width, fit.height, MAX_SCALE), layout: "single", pages: [{ parts: [{ ...box, label: "" }], flow: "column", continues: [] }] },
+        cuts: 0, skips: 0, parts: 1,
+      }];
+    // As large as it can be while one dimension still fits a page, within the legible range.
+    const largest = Math.min(MAX_SCALE, Math.max(MIN_LEGIBLE_SCALE, fit.width, fit.height));
+    return (["x", "y"] as const).flatMap((axis) => {
+      const tries: Option[] = [];
+      let scale = largest;
+      while (true) {
+        const option = bandPlan(orientation, axis, scale, box, boxes);
+        tries.push(option);
+        // More fits between two breaks in a smaller print, which can save a box from being cut. A
+        // diagram that fits a page whole has no need of it.
+        if (!option.cuts || scale <= MIN_LEGIBLE_SCALE || fits.some(fitsWhole)) return tries;
+        scale = Math.max(MIN_LEGIBLE_SCALE, scale * SCALE_STEP);
+      }
+    });
+  });
+  // Fewest boxes cut; then the fewest pages, counting strips left out; then the largest print; then the fewest pieces.
+  options.sort((a, b) => compareFaults(a, a.plan.pages.length, b, b.plan.pages.length) || b.plan.scale - a.plan.scale || a.parts - b.parts);
+  return options[0].plan;
 }
 
 export function svgViewBox(svg: string): DiagramBox | null {
