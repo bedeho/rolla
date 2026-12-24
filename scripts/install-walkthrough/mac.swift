@@ -145,6 +145,12 @@ let beforeWindows = Set(windows().map(\.number))
 let beforeOwners = Set(windows().map(\.owner)).subtracting(ours)
 run("/usr/bin/open", "-a", "Safari", arguments[2])
 
+// Whatever this hangs on, what it saw so far is still written down.
+Thread.detachNewThread {
+  Thread.sleep(forTimeInterval: 720)
+  run("/usr/bin/sample", "\(getpid())", "1", "-file", out.appendingPathComponent("hang.txt").path)
+  finish("the test itself hung after \"\(steps.last?["title"] ?? "opening the website")\" (hang.txt says where).")
+}
 var done = Set<String>(), noticed = Set<Int>(), lastNews = Date()
 func disk() -> URL? { (try? FileManager.default.contentsOfDirectory(at: downloads, includingPropertiesForKeys: nil))?.first { $0.pathExtension == "dmg" } }
 while true {
@@ -187,7 +193,11 @@ while true {
   // The app's signature covers every file, so it holds once Finder has copied them all. Not
   // --strict, which objects to what Finder itself notes on a copy.
   if done.contains("drag"), !done.contains("open"), FileManager.default.fileExists(atPath: installed), succeeds("/usr/bin/codesign", "--verify", installed) {
-    pause(2); run("/usr/bin/open", installed); done.insert("open"); lastNews = Date(); continue
+    // Not waited for: "open" returns only once macOS's question about the app is answered.
+    pause(2)
+    let opening = Process(); opening.executableURL = URL(fileURLWithPath: "/usr/bin/open"); opening.arguments = [installed]
+    try? opening.run()
+    done.insert("open"); lastNews = Date(); continue
   }
   let patience = done.contains("website") && !done.contains("disk") ? 240.0 : 90.0
   if -lastNews.timeIntervalSinceNow > patience || -started.timeIntervalSinceNow > 600 {

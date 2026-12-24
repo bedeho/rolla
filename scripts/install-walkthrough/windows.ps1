@@ -144,8 +144,8 @@ $screens = @(
   @{ id = 'smartscreen-run'; title = 'SmartScreen, after More info'; process = '.'; see = '^Run anyway$'; press = '^Run anyway$' }
   @{ id = 'smartscreen'; title = 'SmartScreen: Windows protected your PC'; process = '.'; see = 'protected your PC'; press = '^More info' }
   @{ id = 'open-file'; title = 'Edge has downloaded Rolla'; process = '^msedge$'; see = '^Open file'; press = '^Open file'; stays = $true }
-  @{ id = 'edge-keep-anyway'; title = 'Edge asks again, after Show more'; process = '^msedge$'; see = '^Keep anyway$'; press = '^Keep anyway$' }
-  @{ id = 'edge-trust'; title = 'Edge asks whether to trust Rolla'; process = '^msedge$'; see = '^Show more$'; press = '^Show more$' }
+  @{ id = 'edge-keep-anyway'; title = 'The menu beside Delete that holds Keep anyway'; process = '^msedge$'; see = '^Keep anyway'; press = '^Keep anyway' }
+  @{ id = 'edge-trust'; title = 'Edge asks whether to trust Rolla, and offers to delete it'; process = '^msedge$'; see = '^Make sure you trust .* before you open it$'; press = '^(Open menu|Show more)$' }
   @{ id = 'edge-menu'; title = "The menu that holds Edge's Keep"; process = '^msedge$'; see = '^Keep$'; press = '^Keep$' }
   @{ id = 'edge-blocked'; title = "Edge holds the download back: it isn't commonly downloaded"; process = '^msedge$'; see = 'commonly downloaded'; hover = $true; press = '^More actions' }
   @{ id = 'website'; title = 'The website'; process = '^msedge$'; see = '^Download for Windows$'; press = '^Download for Windows$'; stays = $true }
