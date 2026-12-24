@@ -22,6 +22,12 @@ guard AXIsProcessTrusted() else { print("This program may not read other apps' w
   let data = pipe.fileHandleForReading.readDataToEndOfFile(); process.waitUntilExit()
   return String(decoding: data, as: UTF8.self)
 }
+func succeeds(_ command: String, _ args: String...) -> Bool {
+  let process = Process()
+  process.executableURL = URL(fileURLWithPath: command); process.arguments = args; process.standardOutput = nil; process.standardError = nil
+  guard (try? process.run()) != nil else { return false }
+  process.waitUntilExit(); return process.terminationStatus == 0
+}
 func pause(_ seconds: Double) { RunLoop.current.run(until: Date(timeIntervalSinceNow: seconds)) }
 
 // ---------- Seeing ----------
@@ -178,14 +184,14 @@ while true {
     drag(rolla, folder); pressed("Dragged Rolla into Applications")
     done.insert("drag"); lastNews = Date(); continue
   }
-  if done.contains("drag"), !done.contains("open"), FileManager.default.fileExists(atPath: installed) {
-    // Finder writes a copy's modification date last, so an app that verifies is all there.
-    if run("/usr/bin/codesign", "--verify", "--strict", installed) != "" { continue }
+  // The app's signature covers every file, so it holds once Finder has copied them all. Not
+  // --strict, which objects to what Finder itself notes on a copy.
+  if done.contains("drag"), !done.contains("open"), FileManager.default.fileExists(atPath: installed), succeeds("/usr/bin/codesign", "--verify", installed) {
     pause(2); run("/usr/bin/open", installed); done.insert("open"); lastNews = Date(); continue
   }
   let patience = done.contains("website") && !done.contains("disk") ? 240.0 : 90.0
-  if -lastNews.timeIntervalSinceNow > patience {
+  if -lastNews.timeIntervalSinceNow > patience || -started.timeIntervalSinceNow > 600 {
     record("unknown", "Where it got stuck", now, window: windows().first.map { "\($0.title) (\($0.owner))" })
-    finish("nothing it recognised appeared for \(Int(patience)) seconds.")
+    finish("nothing it recognised appeared for \(Int(-lastNews.timeIntervalSinceNow)) seconds after \"\(steps.dropLast().last?["title"] ?? "opening the website")\".")
   }
 }

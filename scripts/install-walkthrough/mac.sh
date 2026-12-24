@@ -14,7 +14,7 @@ swiftc -O -o "$work/walkthrough" "$here/mac.swift"
 
 # The website counts clicks on Download, but not from a browser that calls itself a bot. Safari's
 # answer is checked here; if it will not change its name, the file is opened from GitHub instead.
-defaults write com.apple.Safari CustomUserAgent "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15 RollaInstallTestBot" || true
+defaults write com.apple.Safari CustomUserAgent -string "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15 RollaInstallTestBot" || true
 node -e 'require("http").createServer((q, r) => { if (q.url === "/") console.log(q.headers["user-agent"]); r.end("<title>Ready</title>") }).listen(8123, "127.0.0.1")' > "$work/agent" &
 sleep 1; open -a Safari http://127.0.0.1:8123/; for _ in $(seq 20); do [ -s "$work/agent" ] && break; sleep 1; done
 instead=()

@@ -22,6 +22,9 @@ public static class Screen {
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
   [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] static extern void mouse_event(uint flags, uint x, uint y, uint data, UIntPtr extra);
+  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+  public static int FrontProcess() { uint id; GetWindowThreadProcessId(GetForegroundWindow(), out id); return (int)id; }
   public static int Resize(int width, int height) { var m = new Mode(); m.Size = (short)Marshal.SizeOf(typeof(Mode)); if (!EnumDisplaySettingsW(null, -1, ref m)) return -99; m.Width = width; m.Height = height; m.Fields = 0x180000; return ChangeDisplaySettingsW(ref m, 0); }
   public static void Hover(int x, int y) { SetCursorPos(x - 6, y - 3); Thread.Sleep(120); SetCursorPos(x, y); mouse_event(1, 1, 0, 0, UIntPtr.Zero); Thread.Sleep(250); }
   public static void Click(int x, int y) { Hover(x, y); mouse_event(2, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(80); mouse_event(4, 0, 0, 0, UIntPtr.Zero); }
@@ -95,6 +98,12 @@ function Get-View {
 }
 function Find($view, $process, $name, $type = '.') {
   $view | Where-Object { $_.process -match $process -and $_.name -match $name -and $_.type -match $type -and $_.type -ne 'Window' } | Select-Object -First 1
+}
+
+# Windows opens the Start menu by itself for a new account, over whatever is there.
+function Close-StartMenu {
+  $front = (Get-Process -Id ([Screen]::FrontProcess()) -ErrorAction SilentlyContinue).ProcessName
+  if ($front -match '^(StartMenuExperienceHost|SearchHost|ShellExperienceHost)$') { Write-Host "      closing $front"; [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep -Milliseconds 800 }
 }
 
 # ---------- Recording ----------
@@ -171,8 +180,8 @@ while ($true) {
   if (-not $screen) {
     # The speech model is a long download; nothing else should keep the person waiting this long.
     $patience = if (Get-Process curl -ErrorAction SilentlyContinue) { 480 } else { 90 }
-    if (((Get-Date) - $lastNews).TotalSeconds -gt $patience) {
-      $stopped = "nothing it recognised appeared for $patience seconds after `"$(if ($steps.Count) { $steps[$steps.Count - 1].title } else { 'opening the website' })`"."
+    if (((Get-Date) - $lastNews).TotalSeconds -gt $patience -or ((Get-Date) - $started).TotalSeconds -gt 720) {
+      $stopped = "nothing it recognised appeared for $([int]((Get-Date) - $lastNews).TotalSeconds) seconds after `"$(if ($steps.Count) { $steps[$steps.Count - 1].title } else { 'opening the website' })`"."
       Add-Step 'unknown' 'Where it got stuck' $view $null (($view | Where-Object type -eq 'Window' | Select-Object -First 1).name) | Out-Null
       break
     }
@@ -180,6 +189,7 @@ while ($true) {
   }
   # Let it finish drawing, as a person would.
   Start-Sleep -Milliseconds 1300
+  if ($screen.id -eq 'website') { Start-Sleep 4; Close-StartMenu }
   $view = @(Get-View); $lastNews = Get-Date
   if ($screen.hover) {
     $row = Find $view $screen.process $screen.see
@@ -193,15 +203,20 @@ while ($true) {
   if (-not $target) { $stopped = "`"$($screen.title)`" had nothing named like `"$($screen.press.Trim('^', '$'))`" to press."; break }
   Press $step $target
   if ($screen.stays) { continue }
-  for ($try = 1; $try -le 12 -and (Test-Screen $screen @(Get-View)); $try++) {
+  # Pressed again only if nothing came of it: a menu that opened would close.
+  for ($try = 1; $try -le 12; $try++) {
     Start-Sleep -Milliseconds 700
+    $after = @(Get-View)
+    if (-not (Test-Screen $screen $after)) { break }
+    if ($screens | Where-Object { $done -notcontains $_.id -and (Test-Screen $_ $after) }) { break }
     if ($try -eq 6) { $again = Find @(Get-View) $screen.process $screen.press; if ($again) { Press $step $again } }
     if ($try -eq 12) { Write-Host "      it is still there" }
   }
 }
 
 $exe = "$env:LOCALAPPDATA\Programs\rolla\Rolla.exe"
-$version = if (Test-Path $exe) { (Get-Item $exe).VersionInfo.ProductVersion }
+$version = $null
+if (Test-Path $exe) { $version = (Get-Item $exe).VersionInfo.ProductVersion }
 if (-not $version -and -not $stopped) { $stopped = 'Rolla is not installed.' }
 [ordered]@{ system = $os.Caption -replace '^Microsoft ', ''; build = $os.Version; version = $version; stopped = $stopped; seen = $steps } | ConvertTo-Json -Depth 6 | Set-Content "$Out\walkthrough.json" -Encoding utf8
 Write-Host $(if ($stopped) { "Stopped: $stopped" } else { "Installed Rolla $version in $($steps.Count) screens." })
