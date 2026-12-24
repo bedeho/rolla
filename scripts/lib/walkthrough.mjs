@@ -43,7 +43,7 @@ export function walkthroughPage(walks, { version, date }) {
     ${problems.length ? `<ul class="problems">${problems.map(problem => `<li>${escapeHtml(problem)}</li>`).join('')}</ul>` : ''}
     <ol>${seen.map(step => `
       <li><figure><a href="${escapeHtml(step.picture)}"><img src="${escapeHtml(step.picture)}" alt="${escapeHtml(step.title)}" loading="lazy"></a>
-        <figcaption><strong>${escapeHtml(step.title)}</strong>${step.clicked?.length ? `<br>Clicked: ${escapeHtml(step.clicked.join(', then '))}` : ''}</figcaption></figure></li>`).join('')}
+        <figcaption><strong>${escapeHtml(step.title)}</strong>${step.clicked?.length ? `<br>→ ${escapeHtml(step.clicked.join(', then '))}` : ''}</figcaption></figure></li>`).join('')}
     </ol>
   </section>`).join('')
   return `<!doctype html>

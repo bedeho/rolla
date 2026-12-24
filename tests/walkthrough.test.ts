@@ -35,7 +35,7 @@ describe('walkthroughPage', () => {
     const page = walkthroughPage([{ name: 'Windows', seen, problems: ['New step'] }], { version: '1.2.3', date: '2026-12-24' })
     expect(clicksIn(seen)).toBe(3)
     expect(page).toContain('src="website.png"')
-    expect(page).toContain('Clicked: More info, then Run anyway')
+    expect(page).toContain('→ More info, then Run anyway')
     expect(page).not.toContain('<b>Odd</b>')
   })
 })
