@@ -8,6 +8,7 @@
   "scripts": {
     "build": "node build.mjs",
     "sync": "node build.mjs && cap sync",
+    "iphone": "node install-iphone.mjs",
     "version": "node version.mjs",
     "version:check": "node version.mjs --check",
     "upload-key": "node upload-key.mjs",

@@ -39,13 +39,31 @@ To use a phone server on your own computer, start it as [phone/README.md](../pho
 says and build with `ROLLA_PHONE_URL=http://127.0.0.1:8787`. The simulator reaches it. It has no camera:
 type the code, or open the link with `xcrun simctl openurl booted 'rolla://pair?server=…#pair=…'`.
 
+### Put it on your iPhone
+
+```bash
+npm run iphone
+```
+
+From this folder, on a Mac with Xcode. It builds what is checked out, signs it with the Apple Development
+certificate in your Keychain, and installs it over the Rolla on your paired iPhone, which stays paired with
+the computer. Unlock the phone, and connect it with a cable or to the Mac's Wi-Fi: the command waits for it.
+With several iPhones, add the name: `npm run iphone -- "My iPhone"`.
+
+- It says which commit it installs, and warns when `main` has newer changes to the app. The version stays
+  the same.
+- The first time, connect the phone with a cable and press Run once in Xcode, which registers the phone and
+  makes the certificate. Do that again if signing fails: what it is signed with expires after a year.
+
+### Builds on GitHub
+
 `.github/workflows/mobile.yml` compiles both apps for every change, and keeps the builds from `main` for 90
 days: on GitHub, Actions > Mobile, open a run, then Artifacts.
 
 - **Android:** unzip it and open the `.apk` on the phone. Every run signs with a new throwaway key, so remove
   the Rolla that is there first, and pair again.
 - **iPhone:** the `.ipa` is unsigned, and an iPhone refuses it until it is signed with your own certificate.
-  Installing from Xcode is simpler.
+  `npm run iphone` is simpler.
 
 Getting them into the stores is in [STORE.md](STORE.md).
 
