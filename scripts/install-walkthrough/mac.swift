@@ -80,7 +80,9 @@ func view() -> [Item] {
   return all
 }
 func find(_ view: [Item], _ app: String, _ pattern: String, roles: Set<String>? = nil) -> Item? {
-  view.first { $0.app.range(of: app, options: .regularExpression) != nil && $0.name.range(of: pattern, options: .regularExpression) != nil && (roles == nil || roles!.contains($0.role)) && $0.frame.width > 0 }
+  // A button before a mention of the button in a sentence.
+  let found = view.filter { $0.app.range(of: app, options: .regularExpression) != nil && $0.name.range(of: pattern, options: .regularExpression) != nil && (roles == nil || roles!.contains($0.role)) && $0.frame.width > 0 }
+  return found.first { $0.role == "AXButton" } ?? found.first
 }
 
 // ---------- Recording and pressing ----------

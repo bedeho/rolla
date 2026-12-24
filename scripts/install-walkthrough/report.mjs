@@ -24,7 +24,9 @@ const walks = readdirSync(from).sort().map(folder => {
   if (!existsSync(file)) return { name: folder, version: null, seen: [], problems: ['It ended before writing down what it saw: see its log.'] }
   // Windows PowerShell begins its files with a byte order mark.
   const { system, build, version, stopped, seen } = JSON.parse(readFileSync(file, 'utf8').replace(/^\uFEFF/, ''))
-  const problems = walkthroughProblems(expected[system.startsWith('macOS') ? 'mac' : 'windows'], seen, stopped)
+  // Windows Server trusts a file kept in Edge, where Windows 11 asks again ("alwaysOn").
+  const steps = expected[system.startsWith('macOS') ? 'mac' : 'windows'].map(step => step.alwaysOn && !system.startsWith(step.alwaysOn) ? { ...step, optional: true } : step)
+  const problems = walkthroughProblems(steps, seen, stopped)
   if (release && version && !version.startsWith(release)) problems.push(`It installed Rolla ${version}, not the released ${release}.`)
   cpSync(join(from, folder), join(to, folder), { recursive: true })
   return { name: `${system} (${build})`, version, seen: seen.map(step => ({ ...step, picture: `${folder}/${step.picture}` })), problems }

@@ -12,7 +12,7 @@ param([string]$Out = 'walkthrough', [string]$Website = 'https://rolla.one/')
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms, System.Drawing
 Add-Type @"
-using System; using System.Runtime.InteropServices; using System.Threading;
+using System; using System.Collections.Generic; using System.Runtime.InteropServices; using System.Text; using System.Threading;
 public static class Screen {
   [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] public struct Mode {
     [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string Device; public short SpecVersion, DriverVersion, Size, DriverExtra; public int Fields, X, Y, Orientation, FixedOutput;
@@ -25,6 +25,33 @@ public static class Screen {
   [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
   public static int FrontProcess() { uint id; GetWindowThreadProcessId(GetForegroundWindow(), out id); return (int)id; }
+  public class Window { public int Handle, Process, Width, Height; public string Name, Class; public bool Hung; }
+  struct Edges { public int Left, Top, Right, Bottom; }
+  delegate bool Each(IntPtr window, IntPtr extra);
+  [DllImport("user32.dll")] static extern bool EnumWindows(Each each, IntPtr extra);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+  [DllImport("user32.dll")] static extern bool IsIconic(IntPtr window);
+  [DllImport("user32.dll")] static extern bool IsHungAppWindow(IntPtr window);
+  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window, out Edges edges);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextW(IntPtr window, StringBuilder text, int size);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr window, StringBuilder text, int size);
+  [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr window, int attribute, out int value, int size);
+  // The windows on screen, front first. Never waits for a program that has stopped answering.
+  public static List<Window> Windows() {
+    var all = new List<Window>();
+    EnumWindows((window, extra) => {
+      Edges edges; int cloaked; uint process;
+      if (!IsWindowVisible(window) || IsIconic(window) || !GetWindowRect(window, out edges)) return true;
+      if (DwmGetWindowAttribute(window, 14, out cloaked, 4) == 0 && cloaked != 0) return true;
+      if (edges.Right - edges.Left < 40 || edges.Bottom - edges.Top < 20) return true;
+      GetWindowThreadProcessId(window, out process);
+      var name = new StringBuilder(300); GetWindowTextW(window, name, 300);
+      var type = new StringBuilder(200); GetClassNameW(window, type, 200);
+      all.Add(new Window { Handle = (int)window, Process = (int)process, Name = name.ToString(), Class = type.ToString(), Width = edges.Right - edges.Left, Height = edges.Bottom - edges.Top, Hung = IsHungAppWindow(window) });
+      return true;
+    }, IntPtr.Zero);
+    return all;
+  }
   public static int Resize(int width, int height) { var m = new Mode(); m.Size = (short)Marshal.SizeOf(typeof(Mode)); if (!EnumDisplaySettingsW(null, -1, ref m)) return -99; m.Width = width; m.Height = height; m.Fields = 0x180000; return ChangeDisplaySettingsW(ref m, 0); }
   public static void Hover(int x, int y) { SetCursorPos(x - 6, y - 3); Thread.Sleep(120); SetCursorPos(x, y); mouse_event(1, 1, 0, 0, UIntPtr.Zero); Thread.Sleep(250); }
   public static void Click(int x, int y) { Hover(x, y); mouse_event(2, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(80); mouse_event(4, 0, 0, 0, UIntPtr.Zero); }
@@ -69,25 +96,25 @@ $cache = New-Object System.Windows.Automation.CacheRequest
 foreach ($property in $automation::NameProperty, $automation::ControlTypeProperty, $automation::BoundingRectangleProperty, $automation::IsOffscreenProperty) { $cache.Add($property) }
 
 function Get-Windows {
-  foreach ($window in $automation::RootElement.FindAll('Children', $everything)) {
-    try {
-      $now = $window.Current
-      if ($now.BoundingRectangle.IsEmpty -or $now.BoundingRectangle.Width -lt 40 -or $now.BoundingRectangle.X -lt -20000) { continue }
-      $process = (Get-Process -Id $now.ProcessId -ErrorAction SilentlyContinue).ProcessName
-      [pscustomobject]@{ handle = $now.NativeWindowHandle; name = $now.Name; class = $now.ClassName; process = $process; element = $window }
-    } catch { }
+  foreach ($window in [Screen]::Windows()) {
+    $process = (Get-Process -Id $window.Process -ErrorAction SilentlyContinue).ProcessName
+    [pscustomobject]@{ handle = $window.Handle; name = $window.Name; class = $window.Class; process = $process; hung = $window.Hung }
   }
 }
 $before = @(Get-Windows | ForEach-Object { $_.handle })
 
 # Every named thing on screen in the windows that opened since the start.
 function Get-View {
+  # The installer doesn't answer while the speech model downloads, and asking it would wait for that.
+  $busy = [bool](Get-Process curl -ErrorAction SilentlyContinue)
   foreach ($window in Get-Windows) {
     if ($before -contains $window.handle) { continue }
     [pscustomobject]@{ window = $window; process = $window.process; type = 'Window'; name = $window.name; rect = $null }
+    if ($window.hung -or ($busy -and $window.process -match '^Rolla-') -or $window.class -eq 'ConsoleWindowClass') { continue }
     try {
+      $element = $automation::FromHandle([IntPtr]$window.handle)
       $scope = $cache.Activate()
-      try { $found = $window.element.FindAll('Descendants', $everything) } finally { $scope.Dispose() }
+      try { $found = $element.FindAll('Descendants', $everything) } finally { $scope.Dispose() }
       foreach ($element in $found) {
         $is = $element.Cached
         if (-not $is.Name -or $is.IsOffscreen -or $is.BoundingRectangle.IsEmpty) { continue }
@@ -96,8 +123,9 @@ function Get-View {
     } catch { }
   }
 }
+# The first match, a button before a mention of the button in a sentence.
 function Find($view, $process, $name, $type = '.') {
-  $view | Where-Object { $_.process -match $process -and $_.name -match $name -and $_.type -match $type -and $_.type -ne 'Window' } | Select-Object -First 1
+  $view | Where-Object { $_.process -match $process -and $_.name -match $name -and $_.type -match $type -and $_.type -ne 'Window' } | Sort-Object { if ($_.type -eq 'Button') { 0 } else { 1 } } | Select-Object -First 1
 }
 
 # Windows opens the Start menu by itself for a new account, over whatever is there.
