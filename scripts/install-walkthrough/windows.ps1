@@ -197,7 +197,7 @@ while ($true) {
     $row = Find $view $screen.process $screen.see
     if ($row) { [Screen]::Hover([int]($row.rect.X + $row.rect.Width / 2), [int]($row.rect.Y + $row.rect.Height / 2)); Start-Sleep -Milliseconds 700; $view = @(Get-View) }
   }
-  $target = if ($screen.press) { Find $view $screen.process $screen.press '^(Button|Hyperlink|MenuItem|Text|ListItem|SplitButton)$' }
+  $target = if ($screen.press) { Find $view $screen.process $screen.press '^(Button|Hyperlink|MenuItem|Text|ListItem|SplitButton|Pane)$' }
   # Still being drawn, or gone again: look once more.
   if ((-not (Test-Screen $screen $view) -or ($screen.press -and -not $target)) -and $looks -lt 6) { $looks++; continue }
   $looks = 0
