@@ -233,7 +233,8 @@ describe('creditsServerUrl', () => {
     expect(isTestCopy(false, {})).toBe(true)
     expect(isTestCopy(true, { CI: 'true' })).toBe(true)
     expect(isTestCopy(true, { ROLLA_USER_DATA_DIR: '/tmp/x' })).toBe(true)
-    // Every script that launches the packaged app gives it a data folder of its own.
+    // Every script that launches the app gives it a data folder of its own.
+    expect(readFileSync(join(__dirname, '..', 'scripts', 'smoke.cjs'), 'utf8')).toContain('process.env.ROLLA_USER_DATA_DIR = userData')
     for (const script of ['smoke-app.mjs', 'update-test.mjs']) expect(readFileSync(join(__dirname, '..', 'scripts', script), 'utf8')).toMatch(/env = \{ \.\.\.process\.env, ROLLA_USER_DATA_DIR: /)
   })
 

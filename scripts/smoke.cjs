@@ -20,7 +20,8 @@ const timeoutMs = Number(process.env.SMOKE_TIMEOUT_MS || (library ? 10 * 60_000 
 const rendererErrors = []
 let finished = false
 
-app.setPath('userData', userData)
+// Not app.setPath(): the app sets the folder itself as it starts, and would open your own library.
+process.env.ROLLA_USER_DATA_DIR = userData
 const finish = (code, message) => {
   if (finished) return
   finished = true
