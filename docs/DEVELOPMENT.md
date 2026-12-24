@@ -140,6 +140,10 @@ YouTube changes often break older versions of yt-dlp, and installed copies of Ro
 
 To move to a new version by hand, run `npm run ytdlp:update` (needs `gpg`) and `npm run setup`, then `npm test -- tests/ytdlp.test.ts`, which runs the real program against a local server.
 
+### What installing looks like
+
+[install-walkthrough.yml](../.github/workflows/install-walkthrough.yml) installs the published Rolla the way a visitor does, every day and after each release, on Windows 11, Windows Server, macOS 15 and macOS 26: it opens the website, presses Download, and presses through every window until Rolla shows its first page. It fails when people would meet a screen that isn't in [expected.json](../scripts/install-walkthrough/expected.json), miss one, or not get through. The pictures are in the run's `install-pictures` file; open `index.html`. When a change is intended, or is Microsoft's or Apple's to make, update `expected.json`.
+
 ### Releasing
 
 Releases are built by CI ([.github/workflows/release.yml](../.github/workflows/release.yml)):
