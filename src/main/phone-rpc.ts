@@ -104,13 +104,15 @@ export function phoneRpc(context: PhoneRpcContext, method: string, rawParams: un
       const ranges = db.watchRanges(id)
       const chapters = chaptersByVideo(db.instructionalChapters(id))
       const own = db.listVideosInChapterOrder().filter(video => video.instructionalId === id)
-      const { names } = nameVideos(own)
+      const { names, sections } = nameVideos(own)
+      const sectionOf = new Map(sections.flatMap(section => section.videoIds.map(videoId => [videoId, section.title] as const)))
       const videos = own
         .map(video => {
           const list = chapters.get(video.id) ?? []
           return {
             id: video.id, title: names.get(video.id) ?? video.title, durationMs: video.durationMs, volumeLabel: list[0]?.volumeLabel || null,
             chapters: list.map(chapter => ({ title: chapter.title, startMs: chapter.startMs })), watched: ranges[video.id] ?? [],
+            section: sectionOf.get(video.id) ?? null,
           }
         })
       return {

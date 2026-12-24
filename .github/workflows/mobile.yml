@@ -24,6 +24,7 @@ on:
       - src/shared/playback-quality.ts
       - src/shared/player.ts
       - src/shared/watch-next.ts
+      - src/shared/watch-path.ts
       - src/shared/watch-quiz.ts
       - src/shared/watch-ranges.ts
       - .github/workflows/mobile.yml

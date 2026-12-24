@@ -17,3 +17,8 @@ export function mediaPathFromUrl(url: string): string | null {
 export function playbackUrl(id: string, startMs: number): string {
   return `rolla-media://playback/${encodeURIComponent(id)}?start=${Math.round(startMs)}`;
 }
+
+/** A small picture of a video at a moment (src/main/chapter-stills.ts). */
+export function stillUrl(id: string, atMs: number): string {
+  return `rolla-media://still/${encodeURIComponent(id)}?at=${Math.round(atMs)}`;
+}

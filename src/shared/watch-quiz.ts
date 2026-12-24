@@ -201,6 +201,11 @@ export class QuizScheduler {
     this.last = null
   }
 
+  /** The person went back to what they missed: ask about it again, however recently it was asked. */
+  askAgain(): void {
+    this.asked.clear()
+  }
+
   /** Playback reached `at` (ms into the video). Returns the question to ask now, if any. */
   progress(at: number, moment: QuizMoment): WatchQuizQuestion | null {
     const last = this.last
@@ -273,6 +278,19 @@ export interface WatchQuizResults {
 }
 export interface QuizAnswerRow { questionId: string; result: WatchQuizResult; answeredAt: number }
 
+/** A part's results with one more answer. */
+function segmentAfter(before: QuizSegmentResult | undefined, question: WatchQuizQuestion, result: WatchQuizResult, at: number, videoLabel: string): QuizSegmentResult {
+  const entry = before ?? { videoId: question.videoId, videoLabel, startMs: question.segmentStartMs, title: question.segmentTitle, chapter: question.chapter, asked: 0, correct: 0, wrong: 0, skipped: 0 }
+  return { ...entry, asked: entry.asked + 1, [result]: entry[result] + 1, last: result, lastAt: at, concept: question.concept, rewatchMs: rewatchMs(question) }
+}
+/** The results with an answer just given, before they are asked for again. */
+export function withSegmentAnswer(segments: readonly QuizSegmentResult[], question: WatchQuizQuestion, result: WatchQuizResult, now: number): QuizSegmentResult[] {
+  const mine = (segment: QuizSegmentResult) => segment.videoId === question.videoId && segment.startMs === question.segmentStartMs
+  const before = segments.find(mine)
+  const after = segmentAfter(before, question, result, now, before?.videoLabel ?? '')
+  return before ? segments.map(segment => (mine(segment) ? after : segment)) : [...segments, after]
+}
+
 /** What the answers on an instructional's questions add up to. `videos` gives the order and each video's name. */
 export function summariseQuiz(questions: WatchQuizQuestion[], answers: QuizAnswerRow[], videos: Array<{ id: string; label: string }>): WatchQuizResults {
   const byId = new Map(questions.map(question => [question.id, question]))
@@ -283,17 +301,7 @@ export function summariseQuiz(questions: WatchQuizQuestion[], answers: QuizAnswe
     const question = byId.get(answer.questionId)
     if (!question) continue
     const key = segmentKey(question)
-    const entry = segments.get(key) ?? {
-      videoId: question.videoId, videoLabel: labels.get(question.videoId) ?? '', startMs: question.segmentStartMs, title: question.segmentTitle, chapter: question.chapter,
-      asked: 0, correct: 0, wrong: 0, skipped: 0, last: answer.result, lastAt: answer.answeredAt, concept: question.concept, rewatchMs: rewatchMs(question),
-    }
-    entry.asked++
-    entry[answer.result]++
-    entry.last = answer.result
-    entry.lastAt = answer.answeredAt
-    entry.concept = question.concept
-    entry.rewatchMs = rewatchMs(question)
-    segments.set(key, entry)
+    segments.set(key, segmentAfter(segments.get(key), question, answer.result, answer.answeredAt, labels.get(question.videoId) ?? ''))
   }
   const list = [...segments.values()].sort((a, b) => (order.get(a.videoId) ?? 0) - (order.get(b.videoId) ?? 0) || a.startMs - b.startMs)
   const total = (field: 'asked' | 'correct' | 'wrong' | 'skipped') => list.reduce((sum, entry) => sum + entry[field], 0)

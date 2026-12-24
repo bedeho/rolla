@@ -10,6 +10,7 @@ import { playbackStream, stopPlaybackStreams } from './playback-stream'
 import { PlaybackQualities, runFfmpeg } from './playback-quality'
 import type { PlaybackQuality } from '../shared/playback-quality'
 import { fileState, requestDownload } from './cloud-files'
+import { ChapterStills } from './chapter-stills'
 import { AnalysisService } from './analysis'
 import { renderAnnotatedFrame } from './annotation-render'
 import { FlowChartService } from './flow-chart-service'
@@ -20,7 +21,7 @@ import { linkAskMarkers } from '../shared/entity-links'
 import { QuizGenerationService } from './quiz-service'
 import { askForChapters, ChapterMaker } from './chapter-maker'
 import { WatchQuizService, quizPauseText } from './watch-quiz-service'
-import { createCoverThumbnail, MediaProcessor } from './media'
+import { createCoverThumbnail, extractAnalysisFrame, MediaProcessor } from './media'
 import { inspectInstructionalFolder, inspectMediaPaths, instructionalFolders, instructionalTitle, type ImportedFile } from './library-import'
 import { ProcessingJobManager } from './job-manager'
 import { FolderImportManager } from './folder-import-manager'
@@ -441,8 +442,14 @@ async function bootstrap(): Promise<void> {
     response.headers.set('X-Rolla-Quality', plan.quality)
     return response
   }
+  const stills = new ChapterStills({ video: id => db.getVideo(id), fileState, extract: extractAnalysisFrame })
+  const stillResponse = async (videoId: string, atMs: number): Promise<Response> => {
+    const picture = await stills.picture(videoId, atMs)
+    return picture ? new Response(new Uint8Array(picture), { headers: { 'Content-Type': 'image/jpeg' } }) : new Response('No picture', { status: 404 })
+  }
   protocol.handle('rolla-media', async request => {
     const url = new URL(request.url)
+    if (url.host === 'still') return stillResponse(decodeURIComponent(url.pathname.slice(1)), Number(url.searchParams.get('at')))
     if (url.host === 'playback') return playbackResponse(decodeURIComponent(url.pathname.slice(1)), Number(url.searchParams.get('start')), request.signal)
     // Only the library's own videos and covers, and what Rolla made from them: never any file on the disk.
     const path = servableMediaPath(mediaPathFromUrl(request.url), dataRoot(), file => db.isLibraryFile(file))
@@ -463,6 +470,7 @@ async function bootstrap(): Promise<void> {
       return qualities.options(local ? video.sourcePath : null)
     },
     file: async path => (existsSync(path) ? mediaResponse(path, null) : new Response('Not found', { status: 404 })),
+    still: stillResponse,
     readSettings,
     writeSettings,
     onStatus: status => sendToRenderer('phone:status', status),

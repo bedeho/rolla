@@ -48,6 +48,12 @@ the server that introduces the two. **Prototype.**
    with the results and what to watch again). The computer writes and keeps the questions and
    answers, so the phone and Rolla's window share them. Turned sideways, or in full screen, it
    is the whole screen.
+   It also says how far into the whole instructional this is, apart from the video's timeline, and
+   what comes next: a block for each chapter (for each video when there are no chapters), the next
+   one with a picture from the computer (`src/main/chapter-stills.ts`; Rolla 0.3.13 and older send
+   none), a notice in a chapter's last ten seconds, and a page at the end of a volume that offers
+   the parts answered wrong again. Rolla's own player does the same in full screen, where its
+   outline is out of view. Both follow the rules in `src/shared/watch-path.ts`.
 8. The library has three pages. **Home** has what to carry on with (the chapter it was left at, and
    how far into that video), favourites, what was watched and added lately, and the technique areas.
    **Library** has the structure of Rolla's Instructionals page: instructors, techniques, academies

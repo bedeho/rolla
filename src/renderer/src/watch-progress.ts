@@ -1,6 +1,6 @@
 import { useEffect, useSyncExternalStore } from "react";
 import type { ChapterMark } from "../../shared/types";
-import type { WatchRange } from "../../shared/watch-ranges";
+import { addWatchRange, type WatchRange } from "../../shared/watch-ranges";
 import { notifyError } from "./feedback";
 
 /**
@@ -32,6 +32,8 @@ let recordFailing = false;
 /** Record that a stretch of a video played. */
 export function recordWatched(videoId: string, startMs: number, endMs: number): void {
   if (endMs - startMs < 500) return;
+  // Shown at once, where the rest of the video's stretches are known: a volume that just ended is judged by it.
+  if (ranges[videoId]) { ranges = { ...ranges, [videoId]: addWatchRange(ranges[videoId], Math.round(startMs), Math.round(endMs)) }; emit(); }
   void window.rolla.watch.record(videoId, startMs, endMs)
     .then(({ total, ranges: next }) => {
       recordFailing = false;
@@ -112,6 +114,9 @@ export function useChapterProgress(instructionalId: string, videoIds: readonly s
   const currentMarks = useSyncExternalStore(subscribe, () => marks);
   return { ranges: currentRanges, marks: currentMarks };
 }
+
+/** The same as they are this moment, for deciding what follows when something ends. */
+export const chapterProgressNow = () => ({ ranges, marks });
 
 /** Change a chapter's marks. The outline shows the change at once and puts it back if it can't be saved. */
 export function setChapterMark(videoId: string, startMs: number, patch: { favourite?: boolean; viewed?: boolean | null }): void {

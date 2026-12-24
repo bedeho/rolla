@@ -107,12 +107,21 @@ describe('the library on a phone', () => {
     expect(detail).toMatchObject({ id: course.id, title: 'Half guard', favourite: false, place: { videoId: two.id, positionMs: 5000, updatedAt: 88 } })
     expect(detail.videos).toEqual([
       {
-        id: one.id, title: 'Part 1', durationMs: 600_000, volumeLabel: 'Volume 1', watched: [[0, 30_000]],
+        id: one.id, title: 'Part 1', durationMs: 600_000, volumeLabel: 'Volume 1', watched: [[0, 30_000]], section: null,
         chapters: [{ title: 'Intro', startMs: 0 }, { title: 'Underhook', startMs: 60_000 }, { title: 'Sweep', startMs: 120_000 }],
       },
-      { id: two.id, title: 'Part 2', durationMs: 300_000, volumeLabel: null, chapters: [], watched: [] },
+      { id: two.id, title: 'Part 2', durationMs: 300_000, volumeLabel: null, chapters: [], watched: [], section: null },
     ])
     expect(detail.marks).toEqual([{ videoId: one.id, startMs: 60_000, favourite: true, viewed: null }])
+  })
+
+  it('says which section each of many short videos comes under', () => {
+    const { db, call } = setUp()
+    const course = db.createInstructional('Crab Ride & X Hook')
+    for (const [index, section] of ['Crab Ride', 'X Hook'].entries()) {
+      for (let number = 1; number <= 5; number++) db.createVideo({ instructionalId: course.id, title: `Move ${index}${number}`, sourcePath: `/tmp/Crab/0${index + 1} - ${section}/0${number} - Move ${index}${number}.mp4`, sourceSize: 1, sourceMtimeMs: 1 })
+    }
+    expect(call('instructional', { id: course.id }).videos.map(video => video.section)).toEqual([...Array<string>(5).fill('Crab Ride'), ...Array<string>(5).fill('X Hook')])
   })
 
   it('gives a video’s subtitles, and the player’s settings', () => {

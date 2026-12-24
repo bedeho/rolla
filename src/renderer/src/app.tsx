@@ -1086,6 +1086,7 @@ export function App(): ReactElement {
                 active={watching && !setupOpen && id === watchTabs.active}
                 request={watchRequest?.instructionalId === id ? watchRequest.request : null}
                 chat={watchChat}
+                onLibrary={() => showView("videos")}
               />
             </ErrorBoundary>
           ) : null;

@@ -46,6 +46,8 @@ export interface PhoneViewerOptions {
   playbackOptions(videoId: string): Promise<PlaybackOptions>
   /** A file's bytes, for covers. */
   file(path: string, signal: AbortSignal): Promise<Response>
+  /** A small picture of a video at a moment (chapter-stills.ts). */
+  still(videoId: string, atMs: number): Promise<Response>
   readSettings(): Record<string, unknown>
   writeSettings(patch: Record<string, unknown>): void
   /** Sends the status to Rolla's window. */
@@ -307,6 +309,8 @@ export class PhoneViewer {
       const path = instructional?.coverThumbnailPath ?? instructional?.coverPath
       if (!path) return { error: 'No cover' }
       response = await this.options.file(path, abort.signal)
+    } else if (input.kind === 'still' && typeof input.videoId === 'string' && Number.isSafeInteger(input.atMs)) {
+      response = await this.options.still(input.videoId, input.atMs as number)
     } else {
       return { error: 'Unknown media request' }
     }

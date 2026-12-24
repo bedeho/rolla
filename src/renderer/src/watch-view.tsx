@@ -27,9 +27,12 @@ import { usePlayerPreference, useSetting } from "./player-preferences";
 import { reachedTopicEnd, topicAt } from "../../shared/topic";
 import { TopicEnd } from "./topic-end";
 import { PlayFlash } from "./play-flash";
-import { QuizScheduler, quizNeedsAttention, quizStatusText, quizStuckLabel, rewatchMs, shuffledChoices, WATCH_QUIZ_MODE_LABELS } from "../../shared/watch-quiz";
+import { QuizScheduler, quizNeedsAttention, quizStatusText, quizStuckLabel, rewatchMs, shuffledChoices, WATCH_QUIZ_MODE_LABELS, type WatchQuizQuestion } from "../../shared/watch-quiz";
 import { QuizCard, QuizOptions, QuizResultsPanel } from "./watch-quiz";
 import { useQuizSetting, useQuizVideo, type AskedQuestion } from "./watch-quiz-store";
+import { endsIn, isEnding, NEXT_NOTICE_MS, partAfter, partKey, pathFinish, type PathFinish, type PathPart } from "../../shared/watch-path";
+import { NextUp, PathFinished, PathList, PathPlates, QuizProgress } from "./watch-path";
+import { useWatchPath } from "./watch-path-state";
 import "./watch-view.css";
 
 const clock = (ms: number) => {
@@ -202,7 +205,7 @@ const OUTLINE_MAX_SHARE = 0.6;
  * the clips open in it, each a player at its own place in the instructional. Only the clip in
  * front plays; the others remember where they were and pick up there when brought back.
  */
-export function InstructionalWatch({ instructional, videos, active, request, chat }: { instructional: Instructional; videos: Video[]; active: boolean; request?: WatchRequest | null; chat: WatchChatSettings }): ReactElement {
+export function InstructionalWatch({ instructional, videos, active, request, chat, onLibrary }: { instructional: Instructional; videos: Video[]; active: boolean; request?: WatchRequest | null; chat: WatchChatSettings; onLibrary: () => void }): ReactElement {
   const outline = useResource(() => window.rolla.chapters.forInstructional(instructional.id), [instructional.id]);
   // Chapters being made for its long videos: each video's show up as soon as they are saved.
   const making = useChapterMaking(instructional.id, videos, outline.reload);
@@ -411,6 +414,7 @@ export function InstructionalWatch({ instructional, videos, active, request, cha
               instructionalId={instructional.id}
               videos={named}
               byVideo={byVideo}
+              sections={naming.sections}
               initial={resume}
               moment={frontPart.moment}
               fileStates={fileStates}
@@ -422,6 +426,7 @@ export function InstructionalWatch({ instructional, videos, active, request, cha
               onStarted={() => started.current.add(frontPart.id)}
               onPlace={(place) => placeChanged(frontPart.id, place)}
               onOpenPart={openPart}
+              onLibrary={onLibrary}
             />
           )}
         </div>
@@ -1013,10 +1018,16 @@ function DownloadingNotice({ video }: { video: Video }) {
   );
 }
 
-function WatchPlayer({ instructionalId, videos, byVideo, initial, moment, fileStates, setFileStates, wide, onWide, control, autoPlay, onStarted, onPlace, onOpenPart }: {
+/** What was missed at the end of a volume, being watched again one part after the other. `ended`: the part that ended the volume. */
+type WatchingAgain = { parts: PathFinish["again"]; at: number; ended: PathPart };
+/** How long a part that has just begun is named in full screen. */
+const STARTED_MS = 4000;
+
+function WatchPlayer({ instructionalId, videos, byVideo, sections, initial, moment, fileStates, setFileStates, wide, onWide, control, autoPlay, onStarted, onPlace, onOpenPart, onLibrary }: {
   instructionalId: string;
   videos: Video[];
   byVideo: Map<string, VideoChapter[]>;
+  sections: VideoNames["sections"];
   initial: Place;
   /** The moment of a chart this was opened at, whose topic it pauses after. */
   moment?: Part["moment"];
@@ -1030,6 +1041,7 @@ function WatchPlayer({ instructionalId, videos, byVideo, initial, moment, fileSt
   onStarted: () => void;
   onPlace: (place: Place) => void;
   onOpenPart: (place: Place) => void;
+  onLibrary: () => void;
 }): ReactElement {
   const [videoId, setVideoId] = useState<string | null>(initial.videoId);
   const [start, setStart] = useState(initial.positionMs);
@@ -1080,6 +1092,16 @@ function WatchPlayer({ instructionalId, videos, byVideo, initial, moment, fileSt
   // Paused because the topic it was opened for ended.
   const [topicOver, setTopicOver] = useState(false);
   const reached = useRef(initial.positionMs);
+  // In full screen the outline is out of view, so there the player says how far into the whole
+  // instructional this is and what comes next, and stops for a moment at the end of a volume.
+  const path = useWatchPath(instructionalId, videos, byVideo, sections, quizVideo, fullscreen);
+  const pathShown = fullscreen && path.shown;
+  const [listing, setListing] = useState(false);
+  const [finish, setFinish] = useState<{ finish: PathFinish; ended: PathPart } | null>(null);
+  const [startedPart, setStartedPart] = useState(false);
+  const startedTimer = useRef<number | undefined>(undefined);
+  const playingPart = useRef<string | null>(null);
+  const again = useRef<WatchingAgain | null>(null);
   // The video ended under a question: carrying on means the next video.
   const endPending = useRef(false);
   const player = useRef<HTMLVideoElement | null>(null);
@@ -1118,6 +1140,7 @@ function WatchPlayer({ instructionalId, videos, byVideo, initial, moment, fileSt
     window.clearTimeout(idleTimer.current);
     window.clearTimeout(clickTimer.current);
     window.clearTimeout(flashTimer.current);
+    window.clearTimeout(startedTimer.current);
   }, []);
   // Tell the tab where this part is, so it can name it and resume it here.
   useEffect(() => { onPlace({ videoId, positionMs: position }); }, [videoId, position]);
@@ -1198,12 +1221,17 @@ function WatchPlayer({ instructionalId, videos, byVideo, initial, moment, fileSt
   /** Playback reached `at`: puts a question when one is due, pausing the video. Not in picture in picture, where it couldn't be seen. */
   const askAt = (at: number): boolean => {
     if (!video || asking) return false;
-    const usable = quizOn && !results && !document.pictureInPictureElement;
-    const question = scheduler.progress(at, { mode: quizSetting?.mode ?? "chapter", questions: usable ? quizVideo?.questions ?? [] : [], durationMs: video.durationMs, now: Date.now() });
+    const usable = quizOn && !results && !finish && !document.pictureInPictureElement;
+    // Watching again is for the questions that were missed, at the end of each part.
+    const missed = (question: WatchQuizQuestion) => path.segments.some((segment) => segment.last === "wrong" && segment.videoId === question.videoId && segment.startMs === question.segmentStartMs);
+    const questions = usable ? quizVideo?.questions ?? [] : [];
+    const question = scheduler.progress(at, { mode: again.current ? "chapter" : quizSetting?.mode ?? "chapter", questions: again.current ? questions.filter(missed) : questions, durationMs: video.durationMs, now: Date.now() });
     if (!question) return false;
     player.current?.pause();
     setMenu(false);
     setQuizMenu(false);
+    window.clearTimeout(startedTimer.current);
+    setStartedPart(false);
     setAsking({ question, choices: shuffledChoices(question) });
     return true;
   };
@@ -1213,10 +1241,76 @@ function WatchPlayer({ instructionalId, videos, byVideo, initial, moment, fileSt
     endPending.current = false;
     setAsking(null);
     if (!current || !video) return;
-    if (then === "rewatch") seek(video, rewatchMs(current.question));
-    else if (ended) { if (nextVideo) seek(nextVideo, 0); }
+    if (then === "rewatch") { if (again.current) scheduler.askAgain(); seek(video, rewatchMs(current.question)); }
+    // The last of the video, or of what is watched again: on to what follows, without its last second.
+    else if (ended || (pathShown && askedEnding && (again.current || lastOfVideo(askedPart)))) onward(askedPart);
     else void player.current?.play().catch(() => undefined);
   };
+  // ----- What comes next, and the end of a volume -----
+  const nowPart = path.at(videoId, position);
+  /** What plays after a part: the next one, or the next of those being watched again. */
+  const following = (part: PathPart): PathPart | null => {
+    const redo = again.current;
+    return redo && partKey(redo.parts[redo.at].part) === partKey(part) ? redo.parts[redo.at + 1]?.part ?? null : partAfter(path.groups, part);
+  };
+  const lastOfVideo = (part: PathPart | null) => { const next = part && partAfter(path.groups, part); return Boolean(part) && next?.videoId !== part?.videoId; };
+  const playPart = (part: PathPart, fromMs = part.startMs) => { const target = videos.find((item) => item.id === part.videoId); if (target) seek(target, fromMs); };
+  // The part a question is about. Asked as that part ends, what comes next is part of the answer.
+  const askedPart = asking && path.at(asking.question.videoId, asking.question.segmentStartMs);
+  const askedEnding = Boolean(askedPart && isEnding(askedPart, position));
+  /** Shows that a volume is done, or everything, if enough of it was watched. Only in full screen: elsewhere the outline shows it. */
+  const showFinish = (ended: PathPart): boolean => {
+    const done = pathShown ? pathFinish(path.groups, ended, path.done, path.results) : null;
+    if (!done) return false;
+    player.current?.pause();
+    setMenu(false); setQuizMenu(false); setListing(false);
+    setFinish({ finish: done, ended });
+    return true;
+  };
+  const playMissed = () => {
+    const { parts, at } = again.current!;
+    // Its question comes up again, however recently it was asked.
+    scheduler.askAgain();
+    playPart(parts[at].part, parts[at].fromMs);
+  };
+  /** A part ended that something other than the rest of its video follows. */
+  const onward = (ended: PathPart | null) => {
+    const redo = again.current;
+    if (redo && redo.at + 1 < redo.parts.length) { again.current = { ...redo, at: redo.at + 1 }; playMissed(); return; }
+    again.current = null;
+    if ((redo && showFinish(redo.ended)) || (ended && showFinish(ended))) return;
+    if (nextVideo) seek(nextVideo, 0);
+  };
+  /** Follows playback from part to part. Returns whether it moved on by itself. */
+  const followParts = (at: number): boolean => {
+    const redo = again.current?.parts[again.current.at].part;
+    // Somewhere else by hand: that is watching on, not watching again.
+    if (redo && (redo.videoId !== videoId || at < redo.startMs - 1000 || (redo.endMs !== null && at > redo.endMs + 2000))) again.current = null;
+    // Its question didn't come: quizzes are off, or it was watched from further in.
+    else if (redo && redo.endMs !== null && at >= redo.endMs) { onward(redo); return true; }
+    return false;
+  };
+  /** A part just began: what played of the one before counts at once, and in full screen the new one is named. */
+  const enterPart = (at: number) => {
+    const now = path.at(videoId, at), key = now && partKey(now);
+    if (key === playingPart.current) return;
+    const first = playingPart.current === null;
+    playingPart.current = key;
+    endStretch();
+    window.clearTimeout(startedTimer.current);
+    setStartedPart(false);
+    // With the controls or the list on show, those say it.
+    if (first || !pathShown || controlsShown || listing) return;
+    // A question about the part before comes first, a moment after this one began.
+    startedTimer.current = window.setTimeout(() => {
+      setStartedPart(true);
+      startedTimer.current = window.setTimeout(() => setStartedPart(false), STARTED_MS);
+    }, 1000);
+  };
+  // Not when the answer leads to the end of the volume instead.
+  const askedNext = askedPart && askedEnding && !(lastOfVideo(askedPart) && pathFinish(path.groups, askedPart, path.done, path.results)) ? following(askedPart) : null;
+  const soonSeconds = nowPart && !paused && !asking ? endsIn(nowPart, position, rate) : null;
+  const soon = soonSeconds === null ? null : { seconds: soonSeconds, left: Math.max(0, (nowPart!.endMs! - position) / (rate || 1) / NEXT_NOTICE_MS) };
   // Quizzes turned off (here or on a phone) under a question: it goes, and the video carries on.
   useEffect(() => { if (!quizOn && asking) closeQuestion("continue"); });
   const openResults = () => { setQuizMenu(false); player.current?.pause(); setResults(true); };
@@ -1271,7 +1365,12 @@ function WatchPlayer({ instructionalId, videos, byVideo, initial, moment, fileSt
   }, [videoId, cuesAttempt]);
   // Follow full screen and picture in picture however they were entered or left.
   useEffect(() => {
-    const update = () => setFullscreen(document.fullscreenElement !== null && document.fullscreenElement === stage.current);
+    const update = () => {
+      const full = document.fullscreenElement !== null && document.fullscreenElement === stage.current;
+      setFullscreen(full);
+      // These belong to full screen: outside it the outline takes over.
+      if (!full) { setListing(false); setFinish(null); setStartedPart(false); again.current = null; }
+    };
     document.addEventListener("fullscreenchange", update);
     // Picture in picture events bubble up from the video.
     const box = stage.current;
@@ -1365,9 +1464,10 @@ function WatchPlayer({ instructionalId, videos, byVideo, initial, moment, fileSt
   onKey.current = (event) => {
     // A question or the results are over the video: they take the keys.
     if (event.defaultPrevented || asking || results || isTypingTarget(event.target)) return;
-    if (event.key === "Escape" && (help || menu || quizMenu)) { event.preventDefault(); setHelp(false); setMenu(false); setQuizMenu(false); return; }
+    if (event.key === "Escape" && (help || menu || quizMenu || listing)) { event.preventDefault(); setHelp(false); setMenu(false); setQuizMenu(false); setListing(false); return; }
     const command = playerCommand(event);
-    if (!command || !video) return;
+    // At the end of a volume its buttons take the keys.
+    if (!command || !video || (finish && command.type !== "fullscreen")) return;
     event.preventDefault();
     wake();
     switch (command.type) {
@@ -1429,7 +1529,7 @@ function WatchPlayer({ instructionalId, videos, byVideo, initial, moment, fileSt
         <section className="watch-stage">
           <div
             ref={stage}
-            className={`player${controlsShown ? " controls-shown" : ""}${fullscreen ? " fullscreen" : ""}`}
+            className={`player${controlsShown ? " controls-shown" : ""}${fullscreen ? " fullscreen" : ""}${pathShown && listing ? " listing" : ""}`}
             onPointerMove={wake}
             onPointerLeave={() => { if (!paused) setIdle(true); }}
           >
@@ -1474,12 +1574,12 @@ function WatchPlayer({ instructionalId, videos, byVideo, initial, moment, fileSt
                 onCanPlay={() => { markReady(); setLoading(false); }}
                 onSeeked={() => setLoading(false)}
                 onProgress={(event) => updateBuffered(event.currentTarget)}
-                onTimeUpdate={(event) => { const element = event.currentTarget; const at = start + element.currentTime * 1000; setPosition(at); updateBuffered(element); extendStretch(element, at); const before = reached.current; reached.current = at; if (!element.paused && !element.seeking && !element.ended && !askAt(at) && reachedTopicEnd(topic, before, at)) { element.pause(); setTopicOver(true); } }}
+                onTimeUpdate={(event) => { const element = event.currentTarget; const at = start + element.currentTime * 1000; setPosition(at); updateBuffered(element); const playing = !element.paused && !element.seeking; if (playing) enterPart(at); extendStretch(element, at); const before = reached.current; reached.current = at; if (playing && !element.ended && !askAt(at) && !followParts(at) && reachedTopicEnd(topic, before, at)) { element.pause(); setTopicOver(true); } }}
                 onEnded={() => {
                   endStretch();
                   // A file that ends a little before its stated length would pass its last question by.
                   if (askAt(Math.max(position, duration))) { endPending.current = true; return; }
-                  if (nextVideo) seek(nextVideo, 0);
+                  if (!asking && !finish) onward(path.at(videoId, duration));
                 }}
                 onError={() => { setLoading(false); setError(true); }}
               />
@@ -1494,7 +1594,13 @@ function WatchPlayer({ instructionalId, videos, byVideo, initial, moment, fileSt
             {topicOver && topic && !asking && !results && <TopicEnd topic={topic} onContinue={togglePlay} />}
             {flash && <div key={flash.key} className="player-flash" aria-live="polite">{flash.text}</div>}
             {playFlash && <PlayFlash key={playFlash.key} action={playFlash.action} onDone={() => setPlayFlash(null)} />}
-            {video && (
+            {video && pathShown && nowPart && (
+              <PathPlates path={path} now={nowPart} next={following(nowPart)} positionMs={position} controls={controlsShown && !listing} soon={listing ? null : soon} started={startedPart && !listing} onOpenList={() => setListing(true)} />
+            )}
+            {pathShown && listing && nowPart && (
+              <PathList path={path} now={nowPart} next={following(nowPart)} onPick={(part) => { again.current = null; setListing(false); playPart(part); }} onClose={() => setListing(false)} />
+            )}
+            {video && !pathShown && (
               <div className="player-top">
                 <strong>{videoChapters[current]?.title ?? video.title}</strong>
                 <span>{volumeLabel(video, index + 1)}{videoChapters[current] ? ` · ${video.title}` : ""}</span>
@@ -1637,7 +1743,24 @@ function WatchPlayer({ instructionalId, videos, byVideo, initial, moment, fileSt
                 </div>
               </div>
             )}
-            {asking && <QuizCard key={asking.question.id} asked={asking} onContinue={() => closeQuestion("continue")} onRewatch={() => closeQuestion("rewatch")} />}
+            {asking && (
+              <QuizCard
+                key={asking.question.id}
+                asked={asking}
+                onContinue={() => closeQuestion("continue")}
+                onRewatch={() => closeQuestion("rewatch")}
+                full={pathShown && askedPart ? { progress: (won) => <QuizProgress path={path} now={nowPart} about={askedPart} won={won} />, next: askedNext && <NextUp part={askedNext} idea={path.idea(askedNext)} /> } : undefined}
+              />
+            )}
+            {pathShown && finish && (
+              <PathFinished
+                path={path}
+                finish={finish.finish}
+                onAgain={() => { again.current = { parts: finish.finish.again, at: 0, ended: finish.ended }; setFinish(null); playMissed(); }}
+                onNext={() => { setFinish(null); playPart(finish.finish.next!); }}
+                onLibrary={() => { void document.exitFullscreen().catch(() => undefined).then(onLibrary); }}
+              />
+            )}
             {results && (
               <QuizResultsPanel
                 instructionalId={instructionalId}

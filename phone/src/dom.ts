@@ -30,6 +30,23 @@ export function show(...nodes: Node[]): void {
 /** A link that opens outside Rolla. */
 export const link = (text: string, href: string): HTMLElement => h('a', { class: 'link', href, target: '_blank', rel: 'noreferrer' }, text)
 
+/** The player's icons, drawn: iPhone shows symbols such as ⏮ ⚙ ▶ as coloured emoji. */
+const ICONS = {
+  play: '<path d="M8 5v14l11-7z" class="fill"/>',
+  pause: '<path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" class="fill"/>',
+  previous: '<path d="M6 5v14"/><path d="M18 5 9 12l9 7z" class="fill"/>',
+  next: '<path d="M18 5v14"/><path d="M6 5l9 7-9 7z" class="fill"/>',
+  settings: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
+  fullscreen: '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>',
+  check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  close: '<path d="M6 6l12 12M18 6 6 18"/>',
+} as const
+export function icon(name: keyof typeof ICONS): Element {
+  const holder = document.createElement('span')
+  holder.innerHTML = `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`
+  return holder.firstElementChild!
+}
+
 // ---------- Waiting, and what went wrong ----------
 
 export const spinner = (): HTMLElement => h('span', { class: 'spinner', role: 'progressbar', 'aria-label': 'Loading' })

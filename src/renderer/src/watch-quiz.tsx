@@ -13,8 +13,13 @@ import "./watch-quiz.css";
  * The question over the paused video: three choices and Skip. Once answered it says whether that
  * was right and why, and offers the part again. Keys: 1 to 3 answer, S or Esc skips, then Enter
  * or Space carries on and R goes back to the part.
+ * `full`: in full screen, where the outline is out of view, the card also says how far this is
+ * and, once answered, what comes next.
  */
-export function QuizCard({ asked, onContinue, onRewatch }: { asked: AskedQuestion; onContinue: () => void; onRewatch: () => void }): ReactElement {
+export function QuizCard({ asked, onContinue, onRewatch, full }: {
+  asked: AskedQuestion; onContinue: () => void; onRewatch: () => void;
+  full?: { progress: (won: boolean) => ReactElement; next: ReactElement | null };
+}): ReactElement {
   const { question, choices } = asked;
   const [chosen, setChosen] = useState<number | null>(null);
   const answered = chosen !== null;
@@ -39,47 +44,72 @@ export function QuizCard({ asked, onContinue, onRewatch }: { asked: AskedQuestio
     window.addEventListener("keydown", listener, true);
     return () => window.removeEventListener("keydown", listener, true);
   }, []);
+  const head = (
+    <>
+      <header>
+        <span className="wq-kicker">Quick check</span>
+        <span className="wq-where" title={question.segmentTitle}>{question.segmentTitle}</span>
+      </header>
+      <h3>{question.prompt}</h3>
+    </>
+  );
+  // With what comes next beside it, only what was right and what was picked still matter.
+  const listed = full && answered ? choices.filter((choice) => choice.index === question.correctIndex || choice.index === chosen) : choices;
+  const list = (
+    <ol>
+      {listed.map((choice, position) => {
+        const isCorrect = choice.index === question.correctIndex;
+        const state = !answered ? "" : isCorrect ? " correct" : choice.index === chosen ? " wrong" : " dim";
+        return (
+          <li key={choice.index}>
+            <button className={`wq-choice${state}`} disabled={answered} onClick={() => answer(choice.index)}>
+              <kbd>{answered && isCorrect ? <Check size={13} /> : answered && choice.index === chosen ? <X size={13} /> : position + 1}</kbd>
+              <span>{choice.text}</span>
+            </button>
+          </li>
+        );
+      })}
+    </ol>
+  );
+  const verdict = <><strong>{correct ? "That’s it." : "Not quite."}</strong> {question.explanation}</>;
+  const buttons = answered ? (
+    <footer>
+      <button className={correct ? "" : "primary"} onClick={onRewatch} title={`Back to ${quizClock(question.evidenceMs)}, where this is taught`}>
+        <RotateCcw size={14} /> Watch that part again <kbd>R</kbd>
+      </button>
+      <button className={correct ? "primary" : ""} onClick={onContinue}>{full?.next ? "Play next" : "Continue"} <kbd>↵</kbd></button>
+    </footer>
+  ) : (
+    <footer>
+      <button className="wq-skip" onClick={skip}><SkipForward size={14} /> Skip <kbd>S</kbd></button>
+    </footer>
+  );
   return (
     <div className="wq-overlay" role="dialog" aria-modal="true" aria-label="A question about what you just watched">
-      <div className="wq-card">
-        <header>
-          <span className="wq-kicker">Quick check</span>
-          <span className="wq-where" title={question.segmentTitle}>{question.segmentTitle}</span>
-        </header>
-        <h3>{question.prompt}</h3>
-        <ol>
-          {choices.map((choice, position) => {
-            const isCorrect = choice.index === question.correctIndex;
-            const state = !answered ? "" : isCorrect ? " correct" : choice.index === chosen ? " wrong" : " dim";
-            return (
-              <li key={choice.index}>
-                <button className={`wq-choice${state}`} disabled={answered} onClick={() => answer(choice.index)}>
-                  <kbd>{answered && isCorrect ? <Check size={13} /> : answered && choice.index === chosen ? <X size={13} /> : position + 1}</kbd>
-                  <span>{choice.text}</span>
-                </button>
-              </li>
-            );
-          })}
-        </ol>
-        {answered ? (
-          <>
+      {full ? (
+        <div className={`wq-card path${answered && full.next ? " with-next" : ""}`}>
+          {full.progress(answered && correct)}
+          <div className="wq-body">
+            {!answered && head}
+            {list}
+            {answered && <p className={`wq-plain${correct ? "" : " wrong"}`} role="status">{verdict}</p>}
+          </div>
+          {answered && full.next}
+          {buttons}
+        </div>
+      ) : (
+        <div className="wq-card">
+          {head}
+          {list}
+          {answered && (
             <div className={`wq-verdict${correct ? " correct" : " wrong"}`} role="status">
               {correct ? <CircleCheck size={17} /> : <CircleX size={17} />}
-              <p><strong>{correct ? "That’s it." : "Not quite."}</strong> {question.explanation}</p>
+              <p>{verdict}</p>
             </div>
-            <footer>
-              <button className={correct ? "" : "primary"} onClick={onRewatch} title={`Back to ${quizClock(question.evidenceMs)}, where this is taught`}>
-                <RotateCcw size={14} /> Watch that part again <kbd>R</kbd>
-              </button>
-              <button className={correct ? "primary" : ""} onClick={onContinue}>Continue <kbd>↵</kbd></button>
-            </footer>
-          </>
-        ) : (
-          <footer>
-            <button className="wq-skip" onClick={skip}><SkipForward size={14} /> Skip <kbd>S</kbd></button>
-          </footer>
-        )}
-      </div>
+          )}
+          {buttons}
+        </div>
+      )}
     </div>
   );
 }

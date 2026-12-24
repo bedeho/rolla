@@ -6,7 +6,7 @@ import {
   type PhoneCatalogue, type PhoneEvent, type PhoneFavouriteChapter, type PhoneInstructional, type PhoneInstructionalDetail, type PhoneMark, type PhoneSubtitle, type PhoneVideo, type PlayerPreferences,
 } from '../../src/renderer/src/phone-link'
 import { PLAYBACK_RATES, rateLabel } from '../../src/shared/player'
-import { chapterEnds, rangeCoverage, VIEWED_SHARE, watchedTotal } from '../../src/shared/watch-ranges'
+import { addWatchRange, rangeCoverage, VIEWED_SHARE, watchedTotal } from '../../src/shared/watch-ranges'
 import { filterTerms, matchesTerms } from '../../src/shared/chapter-filter'
 import { displayTitle } from '../../src/shared/instructional-title'
 import { buildShelves, labelGroups, LIBRARY_SORTS, runtimeLabel, sortEntries, type LibraryAreaSort, type LibraryEntry } from '../../src/shared/library-view'
@@ -15,10 +15,14 @@ import {
   AUDIO_KBPS, closestQuality, CONVERTED_QUALITIES, isPlaybackQuality, QUALITY_SIZES,
   type ConvertedQuality, type PlaybackOptions, type PlaybackQuality,
 } from '../../src/shared/playback-quality'
+import {
+  endsIn, groupOf, hasPath, isDone, isEnding, lengthLabel, NEXT_NOTICE_MS, partAfter, partAt, partIdea, partKey, partLength, partResults, pathFinish, pathLine, rightSoFar, watchPath,
+  type PartResult, type PathGroup, type PathPart,
+} from '../../src/shared/watch-path'
 import { failureAdvice } from '../../src/shared/phone-outcome'
 import type { PhonePairing } from '../../src/shared/phone-pairing'
 import {
-  quizClock, quizNeedsAttention, quizResult, QuizScheduler, quizStuckLabel, rewatchMs, shuffledChoices, withAnswer,
+  quizClock, quizNeedsAttention, quizResult, QuizScheduler, quizStuckLabel, rewatchMs, shuffledChoices, withAnswer, withSegmentAnswer,
   type QuizSegmentResult, type WatchQuizMode, type WatchQuizQuestion, type WatchQuizSetting, type WatchQuizVideo,
 } from '../../src/shared/watch-quiz'
 import { allow, allowed, answered, type Consent } from './consent'
@@ -26,8 +30,9 @@ import {
   askForRelay, computer, computerKind, connectionState, connectTo, disconnect, forgetHost, onConnected, onEvent, openMedia, rememberHost, rpc,
   serverStatus, setUpConnection, stageListeners, tryAgain, wantsRelay, type Stage,
 } from './connection'
-import { app, enterAs, fill, h, leave, link, problem, show, skeletonCards, skeletonRows, slide, smoothly, spinner, toast, type Child } from './dom'
+import { app, enterAs, fill, h, icon, leave, link, problem, show, skeletonCards, skeletonRows, slide, smoothly, spinner, toast, type Child } from './dom'
 import { openPairingLink, pairScreen, stopPairing, type PairScreens } from './pair'
+import { blocksRow, countdownRing, finishPage, nextLabel, nextUp, progressLine, statusMark } from './path'
 import type { Platform } from './platform'
 
 let platform: Platform
@@ -210,90 +215,117 @@ async function setMark(detail: PhoneInstructionalDetail, videoId: string, startM
   }
 }
 
-// ---------- The outline: volumes and their chapters ----------
+// ---------- The outline: what the instructional is made of ----------
 
-/** One row of the outline: a chapter, or a whole video that has no chapters. */
-interface Part { video: PhoneVideo; startMs: number; endMs: number | null; title: string; chapter: boolean }
-interface Section { video: PhoneVideo; index: number; label: string; parts: Part[] }
-
-/** The instructional's volumes in order, each with its chapters, as Rolla's own outline shows them. */
-function outline(detail: PhoneInstructionalDetail): Section[] {
-  return detail.videos.map((video, index) => {
-    const label = video.volumeLabel ?? (video.title || `Video ${index + 1}`)
-    const ends = chapterEnds(video.chapters.map(chapter => chapter.startMs), video.durationMs)
-    const parts: Part[] = video.chapters.length
-      ? video.chapters.map((chapter, at) => ({ video, startMs: chapter.startMs, endMs: ends[at], title: chapter.title, chapter: true }))
-      : [{ video, startMs: 0, endMs: video.durationMs, title: label, chapter: false }]
-    return { video, index, label, parts }
-  })
+const videoName = (detail: PhoneInstructionalDetail, index: number) => detail.videos[index].title || `Video ${index + 1}`
+/** Its chapters, or whole videos without any, in their volumes or sections. */
+function pathOf(detail: PhoneInstructionalDetail): PathGroup[] {
+  return watchPath(detail.videos.map((video, index) => ({ id: video.id, name: videoName(detail, index), label: video.volumeLabel, durationMs: video.durationMs, chapters: video.chapters, section: video.section })))
 }
-
-const coverage = (part: Part) => (part.endMs ? rangeCoverage(part.video.watched, part.startMs, part.endMs) : 0)
+const videoOf = (detail: PhoneInstructionalDetail, part: PathPart): PhoneVideo => detail.videos.find(video => video.id === part.videoId)!
+const coverage = (detail: PhoneInstructionalDetail, part: PathPart) => (part.endMs ? rangeCoverage(videoOf(detail, part).watched, part.startMs, part.endMs) : 0)
 /** Viewed: as marked by hand, or else 80% of it watched, as in Rolla's own outline. */
-function isViewed(detail: PhoneInstructionalDetail, part: Part): boolean {
-  return markOf(detail, part.video.id, part.startMs)?.viewed ?? coverage(part) >= VIEWED_SHARE
-}
+const isViewed = (detail: PhoneInstructionalDetail, part: PathPart) => isDone(coverage(detail, part), markOf(detail, part.videoId, part.startMs)?.viewed)
 
 /** The viewed ring and the star of one row. */
-function markButtons(detail: PhoneInstructionalDetail, part: Part, redraw: () => void): { ring: HTMLElement; star: HTMLElement } {
-  const mark = markOf(detail, part.video.id, part.startMs)
-  const favourite = mark?.favourite === true
-  const share = coverage(part)
+function markButtons(detail: PhoneInstructionalDetail, part: PathPart, playing: boolean, redraw: () => void): { ring: HTMLElement; star: HTMLElement } {
+  const favourite = markOf(detail, part.videoId, part.startMs)?.favourite === true
+  const share = coverage(detail, part)
   const viewed = isViewed(detail, part)
   const act = (patch: { favourite?: boolean; viewed?: boolean | null }) => (event: Event) => {
     event.stopPropagation()
-    const done = setMark(detail, part.video.id, part.startMs, patch)
+    const done = setMark(detail, part.videoId, part.startMs, patch)
     redraw()
     void done.catch(() => undefined).finally(redraw)
   }
   return {
     star: h('button', { class: `star${favourite ? ' on' : ''}`, 'aria-label': favourite ? 'Remove from favourites' : 'Add to favourites', 'aria-pressed': String(favourite), onclick: act({ favourite: !favourite }) }, favourite ? '★' : '☆'),
     // Setting it back to what the watching says clears the hand-set mark, as in Rolla's outline.
-    ring: h('button', { class: `ring${viewed ? ' viewed' : ''}`, style: `--share:${Math.round(share * 100)}`, 'aria-label': viewed ? 'Viewed: mark as not viewed' : 'Mark as viewed', 'aria-pressed': String(viewed), onclick: act({ viewed: !viewed === share >= VIEWED_SHARE ? null : !viewed }) }, viewed ? '✓' : ''),
+    ring: h('button', { class: `ring${viewed ? ' viewed' : ''}`, style: `--share:${Math.round(share * 100)}`, 'aria-label': viewed ? 'Viewed: mark as not viewed' : 'Mark as viewed', 'aria-pressed': String(viewed), onclick: act({ viewed: !viewed === share >= VIEWED_SHARE ? null : !viewed }) },
+      statusMark(playing ? 'now' : viewed ? 'done' : 'later')),
   }
 }
 
+interface OutlineOptions {
+  groups: PathGroup[]
+  /** Over the picture, sideways: without stars and pictures. */
+  compact?: boolean
+  current(): PathPart
+  /** What plays after the current part, or null. */
+  next(): PathPart | null
+  /** How long is left of the current part. */
+  left(): string
+  idea(part: PathPart): string
+  results(): ReadonlyMap<string, PartResult>
+  onPick(part: PathPart): void
+  /** A part was marked as viewed, or not. */
+  onMark(): void
+}
 /**
  * The chapters under the player, in their volumes when there are several: the one playing starts
- * open. Tapping a chapter plays from there. The list keeps the chapter playing in view, unless the
- * person has scrolled away from it.
+ * open. A line runs through them: what is done, what plays, and what comes next, which stands out.
+ * Tapping a chapter plays from there. The list keeps the chapter playing in view, unless the person
+ * has scrolled away from it.
  */
-function outlineList(detail: PhoneInstructionalDetail, options: { playing: string; onPick(part: Part): void; current(): Part }): { element: HTMLElement; redraw(): void; markCurrent(): void; reveal(): void } {
-  const element = h('div', { class: 'outline' })
-  const rows = new Map<Part, HTMLElement>()
-  const open = new Set([options.playing])
-  const sections = outline(detail)
-  const row = (part: Part): HTMLElement => {
-    const { ring, star } = markButtons(detail, part, draw)
-    const item = h('li', {}, ring,
-      h('button', { class: 'chapter', onclick: () => options.onPick(part) },
-        h('span', { class: 'chapter-title' }, part.title),
-        h('span', { class: 'time' }, part.chapter ? clock(part.startMs / 1000) : formatDuration(part.video.durationMs))),
-      star)
-    rows.set(part, item)
+function outlineList(detail: PhoneInstructionalDetail, options: OutlineOptions): { element: HTMLElement; redraw(): void; markCurrent(): void; reveal(behavior?: ScrollBehavior): void } {
+  const { groups, compact } = options
+  const element = h('div', { class: `outline${compact ? ' compact' : ''}` })
+  const rows = new Map<string, HTMLElement>()
+  const chaptered = groups.some(group => group.unit === 'chapter')
+  // Volumes open and close; the headings of sections only say what follows.
+  const folds = (group: PathGroup) => chaptered && groups.length > 1 && group.parts[0].chapter
+  const open = new Set([options.current().videoId])
+  const parts = groups.flatMap(group => group.parts)
+  const marked = () => { draw(); options.onMark() }
+  let timeLeft: HTMLElement | null = null
+  const row = (part: PathPart, first: boolean, last: boolean): HTMLElement => {
+    const key = partKey(part)
+    const playing = key === partKey(options.current()), next = options.next(), follows = next !== null && key === partKey(next)
+    const viewed = isViewed(detail, part)
+    const before = parts[parts.indexOf(part) - 1], after = parts[parts.indexOf(part) + 1]
+    const missed = !playing && !follows && options.results().get(key)?.result === 'missed'
+    const { ring, star } = markButtons(detail, part, playing, marked)
+    const time = h('span', { class: 'time' }, playing ? options.left() : missed ? 'Watch again' : lengthLabel(partLength(part)))
+    if (playing) timeLeft = time
+    const showNext = follows && !compact
+    const idea = (compact && (playing || follows)) ? options.idea(part) : ''
+    const classes = [
+      playing ? 'active' : follows ? 'next' : viewed ? 'done' : 'later', missed && 'missed',
+      // The line, lime where both ends of it are done.
+      !first && 'above', !last && 'below',
+      before && isViewed(detail, before) && (viewed || playing) && 'lit-above', after && viewed && (isViewed(detail, after) || partKey(after) === partKey(options.current())) && 'lit-below',
+    ].filter(Boolean).join(' ')
+    const item = h('li', { class: classes }, ring,
+      h('button', { class: 'chapter', 'aria-current': playing ? 'true' : undefined, onclick: () => options.onPick(part) },
+        showNext ? nextUp(part, options.idea(part)).element : h('span', { class: 'chapter-title' }, part.title, idea && h('span', { class: 'idea' }, idea)),
+        !showNext && time),
+      !compact && !showNext && star)
+    rows.set(key, item)
     return item
   }
+  const list = (group: PathGroup, id?: string) => h('ol', { class: 'chapters', 'data-volume': id }, ...group.parts.map((part, at) => row(part, at === 0, at === group.parts.length - 1)))
   const draw = () => {
     rows.clear()
-    element.replaceChildren(...sections.map(({ video, parts, label }) => {
-      // Nothing to open: the only video, or one without chapters.
-      if (sections.length === 1 || !parts[0].chapter) return h('ol', { class: 'chapters' }, ...parts.map(row))
-      const shown = open.has(video.id)
-      return h('section', { class: `volume${video.id === options.playing ? ' playing' : ''}` },
-        h('button', { class: 'volume-head', 'aria-expanded': String(shown), onclick: () => void toggle(video.id) },
-          h('span', { class: 'title' }, label),
-          h('span', { class: 'meta' }, formatDuration(video.durationMs)),
+    timeLeft = null
+    drawn = position()
+    element.replaceChildren(...groups.map(group => {
+      if (!folds(group)) return h('section', {}, group.title !== null && !chaptered && h('h2', { class: 'section-name' }, group.title), list(group))
+      const id = group.parts[0].videoId
+      const shown = open.has(id)
+      return h('section', { class: `volume${id === options.current().videoId ? ' playing' : ''}` },
+        h('button', { class: 'volume-head', 'aria-expanded': String(shown), onclick: () => void toggle(id) },
+          h('span', { class: 'title' }, group.title),
+          h('span', { class: 'meta' }, formatDuration(videoOf(detail, group.parts[0]).durationMs)),
           h('span', { class: `chevron${shown ? ' open' : ''}`, 'aria-hidden': 'true' }, '›')),
-        shown && h('ol', { class: 'chapters', 'data-volume': video.id }, ...parts.map(row)))
+        shown && list(group, id))
     }))
-    markCurrent()
   }
-  const listOf = (id: string) => [...element.querySelectorAll<HTMLElement>('[data-volume]')].find(list => list.dataset.volume === id)
+  const listOf = (id: string) => [...element.querySelectorAll<HTMLElement>('[data-volume]')].find(item => item.dataset.volume === id)
   const toggle = async (id: string) => {
-    const list = listOf(id)
-    if (list) {
-      list.parentElement?.querySelector('.chevron')?.classList.remove('open')
-      await slide(list, false)
+    const shown = listOf(id)
+    if (shown) {
+      shown.parentElement?.querySelector('.chevron')?.classList.remove('open')
+      await slide(shown, false)
       open.delete(id)
       draw()
     } else {
@@ -303,22 +335,27 @@ function outlineList(detail: PhoneInstructionalDetail, options: { playing: strin
       if (opened) void slide(opened, true)
     }
   }
-  const same = (a: Part, b: Part) => a.video.id === b.video.id && a.startMs === b.startMs
-  const rowOf = (part: Part) => [...rows].find(([item]) => same(item, part))?.[1]
+  const rowNow = () => rows.get(partKey(options.current()))
   // Just under the player, with the chapter before it still in sight (scroll-margin in app.css).
-  const reveal = (behavior: ScrollBehavior = 'auto') => rowOf(options.current())?.scrollIntoView({ block: 'start', behavior })
-  let marked: Part | null = null
-  const markCurrent = () => {
-    const now = options.current()
-    for (const [part, item] of rows) item.classList.toggle('active', same(part, now))
-    if (marked && !same(marked, now)) {
-      const before = rowOf(marked)?.getBoundingClientRect()
-      const top = document.querySelector('.player')?.getBoundingClientRect().bottom ?? 0
-      if (before && before.bottom > top && before.top < innerHeight) reveal('smooth')
-    }
-    marked = now
+  const reveal = (behavior: ScrollBehavior = 'auto') => rowNow()?.scrollIntoView({ block: 'start', behavior })
+  const position = () => { const next = options.next(); return `${partKey(options.current())} ${next ? partKey(next) : ''}` }
+  let drawn = ''
+  const redraw = () => {
+    const moved = position() !== drawn
+    const before = drawn ? [...rows.values()].find(item => item.classList.contains('active'))?.getBoundingClientRect() : undefined
+    const top = (document.querySelector('.path-bar') ?? document.querySelector('.player'))?.getBoundingClientRect().bottom ?? 0
+    // The next volume opens as its first chapter comes up.
+    const next = options.next()
+    if (moved && next) open.add(next.videoId)
+    if (moved) open.add(options.current().videoId)
+    draw()
+    if (moved && before && (compact || (before.bottom > top && before.top < innerHeight))) reveal('smooth')
   }
-  return { element, redraw: draw, markCurrent, reveal }
+  const markCurrent = () => {
+    if (position() !== drawn) redraw()
+    else if (timeLeft && timeLeft.textContent !== options.left()) timeLeft.textContent = options.left()
+  }
+  return { element, redraw, markCurrent, reveal }
 }
 
 // ---------- Screens ----------
@@ -1347,29 +1384,27 @@ function webVtt(cues: PhoneSubtitle[]): string {
   return ['WEBVTT', ...blocks].join('\n\n') + '\n'
 }
 
-/** The player's icons, drawn: iPhone shows symbols such as ⏮ ⚙ ▶ as coloured emoji. */
-const ICONS = {
-  play: '<path d="M8 5v14l11-7z" class="fill"/>',
-  pause: '<path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" class="fill"/>',
-  previous: '<path d="M6 5v14"/><path d="M18 5 9 12l9 7z" class="fill"/>',
-  next: '<path d="M18 5v14"/><path d="M6 5l9 7-9 7z" class="fill"/>',
-  settings: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
-  fullscreen: '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>',
-} as const
-function icon(name: keyof typeof ICONS): Element {
-  const holder = document.createElement('span')
-  holder.innerHTML = `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`
-  return holder.firstElementChild!
-}
-
 /** The app's full screen: the picture alone, sideways on a phone (app.css). */
 function setFullScreen(on: boolean): void {
   document.body.classList.toggle('full', on)
+  fit()
   platform.fullScreen(on)
 }
+const sideways = matchMedia('(orientation: landscape) and (max-height: 600px)')
 /** Whether the picture has the whole screen in the app: by its button, or because the phone is sideways (app.css). */
-function fillsScreen(): boolean { return document.body.classList.contains('full') || matchMedia('(orientation: landscape) and (max-height: 600px)').matches }
+function fillsScreen(): boolean { return document.body.classList.contains('full') || sideways.matches }
+const fit = () => document.body.classList.toggle('filling', fillsScreen())
+sideways.addEventListener('change', fit)
+fit()
 function leaveFullScreen(): void { if (document.body.classList.contains('full')) setFullScreen(false) }
+
+/**
+ * What was answered wrong at the end of a volume, being watched again one part after the other. It
+ * goes from video to video, and the player is drawn anew for each.
+ */
+let again: { instructionalId: string; parts: Array<{ part: PathPart; fromMs: number }>; at: number; /** The part that ended the volume. */ ended: PathPart } | null = null
+/** How the questions went, kept from one video to the next. */
+const answersOf = new Map<string, QuizSegmentResult[]>()
 
 async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promise<void> {
   const named = library && entryOf(target.instructionalId)
@@ -1392,23 +1427,29 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
     else show(header(named?.title ?? detail.title, goBack), h('p', { class: 'page muted' }, 'No videos in this instructional yet.'))
     return
   }
-  const sections = outline(detail)
-  const section = sections.find(item => item.video.id === target.videoId)
-  if (!section) { history.back(); return }
-  const info = section.video
-  const parts = sections.flatMap(item => item.parts)
+  const videoIndex = detail.videos.findIndex(item => item.id === target.videoId)
+  if (videoIndex < 0) { history.back(); return }
+  const info = detail.videos[videoIndex]
+  const groups = pathOf(detail)
+  const parts = groups.flatMap(group => group.parts)
+  const volumeName = info.volumeLabel ?? videoName(detail, videoIndex)
   const durationS = (info.durationMs ?? 0) / 1000
   const startMs = target.startMs ?? 0
-  const playAt = (part: Part) => {
-    if (part.video.id === info.id) { video.currentTime = part.startMs / 1000; void video.play().catch(() => undefined) }
-    else go({ name: 'player', instructionalId: detail!.id, videoId: part.video.id, startMs: part.startMs }, true)
+  const redoing = () => (again && again.instructionalId === detail!.id ? again.parts[again.at] : null)
+  const within = (part: PathPart, atMs: number) => part.videoId === info.id && atMs >= part.startMs - 1000 && (part.endMs === null || atMs <= part.endMs + 2000)
+  if (again && !(redoing() && within(redoing()!.part, startMs))) again = null
+  const goTo = (videoId: string, positionMs: number) => {
+    if (videoId === info.id) { video.currentTime = positionMs / 1000; void video.play().catch(() => undefined) }
+    else go({ name: 'player', instructionalId: detail!.id, videoId, startMs: positionMs }, true)
   }
-  const currentPart = (): Part => {
-    // Until the video has loaded, it is where it is about to start.
-    const time = video.readyState === HTMLMediaElement.HAVE_NOTHING ? startMs / 1000 : video.currentTime
-    let found = section.parts[0]
-    for (const part of section.parts) if (part.startMs / 1000 <= time + 0.5) found = part
-    return found
+  const playAt = (part: PathPart) => goTo(part.videoId, part.startMs)
+  // Until the video has loaded, it is where it is about to start.
+  const positionMs = () => (video.readyState === HTMLMediaElement.HAVE_NOTHING ? startMs : video.currentTime * 1000)
+  const currentPart = (): PathPart => partAt(groups, info.id, positionMs())!
+  /** What plays after a part: the next one, or the next of those being watched again. */
+  const following = (part: PathPart): PathPart | null => {
+    const redo = redoing()
+    return redo && partKey(redo.part) === partKey(part) ? again!.parts[again!.at + 1]?.part ?? null : partAfter(groups, part)
   }
 
   // ----- The video and the controls over it -----
@@ -1436,18 +1477,26 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
   video.addEventListener('leavepictureinpicture', () => setNativeView(false))
   const chapterTitle = h('div', { class: 'ov-chapter' })
   const volumeTitle = h('div', { class: 'ov-volume' })
+  const leftText = h('span', { class: 'ov-left' })
+  const overProgress = progressLine('plate')
+  // Over the picture when it fills the screen: what comes next, with the controls or as a chapter
+  // ends; the chapter that has just begun; and the list of them all.
+  const nextPlate = h('button', { class: 'next-plate', hidden: true })
+  const startPlate = h('div', { class: 'start-plate', 'aria-hidden': 'true' })
+  const sideList = h('div', { class: 'side-list', hidden: true })
   const flashText = h('div', { class: 'flash', hidden: true })
   const playButton = h('button', { class: 'ov-play', 'aria-label': 'Play' }, icon('play'))
   const seek = h('input', { class: 'seek', type: 'range', min: '0', max: String(durationS || 1), step: '0.1', value: String(startMs / 1000), 'aria-label': 'Position' })
-  const ticks = h('div', { class: 'ticks' }, ...(durationS ? section.parts.filter(part => part.chapter && part.startMs > 0).map(part => h('span', { style: `left:${(part.startMs / 1000 / durationS) * 100}%` })) : []))
+  const ticks = h('div', { class: 'ticks' }, ...(durationS ? parts.filter(part => part.videoId === info.id && part.chapter && part.startMs > 0).map(part => h('span', { style: `left:${(part.startMs / 1000 / durationS) * 100}%` })) : []))
   const bufferedBar = h('div', { class: 'buffered' })
+  const timeline = h('div', { class: 'timeline' }, bufferedBar, ticks, seek)
   const timeText = h('span', { class: 'ov-time' })
   const ccButton = h('button', { class: 'ov-button cc', 'aria-label': 'Subtitles', disabled: true }, 'CC')
   const settingsButton = h('button', { class: 'ov-button', 'aria-label': 'Settings' }, icon('settings'))
   const fullscreenButton = h('button', { class: 'ov-button', 'aria-label': 'Full screen' }, icon('fullscreen'))
   const sheet = h('div', { class: 'sheet', hidden: true })
   const overlay = h('div', { class: 'overlay shown' },
-    h('div', { class: 'ov-top' }, chapterTitle, volumeTitle),
+    h('div', { class: 'ov-top' }, h('div', { class: 'ov-now' }, h('div', { class: 'ov-name' }, chapterTitle, leftText), volumeTitle, ...overProgress.elements)),
     h('div', { class: 'ov-middle' },
       h('button', { class: 'ov-skip', 'aria-label': 'Previous chapter', onclick: (event: Event) => { event.stopPropagation(); previousChapter() } }, icon('previous')),
       h('button', { class: 'ov-skip', 'aria-label': 'Back 10 seconds', onclick: (event: Event) => { event.stopPropagation(); skip(-10) } }, '−10'),
@@ -1456,13 +1505,13 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
       h('button', { class: 'ov-skip', 'aria-label': 'Next chapter', onclick: (event: Event) => { event.stopPropagation(); nextChapter() } }, icon('next')),
     ),
     h('div', { class: 'ov-bottom' },
-      h('div', { class: 'timeline' }, bufferedBar, ticks, seek),
+      timeline,
       h('div', { class: 'ov-row' }, timeText, h('span', { class: 'ov-spacer' }), ccButton, settingsButton, fullscreenButton),
     ),
   )
   const statusLine = h('p', { class: 'player-status' })
   const problemBox = h('div', { class: 'player-problem', hidden: true })
-  const playerBox = h('div', { class: 'player' }, video, overlay, subtitle, spinner(), statusLine, flashText, problemBox)
+  const playerBox = h('div', { class: 'player' }, video, overlay, nextPlate, startPlate, sideList, subtitle, spinner(), statusLine, flashText, problemBox)
 
   // ----- Waiting for video, and what went wrong with it -----
   let trouble = ''
@@ -1480,7 +1529,88 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
     else waitTimer ??= setTimeout(() => playerBox.classList.add('waiting'), 300)
   }
   for (const name of ['waiting', 'seeking', 'seeked', 'canplay', 'playing', 'timeupdate', 'ended']) video.addEventListener(name, drawWaiting)
-  const outlineView = outlineList(detail, { playing: info.id, onPick: playAt, current: () => currentPart() })
+
+  // ----- How far into the whole instructional, and what comes next (src/shared/watch-path.ts) -----
+  let segments: QuizSegmentResult[] = answersOf.get(detail.id) ?? []
+  let results = partResults(groups, segments)
+  const setSegments = (next: QuizSegmentResult[]) => { segments = next; answersOf.set(detail!.id, next); results = partResults(groups, next) }
+  const done = (part: PathPart) => isViewed(detail!, part)
+  const state = () => ({ groups, now: currentPart(), done })
+  /** From this video's questions, once it has them, and those answered so far. */
+  const idea = (part: PathPart) => partIdea(part, [...(quizVideo?.questions ?? []).map(question => ({ videoId: question.videoId, startMs: question.segmentStartMs, concept: question.concept })), ...segments])
+  const left = () => {
+    const part = currentPart()
+    return part.endMs === null ? '' : `${lengthLabel(Math.max(1, part.endMs - positionMs()))} left`
+  }
+  const listOptions: OutlineOptions = { groups, current: currentPart, next: () => following(currentPart()), left, idea, results: () => results, onPick: part => { again = null; closeList(); playAt(part) }, onMark: () => drawPath() }
+  const outlineView = outlineList(detail, listOptions)
+  const sideView = outlineList(detail, { ...listOptions, compact: true })
+  const progress = progressLine('page')
+  const pathBar = hasPath(groups) && h('div', { class: 'path-bar' }, ...progress.elements)
+  playerBox.classList.toggle('single', !hasPath(groups))
+  let nextWhen: HTMLElement | null = null
+  let nextDrawn = ''
+  const drawPath = () => {
+    const now = state()
+    progress.draw(now)
+    overProgress.draw(now)
+    outlineView.redraw()
+    if (!sideList.hidden) drawList()
+    const next = following(now.now)
+    const nextIdea = next ? idea(next) : ''
+    const key = next ? `${partKey(next)} ${nextIdea}` : ''
+    if (key === nextDrawn) return
+    nextDrawn = key
+    nextPlate.hidden = !next
+    if (!next) return
+    const up = nextUp(next, nextIdea)
+    nextWhen = up.eyebrow
+    nextPlate.replaceChildren(up.element)
+  }
+  /** Says that the next part is about to start, in the last seconds of this one. */
+  const drawEnding = () => {
+    const part = currentPart(), next = following(part)
+    const seconds = next && !video.paused && !modal ? endsIn(part, positionMs(), video.playbackRate) : null
+    nextPlate.classList.toggle('due', seconds !== null)
+    if (!nextWhen || !next) return
+    if (seconds === null) { if (nextWhen.childElementCount) nextWhen.replaceChildren(nextLabel(next)) }
+    else fill(nextWhen, countdownRing(Math.max(0, ((part.endMs! - positionMs()) / video.playbackRate) / NEXT_NOTICE_MS)), `Next, in ${seconds} second${seconds === 1 ? '' : 's'}`)
+  }
+  let startTimer: ReturnType<typeof setTimeout> | undefined
+  /** Names the part that has just begun, for a moment, when nothing else says so. */
+  const showStart = (part: PathPart) => {
+    if (!fillsScreen() || overlay.classList.contains('shown') || !sideList.hidden || modal || !hasPath(groups)) return
+    const line = progressLine('plate')
+    const about = idea(part)
+    startPlate.replaceChildren(h('div', { class: 'ov-name' }, h('strong', {}, part.title), h('span', { class: 'ov-left' }, lengthLabel(partLength(part)))), ...(about ? [h('span', { class: 'idea' }, about)] : []), ...line.elements)
+    line.draw(state())
+    startPlate.classList.add('shown')
+    clearTimeout(startTimer)
+    startTimer = setTimeout(() => startPlate.classList.remove('shown'), 4000)
+  }
+  const listProgress = progressLine('plate')
+  const listRight = h('span', { class: 'side-right' })
+  const drawList = () => {
+    const right = rightSoFar(groups, groupOf(groups, currentPart()), results)
+    listRight.textContent = right ? `${right} right so far` : ''
+    sideView.redraw()
+    listProgress.draw(state())
+  }
+  const openList = () => {
+    clearTimeout(hideTimer)
+    overlay.classList.remove('shown')
+    startPlate.classList.remove('shown')
+    sideList.hidden = false
+    drawList()
+    sideView.reveal()
+  }
+  const closeList = () => { sideList.hidden = true }
+  sideList.append(
+    h('div', { class: 'side-head' },
+      h('div', { class: 'side-title' }, h('strong', {}, { chapter: 'Chapters', volume: 'Volumes', part: 'Parts', video: 'Videos' }[groups.some(group => group.unit === 'chapter') ? 'chapter' : groups[0].unit]), listRight, h('button', { class: 'side-close', 'aria-label': 'Close', onclick: closeList }, icon('close'))),
+      ...listProgress.elements),
+    sideView.element)
+  nextPlate.addEventListener('click', event => { event.stopPropagation(); openList() })
 
   // ----- Showing and hiding the controls -----
   let hideTimer: ReturnType<typeof setTimeout> | undefined
@@ -1545,6 +1675,7 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
   overlay.addEventListener('click', event => {
     if (event.target !== overlay && !(event.target as HTMLElement).classList.contains('ov-middle')) return
     if (!sheet.hidden) { sheet.hidden = true; return }
+    if (!sideList.hidden && fillsScreen()) { closeList(); return }
     const now = performance.now()
     const side = event.clientX < overlay.clientWidth / 3 ? -1 : event.clientX > (overlay.clientWidth * 2) / 3 ? 1 : 0
     if (now - lastTap < 300 && side !== 0) { skip(side * 10); lastTap = 0; return }
@@ -1559,13 +1690,16 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
   const drawTime = () => {
     const time = video.currentTime
     if (!dragging) { seek.value = String(time); timeText.textContent = `${clock(time)}${durationS ? ` / ${clock(durationS)}` : ''}` }
-    seek.style.setProperty('--played', durationS ? `${Math.min(100, ((dragging ? Number(seek.value) : time) / durationS) * 100)}%` : '0%')
+    timeline.style.setProperty('--played', durationS ? `${Math.min(100, ((dragging ? Number(seek.value) : time) / durationS) * 100)}%` : '0%')
     let end = time
     for (let i = 0; i < video.buffered.length; i++) if (video.buffered.start(i) <= time + 0.5) end = Math.max(end, video.buffered.end(i))
     bufferedBar.style.width = durationS ? `${Math.min(100, (end / durationS) * 100)}%` : '0'
     const part = currentPart()
     chapterTitle.textContent = part.chapter ? part.title : info.title
-    volumeTitle.textContent = part.chapter ? [section.label, section.label === info.title ? '' : info.title].filter(Boolean).join(' · ') : (section.label === info.title ? '' : section.label)
+    volumeTitle.textContent = part.chapter ? [volumeName, volumeName === info.title ? '' : info.title].filter(Boolean).join(' · ') : (volumeName === info.title ? '' : volumeName)
+    const remaining = left()
+    if (leftText.textContent !== remaining) leftText.textContent = remaining
+    drawEnding()
   }
 
   // ----- Subtitles: a text track, so they also show in the phone's own full-screen player -----
@@ -1674,7 +1808,7 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
     if (!quizSetting?.enabled) return
     if (!allowed('quiz')) { if (answered('quiz') === null) askForQuizzes(); return }
     quizAsked = true
-    void rpc('quiz', { videoId: info.id }).then(result => { if (player === current) { quizVideo = result; settingsButton.classList.toggle('quiz-stuck', Boolean(quizSetting?.enabled) && quizNeedsAttention(quizVideo)); if (!sheet.hidden) drawSheet() } }, () => undefined)
+    void rpc('quiz', { videoId: info.id }).then(result => { if (player === current) { quizVideo = result; drawPath(); settingsButton.classList.toggle('quiz-stuck', Boolean(quizSetting?.enabled) && quizNeedsAttention(quizVideo)); if (!sheet.hidden) drawSheet() } }, () => undefined)
   }
   const loadQuizSetting = () => rpc('quizSetting', { instructionalId: detail!.id }).then(saved => {
     if (player !== current) return
@@ -1683,7 +1817,8 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
     if (saved.enabled && (quizAsked || !video.paused)) loadQuiz()
   }, () => undefined)
   void loadQuizSetting()
-  changeListeners.add(event => { if (event.what === 'quiz' && (!event.instructionalId || event.instructionalId === detail!.id)) void loadQuizSetting() })
+  const loadAnswers = () => rpc('quizResults', { instructionalId: detail!.id }).then(saved => { if (player === current) { setSegments(saved.segments); drawPath() } }, () => undefined)
+  changeListeners.add(event => { if (event.what === 'quiz' && (!event.instructionalId || event.instructionalId === detail!.id)) { void loadQuizSetting(); void loadAnswers() } })
   const setQuiz = (value: 'off' | WatchQuizMode) => {
     if (value !== 'off' && !allowed('quiz')) { askForQuizzes(value); return }
     const patch = value === 'off' ? { enabled: false } : { enabled: true, mode: value }
@@ -1719,55 +1854,118 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
         h('button', { class: 'quiet', onclick: () => answer(false) }, 'No quizzes'),
         h('button', { class: 'quiet', onclick: () => answer(true) }, 'Allow quizzes'))))
   }
-  const goTo = (videoId: string, positionMs: number) => {
-    if (videoId === info.id) { video.currentTime = positionMs / 1000; void video.play().catch(() => undefined) }
-    else go({ name: 'player', instructionalId: detail!.id, videoId, startMs: positionMs }, true)
-  }
   const ask = (question: WatchQuizQuestion) => {
+    clearTimeout(startTimer)
+    startPlate.classList.remove('shown')
+    // What was just watched counts, so its block is done before the question is up.
+    flush()
     const choices = shuffledChoices(question)
+    const about = partAt(groups, info.id, question.segmentStartMs)!
+    const group = groupOf(groups, about)
+    // Asked as the part ended: then what comes next is part of the answer.
+    const ending = isEnding(about, positionMs())
     let chosen: number | null = null
-    const card = h('div', { class: 'quiz-card' })
+    const card = h('div', { class: 'quiz-card asked' })
+    const blocks = blocksRow('card')
     const answer = (choice: number | null) => {
       const result = quizResult(question, choice)
       if (quizVideo) quizVideo = { ...quizVideo, questions: withAnswer(quizVideo.questions, question.id, result, Date.now()) }
+      setSegments(withSegmentAnswer(segments, question, result, Date.now()))
       void rpc('quizAnswer', { questionId: question.id, choice }).catch(() => toast("That answer wasn't saved."))
     }
     const close = (then: 'continue' | 'rewatch') => {
       const ended = endPending
       endPending = false
       closeModal()
-      if (then === 'rewatch') goTo(info.id, rewatchMs(question))
-      else if (ended) { const after = sections[section.index + 1]; if (after) go({ name: 'player', instructionalId: detail!.id, videoId: after.video.id, startMs: 0 }, true) }
+      drawPath()
+      if (then === 'rewatch') { if (redoing()) scheduler.askAgain(); goTo(info.id, rewatchMs(question)) }
+      // The last of the video, or of what is watched again: on to what follows, without its last second.
+      else if (ended || (ending && (redoing() || partKey(about) === partKey(lastPart)))) onward(about)
       else void video.play().catch(() => undefined)
     }
     const draw = () => {
       const answered = chosen !== null
       const correct = chosen === question.correctIndex
+      const right = rightSoFar(groups, group, results)
+      const next = answered && ending && !(partKey(about) === partKey(lastPart) && pathFinish(groups, about, done, results)) ? following(about) : null
+      const nextText = next && nextUp(next, idea(next)).element
+      card.classList.toggle('with-next', Boolean(next))
       fill(card,
-        h('div', { class: 'quiz-head' }, h('span', { class: 'quiz-kicker' }, 'Quick check'), h('span', { class: 'quiz-where' }, question.segmentTitle)),
-        h('h3', {}, question.prompt),
-        h('div', { class: 'quiz-choices' }, ...choices.map((choice, position) => {
-          const state = !answered ? '' : choice.index === question.correctIndex ? ' correct' : choice.index === chosen ? ' wrong' : ' dim'
-          const mark = answered && choice.index === question.correctIndex ? '✓' : answered && choice.index === chosen ? '✕' : String(position + 1)
-          return h('button', { class: `quiz-choice${state}`, disabled: answered, onclick: () => { if (chosen !== null) return; chosen = choice.index; answer(choice.index); draw() } },
-            h('span', { class: 'quiz-key' }, mark), h('span', {}, choice.text))
-        })),
-        answered && h('p', { class: `quiz-verdict ${correct ? 'correct' : 'wrong'}` }, h('strong', {}, correct ? 'That’s it. ' : 'Not quite. '), question.explanation),
+        hasPath(groups) && h('div', { class: 'quiz-path' }, blocks.element, h('p', { class: 'path-words' }, h('b', {}, pathLine(groups, group, done)), right > 0 && h('span', { class: answered && correct ? 'won' : '' }, `${right} right so far`))),
+        h('div', { class: 'quiz-main' },
+          !answered && h('div', { class: 'quiz-head' }, h('span', { class: 'quiz-kicker' }, 'Quick check'), h('span', { class: 'quiz-where' }, question.segmentTitle)),
+          !answered && h('h3', {}, question.prompt),
+          h('div', { class: 'quiz-choices' }, ...choices.map((choice, position) => {
+            // Answered, only what was right and what was picked still matter.
+            if (answered && choice.index !== question.correctIndex && choice.index !== chosen) return false
+            const tone = !answered ? '' : choice.index === question.correctIndex ? ' correct' : ' wrong'
+            const mark = answered ? icon(choice.index === question.correctIndex ? 'check' : 'close') : String(position + 1)
+            return h('button', { class: `quiz-choice${tone}`, disabled: answered, onclick: () => { if (chosen !== null) return; chosen = choice.index; answer(choice.index); draw() } },
+              h('span', { class: 'quiz-key' }, mark), h('span', {}, choice.text))
+          }).filter((choice): choice is HTMLButtonElement => choice !== false)),
+          answered && h('p', { class: `quiz-verdict ${correct ? 'correct' : 'wrong'}` }, h('strong', {}, correct ? 'That’s it. ' : 'Not quite. '), question.explanation)),
+        nextText,
         answered
           ? h('div', { class: 'quiz-actions' },
-            h('button', { class: `quiz-action${correct ? '' : ' main'}`, onclick: () => close('rewatch') }, '↺ Watch that part again'),
-            h('button', { class: `quiz-action${correct ? ' main' : ''}`, onclick: () => close('continue') }, 'Continue'))
+            h('button', { class: `quiz-action${correct ? '' : ' main'}`, onclick: () => close('rewatch') }, 'Watch again'),
+            h('button', { class: `quiz-action${correct ? ' main' : ''}`, onclick: () => close('continue') }, next ? 'Play next' : 'Continue'))
           : h('div', { class: 'quiz-actions' }, h('button', { class: 'quiz-action', onclick: () => { answer(null); close('continue') } }, 'Skip')),
       )
+      // Where playback is, unless that is already in the next volume.
+      const now = currentPart()
+      blocks.draw({ groups, now: groupOf(groups, now) === group ? now : about, done }, answered && correct ? about : null)
     }
     draw()
     openModal(card)
+  }
+
+  // ----- The end of a video, and of what is watched again -----
+  const lastPart = parts.findLast(part => part.videoId === info.id)!
+  let finishView: ReturnType<typeof finishPage> | null = null
+  const closeFinish = () => { finishView?.stop(); finishView?.element.remove(); finishView = null }
+  /** The volume that ended here, or the whole instructional, if enough of it was watched. */
+  const showFinish = (ended: PathPart): boolean => {
+    // Not in the phone's own full-screen player or picture in picture: the page isn't seen there.
+    const finish = nativeView || finishView ? null : pathFinish(groups, ended, done, results)
+    if (!finish) return false
+    video.pause()
+    closeList()
+    sheet.hidden = true
+    const view = finishPage(finish, state(), {
+      again: () => { closeFinish(); again = { instructionalId: detail!.id, parts: finish.again, at: 0, ended }; redo() },
+      next: () => { closeFinish(); playAt(finish.next!) },
+      back: goBack,
+    })
+    finishView = view
+    app.append(view.element)
+    return true
+  }
+  const redo = () => {
+    const { part, fromMs } = redoing()!
+    scheduler.askAgain()
+    goTo(part.videoId, fromMs)
+  }
+  /** A part ended that something other than the rest of this video follows. */
+  const onward = (ended: PathPart) => {
+    if (again && redoing()) {
+      if (again.at + 1 < again.parts.length) { again.at++; redo(); return }
+      const whole = again.ended
+      again = null
+      if (showFinish(whole)) return
+    }
+    savePlace(durationS || video.currentTime)
+    if (showFinish(ended)) return
+    const after = detail!.videos[videoIndex + 1]
+    if (after && player === current) go({ name: 'player', instructionalId: detail!.id, videoId: after.id, startMs: 0 }, true)
   }
   /** Playback reached `atMs`: puts a question when one is due, pausing the video. Not in the phone's own full-screen player or picture in picture, where the page can't show it. */
   const askAt = (atMs: number): boolean => {
     if (modal) return false
     const usable = quizSetting?.enabled === true && !nativeView
-    const question = scheduler.progress(atMs, { mode: quizSetting?.mode ?? 'chapter', questions: usable ? quizVideo?.questions ?? [] : [], durationMs: info.durationMs, now: Date.now() })
+    // Watching again is for the questions that were missed, at the end of each part.
+    const missed = (question: WatchQuizQuestion) => segments.some(segment => segment.last === 'wrong' && segment.videoId === question.videoId && segment.startMs === question.segmentStartMs)
+    const questions = usable ? quizVideo?.questions ?? [] : []
+    const question = scheduler.progress(atMs, { mode: redoing() ? 'chapter' : quizSetting?.mode ?? 'chapter', questions: redoing() ? questions.filter(missed) : questions, durationMs: info.durationMs, now: Date.now() })
     if (!question) return false
     video.pause()
     sheet.hidden = true
@@ -1820,7 +2018,7 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
     star.textContent = favourite ? '★' : '☆'
   }
   drawStar()
-  outlineView.redraw()
+  drawPath()
 
   let lastSwitch = performance.now()
   /** Auto moves one step down, or up; the next video starts where it settled. */
@@ -1840,7 +2038,8 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
     playerBox,
     // Beside the picture, not in it: inside, iPhones cut the sheet off at the picture's edge.
     sheet,
-    h('main', { class: 'page player-page' },
+    h('main', { class: `page player-page${pathBar ? '' : ' single'}` },
+      ...(pathBar ? [pathBar] : []),
       outlineView.element,
     ),
   )
@@ -1868,6 +2067,7 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
   const onPreferences = () => { applyRate(); applySubtitles(); if (!sheet.hidden) drawSheet() }
   preferenceListeners.add(onPreferences)
   loadSubtitles()
+  void loadAnswers()
   void rpc('playback', { videoId: info.id }).then(result => { options = result; if (!sheet.hidden) drawSheet() }).catch(() => undefined)
   video.addEventListener('play', () => { platform.keepAwake(true); playButton.replaceChildren(icon('pause')); playButton.setAttribute('aria-label', 'Pause'); showControls(); if (!quizAsked) loadQuiz() })
   video.addEventListener('pause', () => { platform.keepAwake(false); playButton.replaceChildren(icon('play')); playButton.setAttribute('aria-label', 'Play'); overlay.classList.add('shown'); clearTimeout(hideTimer) })
@@ -1883,9 +2083,15 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
   let rangeStart: number | null = null
   let last = video.currentTime
   const flush = () => {
-    if (rangeStart !== null && last - rangeStart > 1) recordWatched({ videoId: info.id, startMs: Math.round(rangeStart * 1000), endMs: Math.round(last * 1000) })
+    if (rangeStart !== null && last - rangeStart > 1) {
+      const watched = { videoId: info.id, startMs: Math.round(rangeStart * 1000), endMs: Math.round(last * 1000) }
+      recordWatched(watched)
+      // Here at once: the computer's answer takes a moment, or longer without a connection.
+      info.watched = addWatchRange(info.watched, watched.startMs, watched.endMs)
+    }
     rangeStart = null
   }
+  let playing = partKey(currentPart())
   let lastPlaceSaved = 0
   // Once the player or the page is closing, the browser resets the video to the start and fires a
   // last "pause": saving then would put the place back to 0.
@@ -1902,22 +2108,45 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
       last = time
       if (time - rangeStart > 30) { flush(); rangeStart = time }
       if (performance.now() - lastPlaceSaved > 5000) savePlace()
-      if (!video.ended) askAt(time * 1000)
+      const now = currentPart()
+      const moved = partKey(now) !== playing
+      if (moved) {
+        playing = partKey(now)
+        flush()
+        rangeStart = time
+      }
+      const asked = !video.ended && askAt(time * 1000)
+      if (moved) {
+        drawPath()
+        clearTimeout(startTimer)
+        // A question about the part before comes first, a moment after this one began.
+        if (!asked) startTimer = setTimeout(() => showStart(currentPart()), 1000)
+      }
+      const redone = redoing()?.part
+      // Its question didn't come: quizzes are off, or it was watched from further in.
+      if (!asked && !modal && redone && redone.endMs !== null && !video.ended && time * 1000 >= redone.endMs) onward(redone)
     }
     drawTime()
     outlineView.markCurrent()
+    if (!sideList.hidden) sideView.markCurrent()
   })
-  video.addEventListener('pause', () => { flush(); savePlace() })
+  video.addEventListener('pause', () => { flush(); savePlace(); drawPath() })
   video.addEventListener('seeking', flush)
-  video.addEventListener('seeked', () => savePlace())
+  video.addEventListener('seeked', () => {
+    savePlace()
+    const redo = redoing()
+    // Somewhere else by hand: that is watching on, not watching again.
+    if (redo && !within(redo.part, video.currentTime * 1000)) again = null
+    playing = partKey(currentPart())
+    drawPath()
+  })
   // At the end, the next volume starts by itself, as in Rolla's own player.
   video.addEventListener('ended', () => {
     flush()
     savePlace(durationS || video.currentTime)
     // A stream that ends a little before the video's stated length would pass its last question by.
     if (askAt(Math.max(video.currentTime, durationS) * 1000)) { endPending = true; return }
-    const after = sections[section.index + 1]
-    if (after && player === current) go({ name: 'player', instructionalId: detail!.id, videoId: after.video.id, startMs: 0 }, true)
+    if (!modal && !finishView) onward(lastPart)
   })
   window.addEventListener('pagehide', () => { flush(); savePlace(); closing = true }, { once: true })
   // Back from the browser's page cache: carry on saving.
@@ -1931,7 +2160,7 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
       detail!.marks = fresh.marks
       detail!.favourite = fresh.favourite
       for (const video of detail!.videos) video.watched = fresh.videos.find(item => item.id === video.id)?.watched ?? video.watched
-      outlineView.redraw()
+      drawPath()
       drawStar()
     }).catch(() => undefined)
   }, 3000)

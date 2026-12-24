@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useSyncExternalStore } from "react";
-import { quizResult, withAnswer, type WatchQuizQuestion, type WatchQuizResult, type WatchQuizSetting, type WatchQuizVideo } from "../../shared/watch-quiz";
+import { quizResult, withAnswer, withSegmentAnswer, type QuizSegmentResult, type WatchQuizQuestion, type WatchQuizResult, type WatchQuizSetting, type WatchQuizVideo } from "../../shared/watch-quiz";
 import { notifyError } from "./feedback";
 
 // Quizzes while watching, in Rolla's own player (src/shared/watch-quiz.ts has the rules both
@@ -12,6 +12,8 @@ const settings = new Map<string, WatchQuizSetting>();
 const videos = new Map<string, WatchQuizVideo>();
 /** How many players show each video's questions: only those are reloaded. */
 const shown = new Map<string, number>();
+/** How the questions on an instructional's parts went, for a player in full screen. */
+const segments = new Map<string, { videoIds: ReadonlySet<string>; list: QuizSegmentResult[] }>();
 const listeners = new Set<() => void>();
 const emit = () => { for (const listener of listeners) listener(); };
 const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
@@ -28,6 +30,12 @@ function loadVideo(videoId: string): void {
     .catch((error: unknown) => console.warn("Loading the quiz questions failed", error));
 }
 
+function loadSegments(instructionalId: string, videoIds: ReadonlySet<string>): void {
+  window.rolla.watchQuiz.results(instructionalId)
+    .then((saved) => { segments.set(instructionalId, { videoIds, list: saved.segments }); emit(); })
+    .catch((error: unknown) => console.warn("Loading the quiz results failed", error));
+}
+
 let listening = false;
 function listen(): void {
   if (listening) return;
@@ -36,6 +44,7 @@ function listen(): void {
     if (change.what !== "quiz") return;
     for (const id of settings.keys()) if (!change.instructionalId || change.instructionalId === id) loadSetting(id);
     for (const id of shown.keys()) loadVideo(id);
+    for (const [id, { videoIds }] of segments) if (!change.instructionalId || change.instructionalId === id) loadSegments(id, videoIds);
   });
 }
 
@@ -74,11 +83,22 @@ export function useQuizVideo(videoId: string | null, wanted: boolean): WatchQuiz
   return useSyncExternalStore(subscribe, () => (videoId && wanted ? videos.get(videoId) ?? null : null));
 }
 
+const NO_SEGMENTS: QuizSegmentResult[] = [];
+/** How the questions on each part of an instructional went, once `wanted`; empty until they have loaded. */
+export function useQuizSegments(instructionalId: string, videoIds: readonly string[], wanted: boolean): QuizSegmentResult[] {
+  const ids = videoIds.join("\n");
+  useEffect(() => { if (wanted) { listen(); loadSegments(instructionalId, new Set(ids.split("\n"))); } }, [instructionalId, ids, wanted]);
+  return useSyncExternalStore(subscribe, () => segments.get(instructionalId)?.list ?? NO_SEGMENTS);
+}
+
 /** Saves an answer (choice null: skipped), and counts it here at once so the next question moves on. */
 export function answerQuiz(question: WatchQuizQuestion, choice: number | null): WatchQuizResult {
   const result = quizResult(question, choice);
+  const now = Date.now();
   const video = videos.get(question.videoId);
-  if (video) { videos.set(question.videoId, { ...video, questions: withAnswer(video.questions, question.id, result, Date.now()) }); emit(); }
+  if (video) videos.set(question.videoId, { ...video, questions: withAnswer(video.questions, question.id, result, now) });
+  for (const [id, { videoIds, list }] of segments) if (videoIds.has(question.videoId)) segments.set(id, { videoIds, list: withSegmentAnswer(list, question, result, now) });
+  emit();
   window.rolla.watchQuiz.answer(question.id, choice).catch((error: unknown) => notifyError("Couldn’t save your answer", error));
   return result;
 }

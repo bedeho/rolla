@@ -42,6 +42,8 @@ describe('phone media requests', () => {
   it('round-trips through a channel label and refuses anything else', () => {
     expect(parseMediaLabel(mediaLabel({ kind: 'play', videoId: 'v1', startMs: 1500 }))).toEqual({ kind: 'play', videoId: 'v1', startMs: 1500 })
     expect(parseMediaLabel(mediaLabel({ kind: 'cover', instructionalId: 'i1' }))).toEqual({ kind: 'cover', instructionalId: 'i1' })
+    expect(parseMediaLabel(mediaLabel({ kind: 'still', videoId: 'v1', atMs: 90_000 }))).toEqual({ kind: 'still', videoId: 'v1', atMs: 90_000 })
+    expect(parseMediaLabel('media:{"kind":"still","videoId":"v1","atMs":1.5}')).toBeNull()
     expect(parseMediaLabel('media:{"kind":"play","videoId":"v1","startMs":-1}')).toBeNull()
     expect(parseMediaLabel('media:{"kind":"file","path":"/etc/passwd"}')).toBeNull()
     expect(parseMediaLabel('media:not json')).toBeNull()

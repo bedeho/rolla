@@ -1,0 +1,135 @@
+/* The player in full screen: how far into the whole instructional this is, and what comes next.
+   Sizes are in em, from a base that grows a little with the screen. */
+.wp-plate, .wp-list, .wp-finish, .player.fullscreen .wq-card.path { --wp-lime: #d6ff62; --wp-later: rgba(255, 255, 255, .24); font-size: clamp(14px, 1.11vw, 19px); }
+
+/* A block for each chapter or video. */
+.wp-blocks { display: flex; align-items: center; height: calc(var(--wp-size) + 6px); --wp-size: 1em; }
+.wp-blocks.card { --wp-size: 1.55em; --wp-later: #3a473a; }
+.wp-blocks > span { display: flex; align-items: center; min-width: 0; }
+.wp-blocks i { position: relative; flex: 1 1 0; min-width: 0; height: var(--wp-size); border-radius: 2px; background: linear-gradient(to right, var(--wp-lime) var(--share, 0%), var(--wp-later) 0); transition: background-color .2s; }
+.wp-blocks i.done { background: var(--wp-lime); }
+.wp-blocks i.now { height: calc(var(--wp-size) + 6px); background: #fff; }
+.wp-tick { position: absolute; top: 50%; left: 50%; z-index: 1; width: 76px; height: 76px; margin: -38px; overflow: visible; fill: none; stroke: var(--wp-lime); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.wp-tick circle { fill: var(--wp-lime); stroke: #161c15; }
+.wp-tick .badge path { stroke: #111512; stroke-width: 4; }
+.wp-tick .badge { transform-origin: 50% 50%; animation: wp-land .48s .12s cubic-bezier(.2, .8, .3, 1) backwards; }
+.wp-tick .burst { opacity: 0; transform-origin: 50% 50%; animation: wp-burst .6s .42s ease-out backwards; }
+@keyframes wp-land { from { opacity: 0; transform: scale(2.2) rotate(-24deg); } 60% { opacity: 1; transform: scale(.88); } to { transform: none; } }
+@keyframes wp-burst { from { opacity: 1; transform: scale(.6); } to { opacity: 0; transform: scale(1.15); } }
+.wp-words { display: flex; justify-content: space-between; gap: 16px; margin-top: .3em; color: #c8d3c6; font-size: .94em; line-height: 1.35; }
+.wp-words b { overflow: hidden; color: #f3f6f0; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.wp-words span { flex: none; }
+.wp-words .won { color: var(--wp-lime); font-weight: 700; }
+
+/* Over the picture: they come and go with the controls. */
+.wp-plate { position: absolute; z-index: 2; display: block; box-sizing: border-box; padding: .7em 1.25em .8em; border: 0; border-radius: .9em; background: rgba(17, 22, 17, .9); color: #f3f6f0; font-family: inherit; text-align: left; opacity: 0; visibility: hidden; transition: opacity .22s ease, visibility 0s .22s; }
+.wp-plate.shown { opacity: 1; visibility: visible; transition: opacity .22s ease; }
+button.wp-plate:hover { background: rgba(26, 33, 26, .96); }
+button.wp-plate:focus-visible { outline: 2px solid rgba(255, 255, 255, .7); outline-offset: 2px; }
+.wp-plate.now { top: 24px; left: 32px; width: min(29.4em, 45%); }
+.wp-plate.next { top: 24px; right: 32px; max-width: min(29.4em, 45%); padding: .62em 1.25em .62em .62em; }
+.wp-plate.started { bottom: 48px; left: 32px; width: min(29.4em, 45%); pointer-events: none; }
+/* Above the subtitles, which run along the bottom. */
+.player:has(.player-subtitle) .wp-plate.started { bottom: 176px; }
+.wp-plate em { display: block; margin: -.1em 0 .35em; color: #c8d3c6; font-size: .94em; font-style: normal; }
+.wp-name { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; margin-bottom: .3em; }
+.wp-name strong { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; text-wrap: balance; font-size: 1.2em; font-weight: 700; line-height: 1.3; }
+.wp-name span { flex: none; color: #c8d3c6; font-size: .94em; }
+.wp-next { display: flex; align-items: center; gap: 1em; min-width: 0; }
+.wp-next > span:last-child { display: grid; min-width: 0; line-height: 1.35; }
+.wp-next small { display: flex; align-items: center; gap: .4em; color: #c8d3c6; font-size: .94em; font-variant-numeric: tabular-nums; }
+.wp-next strong { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; text-wrap: balance; font-size: 1.25em; font-weight: 700; line-height: 1.25; }
+.wp-plate .wp-next em, .wp-next em { overflow: hidden; margin: 0; color: #c8d3c6; font-size: .94em; font-style: normal; text-overflow: ellipsis; white-space: nowrap; }
+.wp-still { display: block; flex: none; width: 8.5em; aspect-ratio: 16 / 9; overflow: hidden; border-radius: .5em; background: #1a201b; }
+.wp-still img { display: block; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .2s; }
+.wp-still img.loaded { opacity: 1; }
+.wp-ring { flex: none; width: 1.15em; height: 1.15em; transform: rotate(-90deg); fill: none; stroke: rgba(255, 255, 255, .25); stroke-width: 2.5; }
+.wp-ring circle + circle { stroke: var(--wp-lime); transition: stroke-dashoffset .25s linear; }
+
+/* The chapters, over the right side. The controls move out from under it. */
+.player.fullscreen.listing { --wp-list: clamp(340px, 30%, 560px); }
+.player.fullscreen.listing .player-controls { right: var(--wp-list); }
+/* On a small screen the controls need to be smaller to fit beside the list. */
+@media (max-width: 1279px) {
+  .player.fullscreen.listing .player-controls { --control: 38px; --control-play: 46px; --control-icon: 22px; --control-play-icon: 27px; --control-text: 13.5px; }
+}
+.player.fullscreen.listing .player-subtitle { left: calc((100% - var(--wp-list)) / 2); max-width: calc((100% - var(--wp-list)) * .9); }
+.wp-list { position: absolute; top: 0; right: 0; bottom: 0; z-index: 3; display: flex; flex-direction: column; box-sizing: border-box; width: var(--wp-list); background: rgba(14, 19, 14, .97); color: #f3f6f0; text-align: left; cursor: default; animation: wp-from-right .22s ease-out; }
+@keyframes wp-from-right { from { opacity: 0; transform: translateX(32px); } }
+.wp-list header { padding: 1.6em 1.5em 1em; }
+.wp-list header > div:first-child { display: flex; align-items: center; gap: .8em; margin-bottom: .8em; }
+.wp-list h2 { flex: 1; margin: 0; font-size: 1.3em; font-weight: 700; }
+.wp-list header > div:first-child > span { color: #c8d3c6; font-size: .94em; }
+.wp-list header button { display: grid; place-items: center; width: 32px; height: 32px; margin: -6px -8px -6px 0; border: 0; border-radius: 8px; background: transparent; color: #c8d3c6; }
+.wp-list header button:hover { background: rgba(255, 255, 255, .1); color: #fff; }
+.wp-rows { position: relative; flex: 1; min-height: 0; padding: 0 0 1.5em; overflow-y: auto; }
+.wp-rows h3 { margin: 1.1em 1.6em .3em; color: #c8d3c6; font-size: .94em; font-weight: 700; }
+.wp-rows ol { margin: 0; padding: 0; list-style: none; }
+.wp-rows li > button { display: flex; align-items: center; gap: 1.1em; width: 100%; min-height: 3.6em; padding: .4em 1.5em; border: 0; background: transparent; color: #93a08f; font: inherit; line-height: 1.3; text-align: left; }
+.wp-rows li > button:hover { background: rgba(255, 255, 255, .06); color: #f3f6f0; }
+.wp-rows li > button:focus-visible { outline: 2px solid rgba(255, 255, 255, .6); outline-offset: -2px; }
+/* The line runs through the circles: lime between chapters that are both behind. */
+.wp-rows i { --way: rgba(255, 255, 255, .16); position: relative; display: grid; flex: none; place-items: center; box-sizing: border-box; width: 1.65em; height: 1.65em; margin: 0 .25em; border-radius: 50%; color: #111512; }
+.wp-rows i::before, .wp-rows i::after { content: ""; position: absolute; left: calc(50% - 2.5px); z-index: -1; width: 5px; height: 4em; background: var(--way); }
+.wp-rows i::before { bottom: 100%; }
+.wp-rows i::after { top: 100%; }
+.wp-rows li { position: relative; z-index: 0; overflow: hidden; }
+.wp-rows li:first-child i::before, .wp-rows li:last-child i::after { display: none; }
+.wp-rows .lit-above i::before, .wp-rows .lit-below i::after { background: var(--wp-lime); }
+.wp-rows li.done i { background: var(--wp-lime); }
+.wp-rows li.active i { width: 2.15em; height: 2.15em; margin: 0; background: var(--wp-lime); }
+.wp-rows li.missed i { border: .32em solid var(--wp-lime); }
+.wp-rows li.next i { border: .3em solid #93a37f; }
+.wp-rows li.later i { width: 1.35em; height: 1.35em; margin: 0 .4em; border: .3em solid #3a473a; }
+.wp-rows li > button > span { flex: 1; min-width: 0; }
+.wp-rows strong { display: block; font-weight: 600; }
+.wp-rows em { display: block; color: #c8d3c6; font-size: .9em; font-style: normal; }
+.wp-rows em.again { color: var(--wp-lime); font-weight: 700; }
+.wp-rows time { flex: none; font-size: .88em; }
+.wp-rows :is(.done, .missed) > button { color: #dce5d8; }
+.wp-rows :is(.active, .next) > button { color: #fff; }
+.wp-rows :is(.active, .next) strong { font-weight: 700; }
+
+/* A question in full screen: how far this is above it, and beside the answer what comes next. */
+.player.fullscreen .wq-card.path { width: min(55em, 100%); gap: 1.25em; padding: 0 1.65em 1.65em; }
+.wq-path { margin: 0 -1.65em; padding: 1.65em 1.65em 1.2em; border-bottom: 1px solid #2a332a; }
+.wq-card.path .wq-body { display: grid; gap: .85em; align-content: start; }
+.wq-card.path.answered .wq-choice { opacity: 1; }
+.wq-card.path .wq-plain { margin: 0; color: #dce5d8; font-size: 1em; line-height: 1.5; }
+.wq-card.path .wq-plain strong { color: var(--wp-lime); }
+.wq-card.path .wq-plain.wrong strong { color: #ffb6a8; }
+.wq-card.path footer button { height: 3em; padding: 0 1.4em; border-radius: .7em; font-size: 1em; font-weight: 700; justify-content: center; }
+.wq-card.path.with-next { grid-template-columns: minmax(0, 1.27fr) minmax(0, 1fr); column-gap: 2em; }
+.wq-card.path.with-next .wq-path { grid-column: 1 / -1; }
+.wq-card.path.with-next footer { display: contents; }
+.wq-card.path .wp-next { flex-direction: column; align-items: stretch; gap: .8em; }
+.wq-card.path .wp-next .wp-still { width: 100%; }
+.wq-card.path .wp-next strong { font-size: 1.35em; }
+
+/* A volume done, or everything. */
+.wp-finish { position: absolute; inset: 0; z-index: 5; display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1.6fr); align-items: center; gap: 5em; box-sizing: border-box; padding: 4em 8.75em; background: #111512; color: #f3f6f0; text-align: left; cursor: default; animation: wq-in .25s ease-out; }
+.wp-finish h2 { margin: 0; font-size: 3.9em; font-weight: 800; letter-spacing: -.02em; line-height: 1.1; text-wrap: balance; }
+.wp-finish-text > p { margin: .5em 0 2em; color: #c8d3c6; font-size: 1.6em; }
+.wp-finish button { display: flex; align-items: center; justify-content: center; gap: .7em; box-sizing: border-box; width: min(21.25em, 100%); min-height: 3.1em; margin-top: .65em; padding: .4em 1.2em; border: 1px solid #3a473a; border-radius: .75em; background: transparent; color: #dce5d8; font: inherit; font-weight: 700; }
+.wp-finish button:hover { border-color: #71816d; background: #1a201b; color: #fff; }
+.wp-finish button.main { border-color: var(--wp-lime); background: var(--wp-lime); color: #111512; }
+.wp-finish button.main:hover { border-color: #e4ff91; background: #e4ff91; color: #111512; }
+.wp-finish button:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+.wp-finish .wp-ring { stroke: rgba(17, 21, 18, .2); }
+.wp-finish .wp-ring circle + circle { stroke: #111512; }
+.wp-finish-way { display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 3em; height: min(34em, 100%); }
+.wp-line { display: grid; align-items: center; min-height: 0; }
+.wp-line svg { display: block; overflow: visible; fill: none; stroke: var(--wp-lime); stroke-linecap: round; stroke-linejoin: round; }
+.wp-line .way { stroke-dasharray: 1; animation: wp-draw 1.1s ease-in-out backwards; }
+@keyframes wp-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+.wp-line .stop { transform-box: fill-box; transform-origin: 50% 50%; animation: wp-pop .26s cubic-bezier(.2, .8, .3, 1) backwards; }
+@keyframes wp-pop { from { opacity: 0; transform: scale(.6); } }
+.wp-line .stop circle { fill: var(--wp-lime); stroke: none; }
+.wp-line .stop .mark { stroke: #111512; stroke-width: 3; }
+.wp-line .stop:is(.missed, .later) circle { fill: #111512; stroke: var(--wp-lime); stroke-width: 7; }
+.wp-line .stop.later circle { stroke: #93a37f; }
+
+@media (prefers-reduced-motion: reduce) {
+  .wp-tick .badge, .wp-tick .burst, .wp-list, .wp-finish, .wp-line .way, .wp-line .stop { animation: none; }
+  .wp-ring circle + circle, .wp-blocks i { transition: none; }
+}

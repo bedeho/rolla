@@ -1,5 +1,5 @@
 /* Rolla on a phone. Colours from docs/BRAND.md. */
-:root { color-scheme: dark; --ink: #111512; --mat: #161c15; --raised: #1a201b; --line: #2c362c; --moss: #71816d; --sage: #93a37f; --lime: #d6ff62; --bone: #eff1ed; --soft: #c8d3c6; --faint: #8e9b8c;
+:root { color-scheme: dark; --ink: #111512; --mat: #161c15; --raised: #1a201b; --line: #2c362c; --moss: #71816d; --sage: #93a37f; --lime: #d6ff62; --bone: #eff1ed; --soft: #c8d3c6; --faint: #8e9b8c; --later: #3a473a;
   /* Clear of the notch and the system's bars. The Android app says where those are in --safe-area-inset-*. */
   --safe-top: var(--safe-area-inset-top, env(safe-area-inset-top)); --safe-right: var(--safe-area-inset-right, env(safe-area-inset-right)); --safe-bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom)); --safe-left: var(--safe-area-inset-left, env(safe-area-inset-left)); }
 * { box-sizing: border-box; }
@@ -48,7 +48,7 @@ button { background: none; border: 0; padding: 0; cursor: pointer; text-align: l
 .chapters { list-style: none; margin: 4px 0 0; padding: 0; }
 .chapters .time { flex: none; min-width: 52px; font: 12px/1.9 ui-monospace, "SF Mono", monospace; color: var(--faint); font-variant-numeric: tabular-nums; }
 
-.player { position: sticky; top: calc(var(--safe-top) + 51px); z-index: 5; background: #000; }
+.player { position: sticky; top: calc(var(--safe-top) + 51px); z-index: 5; background: #000; box-shadow: 0 -4px var(--ink); }
 .video { display: block; width: 100%; aspect-ratio: 16 / 9; background: #000; }
 .player-page { padding-top: 6px; }
 .player-status { position: absolute; top: 46px; left: 50%; z-index: 4; max-width: 90%; margin: 0; padding: 4px 10px; border-radius: 8px; background: rgba(17, 21, 18, 0.78); color: var(--bone); font-size: 13px; transform: translateX(-50%); pointer-events: none; }
@@ -61,7 +61,7 @@ button { background: none; border: 0; padding: 0; cursor: pointer; text-align: l
   body[data-screen="player"] .bar, body[data-screen="player"] .player-page { display: none; }
   body[data-screen="player"] .player { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; }
   body[data-screen="player"] .video { width: 100%; height: 100dvh; aspect-ratio: auto; object-fit: contain; }
-  body[data-screen="player"] .ov-top, body[data-screen="player"] .ov-bottom { padding-left: max(14px, var(--safe-left)); padding-right: max(14px, var(--safe-right)); }
+  body[data-screen="player"] .ov-bottom { padding-left: max(14px, var(--safe-left)); padding-right: max(14px, var(--safe-right)); }
 }
 /* Full screen in the phone app, which hides the phone's own bars too. */
 body.full[data-screen="player"] { overflow: hidden; background: #000; }
@@ -176,21 +176,65 @@ body:not([data-screen="player"]) .page { padding-bottom: 88px; }
 .chapters li { display: flex; align-items: center; gap: 2px; }
 .chapter { display: flex; flex: 1; gap: 12px; min-width: 0; padding: 8px 0; color: var(--soft); font-size: 14px; }
 .chapter-title { min-width: 0; }
-/* What is scrolled to stops under the header and the player, with a row to spare. */
+/* How far into the whole instructional: stays under the picture as the chapters scroll. */
+.path-bar { position: sticky; top: calc(var(--safe-top) + 51px + 56.25vw); z-index: 4; margin: -6px -16px 6px; padding: 10px 16px 8px; background: var(--ink); }
+.path-words { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 6px 0 0; color: var(--soft); font-size: 13px; line-height: 1.35; }
+.path-words b { min-width: 0; overflow: hidden; color: var(--bone); white-space: nowrap; text-overflow: ellipsis; }
+.path-words span { flex: none; }
+.path-words .won { color: var(--lime); font-weight: 600; }
+/* A block for each chapter: done, playing (white and taller) and to come. */
+.blocks { --size: 16px; --later-block: var(--later); display: flex; align-items: center; gap: var(--group-gap, 8px); height: calc(var(--size) + 6px); }
+.blocks.on-plate { --size: 11px; --later-block: rgba(255, 255, 255, 0.34); }
+.blocks.on-card { --size: 16px; }
+.block-group { display: flex; align-items: center; gap: var(--gap, 2px); min-width: 0; }
+.block { position: relative; flex: 1 1 0; min-width: 0; height: var(--size); border-radius: 2px; background: linear-gradient(to right, var(--lime) var(--share, 0%), var(--later-block) 0); transition: background-color 200ms; }
+.block.done { background: var(--lime); }
+.block.now { height: calc(var(--size) + 6px); background: #fff; }
+.tick { position: absolute; top: 50%; left: 50%; z-index: 1; width: 52px; height: 52px; margin: -26px; overflow: visible; fill: none; stroke: var(--lime); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.tick circle { fill: var(--lime); stroke: var(--mat); }
+.tick .badge path { stroke: var(--ink); stroke-width: 4; }
+.tick g { transform-origin: 50% 50%; }
+/* What is scrolled to stops under the header, the player and the blocks, with a row to spare. */
+.outline { --above: 68px; }
+.single .outline { --above: 0px; }
 .outline .chapters { margin: 0; }
-.outline .chapters li { min-height: 46px; margin: 0 -10px; padding: 0 4px; border-radius: 10px; scroll-margin-top: calc(var(--safe-top) + 51px + 56.25vw + 58px); }
-.outline .chapters li.active { background: var(--raised); font-weight: 600; }
-.outline .chapter { align-items: center; justify-content: space-between; min-height: 46px; font-size: 15px; line-height: 1.35; }
-.outline .time { min-width: 0; }
-.chapters li.active .chapter { color: var(--lime); }
-.chapters li.active .time { color: #b6dd66; }
+.outline .chapters li { position: relative; min-height: 52px; scroll-margin-top: calc(var(--safe-top) + 51px + 56.25vw + var(--above) + 54px); }
+.outline .chapter { align-items: center; justify-content: space-between; min-height: 52px; padding: 6px 0 6px 6px; font-size: 15px; line-height: 1.35; }
+.outline .later .chapter { color: var(--sage); }
+.outline .time { flex: none; min-width: 0; color: var(--faint); font: inherit; font-size: 13px; }
+.outline .active .chapter { color: var(--bone); font-weight: 700; }
+.outline .active .time { color: var(--soft); font-weight: 400; }
+.outline .missed .time { color: var(--bone); font-weight: 600; }
+.section-name { margin: 14px 0 4px; color: var(--soft); font-size: 14px; font-weight: 700; }
+.outline > section:first-child .section-name { margin-top: 0; }
+.idea { display: block; color: var(--soft); font-size: 13px; font-weight: 400; line-height: 1.35; }
+/* The line through them, from circle to circle. */
+.outline li::before, .outline li::after { content: none; position: absolute; left: 15px; width: 4px; background: var(--line); }
+.outline li.above::before { content: ""; top: 0; bottom: 50%; }
+.outline li.below::after { content: ""; top: 50%; bottom: 0; }
+.outline li.lit-above::before, .outline li.lit-below::after { background: var(--lime); }
+/* What comes next stands out from the rest. */
+.outline .chapters li.next { min-height: 92px; }
+.next-up { display: flex; flex: 1; align-items: center; gap: 12px; min-width: 0; }
+.outline .next-up { flex-direction: row-reverse; }
+.next-text { display: block; flex: 1; min-width: 0; }
+.next-text strong { display: -webkit-box; overflow: hidden; color: var(--bone); font-size: 16px; line-height: 1.3; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.next-when { display: flex; align-items: center; gap: 6px; color: var(--faint); font-size: 13px; line-height: 1.35; }
+.still { display: block; flex: none; width: 100px; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 8px; background: var(--raised); }
+.still img { display: block; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity 200ms; }
+.still img.loaded { opacity: 1; }
 .star { flex: none; display: grid; place-items: center; width: 34px; height: 34px; color: var(--moss); font-size: 17px; text-align: center; }
 .star.on { color: var(--lime); }
-.ring { flex: none; position: relative; display: grid; place-items: center; width: 22px; height: 22px; margin: 0 6px; border-radius: 50%; background: conic-gradient(var(--sage) calc(var(--share) * 1%), var(--line) 0); color: var(--ink); font-size: 12px; font-weight: 800; text-align: center; }
-.ring::after { content: ""; position: absolute; inset: -11px -8px; }
-.ring::before { content: ""; position: absolute; inset: 3px; border-radius: 50%; background: var(--ink); }
-.ring.viewed { background: var(--lime); }
-.ring.viewed::before { display: none; }
+/* Viewed, or how much of it is. The one playing is larger; what comes next is brighter than the rest. */
+.ring { flex: none; position: relative; z-index: 1; display: grid; place-items: center; width: 24px; height: 24px; margin: 0 5px; border-radius: 50%; background: conic-gradient(var(--sage) calc(var(--share) * 1%), var(--later) 0); color: var(--ink); }
+.ring::after { content: ""; position: absolute; inset: -12px -6px; }
+.ring::before { content: ""; position: absolute; inset: 4px; border-radius: 50%; background: var(--ink); }
+.ring .icon { width: 14px; height: 14px; stroke-width: 3.5; }
+.next .ring { background: var(--sage); }
+.ring.viewed, .active .ring { background: var(--lime); }
+.ring.viewed::before, .active .ring::before { display: none; }
+.active .ring { width: 34px; height: 34px; margin: 0; }
+.active .ring .icon { width: 18px; height: 18px; }
 
 /* The player's own controls, over the video. */
 .player { overflow: hidden; }
@@ -203,6 +247,7 @@ body:not([data-screen="player"]) .page { padding-bottom: 88px; }
 .subs-medium { font-size: clamp(12px, 2cqw, 22px); }
 .subs-large { font-size: clamp(14px, 2.7cqw, 28px); }
 .overlay.shown ~ .subtitle { bottom: 68px; }
+.start-plate.shown ~ .subtitle { bottom: 138px; }
 .overlay { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; justify-content: space-between; color: #fff; opacity: 0; transition: opacity 200ms; background: linear-gradient(rgba(0, 0, 0, 0.55), transparent 32%, transparent 62%, rgba(0, 0, 0, 0.7)); user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; touch-action: pan-y; }
 .overlay.shown { opacity: 1; }
 .overlay:not(.shown) > * { pointer-events: none; }
@@ -214,16 +259,19 @@ body:not([data-screen="player"]) .page { padding-bottom: 88px; }
 .ov-skip { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: rgba(17, 21, 18, 0.45); color: #fff; font-size: 14px; font-weight: 700; text-align: center; }
 .ov-bottom { padding: 0 12px 6px; }
 .timeline { position: relative; height: 24px; }
-.timeline::before, .buffered { content: ""; position: absolute; left: 0; top: 10px; height: 4px; border-radius: 2px; pointer-events: none; }
+.timeline::before, .timeline::after, .buffered { content: ""; position: absolute; left: 0; top: 10px; height: 4px; border-radius: 2px; pointer-events: none; }
 .timeline::before { right: 0; background: rgba(255, 255, 255, 0.2); }
+.timeline::after { width: var(--played, 0%); background: #fff; }
 .buffered { background: rgba(255, 255, 255, 0.38); }
 .ticks { position: absolute; inset: 0; pointer-events: none; }
-.ticks span { position: absolute; top: 8px; width: 2px; height: 8px; background: rgba(255, 255, 255, 0.8); transform: translateX(-1px); }
-.seek { position: absolute; inset: 0; width: 100%; margin: 0; background: transparent; -webkit-appearance: none; appearance: none; }
-.seek::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, var(--lime) var(--played, 0%), transparent 0); }
-.seek::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; margin-top: -6px; border-radius: 50%; background: var(--lime); }
-.seek::-moz-range-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, var(--lime) var(--played, 0%), transparent 0); }
-.seek::-moz-range-thumb { width: 16px; height: 16px; border: 0; border-radius: 50%; background: var(--lime); }
+/* Chapters: gaps in the line. White, as lime is for what is done in the whole instructional. */
+.ticks { z-index: 1; }
+.ticks span { position: absolute; top: 10px; width: 3px; height: 4px; background: rgba(17, 21, 18, 0.9); transform: translateX(-1.5px); }
+.seek { position: absolute; inset: 0; z-index: 2; width: 100%; margin: 0; background: transparent; -webkit-appearance: none; appearance: none; }
+.seek::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: transparent; }
+.seek::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; margin-top: -6px; border-radius: 50%; background: #fff; }
+.seek::-moz-range-track { height: 4px; border-radius: 2px; background: transparent; }
+.seek::-moz-range-thumb { width: 16px; height: 16px; border: 0; border-radius: 50%; background: #fff; }
 .ov-row { display: flex; align-items: center; gap: 4px; }
 .ov-time { font: 12px ui-monospace, "SF Mono", monospace; font-variant-numeric: tabular-nums; }
 .ov-spacer { flex: 1; }
@@ -231,6 +279,71 @@ body:not([data-screen="player"]) .page { padding-bottom: 88px; }
 .ov-button:disabled { opacity: 0.35; }
 .ov-button.cc.on { background: var(--lime); color: var(--ink); }
 .flash { position: absolute; left: 50%; top: 24%; z-index: 5; color: #fff; width: max-content; max-width: 90%; padding: 6px 12px; text-align: center; border-radius: 8px; background: rgba(17, 21, 18, 0.78); font-weight: 700; transform: translateX(-50%); pointer-events: none; }
+
+/* Filling the screen: where this is and what comes next, on plates over the picture. Upright, the page
+   below the picture says it. The next one also comes up by itself as a chapter ends. */
+.ov-name { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; min-width: 0; }
+.ov-now .blocks, .ov-now .path-words, .ov-left, .next-plate, .start-plate, .side-list { display: none; }
+body.filling .ov-top { padding: max(14px, var(--safe-top)) max(14px, var(--safe-right)) 0 max(14px, var(--safe-left)); }
+body.filling .player:not(.single) .ov-now, body.filling .start-plate, body.filling .next-plate { width: min(300px, 43vw); padding: 10px 14px; border-radius: 14px; background: rgba(17, 21, 18, 0.86); text-shadow: none; }
+body.filling .player:not(.single) :is(.ov-now .blocks, .ov-now .path-words) { display: flex; }
+body.filling .player:not(.single) .ov-volume { display: none; }
+body.filling .ov-left { display: block; flex: none; color: var(--soft); font-size: 13px; }
+body.filling .ov-chapter, .start-plate strong { display: -webkit-box; min-width: 0; overflow: hidden; font-size: 15px; font-weight: 700; line-height: 1.3; white-space: normal; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.ov-now .path-words, .start-plate .path-words { margin-top: 3px; }
+.ov-now .blocks, .start-plate .blocks { margin-top: 5px; }
+body.filling .next-plate { position: absolute; top: max(14px, var(--safe-top)); right: max(14px, var(--safe-right)); z-index: 4; display: block; width: max-content; max-width: min(340px, 43vw); padding: 9px 14px 9px 9px; opacity: 0; transition: opacity 200ms, transform 200ms; pointer-events: none; }
+body.filling .overlay.shown ~ .next-plate, body.filling .next-plate.due { opacity: 1; pointer-events: auto; }
+.next-plate .still { width: 92px; border-radius: 7px; }
+.next-plate .idea { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.next-plate.due .next-when { color: var(--lime); font-weight: 600; }
+.countdown { width: 14px; height: 14px; fill: none; stroke: rgba(214, 255, 98, 0.25); stroke-width: 3; transform: rotate(-90deg); }
+.countdown circle + circle { stroke: var(--lime); }
+body.filling .start-plate { position: absolute; bottom: max(16px, var(--safe-bottom)); left: max(14px, var(--safe-left)); z-index: 3; display: block; opacity: 0; transition: opacity 250ms; pointer-events: none; }
+body.filling .start-plate.shown { opacity: 1; }
+/* All the chapters, over the right side of the picture, which plays on. */
+body.filling .side-list:not([hidden]) { --list: min(400px, 52vw); position: absolute; inset: 0 0 0 auto; z-index: 7; display: flex; flex-direction: column; width: var(--list); background: rgba(17, 21, 18, 0.94); }
+body.filling .side-list:not([hidden]) ~ .subtitle { right: calc(min(400px, 52vw) + 3%); left: 3%; }
+body.filling .side-list:not([hidden]) ~ .next-plate, body.filling .player:has(.side-list:not([hidden])) .next-plate { opacity: 0; pointer-events: none; }
+.side-head { padding: max(12px, var(--safe-top)) max(16px, var(--safe-right)) 8px 18px; }
+.side-title { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; }
+.side-title strong { flex: 1; font-size: 16px; }
+.side-right { color: var(--soft); font-size: 13px; }
+.side-close { display: grid; place-items: center; width: 40px; height: 40px; margin: -8px -10px -8px 0; color: var(--soft); }
+.side-list .outline { flex: 1; min-height: 0; padding: 0 max(16px, var(--safe-right)) max(12px, var(--safe-bottom)) 18px; overflow-y: auto; overscroll-behavior: contain; }
+.side-list .outline .chapters li { min-height: 48px; scroll-margin-top: 54px; }
+.side-list .outline .chapter { min-height: 48px; }
+.side-list .outline .next .chapter { color: var(--bone); font-weight: 700; }
+.side-list .outline .next .time { font-weight: 400; }
+
+/* A volume done, or the whole instructional. */
+.finish { position: fixed; inset: calc(var(--safe-top) + 51px) 0 0; z-index: 15; display: flex; flex-direction: column; gap: 18px; padding: 26px 16px calc(20px + var(--safe-bottom)); overflow-y: auto; background: var(--ink); }
+.finish h2 { margin: 0; font-size: 34px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.15; }
+.finish-head p { margin: 4px 0 0; color: var(--soft); font-size: 17px; }
+.finish-line { flex: 1; min-height: 120px; }
+.finish-line svg { display: block; overflow: visible; margin: 0 auto; fill: none; stroke: var(--lime); stroke-linecap: round; stroke-linejoin: round; }
+.finish-line .way { stroke-dasharray: 1; }
+.finish-line .stop circle { fill: var(--lime); stroke: none; }
+.finish-line .stop :is(.mark) { stroke: var(--ink); stroke-width: 3; }
+.finish-line .stop:is(.missed, .later) circle { fill: var(--ink); stroke: var(--lime); stroke-width: 4; }
+.finish-line .stop.later circle { stroke: var(--sage); }
+.finish-line .stop { transform-box: fill-box; transform-origin: 50% 50%; }
+.finish-whole .blocks { --later-block: var(--later); --size: 14px; }
+.finish-buttons { display: flex; flex-direction: column; gap: 10px; }
+.finish-button { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 50px; padding: 8px 16px; border: 1px solid var(--line); border-radius: 12px; color: var(--soft); font-size: 16px; font-weight: 700; text-align: center; }
+.finish-button.main { border-color: var(--lime); background: var(--lime); color: var(--ink); }
+.finish-button.plain { min-height: 40px; border-color: transparent; font-weight: 600; }
+.finish-button .countdown { stroke: rgba(17, 21, 18, 0.2); }
+.finish-button .countdown circle + circle { stroke: var(--ink); }
+body.filling .finish { inset: 0; z-index: 25; display: grid; grid-template-columns: minmax(230px, 3fr) 5fr; grid-template-rows: 1fr auto auto 1fr; gap: 14px 40px; padding: max(20px, var(--safe-top)) max(24px, var(--safe-right)) max(20px, var(--safe-bottom)) max(24px, var(--safe-left)); }
+body.filling .finish h2 { font-size: 30px; }
+body.filling .finish-head { grid-area: 1 / 1 / 3 / 2; align-self: end; }
+body.filling .finish-buttons { grid-area: 3 / 1 / 5 / 2; }
+body.filling .finish-line { grid-area: 1 / 2 / 4 / 3; align-self: stretch; min-height: 0; }
+body.filling .finish-line { display: grid; align-content: center; }
+body.filling .finish-button { min-height: 46px; padding: 6px 10px; font-size: 15px; }
+body.filling .finish-whole { grid-area: 4 / 2 / 5 / 3; align-self: end; }
+
 /* Settings: a sheet from the bottom of the screen, as the picture is too short for it upright. */
 .sheet { position: fixed; right: 0; bottom: 0; left: 0; z-index: 30; display: flex; flex-direction: column; gap: 10px; max-width: 520px; max-height: 75dvh; margin: 0 auto; padding: 12px 16px calc(14px + var(--safe-bottom)); overflow: auto; border: 1px solid var(--line); border-bottom: 0; border-radius: 16px 16px 0 0; background: rgba(22, 28, 21, 0.98); box-shadow: 0 -8px 30px rgba(0, 0, 0, 0.5); color: var(--bone); }
 .sheet-head { display: flex; align-items: center; justify-content: space-between; font-weight: 700; }
@@ -254,7 +367,19 @@ body:not([data-screen="player"]) .page { padding-bottom: 88px; }
 .quiz-choice.correct .quiz-key { border-color: var(--lime); background: var(--lime); color: var(--ink); }
 .quiz-choice.wrong { border-color: #b8604f; background: rgba(255, 182, 168, 0.08); }
 .quiz-choice.wrong .quiz-key { border-color: #ffb6a8; background: #ffb6a8; color: #2a0f09; }
-.quiz-choice.dim { opacity: 0.5; }
+/* A question while watching: where it is in the instructional above it, and what comes next below. */
+.asked { gap: 14px; overflow-x: hidden; }
+.asked .blocks { height: 26px; }
+.quiz-path { margin: 0 -16px; padding: 0 16px 12px; border-bottom: 1px solid var(--line); }
+.quiz-main { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.asked > .next-up { flex: none; margin: 0 -16px; padding: 14px 16px 0; border-top: 1px solid var(--line); }
+.asked > .next-up .still { width: 118px; }
+.asked.with-next .quiz-actions { flex-wrap: nowrap; }
+.asked.with-next .quiz-action { flex: 1 1 auto; min-height: 48px; font-size: 16px; font-weight: 700; text-align: center; white-space: nowrap; }
+.asked.with-next .quiz-action.main { flex-grow: 4; }
+.asked .quiz-kicker { color: var(--soft); }
+.asked .quiz-verdict { padding: 0; background: none; font-size: 15px; }
+.asked .quiz-key .icon { width: 15px; height: 15px; stroke-width: 3.5; }
 .quiz-verdict { margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--raised); color: var(--soft); font-size: 14px; }
 .quiz-verdict.correct strong { color: var(--lime); }
 .quiz-verdict.wrong strong { color: #ffb6a8; }
@@ -279,6 +404,15 @@ body:not([data-screen="player"]) .page { padding-bottom: 88px; }
   .quiz-card h3 { font-size: 16px; }
   .quiz-choices { display: grid; grid-template-columns: repeat(3, 1fr); }
   .quiz-choice { align-items: flex-start; min-height: 0; font-size: 14px; }
+  .asked:has(.quiz-verdict) .quiz-choices { display: flex; }
+  .asked:has(.quiz-verdict) .quiz-choice { align-items: center; }
+  /* What comes next beside the answer, each with its button under it. */
+  .asked.with-next { display: grid; grid-template-columns: 1.3fr 1fr; gap: 10px 22px; }
+  .asked.with-next .quiz-path { grid-column: 1 / 3; margin: 0 -14px; padding: 0 14px 8px; }
+  .asked.with-next > .next-up { flex-direction: column; align-items: stretch; gap: 8px; margin: 0; padding: 0; border: 0; }
+  .asked.with-next > .next-up .still { width: 100%; aspect-ratio: auto; height: 26dvh; }
+  .asked.with-next .quiz-actions { display: contents; }
+  .asked.with-next .quiz-action { min-height: 44px; }
 }
 
 /* Quizzes on, but none can be written (no credit, say): a quiet mark on the settings button, the reason in the sheet. */
@@ -297,7 +431,7 @@ body:not([data-screen="player"]) .page { padding-bottom: 88px; }
 .guide-hint { margin: 0; color: var(--faint); font-size: 13px; }
 
 /* Upright, the chapters under the picture already say which volume it is. */
-@media (orientation: portrait) { body:not(.full) .ov-volume { display: none; } }
+body:not(.filling) .ov-volume { display: none; }
 
 /* ---------- Waiting ---------- */
 .spinner { display: inline-block; flex: none; width: 22px; height: 22px; margin: 8px; border: 3px solid var(--line); border-top-color: var(--lime); border-radius: 50%; animation: turn 800ms linear infinite; }
@@ -358,7 +492,18 @@ body[data-screen="player"] .toast { top: calc(var(--safe-top) + 62px); bottom: a
 .leaving .sheet { animation: sink 170ms ease-in forwards; }
 .flash, .player-problem, .offline { animation: appear 140ms ease-out; transition: opacity 160ms, display 160ms allow-discrete; }
 .flash[hidden], .player-problem[hidden] { opacity: 0; }
-.quiz-verdict { animation: lift 200ms ease-out; }
+.quiz-verdict, .asked > .next-up { animation: lift 200ms ease-out; }
+.side-list { animation: from-right 240ms cubic-bezier(0.2, 0.8, 0.3, 1); }
+.finish { animation: appear 220ms ease-out; }
+/* A right answer lands on its chapter; a finished volume draws its line, and ticks each chapter on the way. */
+.tick .badge { animation: land 480ms 120ms cubic-bezier(0.2, 0.8, 0.3, 1) backwards; }
+.tick .burst { opacity: 0; animation: burst 600ms 420ms ease-out backwards; }
+.finish-line .way { animation: draw 1100ms ease-in-out backwards; }
+.finish-line .stop { animation: pop 260ms calc(var(--at) + 80ms) cubic-bezier(0.2, 0.8, 0.3, 1) backwards; }
+.finish-line.drawn :is(.way, .stop) { animation: none; }
+@keyframes land { from { opacity: 0; transform: scale(2.2) rotate(-24deg); } 60% { opacity: 1; transform: scale(0.88); } to { transform: none; } }
+@keyframes burst { from { opacity: 1; transform: scale(0.6); } to { opacity: 0; transform: scale(1.15); } }
+@keyframes draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
 .quiz-choice, .chip, .star, .card-star, .ring { transition: background-color 150ms, border-color 150ms, color 150ms, opacity 150ms, transform 120ms; }
 ::view-transition-old(root), ::view-transition-new(root) { animation-duration: 180ms; }
 /* Pressed. */
@@ -367,6 +512,6 @@ body[data-screen="player"] .toast { top: calc(var(--safe-top) + 62px); bottom: a
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0s !important; }
-  #app > *, #app > .bar h1, .sheet, .guide-backdrop, .quiz-modal, .quiz-card, .toast, .flash, .player-problem, .offline, .quiz-verdict { animation: none !important; }
+  #app > *, #app > .bar h1, .sheet, .guide-backdrop, .quiz-modal, .quiz-card, .toast, .flash, .player-problem, .offline, .quiz-verdict, .asked > .next-up, .side-list, .finish, .tick g, .finish-line .way, .finish-line .stop { animation: none !important; }
   .leaving, .leaving .sheet { animation: none !important; opacity: 0; }
 }

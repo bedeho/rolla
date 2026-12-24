@@ -296,7 +296,7 @@ export interface PhoneHostApi {
   /** A phone was removed: end its connections. */
   onRemoved(listener: (device: string) => void): () => void
   /** Opens a video or cover. A video says where it really starts and at what quality, which may differ from what was asked. */
-  open(request: { kind: 'play'; videoId: string; startMs: number; quality?: PlaybackQuality } | { kind: 'cover'; instructionalId: string }): Promise<{ id: number; startMs?: number; quality?: PlaybackQuality } | { error: string; retryAfterMs?: number }>
+  open(request: { kind: 'play'; videoId: string; startMs: number; quality?: PlaybackQuality } | { kind: 'cover'; instructionalId: string } | { kind: 'still'; videoId: string; atMs: number }): Promise<{ id: number; startMs?: number; quality?: PlaybackQuality } | { error: string; retryAfterMs?: number }>
   read(id: number): Promise<Uint8Array | null>
   close(id: number): Promise<void>
   /** The shared watch state changed, here or on a phone: tell every phone. */

@@ -201,7 +201,11 @@ export interface PhoneCatalogue {
 export interface PhoneFavouriteChapter { instructionalId: string; videoId: string; startMs: number; title: string; volumeLabel: string | null }
 export interface PhoneChapter { title: string; startMs: number }
 /** title: made readable from its file name. volumeLabel: the volume's name from its chapters' source, or null ("Video N"). chapters: every one, sorted by start, as Rolla shows them. */
-export interface PhoneVideo { id: string; title: string; durationMs: number | null; volumeLabel: string | null; chapters: PhoneChapter[]; watched: Array<[number, number]> }
+export interface PhoneVideo {
+  id: string; title: string; durationMs: number | null; volumeLabel: string | null; chapters: PhoneChapter[]; watched: Array<[number, number]>
+  /** The heading it comes under, or null. Rolla 0.3.13 and older don't send it. */
+  section?: string | null
+}
 /** A chapter's marks, keyed by video and start (0 for a video without chapters). viewed: null means "from what was watched". */
 export interface PhoneMark { videoId: string; startMs: number; favourite: boolean; viewed: boolean | null }
 export interface PhoneInstructionalDetail { id: string; title: string; favourite: boolean; videos: PhoneVideo[]; marks: PhoneMark[]; place: PhonePlace | null }
@@ -270,6 +274,8 @@ export type PhoneRpcReply = { id: number; result: unknown } | { id: number; erro
  * so a video can't run far ahead of what the phone has played; closing the channel stops it.
  */
 export type MediaRequest = { kind: 'play'; videoId: string; startMs: number; quality?: PlaybackQuality } | { kind: 'cover'; instructionalId: string }
+  /** A picture from inside a video, as a JPEG. Rolla 0.3.13 and older close the channel instead. */
+  | { kind: 'still'; videoId: string; atMs: number }
 export interface StreamStart { startMs: number; quality: PlaybackQuality }
 export const MEDIA_LABEL_PREFIX = 'media:'
 export function mediaLabel(request: MediaRequest): string { return `${MEDIA_LABEL_PREFIX}${JSON.stringify(request)}` }
@@ -282,6 +288,7 @@ export function parseMediaLabel(label: string): MediaRequest | null {
       return { kind: 'play', videoId: value.videoId, startMs: value.startMs as number, ...(value.quality ? { quality: value.quality } : {}) }
     }
     if (value.kind === 'cover' && typeof value.instructionalId === 'string') return { kind: 'cover', instructionalId: value.instructionalId }
+    if (value.kind === 'still' && typeof value.videoId === 'string' && Number.isSafeInteger(value.atMs) && (value.atMs as number) >= 0) return { kind: 'still', videoId: value.videoId, atMs: value.atMs as number }
   } catch { /* not a media label */ }
   return null
 }
