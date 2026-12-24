@@ -112,8 +112,11 @@ $cache = New-Object System.Windows.Automation.CacheRequest
 foreach ($property in $automation::NameProperty, $automation::ControlTypeProperty, $automation::BoundingRectangleProperty, $automation::IsOffscreenProperty) { $cache.Add($property) }
 
 function Get-Windows {
+  $downloading = [bool](Get-Process curl -ErrorAction SilentlyContinue)
   foreach ($window in [Screen]::Windows()) {
     $process = (Get-Process -Id $window.Process -ErrorAction SilentlyContinue).ProcessName
+    # Windows Terminal shows curl's window, and is called "Terminal" until it has read curl's name.
+    if ($downloading -and $process -eq 'WindowsTerminal') { $window.Name = 'curl.exe' }
     [pscustomobject]@{ handle = $window.Handle; name = $window.Name; class = $window.Class; process = $process; hung = $window.Hung }
   }
 }
@@ -191,6 +194,8 @@ $screens = @(
   @{ id = 'notice'; title = "Rolla's own notice"; process = '^Rolla$'; see = '^Agree and continue$'; press = '^Agree and continue$' }
   @{ id = 'model'; title = 'The speech model downloads'; process = '.'; seeWindow = 'curl'; brief = $true }
   @{ id = 'licence'; title = "The installer's licence"; process = '^Rolla-.*setup'; see = '^I &?Agree$'; press = '^I &?Agree$' }
+  # Windows puts a pale copy of its own ("dwm") over a window that has stopped answering.
+  @{ id = 'frozen'; title = 'The licence page freezes while the speech model is checked'; process = '.'; seeWindow = '^Rolla Setup\s+dwm$'; brief = $true }
   @{ id = 'installing'; title = 'Rolla installs'; process = '^Rolla-.*setup'; seeType = 'ProgressBar'; brief = $true }
   @{ id = 'smartscreen-run'; title = 'SmartScreen, after More info'; process = '.'; see = '^Run anyway$'; press = '^Run anyway$' }
   @{ id = 'smartscreen'; title = 'SmartScreen: Windows protected your PC'; process = '.'; see = 'protected your PC'; press = '^More info' }
@@ -204,6 +209,10 @@ $screens = @(
 $pressable = '^(Button|Hyperlink|MenuItem|Text|ListItem|SplitButton|Pane)$'
 $ours = '^(msedge|smartscreen|curl|explorer|Rolla|Rolla-.*)$'
 
+# A window from a program that has no part in this: something new between the person and Rolla.
+function Find-Stranger($view) {
+  $view | Where-Object { $_.type -eq 'Window' -and $_.process -notmatch $ours -and "$($_.name) $($_.process)" -notmatch 'curl|^Rolla Setup\s+dwm$' -and $noticed -notcontains $_.window.handle } | Select-Object -First 1
+}
 function Test-Screen($screen, $view) {
   if ($screen.seeWindow) { return [bool]($view | Where-Object { $_.type -eq 'Window' -and "$($_.name) $($_.process)" -match $screen.seeWindow }) }
   if ($screen.seeType) { return [bool]($view | Where-Object { $_.process -match $screen.process -and $_.type -eq $screen.seeType }) }
@@ -231,9 +240,12 @@ while ($true) {
   Start-Sleep -Milliseconds $(if ($done -contains 'licence') { 200 } else { 600 })
   $view = @(Get-View)
   $screen = $screens | Where-Object { $done -notcontains $_.id -and (Test-Screen $_ $view) } | Select-Object -First 1
-  # A window from a program that has no part in this: something new between the person and Rolla.
-  $stranger = $view | Where-Object { $_.type -eq 'Window' -and $_.process -notmatch $ours -and $_.name -notmatch 'curl' -and $noticed -notcontains $_.window.handle } | Select-Object -First 1
-  if ($stranger) {
+  if (Find-Stranger $view) {
+    # Gone again half a second later, it stopped nobody (windows.txt has it).
+    Start-Sleep -Milliseconds 500
+    $view = @(Get-View)
+    $stranger = Find-Stranger $view
+    if (-not $stranger) { continue }
     $noticed += $stranger.window.handle; $lastNews = Get-Date
     Add-Step 'unknown' 'A window nobody expected' $view $null "$($stranger.name) ($($stranger.process))" | Out-Null
     continue

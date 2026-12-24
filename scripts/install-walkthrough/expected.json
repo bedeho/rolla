@@ -10,6 +10,7 @@
     { "id": "smartscreen-run", "title": "SmartScreen, after More info", "alwaysOn": "Windows 11" },
     { "id": "licence", "title": "The installer's licence" },
     { "id": "model", "title": "The speech model downloads" },
+    { "id": "frozen", "title": "The licence page freezes while the speech model is checked", "optional": true },
     { "id": "installing", "title": "Rolla installs", "optional": true },
     { "id": "notice", "title": "Rolla's own notice" },
     { "id": "sharing", "title": "Rolla asks whether to share usage", "optional": true },
