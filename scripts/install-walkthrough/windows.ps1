@@ -52,6 +52,17 @@ public static class Screen {
     }, IntPtr.Zero);
     return all;
   }
+  [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent, Each each, IntPtr extra);
+  // Whether a window holds a control of this kind, without asking the window's program.
+  public static bool Holds(int parent, string kind) {
+    var found = false;
+    EnumChildWindows((IntPtr)parent, (child, extra) => {
+      var type = new StringBuilder(200); GetClassNameW(child, type, 200);
+      if (IsWindowVisible(child) && type.ToString() == kind) found = true;
+      return !found;
+    }, IntPtr.Zero);
+    return found;
+  }
   public static int Resize(int width, int height) { var m = new Mode(); m.Size = (short)Marshal.SizeOf(typeof(Mode)); if (!EnumDisplaySettingsW(null, -1, ref m)) return -99; m.Width = width; m.Height = height; m.Fields = 0x180000; return ChangeDisplaySettingsW(ref m, 0); }
   public static void Hover(int x, int y) { SetCursorPos(x - 6, y - 3); Thread.Sleep(120); SetCursorPos(x, y); mouse_event(1, 1, 0, 0, UIntPtr.Zero); Thread.Sleep(250); }
   public static void Click(int x, int y) { Hover(x, y); mouse_event(2, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(80); mouse_event(4, 0, 0, 0, UIntPtr.Zero); }
@@ -80,6 +91,11 @@ Set-MpPreference -DisableRealtimeMonitoring $false -DisableIOAVProtection $false
 $oobe = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\OOBE'
 New-Item $oobe -Force | Out-Null
 Set-ItemProperty $oobe DisablePrivacyExperience 1 -Type DWord
+# GitHub's Windows 11 keeps opening a window to set up Linux, which takes the keyboard and closes
+# Edge's menus. Started now, it runs a program that does nothing.
+$linux = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\wsl.exe'
+New-Item $linux -Force | Out-Null
+Set-ItemProperty $linux Debugger "$env:SystemRoot\System32\systray.exe"
 Get-Process WWAHost, UserOOBEBroker, WebExperienceHost, SystemPropertiesPerformance, wsl -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 Get-Process explorer -ErrorAction SilentlyContinue | Stop-Process -Force
 Start-Sleep 4
@@ -102,15 +118,22 @@ function Get-Windows {
   }
 }
 $before = @(Get-Windows | ForEach-Object { $_.handle })
+$started = Get-Date; $done = @()
 
-# Every named thing on screen in the windows that opened since the start.
+# Every named thing on screen in the windows that opened since the start. windows.txt also gets a
+# line each time those windows change, whether or not it is a step.
+$script:lastWindows = ''
 function Get-View {
-  # The installer doesn't answer while the speech model downloads, and asking it would wait for that.
-  $busy = [bool](Get-Process curl -ErrorAction SilentlyContinue)
-  foreach ($window in Get-Windows) {
-    if ($before -contains $window.handle) { continue }
+  # Once the licence is agreed to, only Rolla itself is asked what it shows: the installer doesn't
+  # answer while the speech model downloads, and asking it would wait for that.
+  $installing = $done -contains 'licence'
+  $windows = @(Get-Windows | Where-Object { $before -notcontains $_.handle })
+  $names = ($windows | ForEach-Object { "$($_.name) ($($_.process))" }) -join ' | '
+  if ($names -ne $script:lastWindows) { $script:lastWindows = $names; "[$([int]((Get-Date) - $started).TotalSeconds)s] $names" | Add-Content "$Out\windows.txt" }
+  foreach ($window in $windows) {
     [pscustomobject]@{ window = $window; process = $window.process; type = 'Window'; name = $window.name; rect = $null }
-    if ($window.hung -or ($busy -and $window.process -match '^Rolla-') -or $window.class -eq 'ConsoleWindowClass') { continue }
+    if ($window.process -match '^Rolla-' -and [Screen]::Holds($window.handle, 'msctls_progress32')) { [pscustomobject]@{ window = $window; process = $window.process; type = 'ProgressBar'; name = 'progress'; rect = $null } }
+    if ($window.hung -or ($installing -and $window.process -ne 'Rolla') -or $window.class -eq 'ConsoleWindowClass') { continue }
     try {
       $element = $automation::FromHandle([IntPtr]$window.handle)
       $scope = $cache.Activate()
@@ -137,7 +160,6 @@ function Close-StartMenu {
 # ---------- Recording ----------
 
 $steps = New-Object System.Collections.ArrayList
-$started = Get-Date
 function Add-Step($id, $title, $view, $target, $window) {
   $file = '{0:d2}-{1}.png' -f ($steps.Count + 1), $id
   $area = [System.Windows.Forms.SystemInformation]::VirtualScreen
@@ -156,19 +178,20 @@ function Add-Step($id, $title, $view, $target, $window) {
 function Press($step, $target) {
   Write-Host "      pressing `"$($target.name)`""
   [Screen]::Click([int]($target.rect.X + $target.rect.Width / 2), [int]($target.rect.Y + $target.rect.Height / 2))
-  $step.clicked += $target.name
+  if ($step.clicked -notcontains $target.name) { $step.clicked += $target.name }
 }
 
 # ---------- The screens it knows, the later ones first ----------
 
-# press: what to click. Without it the screen only needs waiting for. stays: it doesn't close when pressed.
+# press: what to click. Without it the screen only needs waiting for. stays: it doesn't close when
+# pressed. brief: it may be gone in a second or two, so its picture is taken at once.
 $screens = @(
   @{ id = 'ready'; title = 'Rolla is open on Get started'; process = '^Rolla$'; see = '^Add an instructional'; last = $true }
   @{ id = 'sharing'; title = 'Rolla asks whether to share usage'; process = '^Rolla$'; see = '^Help improve Rolla'; press = "^Don.t share$" }
   @{ id = 'notice'; title = "Rolla's own notice"; process = '^Rolla$'; see = '^Agree and continue$'; press = '^Agree and continue$' }
-  @{ id = 'model'; title = 'The speech model downloads'; process = '.'; seeWindow = 'curl' }
+  @{ id = 'model'; title = 'The speech model downloads'; process = '.'; seeWindow = 'curl'; brief = $true }
   @{ id = 'licence'; title = "The installer's licence"; process = '^Rolla-.*setup'; see = '^I &?Agree$'; press = '^I &?Agree$' }
-  @{ id = 'installing'; title = 'Rolla installs'; process = '^Rolla-.*setup'; seeType = 'ProgressBar' }
+  @{ id = 'installing'; title = 'Rolla installs'; process = '^Rolla-.*setup'; seeType = 'ProgressBar'; brief = $true }
   @{ id = 'smartscreen-run'; title = 'SmartScreen, after More info'; process = '.'; see = '^Run anyway$'; press = '^Run anyway$' }
   @{ id = 'smartscreen'; title = 'SmartScreen: Windows protected your PC'; process = '.'; see = 'protected your PC'; press = '^More info' }
   @{ id = 'open-file'; title = 'Edge has downloaded Rolla'; process = '^msedge$'; see = '^Open file'; press = '^Open file'; stays = $true }
@@ -178,12 +201,22 @@ $screens = @(
   @{ id = 'edge-blocked'; title = "Edge holds the download back: it isn't commonly downloaded"; process = '^msedge$'; see = 'commonly downloaded'; hover = $true; press = '^More actions' }
   @{ id = 'website'; title = 'The website'; process = '^msedge$'; see = '^Download for Windows$'; press = '^Download for Windows$'; stays = $true }
 )
+$pressable = '^(Button|Hyperlink|MenuItem|Text|ListItem|SplitButton|Pane)$'
 $ours = '^(msedge|smartscreen|curl|explorer|Rolla|Rolla-.*)$'
 
 function Test-Screen($screen, $view) {
   if ($screen.seeWindow) { return [bool]($view | Where-Object { $_.type -eq 'Window' -and "$($_.name) $($_.process)" -match $screen.seeWindow }) }
   if ($screen.seeType) { return [bool]($view | Where-Object { $_.process -match $screen.process -and $_.type -eq $screen.seeType }) }
   return [bool](Find $view $screen.process $screen.see)
+}
+
+# Some buttons only show while the mouse is over their row.
+function Show-Buttons($screen, $view) {
+  if (-not $screen.hover) { return $view }
+  $row = Find $view $screen.process $screen.see
+  if (-not $row) { return $view }
+  [Screen]::Hover([int]($row.rect.X + $row.rect.Width / 2), [int]($row.rect.Y + $row.rect.Height / 2)); Start-Sleep -Milliseconds 700
+  return @(Get-View)
 }
 
 # ---------- Installing ----------
@@ -193,11 +226,9 @@ $edge = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
 $agent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$((Get-Item $edge).VersionInfo.FileMajorPart).0.0.0 Safari/537.36 RollaInstallTestBot"
 Start-Process $edge "--no-first-run --start-maximized --force-renderer-accessibility --user-agent=`"$agent`" $Website"
 
-$done = @(); $noticed = @(); $stopped = $null; $lastNews = Get-Date; $looks = 0
+$noticed = @(); $stopped = $null; $lastNews = Get-Date; $looks = 0; $pressed = $null
 while ($true) {
-  Start-Sleep -Milliseconds 600
-  # GitHub's Windows 11 offers to set up Linux, in a window over everything.
-  Get-Process wsl -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+  Start-Sleep -Milliseconds $(if ($done -contains 'licence') { 200 } else { 600 })
   $view = @(Get-View)
   $screen = $screens | Where-Object { $done -notcontains $_.id -and (Test-Screen $_ $view) } | Select-Object -First 1
   # A window from a program that has no part in this: something new between the person and Rolla.
@@ -208,8 +239,17 @@ while ($true) {
     continue
   }
   if (-not $screen) {
-    # The speech model is a long download; nothing else should keep the person waiting this long.
-    $patience = if (Get-Process curl -ErrorAction SilentlyContinue) { 480 } else { 90 }
+    # Something took the keyboard and closed what the last press opened: press again, as a person would.
+    if ($pressed -and ((Get-Date) - $pressed.at).TotalSeconds -gt 8 -and $pressed.times -lt 4 -and (Test-Screen $pressed.screen $view)) {
+      $again = Find (Show-Buttons $pressed.screen $view) $pressed.screen.process $pressed.screen.press $pressable
+      if ($again) { Press $pressed.step $again }
+      $pressed.at = Get-Date; $pressed.times++
+      continue
+    }
+    # The speech model is a long download, and unpacking Rolla is slow on an Arm computer; nothing
+    # else should keep the person waiting this long.
+    if (Get-Process curl -ErrorAction SilentlyContinue) { $lastNews = Get-Date }
+    $patience = if ($done -contains 'licence') { 180 } else { 90 }
     if (((Get-Date) - $lastNews).TotalSeconds -gt $patience -or ((Get-Date) - $started).TotalSeconds -gt 720) {
       $stopped = "nothing it recognised appeared for $([int]((Get-Date) - $lastNews).TotalSeconds) seconds after `"$(if ($steps.Count) { $steps[$steps.Count - 1].title } else { 'opening the website' })`"."
       Add-Step 'stuck' 'Where it got stuck' $view $null $null | Out-Null
@@ -217,15 +257,17 @@ while ($true) {
     }
     continue
   }
+  if ($screen.brief) {
+    Start-Sleep -Milliseconds 400
+    Add-Step $screen.id $screen.title $view $null $null | Out-Null
+    $done += $screen.id; $lastNews = Get-Date
+    continue
+  }
   # Let it finish drawing, as a person would.
   Start-Sleep -Milliseconds 1300
   if ($screen.id -eq 'website') { Start-Sleep 4; Close-StartMenu }
-  $view = @(Get-View); $lastNews = Get-Date
-  if ($screen.hover) {
-    $row = Find $view $screen.process $screen.see
-    if ($row) { [Screen]::Hover([int]($row.rect.X + $row.rect.Width / 2), [int]($row.rect.Y + $row.rect.Height / 2)); Start-Sleep -Milliseconds 700; $view = @(Get-View) }
-  }
-  $target = if ($screen.press) { Find $view $screen.process $screen.press '^(Button|Hyperlink|MenuItem|Text|ListItem|SplitButton|Pane)$' }
+  $view = @(Show-Buttons $screen @(Get-View)); $lastNews = Get-Date
+  $target = if ($screen.press) { Find $view $screen.process $screen.press $pressable }
   # Still being drawn, or gone again: look once more.
   if ((-not (Test-Screen $screen $view) -or ($screen.press -and -not $target)) -and $looks -lt 6) { $looks++; continue }
   $looks = 0
@@ -235,16 +277,7 @@ while ($true) {
   if (-not $screen.press) { continue }
   if (-not $target) { $stopped = "`"$($screen.title)`" had nothing named like `"$($screen.press.Trim('^', '$'))`" to press."; break }
   Press $step $target
-  if ($screen.stays) { continue }
-  # Pressed again only if nothing came of it: a menu that opened would close.
-  for ($try = 1; $try -le 12; $try++) {
-    Start-Sleep -Milliseconds 700
-    $after = @(Get-View)
-    if (-not (Test-Screen $screen $after)) { break }
-    if ($screens | Where-Object { $done -notcontains $_.id -and (Test-Screen $_ $after) }) { break }
-    if ($try -eq 6) { $again = Find @(Get-View) $screen.process $screen.press; if ($again) { Press $step $again } }
-    if ($try -eq 12) { Write-Host "      it is still there" }
-  }
+  $pressed = if ($screen.stays) { $null } else { @{ screen = $screen; step = $step; at = Get-Date; times = 1 } }
 }
 
 $exe = "$env:LOCALAPPDATA\Programs\rolla\Rolla.exe"
