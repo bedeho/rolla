@@ -26,6 +26,10 @@ not packaged with it.
 | `POST /feedback` | Saves feedback written in the app and emails it to the owner, with replies going to the sender's email if they gave one. Needs no session; limited by `FEEDBACK_PER_IP_PER_DAY`. |
 | `POST /v1/responses` | OpenAI's Responses API, paid from the account's credit. Streaming works. |
 | `GET /v1/models` | The model Rolla credit uses, in OpenAI's format. |
+| `GET /download/<file>` | The website's download buttons: counts the click and sends the browser on to that file on GitHub. |
+| `POST /usage` | Records that Rolla was opened today, from people who chose to share that. |
+| `POST /usage/stop` | Deletes every day someone shared, when they stop. |
+| `GET /computer` | The page where the owner says a computer is their own, opened from the links in the owner's emails. |
 
 Feedback is kept in the `feedback` table even when the email cannot be sent.
 
@@ -145,6 +149,24 @@ npx wrangler d1 execute rolla-credits --remote --command "SELECT id, account_id,
 npx wrangler d1 execute rolla-credits --remote --command "SELECT p.hash, p.uses, COUNT(*) AS requests, SUM(r.cost_micros) / 1e6 AS usd, substr(p.text, 1, 200) AS prompt FROM requests r JOIN prompts p ON p.hash = r.prompt_hash GROUP BY p.hash ORDER BY usd DESC"
 ```
 
+### Counting downloads, installs and returning users
+
+Every Monday the same job emails the owner last week's numbers, each beside the week before
+([src/counts.ts](src/counts.ts)):
+
+- **Downloads:** clicks on the website's download buttons, by kind of installer. Only the number for
+  each day is kept (`downloads`). Browsers alone are counted: not crawlers, scripts, or a download
+  picking up where it stopped. Downloads straight from GitHub, such as CI's, don't come through here.
+- **New installs:** accounts created, less the owner's own computers (`accounts.ours`). Someone who
+  uninstalls and comes back counts once on a Mac. Test copies of the app never use the live server
+  (`isTestCopy` in [src/main/rolla-credit.ts](../src/main/rolla-credit.ts)).
+- **People who keep using it:** computers that share which days they open Rolla (`shared_days`), and
+  how many of them opened it on more than one day. The app asks first, and shares nothing without a
+  yes, so this is a part of everyone, not everyone.
+
+To leave a computer out, open the link beside it in the email about a new computer or in Monday's
+email. The link holds a key made with `IP_HASH_SECRET`, so changing that secret ends older links.
+
 ### What limits the cost of free credit
 
 - `FREE_CREDIT_PER_IP_PER_DAY`: new Macs from one network address that get credit, per day.
@@ -206,7 +228,8 @@ account to email sign-in codes and alerts. Run the commands in this folder.
    its secrets. A deploy stops before changing anything if a secret is missing. To change a
    secret, edit it on GitHub and run the workflow.
 
-5. Put the address it prints into the app (see "Rolla credit" in [docs/DEVELOPMENT.md](../docs/DEVELOPMENT.md#configuration)).
+5. Put the address it prints into `SERVER_URL` in `wrangler.toml`, into the website's download links
+   (`DOWNLOADS` in [site/main.js](../site/main.js)), and into the app (see "Rolla credit" in [docs/DEVELOPMENT.md](../docs/DEVELOPMENT.md#configuration)).
 
 ## Run it locally
 
@@ -253,6 +276,9 @@ npm test -- tests/server
 - **Built-in OpenAI tools and background requests are refused**, because they are not billed by
   tokens alone. Rolla uses only function tools.
 - **Nothing checks what people ask the models.**
+- **The counts can be made up.** Someone could send false downloads or shared days. Keeping addresses
+  would stop that, and the privacy policy says none are kept with them. `SHARED_USE_PER_DAY` only
+  bounds how much of the database they can fill.
 - **The request log knows the app only by its `User-Agent`.** The app sends no version or feature
   name with a request, so which feature asked is read from the system prompt's hash.
 - **Requests refused before sign-in are not in the request log** (a missing or revoked session).

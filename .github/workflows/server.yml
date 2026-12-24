@@ -29,6 +29,9 @@ on:
       - src/shared/worker-sentry.ts
       # What credit pays for: a prompt or tool added here is accepted once the server redeploys.
       - src/shared/credit-requests.ts
+      # Where the website's downloads are, and what the installers are called.
+      - src/shared/app-config.ts
+      - app.config.json
       - tests/credit-requests.test.ts
       - .github/workflows/server.yml
   workflow_dispatch:

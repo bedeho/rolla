@@ -4,6 +4,7 @@ import { authenticate, offerFreeCredit, requestTokenHash, start, type FreeCredit
 import { alertOnce, noteInterest, type SendAlert } from './alerts'
 import type { Config } from './config'
 import { noteFeedback } from './feedback'
+import { download, forgetUse, oursLink, oursPage, recordUse } from './counts'
 import { accountById, HttpError, networkOf, readText, sha256, type Account, type Database } from './db'
 import { listModels, openaiError, proxyResponses, type ProxyDeps } from './proxy'
 import { sendCode, signOut, verifyCode, type SendEmail } from './sign-in'
@@ -78,7 +79,10 @@ async function newAccountAlert(deps: Deps, account: Account, now: number): Promi
     `Account: ${account.id}`,
     `Credit given: ${usd(account.granted_micros)}`,
     `In the last 24 hours: ${today?.count ?? 0} new, ${usd(today?.total ?? 0)} of the ${usd(config.freeCreditDailyBudgetMicros)} budget`,
-    `Computers given free credit so far: ${all?.count ?? 0}`
+    `Computers given free credit so far: ${all?.count ?? 0}`,
+    '',
+    'If it is yours, open this to leave it out of the count of installs:',
+    await oursLink(config.serverUrl, deps.ipHashSecret, account.id)
   ].join('\n'), now)
 }
 
@@ -115,6 +119,20 @@ async function route(request: Request, deps: Deps): Promise<Response> {
   const now = deps.now()
 
   if (at === 'GET /health') return json({ ok: true })
+  if (request.method === 'GET' && path.startsWith('/download/')) return download(request, path.slice('/download/'.length), deps, now)
+  if (at === 'GET /computer' || at === 'POST /computer') return oursPage(request, db, deps.ipHashSecret)
+
+  // Only from people who chose to share which days they open Rolla. Neither keeps, or even hashes,
+  // the address it came from.
+  if (at === 'POST /usage') {
+    const input = await body(request, config.maxFormBytes)
+    await recordUse(db, { id: input.id, version: input.version, platform: input.platform }, config, now)
+    return json({ recorded: true })
+  }
+  if (at === 'POST /usage/stop') {
+    await forgetUse(db, { id: (await body(request, config.maxFormBytes)).id })
+    return json({ deleted: true })
+  }
 
   if (at === 'POST /start') {
     const input = await body(request, config.maxFormBytes)

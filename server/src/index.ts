@@ -2,8 +2,10 @@
 // Errors go to Sentry when SENTRY_DSN is set: see src/shared/worker-sentry.ts for what is sent.
 import * as Sentry from '@sentry/cloudflare'
 import { workerSentryOptions } from '../../src/shared/worker-sentry'
+import type { SendAlert } from './alerts'
 import { handle } from './app'
 import { loadConfig, type Config, type ConfigEnv } from './config'
+import { runCounts } from './counts'
 import type { Database } from './db'
 import { runDaily } from './report'
 
@@ -82,11 +84,13 @@ const worker = {
     })
   },
 
-  /** The cron trigger in wrangler.toml: the daily report, and removing old request text. */
+  /** The cron trigger in wrangler.toml: the daily report, removing old request text and shared days, and Monday's numbers. */
   async scheduled(_event: unknown, env: Env, context: { waitUntil(work: Promise<unknown>): void }): Promise<void> {
     let config: Config
     try { config = configFor(env) } catch (error) { console.error('[server]', error instanceof Error ? error.message : error); return }
-    context.waitUntil(runDaily(env.DB, config, (subject, text, options) => sendAlert(env, subject, text, options), Date.now()))
+    const send: SendAlert = (subject, text, options) => sendAlert(env, subject, text, options)
+    context.waitUntil(runDaily(env.DB, config, send, Date.now()))
+    context.waitUntil(runCounts(env.DB, config, send, env.IP_HASH_SECRET, Date.now()))
   }
 }
 

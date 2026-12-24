@@ -74,6 +74,14 @@ REQUEST_CONTENT_DAYS = "30"
 # The longest text the request log keeps in one field, in characters. Longer text is cut. A row of
 # the database holds 2,000,000 bytes at most, and a row has two such fields.
 REQUEST_CONTENT_MAX_CHARS = "200000"
+# This server's own address, without a path: the links in the owner's emails begin with it.
+SERVER_URL = "https://rolla-credits.bedeho.workers.dev"
+# Computers whose use is recorded in a day, from the people who chose to share which days they open
+# Rolla. Caps how much made-up messages can add to the database.
+SHARED_USE_PER_DAY = "20000"
+# Days those records are kept: 13 months, enough to compare a month with the same month a year before.
+# docs/PRIVACY.md tells people how long: change the two together.
+SHARED_USE_KEPT_DAYS = "395"
 # What each model free credit may use costs, at OpenAI's standard prices in US dollars per million
 # tokens, as published in December 2026. Check them against https://developers.openai.com/api/docs/pricing
 # before going live. Only the model in CREDIT_MODEL below is ever called. Optional field:
@@ -102,14 +110,19 @@ database_id = "c5e47bd5-7b83-4995-8959-dda0ae1bfd41"
 migrations_dir = "migrations"
 
 # Once a day, at 06:00 UTC: emails the owner the last day's spend and failures, and empties request
-# text older than REQUEST_CONTENT_DAYS. See src/report.ts.
+# text older than REQUEST_CONTENT_DAYS. See src/report.ts. On Mondays also emails last week's downloads,
+# installs and returning users (src/counts.ts).
 [triggers]
 crons = ["0 6 * * *"]
 
 # Keeps what the server prints (errors, and one line per request without its text), so it can be
-# searched in the Cloudflare dashboard under the Worker's Logs.
+# searched in the Cloudflare dashboard under the Worker's Logs. Not a log of every request: those keep
+# the caller's network address, and the privacy policy says that only a scrambled form of it is kept.
 [observability]
 enabled = true
+[observability.logs]
+enabled = true
+invocation_logs = false
 
 # Secrets are not kept in this file. They are GitHub secrets, and each deploy sets them on the
 # Worker (.github/workflows/server.yml):
