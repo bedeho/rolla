@@ -22,6 +22,7 @@ import { App } from "./app";
 import { ErrorBoundary } from "./feedback-ui";
 import { DisclaimerGate, LegalDialogHost } from "./legal";
 import { QuestionHost } from "./question-host";
+import { SharingGate } from "./sharing-question";
 
 // Errors in the page go to the main process, which scrubs them and sends them on, when crash
 // reports are on (src/main/crash-reports.ts).
@@ -37,8 +38,10 @@ createRoot(document.getElementById("root")!).render(
   <>
     <ErrorBoundary label="Rolla" fullScreen>
       <DisclaimerGate>
-        <App />
-        <LegalDialogHost />
+        <SharingGate>
+          <App />
+          <LegalDialogHost />
+        </SharingGate>
       </DisclaimerGate>
     </ErrorBoundary>
     <QuestionHost />

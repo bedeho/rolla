@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
-import { creditsServerUrl, RollaCredit } from '../src/main/rolla-credit'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { creditsServerUrl, isTestCopy, RollaCredit } from '../src/main/rolla-credit'
 import type { CreditStatus } from '../src/shared/credit'
 import { apiAvailability, usableModel } from '../src/shared/api-key'
 import { creditPercent, creditReturn, creditSummary, creditWaitText, type FreeCreditWait } from '../src/shared/credit'
@@ -214,15 +216,30 @@ describe('free credit in what the app offers', () => {
 
 describe('creditsServerUrl', () => {
   it('uses ROLLA_CREDITS_URL over the built-in address, and the built-in one otherwise', () => {
-    expect(creditsServerUrl('http://127.0.0.1:8787', 'https://credits.example')).toBe('http://127.0.0.1:8787')
-    expect(creditsServerUrl(undefined, 'https://credits.example')).toBe('https://credits.example')
-    expect(creditsServerUrl('', 'https://credits.example')).toBe('https://credits.example')
-    expect(creditsServerUrl(undefined, undefined)).toBeNull()
+    expect(creditsServerUrl('http://127.0.0.1:8787', 'https://credits.example', false)).toBe('http://127.0.0.1:8787')
+    expect(creditsServerUrl(undefined, 'https://credits.example', false)).toBe('https://credits.example')
+    expect(creditsServerUrl('', 'https://credits.example', false)).toBe('https://credits.example')
+    expect(creditsServerUrl(undefined, undefined, false)).toBeNull()
+  })
+
+  it('keeps a test copy off the built-in address, the live server, unless it is given one', () => {
+    expect(creditsServerUrl(undefined, 'https://credits.example', true)).toBeNull()
+    expect(creditsServerUrl('http://127.0.0.1:8787', 'https://credits.example', true)).toBe('http://127.0.0.1:8787')
+  })
+
+  it('knows a test copy by how it was started', () => {
+    expect(isTestCopy(true, {})).toBe(false)
+    expect(isTestCopy(true, { CI: 'false' })).toBe(false)
+    expect(isTestCopy(false, {})).toBe(true)
+    expect(isTestCopy(true, { CI: 'true' })).toBe(true)
+    expect(isTestCopy(true, { ROLLA_USER_DATA_DIR: '/tmp/x' })).toBe(true)
+    // Every script that launches the packaged app gives it a data folder of its own.
+    for (const script of ['smoke-app.mjs', 'update-test.mjs']) expect(readFileSync(join(__dirname, '..', 'scripts', script), 'utf8')).toMatch(/env = \{ \.\.\.process\.env, ROLLA_USER_DATA_DIR: /)
   })
 
   it('turns credit off with "off", even when an address is built in', () => {
-    expect(creditsServerUrl('off', 'https://credits.example')).toBeNull()
-    expect(creditsServerUrl(' OFF ', 'https://credits.example')).toBeNull()
-    expect(new RollaCredit({ url: creditsServerUrl('off', 'https://credits.example'), device: async () => 'd', loadToken: async () => null, saveToken: async () => {}, onChange: () => {} }).enabled()).toBe(false)
+    expect(creditsServerUrl('off', 'https://credits.example', false)).toBeNull()
+    expect(creditsServerUrl(' OFF ', 'https://credits.example', false)).toBeNull()
+    expect(new RollaCredit({ url: creditsServerUrl('off', 'https://credits.example', false), device: async () => 'd', loadToken: async () => null, saveToken: async () => {}, onChange: () => {} }).enabled()).toBe(false)
   })
 })

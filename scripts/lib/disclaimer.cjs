@@ -1,6 +1,7 @@
 // For scripts that start Rolla with a throwaway data folder (smoke-app.mjs, update-test.mjs,
 // screenshot-window.mjs): record the disclaimer as agreed to, as the first-run notice does
-// (src/renderer/src/legal.tsx), so the app opens straight away. scripts/smoke.cjs agrees through
+// (src/renderer/src/legal.tsx), and a no to sharing which days Rolla is opened
+// (src/renderer/src/sharing-question.tsx), so the app opens straight away. scripts/smoke.cjs agrees through
 // the notice itself instead, which tests it.
 const { mkdirSync, readFileSync, writeFileSync } = require('node:fs')
 const { join, resolve } = require('node:path')
@@ -15,7 +16,7 @@ function disclaimerVersion() {
 
 function agreeToDisclaimer(dataDir) {
   mkdirSync(dataDir, { recursive: true })
-  writeFileSync(join(dataDir, 'settings.json'), JSON.stringify({ disclaimer: { version: disclaimerVersion(), acceptedAt: new Date().toISOString() } }))
+  writeFileSync(join(dataDir, 'settings.json'), JSON.stringify({ disclaimer: { version: disclaimerVersion(), acceptedAt: new Date().toISOString() }, sharing: { share: false } }))
 }
 
 module.exports = { agreeToDisclaimer, disclaimerVersion }

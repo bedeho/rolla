@@ -3,6 +3,9 @@
 // progressive: the page works without it.
 (() => {
   const REPO = "bedeho/rolla";
+  // Rolla's server adds one to the day's downloads and sends the browser on to the file on GitHub.
+  // It keeps nothing about who downloaded (server/src/counts.ts).
+  const DOWNLOADS = "https://rolla-credits.bedeho.workers.dev/download/";
   document.documentElement.classList.add("js");
 
   // Sticky nav gets a border once the page scrolls.
@@ -230,6 +233,7 @@
   const primaryLabel = document.querySelector("[data-download-label]");
   const cards = [...document.querySelectorAll("[data-asset]")];
   const mine = detect();
+  for (const card of cards) card.href = DOWNLOADS + card.href.split("/").pop();
 
   const applyDetection = () => {
     if (!mine) {
@@ -260,7 +264,7 @@
           .map((ending) => release.assets.find((a) => a.name.endsWith(`-${ending}`)))
           .find(Boolean);
         if (!asset) continue;
-        card.href = asset.browser_download_url;
+        card.href = DOWNLOADS + asset.name;
         const size = card.querySelector("[data-size]");
         if (size) size.textContent = formatSize(asset.size);
         const ext = card.querySelector("[data-ext]");

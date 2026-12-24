@@ -44,7 +44,7 @@ The app works without any of them, with your own API key.
 
 | Server | Without it |
 | --- | --- |
-| [Credits server](../server/README.md) | No free credit |
+| [Credits server](../server/README.md) | No free credit, and no count of downloads, installs or people who come back |
 | [Phone server](../phone/README.md) | No Phone button, so no phone app |
 | Sentry | No crash reports |
 

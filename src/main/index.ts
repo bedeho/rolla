@@ -38,7 +38,9 @@ import { DEFAULT_ANALYSIS_MODEL, DEFAULT_REASONING_EFFORT, isAnalysisModel, isRe
 import { apiAvailability, usableModel, type ApiAvailability } from '../shared/api-key'
 import { ApiKeyMonitor } from './api-key-monitor'
 import { OpenAIAccess } from './openai-access'
-import { creditsServerUrl, deviceHash, RollaCredit } from './rolla-credit'
+import { creditsServerUrl, deviceHash, isTestCopy, RollaCredit } from './rolla-credit'
+import { sharingServerUrl, UseSharing } from './use-sharing'
+import { hostPlatform } from '../shared/phone-outcome'
 import { randomUUID } from 'node:crypto'
 import { OPENAI_BILLING_URL } from '../shared/openai-failure'
 import { APP_NAME } from '../shared/app-config'
@@ -74,6 +76,7 @@ let storeCatalog: StoreCatalog
 let labels: LabelService
 let keyMonitor: ApiKeyMonitor
 let openai: OpenAIAccess
+let sharing: UseSharing
 let credit: RollaCredit
 let phone: PhoneViewer | undefined
 let watchState: WatchState
@@ -195,8 +198,11 @@ function installId(): string {
   writeFileSync(settingsPath(), JSON.stringify({ ...settings, installId: id }), { mode: 0o600 })
   return id
 }
-// The Rolla credits server: set at build time, or with ROLLA_CREDITS_URL ("off" for none).
-const CREDITS_URL = creditsServerUrl(process.env.ROLLA_CREDITS_URL, import.meta.env.MAIN_VITE_ROLLA_CREDITS_URL)
+// The Rolla credits server: set at build time, or with ROLLA_CREDITS_URL ("off" for none). A test copy
+// uses only one it is given.
+const TEST_COPY = isTestCopy(app.isPackaged, process.env)
+const CREDITS_URL = creditsServerUrl(process.env.ROLLA_CREDITS_URL, import.meta.env.MAIN_VITE_ROLLA_CREDITS_URL, TEST_COPY)
+const agreedToDisclaimer = () => acceptsCurrentDisclaimer(readSettings().disclaimer)
 // The phone viewer's page and signaling server (phone/): set at build time, or with ROLLA_PHONE_URL when running from source.
 const PHONE_URL = process.env.ROLLA_PHONE_URL || import.meta.env.MAIN_VITE_ROLLA_PHONE_URL || null
 // What the About box says under the version, on every platform.
@@ -410,7 +416,11 @@ async function bootstrap(): Promise<void> {
   openStoreCatalog()
   const rebased = rebaseLegacyDataPaths(db, app.getPath('appData'), dataRoot()); if (rebased) console.info(`[library] Pointed ${rebased} stored paths at the moved data folder.`)
   media = new MediaProcessor(db, join(dataRoot(), 'assets'), () => undefined); processor = new ProcessingJobManager(db, join(dataRoot(), 'assets'), join(dataRoot(), 'logs', 'jobs'), video => { log(`${video.title}: ${video.stage}${video.error ? ` — ${video.error}` : ''}`, video.id); sendToRenderer('library:progress', video); if (video.stage === 'ready' || video.stage === 'warning') { labels.schedule(); watchState.changed({ what: 'library' }, 'window') } }, event => sendToRenderer('processing:event', event)); labels = new LabelService(db, () => { sendToRenderer('labels:changed'); watchState.changed({ what: 'labels' }, 'window') }); folderImporter = new FolderImportManager(db, job => { labels.schedule(); const instructional = db.listInstructionals().find(item => item.id === job.instructionalId); if (instructional) queueCoverThumbnail(instructional); sendToRenderer('library:import', job) }, videoId => processor.enqueue(videoId)); processor.recover(); folderImporter.recover(); keyMonitor = new ApiKeyMonitor(apiKey, status => { sendToRenderer('settings:key-status', status); quizAccessChanged() }); void keyMonitor.refresh(); credit = new RollaCredit({ url: CREDITS_URL, device: () => deviceHash(installId), loadToken: loadCreditToken, saveToken: saveCreditToken, onChange: status => { sendToRenderer('credit:status', status); quizAccessChanged() } }); // Credit pays for whichever provider has no key saved; with both keys saved, the server is not asked.
-  if (!apiKey()) void credit.refresh(); openai = new OpenAIAccess(apiKey, error => { if (!apiKey()) credit.noteFailure(error); else keyMonitor.noteFailure(error) }, credit); flowCharts = new FlowChartService(db, openai); analysis = new AnalysisService(db, openai, renderAnnotatedFrame, storeCatalog, flowCharts); quizzes = new QuizGenerationService(db, openai)
+  // Nothing is sent to the Rolla server before the disclaimer is agreed to: legal:accept starts this then.
+  if (!apiKey() && agreedToDisclaimer()) void credit.refresh()
+  sharing = new UseSharing({ url: sharingServerUrl(CREDITS_URL, TEST_COPY), version: app.getVersion(), platform: hostPlatform(process.platform), read: () => readSettings().sharing, write: saved => writeSettings({ sharing: saved }) })
+  app.on('browser-window-focus', () => void sharing.opened())
+  openai = new OpenAIAccess(apiKey, error => { if (!apiKey()) credit.noteFailure(error); else keyMonitor.noteFailure(error) }, credit); flowCharts = new FlowChartService(db, openai); analysis = new AnalysisService(db, openai, renderAnnotatedFrame, storeCatalog, flowCharts); quizzes = new QuizGenerationService(db, openai)
   watchQuiz = new WatchQuizService({ db, openai, state: watchState, model: async () => { let availability: ApiAvailability; try { availability = await requireOpenAI() } catch { throw new Error(quizPauseText(currentAvailability())) } return usableModel(WATCH_QUIZ_MODEL, availability) }, readSettings, writeSettings, log })
   chapterMaker = new ChapterMaker({
     db, log,
@@ -662,7 +672,11 @@ async function bootstrap(): Promise<void> {
   ipcMain.handle('legal:accept', () => {
     const disclaimer: DisclaimerAcceptance = { version: DISCLAIMER_VERSION, acceptedAt: new Date().toISOString() }
     writeFileSync(settingsPath(), JSON.stringify({ ...readSettings(), disclaimer }), { mode: 0o600 })
+    if (!apiKey()) void credit.refresh()
   })
+  // Whether the person shares which days they open Rolla (use-sharing.ts).
+  ipcMain.handle('sharing:status', () => sharing.status())
+  ipcMain.handle('sharing:answer', (_, share: unknown) => sharing.answer(share === true))
   // "Quit Rolla" on the first-run notice, for someone who doesn't agree.
   ipcMain.handle('legal:quit', () => app.quit())
   ipcMain.handle('community:open-discord', () => DISCORD_INVITE_URL ? shell.openExternal(DISCORD_INVITE_URL) : undefined)

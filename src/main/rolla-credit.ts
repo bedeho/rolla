@@ -250,13 +250,22 @@ export class RollaCredit {
 }
 
 /**
- * The credits server the app uses: ROLLA_CREDITS_URL when set, else the address built into the app.
- * "off" means none, even when one is built in: the release workflow sets it, so the copies it
- * launches to test them make no accounts on the live server.
+ * Whether this copy of Rolla was started to build or test it, rather than by someone using it: it
+ * runs from source, in CI, or with its data in a folder of its own, as every script that launches the
+ * app gives it (scripts/smoke-app.mjs, scripts/update-test.mjs).
  */
-export function creditsServerUrl(override: string | undefined, builtIn: string | undefined): string | null {
+export function isTestCopy(packaged: boolean, env: NodeJS.ProcessEnv): boolean {
+  return !packaged || Boolean(env.CI && env.CI !== 'false') || Boolean(env.ROLLA_USER_DATA_DIR)
+}
+
+/**
+ * The credits server the app uses: ROLLA_CREDITS_URL when set, else the address built into the app.
+ * "off" means none. A test copy never uses the built-in address, which is the live server: each
+ * would make an account there, and count as someone installing Rolla.
+ */
+export function creditsServerUrl(override: string | undefined, builtIn: string | undefined, testCopy: boolean): string | null {
   if (override?.trim().toLowerCase() === 'off') return null
-  return override || builtIn || null
+  return override || (testCopy ? null : builtIn) || null
 }
 
 /**

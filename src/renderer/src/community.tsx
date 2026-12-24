@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState, type ReactElement, type React
 import { createPortal } from "react-dom";
 import { CheckCircle2, MessageCircleHeart } from "lucide-react";
 import { DISCORD_INVITE_URL } from "../../shared/community";
-import type { CrashReportsStatus } from "../../shared/types";
+import type { CrashReportsStatus, SharingStatus } from "../../shared/types";
 import { errorText, notifyError, usePresence, type PresenceState } from "./feedback";
 import { PhoneButton } from "./phone-viewer";
 import { LegalLink } from "./legal";
@@ -31,6 +31,13 @@ function FeedbackDialog({ presence, onClose }: { presence: PresenceState; onClos
     window.rolla.community.crashReports
       .setEnabled(enabled)
       .then(setCrashReports, (nextError: unknown) => notifyError("Couldn’t change crash reports", nextError));
+  };
+  const [sharing, setSharing] = useState<SharingStatus | null>(null);
+  useEffect(() => { window.rolla.community.sharing.status().then(setSharing, () => undefined); }, []);
+  const toggleSharing = (share: boolean) => {
+    window.rolla.community.sharing
+      .answer(share)
+      .then(setSharing, (nextError: unknown) => notifyError("Couldn’t change what you share", nextError));
   };
   useEffect(() => {
     field.current?.focus();
@@ -87,6 +94,18 @@ function FeedbackDialog({ presence, onClose }: { presence: PresenceState; onClos
                   <small>
                     When something breaks, Rolla sends the technical details to the Rolla team, never your videos, questions, keys or email.
                     {crashReports.enabled && !crashReports.active ? " Starts the next time you open Rolla." : ""}
+                  </small>
+                </span>
+              </label>
+            )}
+            {sharing?.available && (
+              <label className="feedback-crash-reports">
+                <input type="checkbox" checked={sharing.share === true} onChange={(event) => toggleSharing(event.target.checked)} />
+                <span>
+                  Share which days I open Rolla
+                  <small>
+                    With your Rolla version and type of computer, under a random number. Never your videos, questions or name.
+                    Turning it off deletes what you shared.
                   </small>
                 </span>
               </label>

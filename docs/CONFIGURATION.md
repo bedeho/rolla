@@ -51,9 +51,9 @@ Set in the environment of `npm run dev` or of the app itself. All are optional.
 
 | Variable | Valid values | Effect | Default |
 | --- | --- | --- | --- |
-| `ROLLA_CREDITS_URL` | The address of a credits server, such as `http://127.0.0.1:8787`, or `off` | Uses that server. Wins over `MAIN_VITE_ROLLA_CREDITS_URL`. `off` uses none, even when one is built in: the release workflow sets it for the apps it launches to test them, so they make no accounts on the live server | The built-in address, if any |
+| `ROLLA_CREDITS_URL` | The address of a credits server, such as `http://127.0.0.1:8787`, or `off` | Uses that server. Wins over `MAIN_VITE_ROLLA_CREDITS_URL`. `off` uses none, even when one is built in | The built-in address, if any. None for a test copy: one run from source, in CI (`CI` is set), or with `ROLLA_USER_DATA_DIR`. So tests make no accounts on the live server and never count as installs |
 | `ROLLA_PHONE_URL` | The address of a phone viewer | Uses that viewer. Wins over `MAIN_VITE_ROLLA_PHONE_URL` | The built-in address, if any |
-| `ROLLA_USER_DATA_DIR` | A folder path | Keeps the library database, settings and saved keys there, to try something without touching your own library | The operating system's folder for Rolla |
+| `ROLLA_USER_DATA_DIR` | A folder path | Keeps the library database, settings and saved keys there, to try something without touching your own library. The app then offers Rolla credit only from a server set with `ROLLA_CREDITS_URL` | The operating system's folder for Rolla |
 | `ROLLA_CRASH_REPORTS_IN_DEV` | `1` | Sends crash reports from an app run from source. Needs a DSN built in | Off: only packaged apps send reports |
 | `ROLLA_CRASH_REPORTS_OFF` | `1` | Sends no crash reports, whatever the setting in the Feedback dialog. The release workflow sets it for the apps it launches to test them | Reports follow the setting |
 | `ROLLA_DISABLE_UPDATES` | Any non-empty value | The app never checks for updates | Updates are on in an app that was [packaged with them](#packaging-and-signing) |
@@ -197,6 +197,14 @@ The request log:
 | --- | --- |
 | `REQUEST_CONTENT_DAYS` | Days, 0 or more. How long the text of requests and replies is kept. 0 keeps no text, only counts, costs and timings. The app's AI access dialog says 30 days: change both together |
 | `REQUEST_CONTENT_MAX_CHARS` | A whole number of characters, 1 or more. Stay at or below 400,000: a database row holds 2,000,000 bytes |
+
+Counting downloads, installs and returning users ([server/src/counts.ts](../server/src/counts.ts)):
+
+| Setting | Valid values |
+| --- | --- |
+| `SERVER_URL` | The server's own address, without a path. The links in the owner's emails begin with it |
+| `SHARED_USE_PER_DAY` | A whole number, 1 or more. The most computers whose use is recorded in a day |
+| `SHARED_USE_KEPT_DAYS` | Days, a whole number, 1 or more. [PRIVACY.md](PRIVACY.md) says 13 months: change both together |
 
 Limits per network address, and in total:
 

@@ -144,6 +144,14 @@
 .first-run-buttons button:focus-visible { outline: 2px solid #93a37f; outline-offset: 2px; }
 .first-run-buttons button:disabled { opacity: 0.6; cursor: default; }
 .first-run-buttons .new:not(:disabled):hover { background: #e4ff91; }
+/* Whether to share which days Rolla is opened (sharing-question.tsx): two answers of equal weight. */
+.sharing-card { width: min(480px, 100%); }
+.sharing-card .first-run-lede { margin-bottom: 16px; }
+.sharing-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; width: 100%; margin-top: 24px; }
+.sharing-buttons button { font: 700 14px Manrope, sans-serif; transition: background var(--motion-fast) var(--ease-out); }
+.sharing-buttons button:not(:disabled):hover { background: #263027; }
+.sharing-buttons button:focus-visible { outline: 2px solid #93a37f; outline-offset: 2px; }
+.sharing-buttons button:disabled { opacity: 0.6; cursor: default; }
 @media (max-width: 480px) {
   .first-run-card { padding: 24px 20px; }
   .first-run-buttons { flex-direction: column-reverse; }

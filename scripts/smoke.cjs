@@ -50,7 +50,9 @@ app.on('browser-window-created', (_event, window) => {
       if (!(await evaluate("Boolean(document.querySelector('.first-run'))"))) return finish(1, 'The first-run notice (the disclaimer) was not shown.')
       await evaluate("[...document.querySelectorAll('.first-run button')].find(b => b.textContent === 'Agree and continue').click()")
       let opened = false
-      for (let i = 0; i < 50 && !opened; i++) { await new Promise(r => setTimeout(r, 200)); opened = await evaluate("Boolean(document.querySelector('.topbar')) && !document.querySelector('.first-run')") }
+      // Asked only when a server is set with ROLLA_CREDITS_URL: a smoke test is nobody using Rolla.
+      const dontShare = "document.querySelector('.sharing-buttons button:not(:disabled)')?.click()" // The first of the two.
+      for (let i = 0; i < 50 && !opened; i++) { await new Promise(r => setTimeout(r, 200)); await evaluate(dontShare); opened = await evaluate("Boolean(document.querySelector('.topbar')) && !document.querySelector('.first-run')") }
       if (!opened) return finish(1, 'Agreeing to the disclaimer did not open the app.')
       if (!(await evaluate('window.rolla.legal.status()')).accepted) return finish(1, 'Agreeing to the disclaimer was not saved.')
       console.log('[smoke] Disclaimer agreed to; the app opened')
