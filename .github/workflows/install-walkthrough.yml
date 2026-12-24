@@ -1,0 +1,94 @@
+# Installs the published Rolla the way a visitor does, every day: opens the website, presses
+# Download, and presses through every window until Rolla shows its first page. It keeps a picture of
+# each screen, and fails when people would meet a new screen, miss one, or not get through
+# (scripts/install-walkthrough/expected.json lists the screens). Windows, macOS and the browsers
+# change without us releasing anything, so it doesn't wait for a release.
+#
+# release.yml tests that the installers work, before a release. This tests what installing is like.
+name: Install walkthrough
+
+on:
+  schedule:
+    - cron: '23 5 * * *'
+  release:
+    types: [published]
+  pull_request:
+    paths: ['scripts/install-walkthrough/**', 'scripts/lib/walkthrough.mjs', '.github/workflows/install-walkthrough.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: install-walkthrough-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  walk:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Windows Server 2025, os: windows-2025 }
+          # The home version of Windows. It runs Rolla's x64 build through Windows' own emulation.
+          - { name: Windows 11 (Arm), os: windows-11-arm }
+          - { name: macOS 15, os: macos-15 }
+          - { name: macOS 26, os: macos-26 }
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      # The website offers a release as soon as GitHub does, which can take a moment.
+      - name: Wait for the release to reach the website
+        if: github.event_name == 'release'
+        shell: bash
+        run: sleep 60
+
+      - name: Install Rolla on Windows
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: ./scripts/install-walkthrough/windows.ps1 -Out walkthrough
+
+      - name: Install Rolla on a Mac
+        if: runner.os == 'macOS'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/install-walkthrough/mac.sh walkthrough
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: walk-${{ matrix.os }}
+          path: walkthrough/
+          retention-days: 3
+
+  report:
+    name: What people see
+    needs: walk
+    if: always() && !cancelled()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .nvmrc
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          path: walks
+          pattern: walk-*
+
+      - name: Compare with what people should see
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/install-walkthrough/report.mjs walks report --version "$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: install-pictures
+          path: report/
+          retention-days: 90
