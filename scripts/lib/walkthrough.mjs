@@ -8,13 +8,15 @@
 /**
  * What differs between the expected steps and the ones seen, as sentences; none means the install
  * went as it should. `expected` is [{ id, title, optional? }], `seen` is [{ id, title, window? }].
- * A screen the driver did not recognise has the id "unknown".
+ * A screen the driver did not recognise has the id "unknown", and the picture of where it gave up
+ * "stuck". `stopped` says why it gave up: the steps after that point are then not listed as missing.
  */
 export function walkthroughProblems(expected, seen, stopped = null) {
   const problems = []
   const known = new Map(expected.map((step, index) => [step.id, index]))
   let last = -1
   for (const step of seen) {
+    if (step.id === 'stuck') continue
     const index = known.get(step.id)
     if (index === undefined) {
       problems.push(`New step: ${step.window ? `a window named "${step.window}"` : `"${step.title}"`} that people did not have to deal with before.`)
@@ -24,7 +26,8 @@ export function walkthroughProblems(expected, seen, stopped = null) {
     else last = index
   }
   const ids = new Set(seen.map(step => step.id))
-  for (const step of expected) if (!step.optional && !ids.has(step.id)) problems.push(`Missing step: "${step.title}" never appeared.`)
+  const reached = stopped ? expected.slice(0, last + 1) : expected
+  for (const step of reached) if (!step.optional && !ids.has(step.id)) problems.push(`Missing step: "${step.title}" never appeared.`)
   if (stopped) problems.push(`The install stopped: ${stopped}`)
   return problems
 }

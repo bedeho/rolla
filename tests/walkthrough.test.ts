@@ -19,10 +19,11 @@ describe('walkthroughProblems', () => {
     expect(problems).toHaveLength(1)
     expect(problems[0]).toContain('Smart App Control')
   })
-  it('reports a step that never came and where the install stopped', () => {
-    expect(walkthroughProblems(expected, [step('website')], 'nothing opened after the download.')).toEqual([
-      'Missing step: "The licence" never appeared.', 'Missing step: "Rolla opens" never appeared.', 'The install stopped: nothing opened after the download.'
-    ])
+  it('reports a step that never came', () => {
+    expect(walkthroughProblems(expected, [step('website'), step('app')])).toEqual(['Missing step: "The licence" never appeared.'])
+  })
+  it('says where an install stopped, without listing every step after it', () => {
+    expect(walkthroughProblems(expected, [step('website'), step('stuck')], 'nothing opened after the download.')).toEqual(['The install stopped: nothing opened after the download.'])
   })
   it('reports steps in another order', () => {
     expect(walkthroughProblems(expected, [step('licence'), step('website'), step('app')])[0]).toContain('came later than it should')

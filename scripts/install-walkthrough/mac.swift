@@ -151,7 +151,7 @@ Thread.detachNewThread {
   run("/usr/bin/sample", "\(getpid())", "1", "-file", out.appendingPathComponent("hang.txt").path)
   finish("the test itself hung after \"\(steps.last?["title"] ?? "opening the website")\" (hang.txt says where).")
 }
-var done = Set<String>(), noticed = Set<Int>(), lastNews = Date()
+var done = Set<String>(), noticed = Set<Int>(), lastNews = Date(), looks = 0
 func disk() -> URL? { (try? FileManager.default.contentsOfDirectory(at: downloads, includingPropertiesForKeys: nil))?.first { $0.pathExtension == "dmg" } }
 while true {
   pause(0.7)
@@ -165,6 +165,9 @@ while true {
   if let screen = screens.first(where: { !done.contains($0.id) && find(now, $0.app, $0.see) != nil }) {
     pause(1.3)
     let settled = view(), target = screen.press.flatMap { find(settled, screen.app, $0, roles: buttons) }
+    // Still being drawn, or gone again: look once more.
+    if (find(settled, screen.app, screen.see) == nil || (screen.press != nil && target == nil)), looks < 6 { looks += 1; continue }
+    looks = 0
     record(screen.id, screen.title, settled, target: target?.frame)
     done.insert(screen.id); lastNews = Date()
     if screen.last { finish(nil) }
@@ -193,15 +196,16 @@ while true {
   // The app's signature covers every file, so it holds once Finder has copied them all. Not
   // --strict, which objects to what Finder itself notes on a copy.
   if done.contains("drag"), !done.contains("open"), FileManager.default.fileExists(atPath: installed), succeeds("/usr/bin/codesign", "--verify", installed) {
+    // The switch lets this read the names of Rolla's buttons; it changes nothing on screen.
     // Not waited for: "open" returns only once macOS's question about the app is answered.
     pause(2)
-    let opening = Process(); opening.executableURL = URL(fileURLWithPath: "/usr/bin/open"); opening.arguments = [installed]
+    let opening = Process(); opening.executableURL = URL(fileURLWithPath: "/usr/bin/open"); opening.arguments = [installed, "--args", "--force-renderer-accessibility"]
     try? opening.run()
     done.insert("open"); lastNews = Date(); continue
   }
   let patience = done.contains("website") && !done.contains("disk") ? 240.0 : 90.0
   if -lastNews.timeIntervalSinceNow > patience || -started.timeIntervalSinceNow > 600 {
-    record("unknown", "Where it got stuck", now, window: windows().first.map { "\($0.title) (\($0.owner))" })
+    record("stuck", "Where it got stuck", now)
     finish("nothing it recognised appeared for \(Int(-lastNews.timeIntervalSinceNow)) seconds after \"\(steps.dropLast().last?["title"] ?? "opening the website")\".")
   }
 }

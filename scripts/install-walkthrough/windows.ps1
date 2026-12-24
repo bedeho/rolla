@@ -150,7 +150,7 @@ $screens = @(
   @{ id = 'edge-blocked'; title = "Edge holds the download back: it isn't commonly downloaded"; process = '^msedge$'; see = 'commonly downloaded'; hover = $true; press = '^More actions' }
   @{ id = 'website'; title = 'The website'; process = '^msedge$'; see = '^Download for Windows$'; press = '^Download for Windows$'; stays = $true }
 )
-$ours = '^(msedge|smartscreen|curl|conhost|OpenConsole|WindowsTerminal|explorer|Rolla|Rolla-.*)$'
+$ours = '^(msedge|smartscreen|curl|explorer|Rolla|Rolla-.*)$'
 
 function Test-Screen($screen, $view) {
   if ($screen.seeWindow) { return [bool]($view | Where-Object { $_.type -eq 'Window' -and "$($_.name) $($_.process)" -match $screen.seeWindow }) }
@@ -165,13 +165,15 @@ $edge = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
 $agent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$((Get-Item $edge).VersionInfo.FileMajorPart).0.0.0 Safari/537.36 RollaInstallTestBot"
 Start-Process $edge "--no-first-run --start-maximized --force-renderer-accessibility --user-agent=`"$agent`" $Website"
 
-$done = @(); $noticed = @(); $stopped = $null; $lastNews = Get-Date
+$done = @(); $noticed = @(); $stopped = $null; $lastNews = Get-Date; $looks = 0
 while ($true) {
   Start-Sleep -Milliseconds 600
+  # GitHub's Windows 11 offers to set up Linux, in a window over everything.
+  Get-Process wsl -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
   $view = @(Get-View)
   $screen = $screens | Where-Object { $done -notcontains $_.id -and (Test-Screen $_ $view) } | Select-Object -First 1
   # A window from a program that has no part in this: something new between the person and Rolla.
-  $stranger = $view | Where-Object { $_.type -eq 'Window' -and $_.process -notmatch $ours -and $noticed -notcontains $_.window.handle } | Select-Object -First 1
+  $stranger = $view | Where-Object { $_.type -eq 'Window' -and $_.process -notmatch $ours -and $_.name -notmatch 'curl' -and $noticed -notcontains $_.window.handle } | Select-Object -First 1
   if ($stranger) {
     $noticed += $stranger.window.handle; $lastNews = Get-Date
     Add-Step 'unknown' 'A window nobody expected' $view $null "$($stranger.name) ($($stranger.process))" | Out-Null
@@ -182,7 +184,7 @@ while ($true) {
     $patience = if (Get-Process curl -ErrorAction SilentlyContinue) { 480 } else { 90 }
     if (((Get-Date) - $lastNews).TotalSeconds -gt $patience -or ((Get-Date) - $started).TotalSeconds -gt 720) {
       $stopped = "nothing it recognised appeared for $([int]((Get-Date) - $lastNews).TotalSeconds) seconds after `"$(if ($steps.Count) { $steps[$steps.Count - 1].title } else { 'opening the website' })`"."
-      Add-Step 'unknown' 'Where it got stuck' $view $null (($view | Where-Object type -eq 'Window' | Select-Object -First 1).name) | Out-Null
+      Add-Step 'stuck' 'Where it got stuck' $view $null $null | Out-Null
       break
     }
     continue
@@ -196,6 +198,9 @@ while ($true) {
     if ($row) { [Screen]::Hover([int]($row.rect.X + $row.rect.Width / 2), [int]($row.rect.Y + $row.rect.Height / 2)); Start-Sleep -Milliseconds 700; $view = @(Get-View) }
   }
   $target = if ($screen.press) { Find $view $screen.process $screen.press '^(Button|Hyperlink|MenuItem|Text|ListItem|SplitButton)$' }
+  # Still being drawn, or gone again: look once more.
+  if ((-not (Test-Screen $screen $view) -or ($screen.press -and -not $target)) -and $looks -lt 6) { $looks++; continue }
+  $looks = 0
   $step = Add-Step $screen.id $screen.title $view $target $null
   $done += $screen.id
   if ($screen.last) { break }
