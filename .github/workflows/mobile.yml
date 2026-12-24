@@ -1,7 +1,9 @@
 name: Mobile
 
 # Checks the phone app (mobile/): that its interface type-checks and builds, and that the iPhone and
-# Android apps compile. It publishes nothing: store builds are made by hand (mobile/STORE.md).
+# Android apps compile. Outside pull requests it also keeps both apps with the run for 90 days, under
+# Artifacts: an Android app that installs as it is, and an iPhone app that still has to be signed
+# (mobile/README.md). Nothing goes to a store: those builds are made by hand (mobile/STORE.md).
 #
 # The app's interface is in phone/src, so a change there or to a shared file it is built from runs
 # this too. Keep that list in step with what phone/src imports.
@@ -82,7 +84,17 @@ jobs:
           export JAVA_HOME="$JAVA_HOME_21_X64"
           ./gradlew --no-daemon :app:assembleDebug :app:lintDebug
           # The version package.json gives is the one in the built app.
-          grep "\"versionName\": \"$(node -p "require('../package.json').version")\"" app/build/outputs/apk/debug/output-metadata.json
+          version=$(node -p "require('../package.json').version")
+          grep "\"versionName\": \"$version\"" app/build/outputs/apk/debug/output-metadata.json
+          cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/rolla-android-$version-${GITHUB_SHA::7}.apk"
+
+      - name: Keep the app
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: rolla-android
+          path: ${{ runner.temp }}/rolla-android-*.apk
+          if-no-files-found: error
 
       - name: Show what lint found
         if: always()
@@ -116,3 +128,22 @@ jobs:
       - name: Compile for the simulator
         working-directory: mobile/ios/App
         run: xcodebuild -project App.xcodeproj -scheme App -configuration Debug -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+
+      # GitHub has no certificate for iPhone apps, so this one is signed on a Mac before it is installed.
+      - name: Build for an iPhone, unsigned
+        if: github.event_name != 'pull_request'
+        working-directory: mobile/ios/App
+        run: |
+          xcodebuild -project App.xcodeproj -scheme App -configuration Release -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/iphone" CODE_SIGNING_ALLOWED=NO build
+          version=$(node -p "require('../../package.json').version")
+          mkdir "$RUNNER_TEMP/Payload"
+          cp -R "$RUNNER_TEMP/iphone/Build/Products/Release-iphoneos/App.app" "$RUNNER_TEMP/Payload/"
+          cd "$RUNNER_TEMP" && zip -qry "rolla-iphone-unsigned-$version-${GITHUB_SHA::7}.ipa" Payload
+
+      - name: Keep the app
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: rolla-iphone-unsigned
+          path: ${{ runner.temp }}/rolla-iphone-unsigned-*.ipa
+          if-no-files-found: error

@@ -39,8 +39,15 @@ To use a phone server on your own computer, start it as [phone/README.md](../pho
 says and build with `ROLLA_PHONE_URL=http://127.0.0.1:8787`. The simulator reaches it. It has no camera:
 type the code, or open the link with `xcrun simctl openurl booted 'rolla://pair?server=…#pair=…'`.
 
-`.github/workflows/mobile.yml` compiles both apps for every change. Getting them into the stores is in
-[STORE.md](STORE.md).
+`.github/workflows/mobile.yml` compiles both apps for every change, and keeps the builds from `main` for 90
+days: on GitHub, Actions > Mobile, open a run, then Artifacts.
+
+- **Android:** unzip it and open the `.apk` on the phone. Every run signs with a new throwaway key, so remove
+  the Rolla that is there first, and pair again.
+- **iPhone:** the `.ipa` is unsigned, and an iPhone refuses it until it is signed with your own certificate.
+  Installing from Xcode is simpler.
+
+Getting them into the stores is in [STORE.md](STORE.md).
 
 ## Versions
 
