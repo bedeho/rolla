@@ -21,7 +21,7 @@ interface RollaNative {
   fullScreen(options: { on: boolean }): Promise<void>
 }
 declare const ROLLA_VERSION: string
-declare const ROLLA_PHONE_URL: string
+declare const ROLLA_PHONE_URL: string | null
 
 const native = registerPlugin<RollaNative>('RollaNative')
 

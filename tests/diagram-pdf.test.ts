@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { bestBreaks, diagramBoxes, type DiagramBox, type DiagramPdfPlan, MIN_LEGIBLE_SCALE, mermaidPdfHtml, planDiagramPdf, svgViewBox } from "../src/shared/diagram-pdf";
+import { WEBSITE_NAME, WEBSITE_URL } from "../src/shared/app-config";
 
 // The printable area of an A4 page with 10 mm margins and a 7 mm caption, in CSS pixels.
 const PX_PER_MM = 96 / 25.4;
@@ -234,11 +235,11 @@ describe("mermaidPdfHtml", () => {
     expect(html).not.toContain("Overview");
   });
 
-  it("carries the logo and a link to Rolla on every page, the overview too", () => {
+  it("carries the logo and a link to the website on every page, the overview too", () => {
     const html = mermaidPdfHtml("Guard passing", svg, [], "", "From Passing <Basics>");
     const pages = html.match(/<section class="page">/g)!.length;
     expect(pages).toBeGreaterThan(2);
-    expect(html.match(/<a class="brand" href="https:\/\/rolla\.one">rolla\.one<svg/g)).toHaveLength(pages);
+    expect(html.split(`<a class="brand" href="${WEBSITE_URL}">${WEBSITE_NAME}<svg`)).toHaveLength(pages + 1);
     // The watermark is behind the drawing, under each page's header.
     expect(html).toMatch(/\.page::before\{[^}]*inset:17mm 0 0;background:url\("data:image\/svg\+xml,/);
     // Last in the caption: a long caption is cut from its end.

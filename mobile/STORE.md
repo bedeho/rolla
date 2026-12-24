@@ -12,7 +12,8 @@ Nothing here is automated: accounts, agreements and submissions are the owner's 
 3. The privacy policy both stores ask for is <https://rolla.one/privacy>, made from
    [docs/PRIVACY.md](../docs/PRIVACY.md) whenever the website is published. The app links to that file in Settings.
 4. The key that signs what goes to Google Play: run `npm run upload-key` in this folder, once. It keeps the
-   key and its password in `~/.private_keys/rolla` and gives GitHub a copy to sign with. Back that folder up.
+   key and its password in `~/.private_keys/rolla` and gives the GitHub repository you cloned from a copy to
+   sign with. Back that folder up.
 5. **A contact address.** Apple's support page must lead to real contact details. rolla.one has GitHub and
    Discord, but no address.
 
@@ -39,7 +40,8 @@ The simulator can't show these, so they are untested until someone does:
    whole target, not one configuration), or `versionCode` in `android/app/build.gradle`.
 3. Merge that into `main`, and build from there:
 
-- **iPhone:** `NODE_ENV=production npm run sync`, then in Xcode, choose the team under Signing, then Product > Archive > Distribute. Test with
+- **iPhone:** `NODE_ENV=production npm run sync`, with the phone server's address set
+  ([README.md](README.md#build-it)): it says where typed codes are looked up. Then in Xcode, choose the team under Signing, then Product > Archive > Distribute. Test with
   TestFlight first.
 - **Android:** on GitHub, Actions > Android store build > Run workflow. The run keeps the signed bundle for
   14 days: download it, unzip it and upload the `.aab` to Play Console, with Play App Signing.

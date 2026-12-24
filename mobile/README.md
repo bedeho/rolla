@@ -30,6 +30,9 @@ npm run sync
 That builds `www/` and copies it into both projects. `www/`, the copies and the iPhone icon are
 generated and never committed.
 
+For the **Type the code** button, the build needs the address of the phone server your Rolla uses. Put it
+in `.env`, at the top of the repository, once: `ROLLA_PHONE_URL=https://…`. Without it, the app only scans codes.
+
 - **iPhone:** open `ios/App/App.xcodeproj` in Xcode, or build from a terminal. If Xcode waits on a
   Keychain question while fetching packages, add `-packageAuthorizationProvider netrc`: the packages are
   public and need no login.

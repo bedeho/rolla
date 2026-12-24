@@ -2,7 +2,7 @@
 // Builds what goes inside the app into www/: the phone client with this app's entry (src/main.ts) and
 // its styles (assets/). Also draws the iPhone's app icon from the brand artwork if it is missing. `npm run sync` then copies www/ into the iOS and Android projects.
 //
-// ROLLA_PHONE_URL: the phone server a typed code is for (a scanned code names its own server).
+// ROLLA_PHONE_URL: the phone server a typed code is for (phone-server.mjs). Without it, the app only scans codes.
 // ROLLA_SKIP_ICON: leaves the iPhone icon alone. Drawing it opens Electron, which needs a display.
 import { build } from 'esbuild'
 import { execFileSync } from 'node:child_process'
@@ -11,12 +11,13 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { electronBinary, ffmpegBinary, ROOT } from '../scripts/lib/common.mjs'
+import { NO_PHONE_SERVER, phoneServer } from './phone-server.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const www = join(here, 'www')
 const assets = join(here, 'assets')
 const { version } = JSON.parse(readFileSync(join(here, 'package.json'), 'utf8'))
-const server = process.env.ROLLA_PHONE_URL || 'https://rolla-phone.bedeho.workers.dev'
+const server = phoneServer()
 const ffmpeg = process.env.ROLLA_FFMPEG || ffmpegBinary()
 if (!ffmpeg) throw new Error('ffmpeg is missing. Run `npm ci` in the repository first.')
 
@@ -47,7 +48,7 @@ await build({
   bundle: true,
   format: 'esm',
   target: ['safari17', 'chrome110'],
-  define: { ROLLA_VERSION: JSON.stringify(version), ROLLA_PHONE_URL: JSON.stringify(new URL(server).origin) },
+  define: { ROLLA_VERSION: JSON.stringify(version), ROLLA_PHONE_URL: JSON.stringify(server) },
   minify: process.env.NODE_ENV === 'production',
   logLevel: 'info',
 })
@@ -62,4 +63,5 @@ if (!process.env.ROLLA_SKIP_ICON && !existsSync(icon)) {
     execFileSync(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-y', '-i', drawn, '-pix_fmt', 'rgb24', icon])
   } finally { rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 }) }
 }
-console.log(`Built the app's interface ${version} for ${new URL(server).origin}`)
+console.log(`Built the app's interface ${version}${server ? `, which looks typed codes up at ${server}` : ''}`)
+if (!server) console.warn(NO_PHONE_SERVER)

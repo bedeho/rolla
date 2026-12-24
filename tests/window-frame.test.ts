@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { appMenuTemplate, textFieldMenuTemplate, windowButtonSide, windowFrameOptions, windowShortcut } from '../src/main/window-frame'
+import { APP_NAME } from '../src/shared/app-config'
 
 describe('window frame', () => {
   it('hides the title bar on macOS and Windows, and keeps it on Linux', () => {
@@ -18,10 +19,10 @@ describe('window frame', () => {
       // The whole View menu Electron offers brings the reload items back.
       expect(appMenuTemplate(actions, false, platform).map(menu => menu.role)).not.toContain('viewMenu')
     }
-    expect(appMenuTemplate(actions, false, 'darwin').map(menu => menu.role ?? menu.label)).toEqual(['Rolla', 'fileMenu', 'editMenu', 'View', 'windowMenu', 'help'])
+    expect(appMenuTemplate(actions, false, 'darwin').map(menu => menu.role ?? menu.label)).toEqual([APP_NAME, 'fileMenu', 'editMenu', 'View', 'windowMenu', 'help'])
     const help = appMenuTemplate(actions, false, 'win32').at(-1)!.submenu as { label?: string; click?: () => void }[]
     help.find(item => item.label === 'Release Notes')!.click!()
-    help.find(item => item.label === 'About Rolla')!.click!()
+    help.find(item => item.label === `About ${APP_NAME}`)!.click!()
     help.find(item => item.label === 'Licence and Disclaimer')!.click!()
     for (const platform of ['darwin', 'win32', 'linux'] as const) {
       const items = appMenuTemplate(actions, false, platform).flatMap(menu => (menu.submenu ?? []) as { label?: string; click?: () => void }[])

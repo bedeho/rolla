@@ -36,6 +36,8 @@ jobs:
         env:
           NODE_ENV: production
           ROLLA_SKIP_ICON: '1'
+          # The phone server typed codes are looked up at. Unset, the app only scans codes.
+          ROLLA_PHONE_URL: ${{ vars.ROLLA_PHONE_URL }}
         run: node build.mjs && npx cap sync android
 
       - name: Get the upload key

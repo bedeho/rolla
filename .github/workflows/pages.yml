@@ -6,7 +6,7 @@ name: Website
 on:
   push:
     branches: [main]
-    paths: ["site/**", "src/site/**", "docs/PRIVACY.md", "scripts/site-privacy.mjs", "src/shared/**", "src/renderer/**", "package-lock.json", ".github/workflows/pages.yml"]
+    paths: ["site/**", "src/site/**", "docs/PRIVACY.md", "scripts/site-privacy.mjs", "src/shared/**", "app.config.json", "src/renderer/**", "package-lock.json", ".github/workflows/pages.yml"]
   workflow_dispatch:
 
 permissions:

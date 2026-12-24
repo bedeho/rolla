@@ -12,8 +12,8 @@ export interface Platform {
   version: string
   /** What the computer lists this phone as. */
   deviceName: string
-  /** The phone server a typed code is for. A scanned code names its own. */
-  server: string
+  /** The phone server a typed code is for, or null when the app was built without one. A scanned code names its own. */
+  server: string | null
   /** Keeps the pairing where this phone keeps secrets, or forgets it. */
   save(pairing: PhonePairing | null): Promise<void>
   network(): Promise<PhoneNetwork>

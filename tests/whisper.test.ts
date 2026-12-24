@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { REINSTALL_MESSAGE, WHISPER_MODEL, installedModelDir, whisperMissing, whisperMissingMessage, whisperPaths } from '../src/main/whisper'
+import { APP_NAME, APP_SLUG } from '../src/shared/app-config'
 import { removeTemp } from './helpers/temp'
 
 const temporary: string[] = []
@@ -46,9 +47,9 @@ describe('whisperPaths', () => {
   })
 
   it("knows where each platform's installer puts the model", () => {
-    expect(installedModelDir('darwin')).toBe('/Library/Application Support/Rolla/whisper')
-    expect(installedModelDir('win32', { LOCALAPPDATA: 'C:\\Users\\ana\\AppData\\Local' })).toBe('C:\\Users\\ana\\AppData\\Local\\Rolla\\whisper')
-    expect(installedModelDir('linux')).toBe('/var/lib/rolla/whisper')
+    expect(installedModelDir('darwin')).toBe(`/Library/Application Support/${APP_NAME}/whisper`)
+    expect(installedModelDir('win32', { LOCALAPPDATA: 'C:\\Users\\ana\\AppData\\Local' })).toBe(`C:\\Users\\ana\\AppData\\Local\\${APP_NAME}\\whisper`)
+    expect(installedModelDir('linux')).toBe(`/var/lib/${APP_SLUG}/whisper`)
   })
 
   it('asks for a reinstall when the packaged app has no model', () => {

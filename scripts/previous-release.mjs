@@ -8,11 +8,11 @@
 // Prints the downloaded file's path, or nothing when no older release exists. Uses GH_TOKEN, when
 // set, so CI isn't held to GitHub's limit for anonymous requests.
 import { createWriteStream, mkdirSync, readFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { resolve } from 'node:path'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { pathToFileURL } from 'node:url'
-import yaml from 'js-yaml'
+import { APP, updateRepository } from './lib/app-config.mjs'
 
 /**
  * The installer file name's possible endings for each kind, on this computer's architecture, the
@@ -43,10 +43,9 @@ export function previousRelease(releases, version) {
     .sort((a, b) => compareVersions(b.tag_name, a.tag_name))[0] ?? null
 }
 
-/** Where releases are published, as electron-builder.yml tells the app. */
-export function publishTarget(root = '.') {
-  const { publish } = yaml.load(readFileSync(join(root, 'electron-builder.yml'), 'utf8'))
-  return { owner: publish.owner, repo: publish.repo }
+/** Where releases are published: the repository builds update themselves from, or that of app.config.json. */
+export function publishTarget(env = process.env) {
+  return updateRepository(env) ?? updateRepository({ ROLLA_UPDATE_REPOSITORY: APP.repository })
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {

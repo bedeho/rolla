@@ -3,6 +3,7 @@
 // has the Dock and the menu bar for both. A Linux desktop without such icons still has File > Quit, and
 // opening Rolla again brings the window back.
 import { Menu, nativeImage, Tray, type NativeImage } from 'electron'
+import { APP_NAME } from '../shared/app-config'
 
 const SIZE = 16
 /** The display scales Windows and Linux offer most; without these the icon would be blurred on them. */
@@ -25,7 +26,7 @@ let tray: Tray | null = null
 
 export function addTray(iconPath: string | undefined, actions: { open: () => void; quit: () => void }): void {
   tray = new Tray(trayImage(iconPath))
-  tray.setToolTip('Rolla')
-  tray.setContextMenu(Menu.buildFromTemplate([{ label: 'Open Rolla', click: actions.open }, { type: 'separator' }, { label: 'Quit Rolla', click: actions.quit }]))
+  tray.setToolTip(APP_NAME)
+  tray.setContextMenu(Menu.buildFromTemplate([{ label: `Open ${APP_NAME}`, click: actions.open }, { type: 'separator' }, { label: `Quit ${APP_NAME}`, click: actions.quit }]))
   tray.on('click', actions.open)
 }

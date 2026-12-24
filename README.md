@@ -71,7 +71,7 @@ Windows will warn you the first time, because the Windows installer isn't signed
 
 Rolla is in early access. Tell us what breaks and what you're studying on [Discord](https://discord.gg/mEstyPm8h6).
 
-[Contributing](CONTRIBUTING.md) · [Developer guide](docs/DEVELOPMENT.md) · [MIT License](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [Disclaimer](DISCLAIMER.md)
+[Contributing](CONTRIBUTING.md) · [Developer guide](docs/DEVELOPMENT.md) · [Make your own version](docs/YOUR_OWN_VERSION.md) · [MIT License](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [Disclaimer](DISCLAIMER.md)
 
 <sub>Rolla isn't affiliated with BJJ Fanatics or YouTube. Only add videos you have permission to download.</sub>
 

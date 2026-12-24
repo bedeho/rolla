@@ -17,7 +17,9 @@ on:
       - phone/src/**
       - phone/public/icon.svg
       - resources/brand/**
+      - app.config.json
       - src/renderer/src/phone-link.ts
+      - src/shared/app-config.ts
       - src/shared/chapter-filter.ts
       - src/shared/instructional-title.ts
       - src/shared/library-view.ts
@@ -75,6 +77,8 @@ jobs:
         env:
           NODE_ENV: production
           ROLLA_SKIP_ICON: '1'
+          # The phone server typed codes are looked up at. Unset, the app only scans codes.
+          ROLLA_PHONE_URL: ${{ vars.ROLLA_PHONE_URL }}
         run: node build.mjs && npx cap sync android
 
       # The image has the Android SDK. Capacitor 8 needs Java 21.
@@ -123,6 +127,7 @@ jobs:
         working-directory: mobile
         env:
           NODE_ENV: production
+          ROLLA_PHONE_URL: ${{ vars.ROLLA_PHONE_URL }}
         run: node build.mjs && npx cap sync ios
 
       - name: Compile for the simulator

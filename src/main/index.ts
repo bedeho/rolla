@@ -41,13 +41,14 @@ import { OpenAIAccess } from './openai-access'
 import { creditsServerUrl, deviceHash, RollaCredit } from './rolla-credit'
 import { randomUUID } from 'node:crypto'
 import { OPENAI_BILLING_URL } from '../shared/openai-failure'
+import { APP_NAME } from '../shared/app-config'
 import { CRASH_REPORTS_ARG, DISCORD_INVITE_URL } from '../shared/community'
 import { acceptsCurrentDisclaimer, DISCLAIMER_VERSION, type DisclaimerAcceptance } from '../shared/legal'
 import { checkApiKey, fallbackSessionTitle, formatProblem } from './openai-check'
 import { keyFor } from '../shared/api-key-format'
 import { ffmpegPath } from './ffmpeg'
 import { installedModelDir } from './whisper'
-import { AppUpdater, RELEASES_URL, testFeed, updateMode } from './updater'
+import { AppUpdater, testFeed, updateSettings } from './updater'
 import { checkResult, restartWarnings } from './update-prompts'
 import { Questions } from './questions'
 import { appMenuTemplate, windowFrameOptions, windowShortcut } from './window-frame'
@@ -83,6 +84,9 @@ const thumbnailJobs = new Set<string>()
 let thumbnailQueue = Promise.resolve()
 // Keep all data in another folder (tests, or a second profile). Set before anything reads userData.
 if (process.env.ROLLA_USER_DATA_DIR) app.setPath('userData', resolve(process.env.ROLLA_USER_DATA_DIR))
+// From source Electron takes the name, and so the folder, from package.json. Someone's own version has
+// its name in app.config.json, and must not open the library of the Rolla installed beside it.
+else if (app.getName() !== APP_NAME) { app.setName(APP_NAME); app.setPath('userData', join(app.getPath('appData'), APP_NAME)) }
 // Must run before anything touches userData (the single-instance lock creates it).
 const legacyAppRunning = migrateLegacyDataFolder(app.getPath('appData'), app.getPath('userData')) === 'legacy-app-running'
 if (legacyAppRunning) dialog.showErrorBox('Quit the old app first', 'The app under its old name (BJJ Analyst) is still open. Quit it, then open Rolla again so your library can move over.')
@@ -202,8 +206,8 @@ const ABOUT_LEGAL = 'Free and open source under the MIT License. Provided as is,
 // are told that Rolla is dark (nativeTheme, set before the window opens).
 function setUpWindowFrame(target: BrowserWindow): void {
   if (process.platform === 'darwin') app.setAboutPanelOptions({ credits: ABOUT_LEGAL })
-  const showAbout = () => void askPerson({ title: `Rolla ${app.getVersion()}`, detail: `${ABOUT_LEGAL}\n\nElectron ${process.versions.electron} · ${process.platform} ${process.arch}`, confirm: 'OK', cancel: null })
-  Menu.setApplicationMenu(Menu.buildFromTemplate(appMenuTemplate({ openReleaseNotes: () => void shell.openExternal(RELEASES_URL), showAbout, showLegal: () => sendToRenderer('legal:open'), checkForUpdates: () => void checkForUpdates() }, !app.isPackaged, process.platform)))
+  const showAbout = () => void askPerson({ title: `${APP_NAME} ${app.getVersion()}`, detail: `${ABOUT_LEGAL}\n\nElectron ${process.versions.electron} · ${process.platform} ${process.arch}`, confirm: 'OK', cancel: null })
+  Menu.setApplicationMenu(Menu.buildFromTemplate(appMenuTemplate({ openReleaseNotes: () => void shell.openExternal(updateSettings(app.getAppPath()).releasesUrl), showAbout, showLegal: () => sendToRenderer('legal:open'), checkForUpdates: () => void checkForUpdates() }, !app.isPackaged, process.platform)))
   if (process.platform !== 'win32') return
   target.webContents.on('before-input-event', (event, input) => {
     const shortcut = windowShortcut(input)
@@ -214,16 +218,16 @@ function setUpWindowFrame(target: BrowserWindow): void {
     else contents.setZoomLevel(shortcut === 'zoom-reset' ? 0 : contents.getZoomLevel() + (shortcut === 'zoom-in' ? 0.5 : -0.5))
   })
 }
-// The packaged app updates itself (updater.ts); from source it doesn't.
+// The packaged app updates itself, if it was built to (updater.ts); from source it doesn't.
 let updater: AppUpdater | null = null
 const appStatus = (): AppStatus => ({ update: updater?.status() ?? null })
 function startPackagedServices(): void {
   if (!app.isPackaged) return
-  if (!process.env.ROLLA_DISABLE_UPDATES) {
+  const { mode, releasesUrl } = updateSettings(app.getAppPath())
+  if (mode !== 'off' && !process.env.ROLLA_DISABLE_UPDATES) {
     const feed = testFeed()
     if (feed) autoUpdater.setFeedURL(feed)
-    const mode = updateMode(app.getAppPath())
-    updater = new AppUpdater(autoUpdater, mode, () => sendToRenderer('app:status', appStatus()), url => shell.openExternal(url), {
+    updater = new AppUpdater(autoUpdater, mode, releasesUrl, () => sendToRenderer('app:status', appStatus()), url => shell.openExternal(url), {
       native: process.platform === 'darwin' && mode === 'install' ? nativeUpdater : undefined,
       prepare: async () => { await stopWork(); quitting = true },
       relaunch: () => { app.relaunch(); app.quit() }
@@ -267,7 +271,7 @@ async function checkForUpdates(): Promise<void> {
   let action: ReturnType<typeof checkResult>['action']
   try {
     await updater?.check()
-    const result = checkResult(updater?.status() ?? null, app.getVersion())
+    const result = checkResult(updater?.status() ?? null, app.getVersion(), app.isPackaged)
     const confirm = result.action === 'restart' ? 'Restart to update' : result.action === 'open-page' ? 'Open download page' : 'OK'
     if (await askPerson({ title: result.message, detail: result.detail, confirm, cancel: result.action ? 'Later' : null })) action = result.action
   } finally { checkingForUpdates = false }

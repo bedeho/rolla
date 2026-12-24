@@ -1,11 +1,13 @@
-// Keeps the packaged app up to date from the GitHub releases of bedeho/rolla (electron-updater reads
-// app-update.yml, which electron-builder writes from the `publish` section of electron-builder.yml).
+// Keeps the packaged app up to date from the GitHub releases of the repository it was built to follow
+// (electron-updater reads app-update.yml, which scripts/lib/packaging.mjs has electron-builder write).
+// A build that was given no repository never updates itself, so that a Rolla someone changed isn't
+// replaced by another.
 //
 // Windows and Linux builds, and signed Mac builds, download a new version in the background and
 // install it when Rolla quits (or at once, if the person clicks "Restart"). macOS refuses to install
 // an update into an app that is not signed with a Developer ID, so unsigned Mac builds only say that
 // a new version is out and open its release page. `npm run dist` records which kind of build this is
-// in package.json's `rollaUpdates` field.
+// in package.json's `rollaUpdates` field, and the repository in `rollaRepository`.
 //
 // Installing while Rolla runs takes care, so install() goes in this order: `prepare` first ends all
 // background work and saves what it can continue later, and only then does the installer start. The
@@ -14,9 +16,9 @@
 // restarts as it was, since its background work has already ended.
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { REPOSITORY } from '../shared/app-config'
 import type { UpdateStatus } from '../shared/types'
 
-export const RELEASES_URL = 'https://github.com/bedeho/rolla/releases'
 const FIRST_CHECK_MS = 15_000
 // Timers stand still while the computer sleeps, so a short timer compares the clock instead of one
 // long timer waiting out the whole time: after a night's sleep a check is minutes away, not hours.
@@ -61,8 +63,22 @@ export interface UpdaterOptions {
   relaunch?: () => void
 }
 
-export function updateMode(appPath: string): UpdateStatus['mode'] {
-  try { return JSON.parse(readFileSync(join(appPath, 'package.json'), 'utf8')).rollaUpdates === 'notify' ? 'notify' : 'install' } catch { return 'install' }
+export interface UpdateSettings {
+  /** What this build does about updates: `off` when it was not told where to get them. */
+  mode: UpdateStatus['mode'] | 'off'
+  /** The page of the releases it follows; without updates, that of the repository in app.config.json. */
+  releasesUrl: string
+}
+
+/** What `npm run dist` recorded in the app's package.json (scripts/lib/packaging.mjs). From source it holds nothing. */
+export function updateSettings(appPath: string): UpdateSettings {
+  let recorded: { rollaUpdates?: unknown; rollaRepository?: unknown } = {}
+  try { recorded = JSON.parse(readFileSync(join(appPath, 'package.json'), 'utf8')) } catch { /* the same as nothing recorded */ }
+  const { rollaUpdates: mode, rollaRepository: repository } = recorded
+  return {
+    mode: mode === 'install' || mode === 'notify' ? mode : 'off',
+    releasesUrl: `https://github.com/${typeof repository === 'string' ? repository : REPOSITORY}/releases`,
+  }
 }
 
 export class AppUpdater {
@@ -71,14 +87,14 @@ export class AppUpdater {
   private checkedAt = 0
   private installTimer: NodeJS.Timeout | undefined
 
-  constructor(private updater: Updater, mode: UpdateStatus['mode'], private onStatus: (status: UpdateStatus) => void, private openUrl: (url: string) => Promise<void>, private options: UpdaterOptions = {}) {
+  constructor(private updater: Updater, mode: UpdateStatus['mode'], private releasesUrl: string, private onStatus: (status: UpdateStatus) => void, private openUrl: (url: string) => Promise<void>, private options: UpdaterOptions = {}) {
     this.current = { state: 'idle', mode }
     updater.logger = console
     updater.autoDownload = mode === 'install'
     updater.autoInstallOnAppQuit = mode === 'install'
     updater.on('checking-for-update', () => { if (!this.settled()) this.set({ state: 'checking' }) })
     updater.on('update-not-available', () => this.set({ state: 'idle', version: undefined, percent: undefined }))
-    updater.on('update-available', info => this.set(mode === 'install' ? { state: 'downloading', version: info.version, percent: 0 } : { state: 'available', version: info.version, url: `${RELEASES_URL}/tag/v${info.version}` }))
+    updater.on('update-available', info => this.set(mode === 'install' ? { state: 'downloading', version: info.version, percent: 0 } : { state: 'available', version: info.version, url: `${releasesUrl}/tag/v${info.version}` }))
     updater.on('download-progress', progress => this.set({ state: 'downloading', percent: Math.round(progress.percent) }))
     updater.on('update-downloaded', info => this.set({ state: options.native ? 'downloading' : 'ready', version: info.version, percent: 100 }))
     options.native?.on('update-downloaded', () => { if (this.current.state !== 'installing') this.set({ state: 'ready', percent: 100 }) })
@@ -128,7 +144,7 @@ export class AppUpdater {
   }
 
   /** For builds that cannot install updates: open the new version's release page. */
-  openPage(): Promise<void> { return this.openUrl(this.current.url ?? RELEASES_URL) }
+  openPage(): Promise<void> { return this.openUrl(this.current.url ?? this.releasesUrl) }
 
   private installFailed(): void {
     clearTimeout(this.installTimer)

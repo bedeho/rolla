@@ -22,8 +22,9 @@
 import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { existsSync } from 'node:fs'
+import { APP } from './lib/app-config.mjs'
 import { WHISPER_MODEL, fail, ok, info, whisperPaths } from './lib/common.mjs'
 import { installedModelDir } from './lib/installer.mjs'
 import { appExecutable, launchApp, readAsarFile } from './lib/app-driver.mjs'
@@ -45,7 +46,7 @@ let mounted = null
  * "Z") or, when it runs from a .dmg, any of its helper processes, which can outlive it for a moment.
  */
 const appRunning = () => {
-  if (mounted && spawnSync('pgrep', ['-f', `${mounted}/Rolla.app/`]).status === 0) return true
+  if (mounted && spawnSync('pgrep', ['-f', `${mounted}/${APP.name}.app/`]).status === 0) return true
   const { stdout } = spawnSync('ps', ['-o', 'stat=', '-p', String(child.pid)], { encoding: 'utf8' })
   return Boolean(stdout?.trim()) && !stdout.trim().startsWith('Z')
 }
@@ -63,7 +64,7 @@ const quitApp = () => {
   for (const end = Date.now() + 20_000; Date.now() < end; Atomics.wait(pause, 0, 0, 100)) if (!appRunning()) return
   console.warn('The app did not quit within 20 seconds, so it was stopped.')
   child.kill('SIGKILL')
-  if (mounted) spawnSync('pkill', ['-9', '-f', `${mounted}/Rolla.app/`])
+  if (mounted) spawnSync('pkill', ['-9', '-f', `${mounted}/${APP.name}.app/`])
 }
 const cleanup = () => {
   quitApp()
@@ -101,9 +102,9 @@ if (app.endsWith('.dmg')) {
   if (attached.status !== 0) finish(1, `Could not open ${app}: ${attached.stderr}`)
   mounted = mountPoint
   // The window's layout is in .DS_Store; the background is .background.tiff (both sizes in one file).
-  const missing = ['Rolla.app', 'Applications', '.VolumeIcon.icns', '.background.tiff', '.DS_Store'].filter(name => !existsSync(join(mountPoint, name)))
+  const missing = [`${APP.name}.app`, 'Applications', '.VolumeIcon.icns', '.background.tiff', '.DS_Store'].filter(name => !existsSync(join(mountPoint, name)))
   if (missing.length) finish(1, `The .dmg is missing ${missing.join(', ')}.`)
-  app = join(mountPoint, 'Rolla.app')
+  app = join(mountPoint, `${APP.name}.app`)
 }
 const executable = appExecutable(app)
 if (!executable) finish(1, `No Rolla executable in ${app}.`)
@@ -113,10 +114,12 @@ if (app.endsWith('.app')) {
 } else {
   const resources = join(app, 'resources')
   for (const name of process.platform === 'win32' ? ['ffmpeg/ffmpeg.exe', 'whisper/source/main.exe'] : ['ffmpeg/ffmpeg', 'whisper/source/main']) if (!existsSync(join(resources, name))) finish(1, `The app is missing resources/${name}.`)
-  if (!existsSync(join(resources, 'app-update.yml'))) finish(1, 'The app is missing resources/app-update.yml, which the auto-updater reads.')
 }
 // The window icon is read from inside the app (src/main/index.ts); Linux shows it in the taskbar.
 const asar = app.endsWith('.app') ? join(app, 'Contents', 'Resources', 'app.asar') : join(app, 'resources', 'app.asar')
+// A build that updates itself has the file the auto-updater reads, and one that doesn't has none (scripts/lib/packaging.mjs).
+const followsReleases = JSON.parse(readAsarFile(asar, ['package.json'])).rollaUpdates !== 'off'
+if (existsSync(join(dirname(asar), 'app-update.yml')) !== followsReleases) finish(1, followsReleases ? 'The app is missing app-update.yml, which the auto-updater reads.' : 'The app was built without updates, but has an app-update.yml.')
 if (!readAsarFile(asar, ['resources', 'icon.png'])) finish(1, 'The app is missing resources/icon.png, its window icon.')
 
 const env = { ...process.env, ROLLA_USER_DATA_DIR: join(work, 'data'), ROLLA_DISABLE_UPDATES: '1' }

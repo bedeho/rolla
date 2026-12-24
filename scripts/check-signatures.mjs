@@ -4,6 +4,7 @@
 // line, which skips that check, so without this an unsigned release passes every other test.
 //
 //   node scripts/check-signatures.mjs [--report] <file>...
+//   node scripts/check-signatures.mjs --notes <list of problems>   prints a warning for a release's notes
 //
 //   .dmg  Gatekeeper must accept it as notarized (spctl), with the ticket stapled to it, so it
 //         also opens offline, and the same for the Rolla.app inside. An app that isn't is refused
@@ -17,9 +18,10 @@
 // Linux has no such check: an AppImage or .deb opens the same signed or not, so there's nothing
 // to run there. Each file that fails is listed and the script exits 1. With --report it lists them
 // as warnings and exits 0 (.github/workflows/release.yml uses that for dry runs, which are never
-// signed, and for Windows releases when the repository variable ROLLA_ALLOW_UNSIGNED is "true").
+// signed, and for releases when a repository variable is "true": ROLLA_ALLOW_UNSIGNED for Windows,
+// ROLLA_ALLOW_UNSIGNED_MAC for the Mac).
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdtempSync, readdirSync, rmSync, rmdirSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, rmdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -102,7 +104,20 @@ export function problemsWith(path) {
   throw new Error(`Don't know how to check ${path}: give a .dmg, .pkg, .app, .zip or .exe.`)
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+/** What a release's notes say about its unsigned installers, from the problems found (one a line); empty when none. */
+export function unsignedNotes(found) {
+  const problems = found.split('\n').map(line => line.trim()).filter(Boolean)
+  if (!problems.length) return ''
+  const lines = ['[!WARNING]', 'These are not signed:', ...problems.map(problem => `- ${problem}`)]
+  if (problems.some(problem => problem.includes('.exe: '))) lines.push('', '**Windows** warns before it opens the installer: click **More info**, then **Run anyway**.')
+  if (problems.some(problem => /\.(dmg|zip): /.test(problem))) lines.push('', '**macOS** refuses to open the app the first time: open **System Settings → Privacy & Security**, scroll down and click **Open Anyway**. It says when there is a new version, which you then download yourself.')
+  return lines.map(line => `> ${line}`.trimEnd()).join('\n')
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href && process.argv[2] === '--notes') {
+  const list = process.argv[3]
+  console.log(list && existsSync(list) ? unsignedNotes(readFileSync(list, 'utf8')) : '')
+} else if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const args = process.argv.slice(2)
   const report = args.includes('--report')
   const files = args.filter(arg => arg !== '--report')

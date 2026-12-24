@@ -1,4 +1,6 @@
-# Builds Rolla for every platform and drafts a GitHub release with the installers.
+# Builds Rolla for every platform and drafts a GitHub release with the installers. In a fork it does the
+# same for the fork: the app is named by app.config.json, and updates itself from the releases of the
+# repository this runs in (docs/YOUR_OWN_VERSION.md).
 #
 #   1. Set the version in package.json (npm version <x.y.z> --no-git-tag-version), commit, push.
 #   2. Tag it: git tag v<x.y.z> && git push origin v<x.y.z>
@@ -12,9 +14,10 @@
 #   Windows   AZURE_TENANT_ID, AZURE_CLIENT_ID, AZURE_CLIENT_SECRET, ROLLA_AZURE_ENDPOINT,
 #             ROLLA_AZURE_ACCOUNT, ROLLA_AZURE_PROFILE, ROLLA_AZURE_PUBLISHER (Azure Artifact Signing)
 # Each build checks its installers the way macOS and Windows will (scripts/check-signatures.mjs), and a
-# release stops if they would warn people. On a Mac there is no way round that: macOS refuses to open
-# an app that isn't notarized. To release an unsigned Windows build anyway, set the repository variable
-# ROLLA_ALLOW_UNSIGNED to "true": the draft release then says which installers are unsigned.
+# release stops if they would warn people. To release unsigned builds anyway, set a repository variable to
+# "true": ROLLA_ALLOW_UNSIGNED for Windows, ROLLA_ALLOW_UNSIGNED_MAC for the Mac. They are apart because
+# macOS does more than warn: it refuses to open the app until the person allows it in System Settings, and
+# the app can't install its own updates. The draft release then says which installers are unsigned.
 #
 # Crash reports (src/main/crash-reports.ts) are switched on by repository variables: ROLLA_SENTRY_DSN,
 # the Sentry project's DSN, built into the app. With the secret SENTRY_AUTH_TOKEN and the variables
@@ -30,6 +33,7 @@ on:
   pull_request:
     paths:
       - .github/workflows/release.yml
+      - app.config.json
       - electron-builder.yml
       - DISCLAIMER.md
       - LICENSE
@@ -44,8 +48,10 @@ on:
       - scripts/check-release.mjs
       - scripts/check-signatures.mjs
       - scripts/install-dmg.sh
+      - scripts/lib/app-config.mjs
       - scripts/lib/common.mjs
       - scripts/lib/installer.mjs
+      - scripts/lib/packaging.mjs
       - scripts/lib/ytdlp.mjs
       - scripts/yt-dlp.json
       - scripts/lib/disclaimer.cjs
@@ -77,6 +83,9 @@ concurrency:
 env:
   TAG: ${{ github.event.inputs.tag || github.ref_name }}
   DRY_RUN: ${{ github.event_name == 'pull_request' }}
+  # The builds update themselves from this repository's releases, which are also where the older version
+  # to update from is fetched (scripts/lib/app-config.mjs).
+  ROLLA_UPDATE_REPOSITORY: ${{ github.repository }}
   # The apps launched here to test them send no crash reports: those would be the tests' own errors.
   ROLLA_CRASH_REPORTS_OFF: '1'
   # They make no accounts on the live credits server either: each launch on Linux and Windows starts
@@ -116,6 +125,10 @@ jobs:
         run: |
           version=$(node -p "require('./package.json').version")
           [ "$TAG" = "v$version" ] || { echo "::error::Tag $TAG does not match package.json version $version"; exit 1; }
+
+      # APP_NAME (Rolla), APP_SLUG (rolla) and APP_FILES (how the installers' names begin).
+      - name: Read the app's name
+        run: node scripts/lib/app-config.mjs >> "$GITHUB_ENV"
 
       - name: Install Linux packages
         if: runner.os == 'Linux'
@@ -221,7 +234,7 @@ jobs:
           ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}npm run dist
           # The same app under a higher version, for the installed app to update to (scripts/update-test.mjs).
           # Signed the same way: Windows and macOS refuse an update signed differently from the installed
-          # app. An unsigned Mac build (a dry run) only announces updates, so it needs none. It is never
+          # app. An unsigned Mac build only announces updates, so it needs none. It is never
           # released, so it has no crash reports, uploads no source maps and is not notarized.
           if [ "$RUNNER_OS" != macOS ] || [ -n "${CSC_LINK:-}" ]; then
             unset APPLE_API_KEY APPLE_API_KEY_ID APPLE_API_ISSUER
@@ -230,15 +243,16 @@ jobs:
 
       # CI installs from the command line, which skips the check macOS and Windows make before they
       # open a download, so an unsigned installer passes every test below. This makes that check
-      # (Linux has none). Dry runs are never signed, so they only report. ROLLA_ALLOW_UNSIGNED covers
-      # Windows alone: a Mac release is signed and notarized, or it stops here.
+      # (Linux has none). Dry runs are never signed, so they only report, as does a release that is
+      # allowed to be unsigned. ROLLA_ALLOW_UNSIGNED covers Windows alone: a Mac release is signed and
+      # notarized, or it stops here, unless ROLLA_ALLOW_UNSIGNED_MAC says otherwise.
       - name: Check the installers open without a warning
         if: runner.os != 'Linux'
         env:
-          ALLOW_UNSIGNED: ${{ vars.ROLLA_ALLOW_UNSIGNED }}
+          ALLOW_UNSIGNED: ${{ runner.os == 'macOS' && vars.ROLLA_ALLOW_UNSIGNED_MAC || runner.os == 'Windows' && vars.ROLLA_ALLOW_UNSIGNED || '' }}
         run: |
-          mode=; if [ "$DRY_RUN" = true ] || { [ "$RUNNER_OS" = Windows ] && [ "$ALLOW_UNSIGNED" = true ]; }; then mode=--report; fi
-          if [ "$RUNNER_OS" = macOS ]; then files=(dist/Rolla-*-mac-*.dmg dist/Rolla-*-mac-*.zip); else files=(dist/Rolla-*-windows-x64-setup.exe dist/win-unpacked/Rolla.exe); fi
+          mode=; if [ "$DRY_RUN" = true ] || [ "$ALLOW_UNSIGNED" = true ]; then mode=--report; fi
+          if [ "$RUNNER_OS" = macOS ]; then files=(dist/"$APP_FILES"-*-mac-*.dmg dist/"$APP_FILES"-*-mac-*.zip); else files=(dist/"$APP_FILES"-*-windows-x64-setup.exe "dist/win-unpacked/$APP_NAME.exe"); fi
           node scripts/check-signatures.mjs $mode "${files[@]}" | tee signatures.log
           # What it found, for the draft release to list.
           mkdir -p signatures
@@ -256,9 +270,9 @@ jobs:
       - name: Check the Linux icons
         if: runner.os == 'Linux'
         run: |
-          files=$(dpkg-deb -c dist/Rolla-*.deb)
+          files=$(dpkg-deb -c dist/"$APP_FILES"-*.deb)
           for size in 48 128 256 512; do
-            grep -q "usr/share/icons/hicolor/${size}x${size}/apps/rolla.png" <<<"$files" || { echo "::error::The .deb has no ${size}x${size} icon"; exit 1; }
+            grep -q "usr/share/icons/hicolor/${size}x${size}/apps/$APP_SLUG.png" <<<"$files" || { echo "::error::The .deb has no ${size}x${size} icon"; exit 1; }
           done
 
       # Each platform's installer is run for real: the Windows installer and the .deb download the
@@ -272,54 +286,55 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           # Its window (Rolla, the Applications folder, the icon and background), and Rolla run from it.
-          npm run smoke:app -- dist/Rolla-*-mac-*.dmg
-          scripts/install-dmg.sh dist/Rolla-*-mac-*.dmg
-          npm run smoke:app -- /Applications/Rolla.app --installed --library local-data/demo-library
+          npm run smoke:app -- dist/"$APP_FILES"-*-mac-*.dmg
+          scripts/install-dmg.sh dist/"$APP_FILES"-*-mac-*.dmg
+          app="/Applications/$APP_NAME.app"
+          npm run smoke:app -- "$app" --installed --library local-data/demo-library
           if [ -n "${CSC_LINK:-}" ]; then
             # Signed, the installed app updates itself, and the updated app still works.
-            node scripts/update-test.mjs /Applications/Rolla.app --feed dist-update
-            npm run smoke:app -- /Applications/Rolla.app --installed
+            node scripts/update-test.mjs "$app" --feed dist-update
+            npm run smoke:app -- "$app" --installed
           else
-            # Unsigned (a dry run), it only announces a newer version: offer it one.
+            # Unsigned, it only announces a newer version: offer it one.
             mkdir -p "$RUNNER_TEMP/feed"
             sed 's/^version: .*/version: 99.0.0/' dist/latest-mac.yml > "$RUNNER_TEMP/feed/latest-mac.yml"
-            node scripts/update-test.mjs /Applications/Rolla.app --feed "$RUNNER_TEMP/feed"
+            node scripts/update-test.mjs "$app" --feed "$RUNNER_TEMP/feed"
           fi
 
       - name: Install and test the .deb
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get install -y ./dist/Rolla-*.deb
-          xvfb-run -a npm run smoke:app -- /opt/Rolla --installed --library local-data/demo-library
-          sudo apt-get install -y --reinstall ./dist/Rolla-*.deb 2>&1 | tee reinstall.log
+          sudo apt-get install -y ./dist/"$APP_FILES"-*.deb
+          xvfb-run -a npm run smoke:app -- "/opt/$APP_NAME" --installed --library local-data/demo-library
+          sudo apt-get install -y --reinstall ./dist/"$APP_FILES"-*.deb 2>&1 | tee reinstall.log
           grep -q "speech model is already installed" reinstall.log || { echo "::error::Reinstalling downloaded the model again"; exit 1; }
           # Updating: as root, as the update installs with dpkg and nobody is there to type a password. -H gives
           # root its own home, so its update cache doesn't end up root-owned in the runner's.
-          xvfb-run -a sudo -E -H env "PATH=$PATH" node scripts/update-test.mjs /opt/Rolla --feed dist-update
-          xvfb-run -a npm run smoke:app -- /opt/Rolla --installed
-          sudo apt-get remove -y rolla
-          [ ! -e /var/lib/rolla/whisper ] || { echo "::error::Removing the .deb left the speech model behind"; exit 1; }
+          xvfb-run -a sudo -E -H env "PATH=$PATH" node scripts/update-test.mjs "/opt/$APP_NAME" --feed dist-update
+          xvfb-run -a npm run smoke:app -- "/opt/$APP_NAME" --installed
+          sudo apt-get remove -y "$APP_SLUG"
+          [ ! -e "/var/lib/$APP_SLUG/whisper" ] || { echo "::error::Removing the .deb left the speech model behind"; exit 1; }
 
       # The AppImage has no install step: it carries the model (tested after the .deb is removed, so
       # the app can only be using its own).
       - name: Test the AppImage
         if: runner.os == 'Linux'
         run: |
-          appimage=$(ls "$PWD"/dist/Rolla-*.AppImage)
+          appimage=$(ls "$PWD"/dist/"$APP_FILES"-*.AppImage)
           cd "$RUNNER_TEMP" && "$appimage" --appimage-extract > /dev/null && cd "$GITHUB_WORKSPACE"
           xvfb-run -a npm run smoke:app -- "$RUNNER_TEMP/squashfs-root" --installed --library local-data/demo-library
           # Updating replaces the AppImage file, so it runs from a copy (the original is uploaded), for
           # real, which needs FUSE.
           sudo apt-get install -y --no-install-recommends libfuse2t64 || sudo apt-get install -y --no-install-recommends libfuse2
-          mkdir -p "$RUNNER_TEMP/appimage" && cp dist/Rolla-*.AppImage "$RUNNER_TEMP/appimage/"
-          xvfb-run -a node scripts/update-test.mjs "$(ls "$RUNNER_TEMP"/appimage/Rolla-*.AppImage)" --feed dist-update
+          mkdir -p "$RUNNER_TEMP/appimage" && cp dist/"$APP_FILES"-*.AppImage "$RUNNER_TEMP/appimage/"
+          xvfb-run -a node scripts/update-test.mjs "$(ls "$RUNNER_TEMP"/appimage/"$APP_FILES"-*.AppImage)" --feed dist-update
 
       - name: Install and test the Windows installer
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $setup = (Get-Item dist\Rolla-*-windows-x64-setup.exe).FullName
-          $app = "$env:LOCALAPPDATA\Programs\rolla"
+          $setup = (Get-Item "dist\$env:APP_FILES-*-windows-x64-setup.exe").FullName
+          $app = "$env:LOCALAPPDATA\Programs\$env:APP_SLUG"
           $installer = Start-Process -FilePath $setup -ArgumentList '/S' -Wait -PassThru
           if ($installer.ExitCode -ne 0) {
             Get-Content "$env:TEMP\Rolla-install.log" -ErrorAction SilentlyContinue
@@ -333,8 +348,8 @@ jobs:
           npm run smoke:app -- $app --installed
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           # Uninstalling removes the model (an update's uninstall step keeps it).
-          Start-Process -FilePath "$app\Uninstall Rolla.exe" -ArgumentList '/S', "_?=$app" -Wait
-          if (Test-Path "$env:LOCALAPPDATA\Rolla\whisper") { throw 'Uninstalling left the speech model behind' }
+          Start-Process -FilePath "$app\Uninstall $env:APP_NAME.exe" -ArgumentList '/S', "_?=$app" -Wait
+          if (Test-Path "$env:LOCALAPPDATA\$env:APP_NAME\whisper") { throw 'Uninstalling left the speech model behind' }
 
       # The update people with Rolla installed will actually get: the newest published release older
       # than this build is installed, and must update itself to this build, served the way GitHub
@@ -349,26 +364,27 @@ jobs:
             macOS)
               old=$(node scripts/previous-release.mjs mac "$RUNNER_TEMP/previous")
               [ -n "$old" ] || exit 0
-              sudo rm -rf /Applications/Rolla.app
+              app="/Applications/$APP_NAME.app"
+              sudo rm -rf "$app"
               # Rolla 0.3.1 and older came as a .pkg.
               case "$old" in
                 *.pkg) sudo installer -pkg "$old" -target / ;;
                 *) scripts/install-dmg.sh "$old" ;;
               esac
               # A signed Rolla only installs an update signed the same way, which a dry run's is not.
-              if [ -z "${CSC_LINK:-}" ] && codesign -dv --verbose=2 /Applications/Rolla.app 2>&1 | grep '^Authority=Developer ID Application' > /dev/null; then
+              if [ -z "${CSC_LINK:-}" ] && codesign -dv --verbose=2 "$app" 2>&1 | grep '^Authority=Developer ID Application' > /dev/null; then
                 echo "Rolla on this Mac is signed and this build is not: skipping the update between them."; exit 0
               fi
               # Rolla 0.3.2 and older were unsigned, so they only announce this build.
-              node scripts/update-test.mjs /Applications/Rolla.app --feed dist
+              node scripts/update-test.mjs "$app" --feed dist
               ;;
             Linux)
               old=$(node scripts/previous-release.mjs deb "$RUNNER_TEMP/previous")
               [ -n "$old" ] || exit 0
               sudo apt-get install -y "$old"
-              xvfb-run -a sudo -E -H env "PATH=$PATH" node scripts/update-test.mjs /opt/Rolla --feed dist
-              xvfb-run -a npm run smoke:app -- /opt/Rolla --installed
-              sudo apt-get remove -y rolla
+              xvfb-run -a sudo -E -H env "PATH=$PATH" node scripts/update-test.mjs "/opt/$APP_NAME" --feed dist
+              xvfb-run -a npm run smoke:app -- "/opt/$APP_NAME" --installed
+              sudo apt-get remove -y "$APP_SLUG"
               old=$(node scripts/previous-release.mjs appimage "$RUNNER_TEMP/previous-appimage")
               chmod +x "$old"
               xvfb-run -a node scripts/update-test.mjs "$old" --feed dist --allow-full-download
@@ -384,14 +400,14 @@ jobs:
           $old = node scripts/previous-release.mjs exe "$env:RUNNER_TEMP\previous"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (-not $old) { exit 0 }
-          $app = "$env:LOCALAPPDATA\Programs\rolla"
+          $app = "$env:LOCALAPPDATA\Programs\$env:APP_SLUG"
           $installer = Start-Process -FilePath $old -ArgumentList '/S' -Wait -PassThru
           if ($installer.ExitCode -ne 0) { throw "The previous release's installer failed with exit code $($installer.ExitCode)" }
           node scripts/update-test.mjs $app --feed dist
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           npm run smoke:app -- $app --installed
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Start-Process -FilePath "$app\Uninstall Rolla.exe" -ArgumentList '/S', "_?=$app" -Wait
+          Start-Process -FilePath "$app\Uninstall $env:APP_NAME.exe" -ArgumentList '/S', "_?=$app" -Wait
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -399,7 +415,7 @@ jobs:
           retention-days: 3
           if-no-files-found: error
           path: |
-            dist/Rolla-*
+            dist/${{ env.APP_FILES }}-*
             dist/latest*.yml
             dist/SHA256SUMS-*.txt
             dist/*.tar*
@@ -417,6 +433,9 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
+
+      - name: Read the app's name
+        run: node scripts/lib/app-config.mjs >> "$GITHUB_ENV"
 
       - name: Install dependencies
         run: npm ci --ignore-scripts
@@ -453,9 +472,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release view "$TAG" >/dev/null 2>&1 && { echo "::error::A release named $TAG already exists"; exit 1; }
-          # Only Windows, with ROLLA_ALLOW_UNSIGNED: otherwise an installer that would warn stopped the build.
-          notes=
-          if [ -s signatures/unsigned.txt ]; then
-            notes=$(printf '> [!WARNING]\n> Unsigned: Windows warns people before opening these.\n%s\n' "$(sed 's/^/> - /' signatures/unsigned.txt)")
-          fi
-          gh release create "$TAG" release/* --draft --title "Rolla ${TAG#v}" --generate-notes --notes "$notes" --verify-tag
+          # Only with ROLLA_ALLOW_UNSIGNED or ROLLA_ALLOW_UNSIGNED_MAC: otherwise an installer that would
+          # warn stopped the build.
+          notes=$(node scripts/check-signatures.mjs --notes signatures/unsigned.txt)
+          gh release create "$TAG" release/* --draft --title "$APP_NAME ${TAG#v}" --generate-notes --notes "$notes" --verify-tag

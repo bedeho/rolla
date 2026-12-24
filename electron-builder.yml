@@ -1,8 +1,9 @@
 # Packaging for macOS, Windows and Linux. Run `npm run dist` (scripts/dist.mjs), not electron-builder
 # directly: the script builds the bundled ffmpeg, checks Whisper, picks the platform and passes the
 # signing options. Releases are built by .github/workflows/release.yml.
-appId: io.github.bedeho.rolla
-productName: Rolla
+#
+# The app's name and id, the names of the installers and where the app looks for updates are not here:
+# they come from app.config.json and ROLLA_UPDATE_REPOSITORY (scripts/lib/packaging.mjs).
 copyright: Copyright © 2026 Bedeho Mender
 directories:
   output: dist
@@ -38,12 +39,6 @@ extraResources:
   - from: LICENSE
     to: licenses/Rolla-LICENSE
 npmRebuild: true
-# Where the auto-updater looks (electron-updater reads the app-update.yml this produces). The
-# release workflow uploads the files itself, so electron-builder never publishes (--publish never).
-publish:
-  provider: github
-  owner: bedeho
-  repo: rolla
 mac:
   # The .dmg is for first installs: people drag Rolla into Applications. The zip is what the
   # auto-updater downloads. Both carry the speech model, so Rolla transcribes as soon as it opens.
@@ -51,7 +46,6 @@ mac:
   category: public.app-category.education
   icon: resources/icon.icns
   minimumSystemVersion: '12.0'
-  artifactName: Rolla-${version}-mac-${arch}.${ext}
   # scripts/dist.mjs picks the signing: ad-hoc by default, Developer ID (and notarization) when one
   # is configured.
   hardenedRuntime: false
@@ -70,8 +64,6 @@ mac:
 # screens). Finder shows the volume with Rolla's icon. People agree to the disclaimer when Rolla
 # first opens (src/renderer/src/legal.tsx), so the .dmg has no licence page.
 dmg:
-  artifactName: Rolla-${version}-mac-${arch}.${ext}
-  title: Rolla
   background: resources/dmg/background.png
   iconSize: 104
   window:
@@ -87,7 +79,6 @@ dmg:
 win:
   target: [nsis]
   icon: resources/icon.ico
-  artifactName: Rolla-${version}-windows-${arch}-setup.${ext}
   extraResources:
     - from: resources/ffmpeg/ffmpeg.exe
       to: ffmpeg/ffmpeg.exe
@@ -111,7 +102,6 @@ linux:
   icon: resources/icons
   synopsis: Local-first analysis of BJJ instructionals
   maintainer: Bedeho Mender <437292+bedeho@users.noreply.github.com>
-  artifactName: Rolla-${version}-linux-${arch}.${ext}
   extraResources:
     - from: resources/ffmpeg/ffmpeg
       to: ffmpeg/ffmpeg

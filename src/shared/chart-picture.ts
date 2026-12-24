@@ -2,7 +2,8 @@
 // app, under a header with its title, the instructional it came from, and Rolla's logo and address.
 import lockupDark from "../../resources/brand/rolla-lockup-dark.svg?raw";
 import watermarkDark from "../../resources/brand/rolla-watermark-dark.svg?raw";
-import { cssImage, type DiagramBox, escapeHtml, ROLLA_ADDRESS, svgViewBox } from "./diagram-pdf";
+import { cssImage, type DiagramBox, escapeHtml, svgViewBox } from "./diagram-pdf";
+import { WEBSITE_NAME } from "./app-config";
 
 const PADDING = 28;
 const HEADER = 84;
@@ -60,6 +61,6 @@ header{zoom:${grown.toFixed(3)};box-sizing:border-box;display:flex;align-items:c
 main{display:flex;justify-content:center;padding:${PADDING}px}
 main>svg{display:block;flex:none}
 ${PICTURE_CSS}
-</style></head><body><header><div class="words"><p class="title">${escapeHtml(title)}</p>${credit ? `<p class="credit">${escapeHtml(credit)}</p>` : ""}</div><div class="brand">${ROLLA_ADDRESS}${lockupDark.trim()}</div></header><main>${svg.replace(rootTag, () => sized)}</main></body></html>`;
+</style></head><body><header><div class="words"><p class="title">${escapeHtml(title)}</p>${credit ? `<p class="credit">${escapeHtml(credit)}</p>` : ""}</div><div class="brand">${escapeHtml(WEBSITE_NAME)}${lockupDark.trim()}</div></header><main>${svg.replace(rootTag, () => sized)}</main></body></html>`;
   return { html, width, height, scale: Math.min(SHARPNESS, MAX_SIDE / Math.max(width, height)) };
 }

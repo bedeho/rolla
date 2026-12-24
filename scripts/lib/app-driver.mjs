@@ -3,12 +3,13 @@
 import { spawn } from 'node:child_process'
 import { closeSync, existsSync, openSync, readSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { APP } from './app-config.mjs'
 
 /** The executable to start for an installed or unpacked app: Rolla.app, a folder, or an AppImage. */
 export function appExecutable(app) {
   if (app.endsWith('.app')) return join(app, 'Contents', 'MacOS', readdirSync(join(app, 'Contents', 'MacOS'))[0])
   if (app.endsWith('.AppImage')) return app
-  return [join(app, 'Rolla.exe'), join(app, 'rolla')].find(path => existsSync(path)) ?? null
+  return [join(app, `${APP.name}.exe`), join(app, APP.slug)].find(path => existsSync(path)) ?? null
 }
 
 /**

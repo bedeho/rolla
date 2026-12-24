@@ -6,6 +6,7 @@
 // anything unexpected becomes an 'integration' failure that asks the user to report it.
 // This module has no Electron imports: requests go through the `Fetch` it is given.
 import { z } from 'zod'
+import { REPOSITORY_URL } from '../shared/app-config'
 import type { FanaticsFailure, FanaticsFailureKind } from '../shared/bjjfanatics'
 import { decodeHtml } from './chapters'
 
@@ -15,7 +16,7 @@ export const LOGIN_URL = `${STORE_ORIGIN}/account/login?return_url=%2Faccount`
 const API = 'https://vapi.bjjfanatics.com/api/v1'
 const AUTH_SOURCE = 'shopify-account'
 const REQUEST_TIMEOUT_MS = 30_000
-export const ISSUES_URL = 'https://github.com/bedeho/rolla/issues/new'
+export const ISSUES_URL = `${REPOSITORY_URL}/issues/new`
 
 export type Fetch = (url: string, init?: RequestInit) => Promise<Response>
 

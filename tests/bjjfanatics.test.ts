@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync } from 'n
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { apiRequest, bugReportUrl, FanaticsError, handleize, LibraryResponse, parseProductLink, planVolumes, ProductResponse, scrub, toFailure, tokenFromAccountPage, type Fetch } from '../src/main/bjjfanatics-api'
+import { apiRequest, bugReportUrl, FanaticsError, handleize, ISSUES_URL, LibraryResponse, parseProductLink, planVolumes, ProductResponse, scrub, toFailure, tokenFromAccountPage, type Fetch } from '../src/main/bjjfanatics-api'
 import { durationFromFfmpeg, downloadInstructional, instructionalFolderName } from '../src/main/fanatics-download'
 import { compareTitles, findMatches, words, type LocalInstructional } from '../src/main/fanatics-match'
 import { ffmpegPath } from '../src/main/ffmpeg'
@@ -106,7 +106,7 @@ describe('failure reports', () => {
     expect(report.report).not.toContain('someone@example.com')
     expect(report.report).not.toContain('abcdef0123456789')
     const url = new URL(bugReportUrl(report.report))
-    expect(url.origin + url.pathname).toBe('https://github.com/bedeho/rolla/issues/new')
+    expect(url.origin + url.pathname).toBe(ISSUES_URL)
     expect(url.searchParams.get('title')).toBe('BJJ Fanatics integration: integration (Unexpected answer)')
     expect(url.searchParams.get('body')).toContain('Operation: list library')
   })

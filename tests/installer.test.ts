@@ -13,6 +13,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { ROOT, WHISPER, WHISPER_MODEL as SCRIPTS_MODEL, whisperPaths as scriptsWhisperPaths } from '../scripts/lib/common.mjs'
 import { debScripts, installedModelDir as scriptsInstalledModelDir } from '../scripts/lib/installer.mjs'
 import { WHISPER_MODEL, installedModelDir } from '../src/main/whisper'
+import { APP_NAME, APP_SLUG } from '../src/shared/app-config'
 import { removeTemp } from './helpers/temp'
 
 const installer = join(ROOT, 'resources', 'installer')
@@ -44,17 +45,17 @@ describe("the installers' model folders", () => {
   it('match where the app looks', () => {
     for (const platform of ['darwin', 'win32', 'linux'] as const) expect(scriptsInstalledModelDir(platform, { LOCALAPPDATA: 'C:\\L' })).toBe(installedModelDir(platform, { LOCALAPPDATA: 'C:\\L' }))
     expect(read('whisper-model.nsh')).toContain('ReadEnvStr $rollaModelDir LOCALAPPDATA')
-    expect(read('whisper-model.nsh')).toContain('StrCpy $rollaModelDir "$rollaModelDir\\Rolla\\whisper"')
-    expect(installedModelDir('win32', { LOCALAPPDATA: 'C:\\L' })).toBe('C:\\L\\Rolla\\whisper')
+    expect(read('whisper-model.nsh')).toContain('StrCpy $rollaModelDir "$rollaModelDir\\${PRODUCT_NAME}\\whisper"')
+    expect(installedModelDir('win32', { LOCALAPPDATA: 'C:\\L' })).toBe(`C:\\L\\${APP_NAME}\\whisper`)
   })
 
   it("add the model step to electron-builder's own .deb scripts", () => {
     const { afterInstall, afterRemove } = debScripts()
     expect(afterInstall).toMatch(/^#!\/bin\/bash/)
     expect(afterInstall).toContain('update-alternatives --install')
-    expect(afterInstall).toContain(`/bin/sh '/opt/\${sanitizedProductName}/resources/installer/install-whisper-model.sh' '/var/lib/rolla/whisper' || exit 1`)
+    expect(afterInstall).toContain(`/bin/sh '/opt/\${sanitizedProductName}/resources/installer/install-whisper-model.sh' '/var/lib/${APP_SLUG}/whisper' || exit 1`)
     expect(afterRemove).toContain('update-alternatives --remove')
-    expect(afterRemove).toMatch(/remove\|purge\) rm -rf '\/var\/lib\/rolla\/whisper'/)
+    expect(afterRemove).toContain(`remove|purge) rm -rf '/var/lib/${APP_SLUG}/whisper'`)
     // electron-builder fills in ${name} itself and fails on a name it doesn't know.
     for (const script of [afterInstall, afterRemove]) for (const [, name] of script.matchAll(/\$\{([a-zA-Z]+)\}/g)) expect(['executable', 'sanitizedProductName']).toContain(name)
   })

@@ -3,7 +3,8 @@ import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { AppUpdater, CHECK_EVERY_MS, RELEASES_URL, RETRY_AFTER_ERROR_MS, testFeed, updateMode, type Updater, type UpdaterOptions } from '../src/main/updater'
+import { AppUpdater, CHECK_EVERY_MS, RETRY_AFTER_ERROR_MS, testFeed, updateSettings, type Updater, type UpdaterOptions } from '../src/main/updater'
+import { REPOSITORY_URL } from '../src/shared/app-config'
 import type { UpdateStatus } from '../src/shared/types'
 import { removeTemp } from './helpers/temp'
 
@@ -12,11 +13,12 @@ class FakeUpdater extends EventEmitter {
   checkForUpdates() { this.checks++; return Promise.resolve(null) }
   quitAndInstall(...args: unknown[]) { this.installs.push(args) }
 }
+const RELEASES_URL = 'https://github.com/someone/their-rolla/releases'
 const updaters: AppUpdater[] = []
 afterEach(() => { for (const updater of updaters.splice(0)) updater.stop() })
 function setup(mode: UpdateStatus['mode'], options: UpdaterOptions = {}) {
   const fake = new FakeUpdater(); const statuses: UpdateStatus[] = []; const opened: string[] = []
-  const updater = new AppUpdater(fake as unknown as Updater, mode, status => statuses.push({ ...status }), async url => { opened.push(url) }, options)
+  const updater = new AppUpdater(fake as unknown as Updater, mode, RELEASES_URL, status => statuses.push({ ...status }), async url => { opened.push(url) }, options)
   updaters.push(updater)
   return { fake, updater, statuses, opened }
 }
@@ -122,15 +124,18 @@ describe('checking by itself', () => {
   })
 })
 
-describe('updateMode', () => {
+describe('updateSettings', () => {
   const dirs: string[] = []
   afterEach(() => { for (const dir of dirs.splice(0)) removeTemp(dir) })
   const app = (pkg: object) => { const dir = mkdtempSync(join(tmpdir(), 'update-mode-')); dirs.push(dir); writeFileSync(join(dir, 'package.json'), JSON.stringify(pkg)); return dir }
-  it('reads the mode dist recorded in package.json', () => {
-    expect(updateMode(app({ rollaUpdates: 'notify' }))).toBe('notify')
-    expect(updateMode(app({ rollaUpdates: 'install' }))).toBe('install')
-    expect(updateMode(app({}))).toBe('install')
-    expect(updateMode('/nonexistent')).toBe('install')
+  it('reads what dist recorded in package.json', () => {
+    expect(updateSettings(app({ rollaUpdates: 'notify', rollaRepository: 'someone/their-rolla' }))).toEqual({ mode: 'notify', releasesUrl: RELEASES_URL })
+    expect(updateSettings(app({ rollaUpdates: 'install', rollaRepository: 'someone/their-rolla' }))).toEqual({ mode: 'install', releasesUrl: RELEASES_URL })
+  })
+  it('never updates a build that was not told where from', () => {
+    const none = { mode: 'off', releasesUrl: `${REPOSITORY_URL}/releases` }
+    for (const recorded of [{ rollaUpdates: 'off' }, {}, { rollaUpdates: 'yes' }]) expect(updateSettings(app(recorded))).toEqual(none)
+    expect(updateSettings('/nonexistent')).toEqual(none)
   })
 })
 

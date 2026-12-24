@@ -5,6 +5,7 @@ import {
   PLAYBACK_MIME,
   type PhoneCatalogue, type PhoneEvent, type PhoneFavouriteChapter, type PhoneInstructional, type PhoneInstructionalDetail, type PhoneMark, type PhoneSubtitle, type PhoneVideo, type PlayerPreferences,
 } from '../../src/renderer/src/phone-link'
+import { REPOSITORY_URL, WEBSITE_URL } from '../../src/shared/app-config'
 import { PLAYBACK_RATES, rateLabel } from '../../src/shared/player'
 import { addWatchRange, rangeCoverage, VIEWED_SHARE, watchedTotal } from '../../src/shared/watch-ranges'
 import { filterTerms, matchesTerms } from '../../src/shared/chapter-filter'
@@ -653,10 +654,10 @@ function renderSettings(): void {
       ...permission('quiz', 'Quizzes', QUIZ_NOTE),
       ...permission('count', 'Share how connecting went', COUNT_NOTE)),
     h('section', { class: 'settings-about' },
-      h('p', {}, link('Help', 'https://rolla.one')),
-      h('p', {}, link('Privacy', 'https://github.com/bedeho/rolla/blob/main/docs/PRIVACY.md')),
-      h('p', {}, link('Open source', 'https://github.com/bedeho/rolla')),
-      h('p', {}, link('Disclaimer', 'https://github.com/bedeho/rolla/blob/main/DISCLAIMER.md')),
+      h('p', {}, link('Help', WEBSITE_URL)),
+      h('p', {}, link('Privacy', `${REPOSITORY_URL}/blob/main/docs/PRIVACY.md`)),
+      h('p', {}, link('Open source', REPOSITORY_URL)),
+      h('p', {}, link('Disclaimer', `${REPOSITORY_URL}/blob/main/DISCLAIMER.md`)),
       h('p', { class: 'meta' }, VIDEOS_NOTE),
       h('p', { class: 'meta' }, `Rolla ${platform.version}`)),
   ))

@@ -39,5 +39,7 @@ jobs:
       # --wait: GitHub can take a moment to call a just-published release the latest.
       - name: Check the release
         env:
+          # A fork's releases are checked where the fork's copies look for them.
+          ROLLA_UPDATE_REPOSITORY: ${{ github.repository }}
           TAG: ${{ github.event.release.tag_name || github.event.inputs.tag }}
         run: node scripts/check-release.mjs --published "$TAG" --wait

@@ -5,6 +5,7 @@
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join, win32 } from 'node:path'
+import { APP } from './app-config.mjs'
 import { ROOT } from './common.mjs'
 
 /** The licence page's text, which scripts/dist.mjs writes here before packaging (git-ignored). */
@@ -37,9 +38,9 @@ ${readFileSync(join(ROOT, 'LICENSE'), 'utf8').trim()}
 
 /** Mirrors installedModelDir() in src/main/whisper.ts (tests/installer.test.ts keeps them equal). */
 export function installedModelDir(platform = process.platform, env = process.env) {
-  if (platform === 'darwin') return '/Library/Application Support/Rolla/whisper'
-  if (platform === 'win32') return win32.join(env.LOCALAPPDATA ?? win32.join(env.USERPROFILE ?? 'C:\\Users\\Default', 'AppData', 'Local'), 'Rolla', 'whisper')
-  return '/var/lib/rolla/whisper'
+  if (platform === 'darwin') return `/Library/Application Support/${APP.name}/whisper`
+  if (platform === 'win32') return win32.join(env.LOCALAPPDATA ?? win32.join(env.USERPROFILE ?? 'C:\\Users\\Default', 'AppData', 'Local'), APP.name, 'whisper')
+  return `/var/lib/${APP.slug}/whisper`
 }
 
 /**

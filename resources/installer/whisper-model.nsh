@@ -1,6 +1,6 @@
 ; The Windows installer's speech model step (electron-builder.yml, nsis.include). It does what
 ; install-whisper-model.sh does on macOS and Linux: downloads the model into
-; %LOCALAPPDATA%\Rolla\whisper, checks its size and SHA-256, and only then moves it into place.
+; %LOCALAPPDATA%\<the app's name>\whisper, checks its size and SHA-256, and only then moves it into place.
 ; The address, checksum and size come from whisper-model.conf. The download uses the curl.exe that
 ; Windows 10 (1803 and later) and 11 include, in a console window that shows its progress (hidden
 ; when the installer runs silently); electron-builder's NSIS has no download plugin.
@@ -68,7 +68,7 @@
     Var /GLOBAL rollaResult
     Var /GLOBAL rollaCurl
     ReadEnvStr $rollaModelDir LOCALAPPDATA
-    StrCpy $rollaModelDir "$rollaModelDir\Rolla\whisper"
+    StrCpy $rollaModelDir "$rollaModelDir\${PRODUCT_NAME}\whisper"
     StrCpy $rollaModel "$rollaModelDir\${WHISPER_MODEL_FILE}"
     StrCpy $rollaDownload "$rollaModel.download"
 
@@ -163,9 +163,9 @@
   ${IfNot} ${isUpdated}
     Push $R9
     ReadEnvStr $R9 LOCALAPPDATA
-    RMDir /r "$R9\Rolla\whisper"
+    RMDir /r "$R9\${PRODUCT_NAME}\whisper"
     ; Only removed when nothing else is in it.
-    RMDir "$R9\Rolla"
+    RMDir "$R9\${PRODUCT_NAME}"
     Pop $R9
   ${EndIf}
 !macroend

@@ -1,6 +1,7 @@
 // The screens that pair this phone with a computer: scan the code Rolla shows there, or type it and
 // compare a number.
 import { formatMatchingNumber, readPairingCode, readPairingLink, roomForSecret, type PairingLink } from '../../src/shared/phone-pairing'
+import { WEBSITE_URL } from '../../src/shared/app-config'
 import { h, link, show, spinner, type Child } from './dom'
 import { pairWith, type Paired } from './pair-link'
 import type { Platform } from './platform'
@@ -32,21 +33,21 @@ export function pairScreen(platform: Platform, screens: PairScreens, problem = '
     h('p', {}, 'Open Rolla on your computer and click ', h('strong', {}, 'Phone'), '.'),
     problem && h('p', { class: 'error', role: 'alert' }, problem),
     h('button', { class: 'primary', onclick: () => void scan() }, 'Scan the code'),
-    h('button', { class: 'quiet', onclick: () => codeScreen(platform, screens) }, 'Type the code'),
+    platform.server !== null && h('button', { class: 'quiet', onclick: () => codeScreen(platform, screens, platform.server!) }, 'Type the code'),
     screens.onCancel && h('button', { class: 'quiet', onclick: screens.onCancel }, 'Cancel'),
     h('div', { class: 'pair-more' },
-      h('p', {}, link('Get Rolla for your computer', 'https://rolla.one'))),
+      h('p', {}, link('Get Rolla for your computer', WEBSITE_URL))),
   )
 }
 
-function codeScreen(platform: Platform, screens: PairScreens, typed = '', problem = ''): void {
+function codeScreen(platform: Platform, screens: PairScreens, server: string, typed = '', problem = ''): void {
   const input = h('input', { class: 'code-input', type: 'text', value: typed, placeholder: 'ABCD-EFGH', 'aria-label': 'Code', maxLength: 12, enterKeyHint: 'go' })
   for (const [name, value] of [['autocorrect', 'off'], ['autocapitalize', 'characters'], ['autocomplete', 'off'], ['spellcheck', 'false']]) input.setAttribute(name, value)
   const submit = (event: Event) => {
     event.preventDefault()
     const code = readPairingCode(input.value)
-    if (code) void pair(platform, screens, { server: platform.server, code, token: null })
-    else codeScreen(platform, screens, input.value, 'Check the code. It has 8 letters and numbers.')
+    if (code) void pair(platform, screens, { server, code, token: null })
+    else codeScreen(platform, screens, server, input.value, 'Check the code. It has 8 letters and numbers.')
   }
   page('Type the code',
     h('p', {}, "It's next to the QR code on your computer."),

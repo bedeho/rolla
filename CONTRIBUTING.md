@@ -1,6 +1,6 @@
 # Contributing to Rolla
 
-Thanks for helping. Rolla is a small, developer-oriented project; issues and pull requests are welcome.
+Thanks for helping. Rolla is a small, developer-oriented project; issues and pull requests are welcome. To make a version of your own instead, see [Make your own version](docs/YOUR_OWN_VERSION.md).
 
 ## Getting set up
 

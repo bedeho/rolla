@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { authenticodeProblem, gatekeeperProblem } from '../scripts/check-signatures.mjs'
+import { authenticodeProblem, gatekeeperProblem, unsignedNotes } from '../scripts/check-signatures.mjs'
 
 describe('reading Gatekeeper', () => {
   it('accepts a notarized file', () => {
@@ -26,4 +26,21 @@ describe('reading Authenticode', () => {
     expect(authenticodeProblem('NotSigned', '')).toMatch(/SmartScreen/)
     expect(authenticodeProblem('HashMismatch', 'CN=Someone')).toMatch(/HashMismatch, signed by CN=Someone/)
   })
+})
+
+describe("the notes of a release with unsigned installers", () => {
+  const mac = 'Rolla-1.0.0-mac-arm64.dmg: it is not signed.'
+  const windows = 'Rolla.exe: it is not signed.'
+
+  it('say how to open each one, for the systems that have any', () => {
+    expect(unsignedNotes(`${mac}\n`)).toMatch(/Open Anyway/)
+    expect(unsignedNotes(mac)).not.toMatch(/Run anyway/)
+    expect(unsignedNotes(windows)).toMatch(/Run anyway/)
+    expect(unsignedNotes(windows)).not.toMatch(/Open Anyway/)
+    const both = unsignedNotes(`${mac}\n${windows}\n`)
+    expect(both).toContain(`> - ${mac}`); expect(both).toContain(`> - ${windows}`)
+    expect(both.split('\n').every(line => line.startsWith('>'))).toBe(true)
+  })
+
+  it('say nothing when everything is signed', () => { expect(unsignedNotes('\n')).toBe('') })
 })

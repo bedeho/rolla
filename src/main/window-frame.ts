@@ -8,6 +8,7 @@
 // Linux: the desktop's own title bar, told that Rolla is dark (index.ts sets nativeTheme), because
 // buttons drawn by the app would not match the desktop's, and some window managers do not want them.
 import type { BrowserWindowConstructorOptions, ContextMenuParams, Input, MenuItemConstructorOptions } from 'electron'
+import { APP_NAME } from '../shared/app-config'
 
 export const TOP_BAR_COLOUR = '#101410'
 /** The colour of the window buttons' symbols on Windows: that of the top bar's page buttons. */
@@ -44,7 +45,7 @@ export function appMenuTemplate(actions: MenuActions, fromSource: boolean, platf
   // On macOS, About and Quit are in the app's own menu, and the Edit menu is the system's usual one.
   // Written out rather than `role: 'appMenu'`, to put Check for Updates where Mac apps have it.
   const checkForUpdates: MenuItemConstructorOptions = { label: 'Check for Updates…', click: actions.checkForUpdates }
-  const appMenu: MenuItemConstructorOptions = { label: 'Rolla', submenu: [
+  const appMenu: MenuItemConstructorOptions = { label: APP_NAME, submenu: [
     { role: 'about' }, checkForUpdates, { type: 'separator' }, { role: 'services' }, { type: 'separator' },
     { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit' }
   ] }
@@ -53,7 +54,7 @@ export function appMenuTemplate(actions: MenuActions, fromSource: boolean, platf
     { label: '&File', submenu: [{ role: 'quit' }] },
     { label: '&Edit', submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { type: 'separator' }, { role: 'selectAll' }] },
     { label: '&View', submenu: view },
-    { label: '&Help', submenu: [...help, { type: 'separator' }, checkForUpdates, { label: 'About Rolla', click: actions.showAbout }] }
+    { label: '&Help', submenu: [...help, { type: 'separator' }, checkForUpdates, { label: `About ${APP_NAME}`, click: actions.showAbout }] }
   ]
 }
 

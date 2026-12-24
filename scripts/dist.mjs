@@ -5,10 +5,15 @@
 //   npm run dist -- --out <folder>    write the packages somewhere else (or set ROLLA_DIST_DIR)
 //   ROLLA_VERSION=99.0.0 npm run dist package under another version than package.json's, for
 //                                     the update test (scripts/update-test.mjs)
+//   ROLLA_UPDATE_REPOSITORY=owner/name npm run dist
+//                                     an app that updates itself from that GitHub repository's
+//                                     releases. Without it, the app never updates itself.
 //
 //   macOS    Rolla-<version>-mac-<arch>.dmg, plus a .zip and latest-mac.yml for the auto-updater
 //   Windows  Rolla-<version>-windows-x64-setup.exe, plus latest.yml
 //   Linux    Rolla-<version>-linux-x64.AppImage and .deb, plus latest-linux.yml
+//
+// "Rolla" is the name in app.config.json. A build without updates has no latest*.yml.
 //
 // Needs `npm run setup` first (it builds Whisper, which the app bundles, and downloads the model).
 // The Windows installer and the .deb download the model when they install (resources/installer/);
@@ -32,9 +37,11 @@ import { join, resolve } from 'node:path'
 import yaml from 'js-yaml'
 import { buildFfmpeg } from './build-ffmpeg.mjs'
 import { mergeUpdateInfo, refreshManifestEntry } from './release-assets.mjs'
+import { APP, updateRepository } from './lib/app-config.mjs'
 import { TARGET, WHISPER_MODEL, WHISPER_STAMP, fail, formatBytes, hint, info, ok, pkg, platformSupport, sha256, whisperPaths, whisperRuns, ROOT } from './lib/common.mjs'
 import { readPin, ytdlpPaths, ytdlpReady } from './lib/ytdlp.mjs'
 import { debScripts, INSTALLER_LICENSE, installerLicenseText } from './lib/installer.mjs'
+import { packagingConfig } from './lib/packaging.mjs'
 
 function die(message, ...hints) { fail(message); for (const line of hints) hint(line); process.exit(1) }
 function run(command, args, options = {}) {
@@ -49,7 +56,9 @@ const outIndex = argv.indexOf('--out')
 const out = resolve(outIndex >= 0 && argv[outIndex + 1] ? argv[outIndex + 1] : process.env.ROLLA_DIST_DIR || join(ROOT, 'dist'))
 
 const version = process.env.ROLLA_VERSION || pkg.version
-console.log(`\nPackaging Rolla ${version}\n`)
+console.log(`\nPackaging ${APP.name} ${version}\n`)
+let updates
+try { updates = updateRepository() } catch (error) { die(error.message) }
 const platform = platformSupport()
 if (!platform.supported) die(`Rolla cannot be packaged on ${platform.label}.`)
 ok(`Packaging for ${platform.label}`)
@@ -93,13 +102,14 @@ if (!process.env.MAIN_VITE_SENTRY_DSN && !/^MAIN_VITE_SENTRY_DSN=\S/m.test(doten
 else if (!process.env.SENTRY_AUTH_TOKEN) info('Crash reports are on, but without SENTRY_AUTH_TOKEN their stack traces point into minified code (docs/DEVELOPMENT.md).')
 else ok('Crash reports are on, and the source maps go to Sentry')
 
+if (updates) ok(`The app updates itself from the releases of ${updates.owner}/${updates.repo}`)
+else info('This build never updates itself. Set ROLLA_UPDATE_REPOSITORY=owner/name to have it follow a repository\'s releases (docs/YOUR_OWN_VERSION.md).')
+
 info('Building the app…')
 run('npm', ['run', 'build'])
 
 const env = { ...process.env, CSC_IDENTITY_AUTO_DISCOVERY: 'false' }
 const builderArgs = [`--${process.arch}`, '--publish', 'never', `-c.directories.output=${out}`]
-// The app reads its version from its package.json, and electron-builder names the files after it.
-if (version !== pkg.version) builderArgs.push(`-c.extraMetadata.version=${version}`)
 let signed = false
 if (MAC) {
   signed = Boolean(process.env.CSC_NAME || process.env.CSC_LINK)
@@ -117,33 +127,39 @@ if (MAC) {
   } else signed = Boolean(process.env.CSC_LINK)
 }
 // macOS only installs an update signed by the same Developer ID as the running app, so an
-// unsigned Mac build tells people about updates instead (src/main/updater.ts reads this).
-builderArgs.push(`-c.extraMetadata.rollaUpdates=${MAC && !signed ? 'notify' : 'install'}`)
+// unsigned Mac build tells people about updates instead.
+const config = packagingConfig({ version, updates, canInstallUpdates: !MAC || signed })
 
 info('Packaging…')
 // The licence page of the macOS and Windows installers (electron-builder.yml, whisper-model.nsh).
 writeFileSync(INSTALLER_LICENSE, installerLicenseText())
-if (LINUX) {
-  // Two runs, as only the AppImage carries the model. The .deb's install scripts are electron-builder's
-  // own plus downloading the model (scripts/lib/installer.mjs). Each run writes latest-linux.yml, so
-  // the two are merged: the auto-updater finds the AppImage and the .deb in the one file.
-  const work = mkdtempSync(join(tmpdir(), 'rolla-dist-'))
-  try {
-    const config = yaml.load(readFileSync(join(ROOT, 'electron-builder.yml'), 'utf8'))
-    config.linux.extraResources = [...config.linux.extraResources, { from: whisper.model, to: `whisper/models/${WHISPER_MODEL.file}` }]
-    writeFileSync(join(work, 'appimage.json'), JSON.stringify(config))
-    run('npx', ['electron-builder', '--linux', 'AppImage', ...builderArgs, '--config', join(work, 'appimage.json')], { env })
+const work = mkdtempSync(join(tmpdir(), 'rolla-dist-'))
+/** Packages `targets` with a configuration, given to electron-builder as a file. */
+const build = (targets, name, configuration) => {
+  const path = join(work, `${name}.json`)
+  writeFileSync(path, JSON.stringify(configuration))
+  // On Windows npx starts through a shell, which would split a path with a space in it.
+  run('npx', ['electron-builder', ...targets, ...builderArgs, '--config', WINDOWS ? `"${path}"` : path], { env })
+}
+try {
+  if (LINUX) {
+    // Two runs, as only the AppImage carries the model. The .deb's install scripts are electron-builder's
+    // own plus downloading the model (scripts/lib/installer.mjs).
+    const model = { from: whisper.model, to: `whisper/models/${WHISPER_MODEL.file}` }
+    build(['--linux', 'AppImage'], 'appimage', { ...config, linux: { ...config.linux, extraResources: [...config.linux.extraResources, model] } })
     const updateInfo = join(out, 'latest-linux.yml')
-    const appImageUpdate = yaml.load(readFileSync(updateInfo, 'utf8'))
+    const appImageUpdate = updates ? yaml.load(readFileSync(updateInfo, 'utf8')) : null
     const { afterInstall, afterRemove } = debScripts()
     writeFileSync(join(work, 'after-install.sh'), afterInstall); writeFileSync(join(work, 'after-remove.sh'), afterRemove)
-    run('npx', ['electron-builder', '--linux', 'deb', ...builderArgs, `-c.deb.afterInstall=${join(work, 'after-install.sh')}`, `-c.deb.afterRemove=${join(work, 'after-remove.sh')}`], { env })
-    writeFileSync(updateInfo, yaml.dump(mergeUpdateInfo([appImageUpdate, yaml.load(readFileSync(updateInfo, 'utf8'))]), { lineWidth: -1 }))
-  } finally { rmSync(work, { recursive: true, force: true }) }
-} else run('npx', ['electron-builder', MAC ? '--mac' : '--win', ...builderArgs], { env })
+    build(['--linux', 'deb'], 'deb', { ...config, deb: { ...config.deb, afterInstall: join(work, 'after-install.sh'), afterRemove: join(work, 'after-remove.sh') } })
+    // Each run wrote latest-linux.yml, so the two are merged: the auto-updater finds the AppImage and
+    // the .deb in the one file.
+    if (appImageUpdate) writeFileSync(updateInfo, yaml.dump(mergeUpdateInfo([appImageUpdate, yaml.load(readFileSync(updateInfo, 'utf8'))]), { lineWidth: -1 }))
+  } else build([MAC ? '--mac' : '--win'], 'config', config)
+} finally { rmSync(work, { recursive: true, force: true }) }
 
 if (MAC) {
-  const app = join(out, process.arch === 'arm64' ? 'mac-arm64' : 'mac', 'Rolla.app')
+  const app = join(out, process.arch === 'arm64' ? 'mac-arm64' : 'mac', `${APP.name}.app`)
   run('codesign', ['--verify', '--deep', '--strict', app])
   ok('The app\'s code signature is valid')
   const model = join(app, 'Contents', 'Resources', 'whisper', 'models', WHISPER_MODEL.file)
@@ -151,7 +167,7 @@ if (MAC) {
   ok('The app carries the speech model')
   // electron-builder notarizes the app inside the .dmg, but not the .dmg: macOS checks that too
   // when it is downloaded, so it is notarized here, and the ticket stapled to it so it opens offline.
-  const dmg = join(out, `Rolla-${version}-mac-${process.arch}.dmg`)
+  const dmg = join(out, `${APP.files}-${version}-mac-${process.arch}.dmg`)
   const { APPLE_API_KEY, APPLE_API_KEY_ID, APPLE_API_ISSUER, APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD, APPLE_TEAM_ID } = process.env
   const credentials = APPLE_API_KEY && APPLE_API_KEY_ID && APPLE_API_ISSUER ? ['--key', APPLE_API_KEY, '--key-id', APPLE_API_KEY_ID, '--issuer', APPLE_API_ISSUER]
     : APPLE_ID && APPLE_APP_SPECIFIC_PASSWORD && APPLE_TEAM_ID ? ['--apple-id', APPLE_ID, '--password', APPLE_APP_SPECIFIC_PASSWORD, '--team-id', APPLE_TEAM_ID] : null
@@ -163,7 +179,7 @@ if (MAC) {
     run('xcrun', ['stapler', 'staple', dmg])
     // The ticket changed the .dmg, so what electron-builder worked out from it no longer fits: its
     // entry in the update manifest, and its .blockmap, which nothing uses (updates use the .zip's).
-    await refreshManifestEntry(join(out, 'latest-mac.yml'), dmg)
+    if (updates) await refreshManifestEntry(join(out, 'latest-mac.yml'), dmg)
     rmSync(`${dmg}.blockmap`, { force: true })
     ok('The .dmg is notarized')
   } else if (signed) info('The .dmg is signed but not notarized: set APPLE_API_KEY, APPLE_API_KEY_ID and APPLE_API_ISSUER to notarize it.')
@@ -172,8 +188,8 @@ if (MAC) {
 // Everything to upload: the installers, the auto-updater's files and, for the GPL, the exact
 // ffmpeg and x264 sources (and zlib's, and the NVENC and AMF headers, where the build uses them)
 // and yt-dlp's.
-const prefix = `Rolla-${version}-`
-const published = readdirSync(out).filter(name => (name.startsWith(prefix) && !name.endsWith('.yaml')) || /^latest.*\.yml$/.test(name))
+const prefix = `${APP.files}-${version}-`
+const published = readdirSync(out).filter(name => (name.startsWith(prefix) && !name.endsWith('.yaml')) || (updates && /^latest.*\.yml$/.test(name)))
 if (!published.some(name => /\.(dmg|exe|AppImage)$/.test(name))) die(`electron-builder finished, but no installer is in ${out}.`)
 for (const folder of [ffmpeg.sources, ytdlp.sources]) for (const name of readdirSync(folder)) { copyFileSync(join(folder, name), join(out, name)); published.push(name) }
 const sums = []
@@ -182,5 +198,5 @@ writeFileSync(join(out, `SHA256SUMS-${TARGET}.txt`), `${sums.join('\n')}\n`)
 
 for (const name of published.filter(name => /\.(dmg|exe|AppImage|deb)$/.test(name))) ok(`Built ${join(out, name)} (${formatBytes(statSync(join(out, name)).size)})`)
 hint(`Files to publish: ${[...published, `SHA256SUMS-${TARGET}.txt`].join(', ')}`)
-if (!signed && MAC) hint('The app is ad-hoc signed: the first time people open it, macOS says it can\'t verify it, and they allow it in System Settings → Privacy & Security (Open Anyway). The app can only tell them about updates.')
+if (!signed && MAC) hint('The app is ad-hoc signed: the first time people open it, macOS says it can\'t verify it, and they allow it in System Settings → Privacy & Security (Open Anyway).')
 if (!signed && WINDOWS) hint('The installer is not signed: Windows SmartScreen warns on first launch (More info → Run anyway).')

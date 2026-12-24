@@ -7,6 +7,7 @@
 //   npm run iphone -- "Name or UDID"   on that one
 //
 // ROLLA_APPLE_TEAM: the Apple team to sign for, when the Keychain has certificates for several.
+// ROLLA_PHONE_URL: the phone server a typed code is for (phone-server.mjs).
 import { execFileSync, spawnSync } from 'node:child_process'
 import { X509Certificate } from 'node:crypto'
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
@@ -14,6 +15,7 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
+import { NO_PHONE_SERVER, phoneServer } from './phone-server.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const wanted = process.argv[2]
@@ -94,6 +96,7 @@ if (!phone.reachable) console.log('It can\'t be reached yet. Unlock it, and conn
 for (const [folder, name] of [['..', 'the repository'], ['.', 'mobile/']]) {
   if (!existsSync(join(here, folder, 'node_modules'))) run(`Installing the packages of ${name}`, 'npm', ['ci'], { cwd: join(here, folder) })
 }
+if (!phoneServer()) console.log(NO_PHONE_SERVER)
 const env = { ...process.env, NODE_ENV: 'production' }
 run('Building the interface', process.execPath, ['build.mjs'], { env })
 run('Copying it into the Xcode project', join(here, 'node_modules/.bin/cap'), ['sync', 'ios'], { env })

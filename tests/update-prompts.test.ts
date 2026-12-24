@@ -12,14 +12,15 @@ describe('restartWarnings', () => {
 
 describe('checkResult', () => {
   it('always has an answer', () => {
-    expect(checkResult(null, '0.1.0').message).toMatch(/doesn’t update itself/)
-    expect(checkResult({ state: 'idle', mode: 'install' }, '0.1.0')).toMatchObject({ message: 'Rolla is up to date', detail: expect.stringContaining('0.1.0') })
-    expect(checkResult({ state: 'downloading', mode: 'install', version: '0.2.0' }, '0.1.0').message).toBe('Downloading Rolla 0.2.0')
-    expect(checkResult({ state: 'ready', mode: 'install', version: '0.2.0' }, '0.1.0').action).toBe('restart')
-    expect(checkResult({ state: 'available', mode: 'notify', version: '0.2.0' }, '0.1.0').action).toBe('open-page')
+    expect(checkResult(null, '0.1.0', true)).toMatchObject({ message: expect.stringMatching(/doesn’t update itself/), detail: expect.stringContaining('built without updates') })
+    expect(checkResult(null, '0.1.0', false).detail).toContain('Only the installed app does')
+    expect(checkResult({ state: 'idle', mode: 'install' }, '0.1.0', true)).toMatchObject({ message: 'Rolla is up to date', detail: expect.stringContaining('0.1.0') })
+    expect(checkResult({ state: 'downloading', mode: 'install', version: '0.2.0' }, '0.1.0', true).message).toBe('Downloading Rolla 0.2.0')
+    expect(checkResult({ state: 'ready', mode: 'install', version: '0.2.0' }, '0.1.0', true).action).toBe('restart')
+    expect(checkResult({ state: 'available', mode: 'notify', version: '0.2.0' }, '0.1.0', true).action).toBe('open-page')
   })
   it('keeps the updater’s long errors short', () => {
-    const { message, detail } = checkResult({ state: 'error', mode: 'install', error: `net::ERR_INTERNET_DISCONNECTED\nHeaders: ${'x'.repeat(5000)}` }, '0.1.0')
+    const { message, detail } = checkResult({ state: 'error', mode: 'install', error: `net::ERR_INTERNET_DISCONNECTED\nHeaders: ${'x'.repeat(5000)}` }, '0.1.0', true)
     expect(message).toBe('Couldn’t check for updates'); expect(detail).toContain('ERR_INTERNET_DISCONNECTED'); expect(detail).not.toContain('Headers')
   })
 })

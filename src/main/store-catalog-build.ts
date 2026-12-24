@@ -18,6 +18,7 @@ import Database from 'better-sqlite3'
 import { existsSync, mkdirSync, renameSync, rmSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { z } from 'zod'
+import { REPOSITORY_URL } from '../shared/app-config'
 import { displayTitle } from '../shared/instructional-title'
 import { decodeHtml } from './chapters'
 import { CATALOG_FORMAT, CATALOG_SCHEMA, catalogPath, STORES, type CatalogRecord, type StoreSource } from './store-catalog'
@@ -33,7 +34,7 @@ const MAX_DESCRIPTION = 12_000
 const SUMMARY = 220
 // Products that are not instructionals.
 const SKIP_TYPES = new Set(['gift card', 'hidden', 'pplr_hidden_product'])
-export const USER_AGENT = 'RollaCatalog/1.0 (compiles a list of BJJ instructionals for the Rolla app; agent; +https://github.com/bedeho/rolla)'
+export const USER_AGENT = `RollaCatalog/1.0 (compiles a list of BJJ instructionals for the Rolla app; agent; +${REPOSITORY_URL})`
 
 // ---- Reading Shopify's product JSON --------------------------------------------------------
 

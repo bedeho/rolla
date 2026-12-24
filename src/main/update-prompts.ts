@@ -26,9 +26,12 @@ export function restartWarnings(work: WorkInProgress): string[] {
 
 export interface CheckResult { message: string; detail: string; action?: 'restart' | 'open-page' }
 
-/** The answer to "Check for Updates…". `status` is null when running from source, which has no updater. */
-export function checkResult(status: UpdateStatus | null, currentVersion: string): CheckResult {
-  if (!status) return { message: 'This Rolla doesn’t update itself', detail: 'Only the installed app does. Updates are also off when ROLLA_DISABLE_UPDATES is set.' }
+/**
+ * The answer to "Check for Updates…". `status` is null without an updater: when running from source, and
+ * in a packaged app built without updates.
+ */
+export function checkResult(status: UpdateStatus | null, currentVersion: string, packaged: boolean): CheckResult {
+  if (!status) return { message: 'This Rolla doesn’t update itself', detail: `${packaged ? 'It was built without updates, so a newer version has to be built or downloaded again.' : 'Only the installed app does.'} Updates are also off when ROLLA_DISABLE_UPDATES is set.` }
   switch (status.state) {
     case 'ready': return { message: `Rolla ${status.version} is ready to install`, detail: `You have Rolla ${currentVersion}. The new version installs when you restart or quit Rolla.`, action: 'restart' }
     case 'available': return { message: `Rolla ${status.version} is out`, detail: `You have Rolla ${currentVersion}. This copy can’t update itself, so download the new version from its page.`, action: 'open-page' }

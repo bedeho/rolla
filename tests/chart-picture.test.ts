@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { chartCredit, chartPicture } from "../src/shared/chart-picture";
+import { WEBSITE_NAME } from "../src/shared/app-config";
 
 const chart = (width: number, height: number) => `<svg id="m" width="100%" style="max-width: 9px;" viewBox="0 0 ${width} ${height}"><g/></svg>`;
 
@@ -19,7 +20,8 @@ describe("the picture of a chart", () => {
     const { html, width, height } = chartPicture("Guard <passing>", chart(1000, 800), "From Half Guard by A");
     expect(html).toContain("Guard &#60;passing&#62;");
     expect(html).toContain("From Half Guard by A");
-    expect(html).toMatch(/rolla\.one<svg[^>]*aria-label="Rolla"/);
+    expect(html).toMatch(/<div class="brand">[^<]+<svg[^>]*aria-label="Rolla"/);
+    expect(html).toContain(`<div class="brand">${WEBSITE_NAME}<svg`);
     expect(html).toContain('<svg width="1000" height="800" id="m" viewBox="0 0 1000 800">');
     expect(width).toBeGreaterThan(1000);
     expect(height).toBeGreaterThan(800);

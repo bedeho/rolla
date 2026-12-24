@@ -56,8 +56,8 @@ Set in the environment of `npm run dev` or of the app itself. All are optional.
 | `ROLLA_USER_DATA_DIR` | A folder path | Keeps the library database, settings and saved keys there, to try something without touching your own library | The operating system's folder for Rolla |
 | `ROLLA_CRASH_REPORTS_IN_DEV` | `1` | Sends crash reports from an app run from source. Needs a DSN built in | Off: only packaged apps send reports |
 | `ROLLA_CRASH_REPORTS_OFF` | `1` | Sends no crash reports, whatever the setting in the Feedback dialog. The release workflow sets it for the apps it launches to test them | Reports follow the setting |
-| `ROLLA_DISABLE_UPDATES` | Any non-empty value | The app never checks for updates | Updates are on |
-| `ROLLA_UPDATE_URL` | The address of a folder of update files | The app looks for updates there instead of on GitHub. For testing updates ([scripts/update-test.mjs](../scripts/update-test.mjs)) | GitHub releases |
+| `ROLLA_DISABLE_UPDATES` | Any non-empty value | The app never checks for updates | Updates are on in an app that was [packaged with them](#packaging-and-signing) |
+| `ROLLA_UPDATE_URL` | The address of a folder of update files | The app looks for updates there instead of on GitHub, if it was packaged with updates. For testing them ([scripts/update-test.mjs](../scripts/update-test.mjs)) | GitHub releases |
 | `ROLLA_STORE_CATALOG` | The path of a store catalogue `.sqlite` file | Uses that catalogue | The one shipped in the app |
 | `WHISPER_CPP_BIN` | The path of a whisper.cpp `main` or `whisper-cli` binary | Transcribes with that binary. `npm run setup` then builds none | The one `npm run setup` built |
 | `WHISPER_CPP_MODEL` | The path of a ggml model file | Transcribes with that model. `npm run setup` then downloads none | The model `npm run setup` or the installer downloaded |
@@ -72,10 +72,12 @@ model).
 
 Read by `npm run dist` ([scripts/dist.mjs](../scripts/dist.mjs)). All are optional: without the
 signing variables, a Mac build is ad-hoc signed and tells people about updates instead of installing
-them, and a Windows build is unsigned.
+them, and a Windows build is unsigned. The app's name and id are in
+[app.config.json](../app.config.json) ([YOUR_OWN_VERSION.md](YOUR_OWN_VERSION.md)).
 
 | Variable | Valid values | Effect |
 | --- | --- | --- |
+| `ROLLA_UPDATE_REPOSITORY` | A GitHub repository, as `owner/name` | The app updates itself from that repository's releases. Default: none, and the app never updates itself, so that a version you changed isn't replaced by another. The release workflow sets it to the repository it runs in |
 | `ROLLA_VERSION` | A version such as `1.4.0` | Packages under that version. Default: the version in `package.json` |
 | `ROLLA_DIST_DIR` | A folder path | Writes the installers there. Default: `dist/` |
 
@@ -258,7 +260,7 @@ Read when the app's interface is built (`npm run build` in [mobile/](../mobile/R
 
 | Variable | Valid values | Without it |
 | --- | --- | --- |
-| `ROLLA_PHONE_URL` | The address of a phone viewer: where a typed code is looked up. A scanned code names its own | Rolla's own server |
+| `ROLLA_PHONE_URL` | The address of the phone server your Rolla uses: where a typed code is looked up. A scanned code names its own. Also read from `.env`, where `MAIN_VITE_ROLLA_PHONE_URL` does as well | The app has no **Type the code** button, only scanning |
 | `ROLLA_FFMPEG` | An ffmpeg to draw the phone app's icon with | The one `npm ci` installs |
 | `ROLLA_SKIP_ICON` | `1` leaves the iPhone icon alone, where there is no display to draw it with | The icon is drawn if missing |
 
@@ -275,14 +277,15 @@ variables > Actions. A workflow that runs in the `server` environment reads both
 | `OPENAI_API_KEY`, `IP_HASH_SECRET`, `RESEND_API_KEY`, `EMAIL_FROM`, `ALERT_EMAIL` | Secrets | `server` environment | Server deploy | Yes, all five (see [Secrets](#secrets)) |
 | `SENTRY_DSN` | Secret | Repository or `server` environment | Server and phone deploys: where both Workers send error reports | No. Without it, the Workers send none |
 | `ROLLA_CREDITS_URL` | Variable | Repository | Release: becomes `MAIN_VITE_ROLLA_CREDITS_URL` | No. Without it, released apps offer no Rolla credit |
-| `ROLLA_PHONE_URL` | Variable | Repository | Release: becomes `MAIN_VITE_ROLLA_PHONE_URL` | No. Without it, released apps have no Phone button |
+| `ROLLA_PHONE_URL` | Variable | Repository | Release: becomes `MAIN_VITE_ROLLA_PHONE_URL`. Mobile and Android store build: where typed codes are looked up | No. Without it, released apps have no Phone button, and the phone app only scans codes |
 | `ROLLA_SENTRY_DSN` | Variable | Repository | Release: becomes `MAIN_VITE_SENTRY_DSN`. The DSN of the Sentry project for the app (platform: Electron) | No. Without it, released apps send no crash reports |
 | `SENTRY_AUTH_TOKEN` | Secret | Repository | Release: uploads source maps, with `SENTRY_ORG` and `SENTRY_PROJECT` | No. Without it, stack traces in crash reports point into minified code |
 | `SENTRY_ORG`, `SENTRY_PROJECT` | Variables | Repository | Release: which Sentry project gets the source maps | Yes, when `SENTRY_AUTH_TOKEN` is set |
-| `MAC_CERTIFICATE_P12`, `MAC_CERTIFICATE_PASSWORD` | Secrets | Repository | Release: become `CSC_LINK` and `CSC_KEY_PASSWORD` | Yes. Without them the Mac app is ad-hoc signed, and the release stops |
-| `APPLE_API_KEY_P8`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER` | Secrets | Repository | Release: notarize the Mac app. `APPLE_API_KEY_P8` is the text of the `.p8` file | Yes. Without them the Mac app and `.dmg` are not notarized, and the release stops |
+| `MAC_CERTIFICATE_P12`, `MAC_CERTIFICATE_PASSWORD` | Secrets | Repository | Release: become `CSC_LINK` and `CSC_KEY_PASSWORD` | Yes, unless `ROLLA_ALLOW_UNSIGNED_MAC` is `true`. Without them the Mac app is ad-hoc signed |
+| `APPLE_API_KEY_P8`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER` | Secrets | Repository | Release: notarize the Mac app. `APPLE_API_KEY_P8` is the text of the `.p8` file | Yes, unless `ROLLA_ALLOW_UNSIGNED_MAC` is `true`. Without them the Mac app and `.dmg` are not notarized |
 | `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`, `ROLLA_AZURE_ENDPOINT`, `ROLLA_AZURE_ACCOUNT`, `ROLLA_AZURE_PROFILE`, `ROLLA_AZURE_PUBLISHER` | Secrets | Repository | Release: sign the Windows app | Yes, unless `ROLLA_ALLOW_UNSIGNED` is `true`. Without all seven, the Windows app is unsigned |
-| `ROLLA_ALLOW_UNSIGNED` | Variable | Repository | Release: `true` lets a release go ahead when Windows would warn before opening its installer ([scripts/check-signatures.mjs](../scripts/check-signatures.mjs)); the draft release lists them | No. Without it, a release whose Windows installer would warn stops before it is drafted. Mac releases always stop |
+| `ROLLA_ALLOW_UNSIGNED` | Variable | Repository | Release: `true` lets a release go ahead when Windows would warn before opening its installer ([scripts/check-signatures.mjs](../scripts/check-signatures.mjs)); the draft release lists them | No. Without it, a release whose Windows installer would warn stops before it is drafted |
+| `ROLLA_ALLOW_UNSIGNED_MAC` | Variable | Repository | Release: the same for the Mac app. macOS refuses to open an unsigned app until the person allows it in System Settings, and the app can't install its own updates; the draft release says so | No. Without it, a release whose Mac app isn't signed and notarized stops before it is drafted |
 | `ROLLA_YTDLP_AUTO_PUBLISH` | Variable | Repository | yt-dlp: `true` publishes the releases that only bring a newer YouTube downloader, once their build and tests pass ([.github/workflows/yt-dlp.yml](../.github/workflows/yt-dlp.yml)) | No. Without it, they wait as drafts and an issue says so |
 
 Released apps send crash reports to the Sentry project in `ROLLA_SENTRY_DSN`. To create the

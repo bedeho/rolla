@@ -13,9 +13,7 @@
 
 import lockupLight from "../../resources/brand/rolla-lockup-light.svg?raw";
 import watermarkLight from "../../resources/brand/rolla-watermark-light.svg?raw";
-
-/** Where a chart that has left the app says it came from. */
-export const ROLLA_ADDRESS = "rolla.one";
+import { WEBSITE_NAME, WEBSITE_URL } from "./app-config";
 
 /** An SVG file's text as a CSS image. */
 export const cssImage = (svg: string): string => `url("data:image/svg+xml,${encodeURIComponent(svg.trim())}")`;
@@ -312,7 +310,7 @@ export function mermaidPdfHtml(title: string, svg: string, boxes: DiagramBox[] =
   ));
   // The credit comes last, so it is what a caption too long for its line loses.
   const from = credit ? ` · ${escapeHtml(credit)}` : "";
-  const brand = `<a class="brand" href="https://${ROLLA_ADDRESS}">${ROLLA_ADDRESS}${lockupLight.trim()}</a>`;
+  const brand = `<a class="brand" href="${escapeHtml(WEBSITE_URL)}">${escapeHtml(WEBSITE_NAME)}${lockupLight.trim()}</a>`;
   const page = (caption: string, body: string, flow = "column") =>
     `<section class="page"><header class="page-head"><p class="caption">${caption}${from}</p>${brand}</header><div class="sheet ${flow}">${body}</div></section>`;
   const name = `<strong>${escapeHtml(title)}</strong>`;

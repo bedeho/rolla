@@ -1,6 +1,7 @@
 import { existsSync, statSync } from 'node:fs'
 import { dirname, join, win32 } from 'node:path'
 import modelDefinition from '../../resources/installer/whisper-model.conf?raw'
+import { APP_NAME, APP_SLUG } from '../shared/app-config'
 
 export interface WhisperPaths { root: string; binary: string; model: string }
 
@@ -37,9 +38,9 @@ export function parseWhisperModel(text: string): { file: string; url: string; sh
  * app carries its own, so this is only used if that is missing.
  */
 export function installedModelDir(platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env): string {
-  if (platform === 'darwin') return '/Library/Application Support/Rolla/whisper'
-  if (platform === 'win32') return win32.join(env.LOCALAPPDATA ?? win32.join(env.USERPROFILE ?? 'C:\\Users\\Default', 'AppData', 'Local'), 'Rolla', 'whisper')
-  return '/var/lib/rolla/whisper'
+  if (platform === 'darwin') return `/Library/Application Support/${APP_NAME}/whisper`
+  if (platform === 'win32') return win32.join(env.LOCALAPPDATA ?? win32.join(env.USERPROFILE ?? 'C:\\Users\\Default', 'AppData', 'Local'), APP_NAME, 'whisper')
+  return `/var/lib/${APP_SLUG}/whisper`
 }
 
 export function whisperPaths(env: NodeJS.ProcessEnv = process.env, bundleDir: string = __dirname, platform: NodeJS.Platform = process.platform): WhisperPaths {

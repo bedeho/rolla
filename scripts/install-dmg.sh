@@ -1,5 +1,5 @@
 #!/bin/sh
-# Installs Rolla from a .dmg the way people do: copies Rolla.app out of it into /Applications,
+# Installs Rolla from a .dmg the way people do: copies the app out of it into /Applications,
 # replacing any copy already there. Used by .github/workflows/release.yml.
 #
 #   scripts/install-dmg.sh <Rolla .dmg>
@@ -8,6 +8,7 @@ set -eu
 mount=$(mktemp -d)
 hdiutil attach "$1" -nobrowse -readonly -noautoopen -mountpoint "$mount" > /dev/null
 trap 'hdiutil detach "$mount" -force > /dev/null 2>&1; rmdir "$mount"' EXIT
-rm -rf /Applications/Rolla.app
-ditto "$mount/Rolla.app" /Applications/Rolla.app
+app=$(cd "$mount" && ls -d -- *.app)
+rm -rf "/Applications/$app"
+ditto "$mount/$app" "/Applications/$app"
 echo "Installed $(basename "$1") into /Applications."
