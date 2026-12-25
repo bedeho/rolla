@@ -51,6 +51,7 @@ are valid, is in [CONFIGURATION.md](CONFIGURATION.md).
 | What | Where |
 | --- | --- |
 | Library database, transcripts, thumbnails, logs, and encrypted API key | `~/Library/Application Support/Rolla/` on macOS, `%APPDATA%\Rolla\` on Windows, `~/.config/Rolla/` on Linux |
+| Pictures shown over the player's timeline | `assets/<video>/previews-v1-*.jpg` in the data folder above: one for every 5 seconds, 25 to a file. Made as a video is added, or in the background while an older one is watched. Safe to delete: they are made again |
 | Whisper runtime and model (packaged app) | `whisper/` in the app's resources |
 | Whisper runtime and model (from source) | `resources/whisper/` in the repository (git-ignored) |
 | YouTube downloader | `yt-dlp/` in the app's resources; from source, `resources/yt-dlp/` in the repository (git-ignored) |

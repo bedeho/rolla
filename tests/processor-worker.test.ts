@@ -52,9 +52,12 @@ it('resumes a failed transcript refresh and indexes a video-only lesson without 
     vi.stubEnv('WHISPER_CPP_BIN', binary)
     await import('../src/main/processor-worker')
 
+    const sheet = join(videoDir, 'previews-v1-0000.jpg')
     const cached = await processVideo()
     expect(cached, why()).toContain('completed')
     expect(cached).not.toContain('extracting_audio')
+    // Nothing was read through this time, so the timeline's pictures are left until it is watched.
+    expect(existsSync(sheet)).toBe(false)
     writeFileSync(join(videoDir, 'storyboard-v1-0.jpg'), 'truncated frame')
     expect(await processVideo(), why()).toContain('completed')
     expect(messages.find(message => message.type === 'visual_frames')?.frames?.[0]).toMatchObject({ width: 640, height: 640 })
@@ -62,6 +65,9 @@ it('resumes a failed transcript refresh and indexes a video-only lesson without 
     const failed = await processVideo(true)
     expect(failed).toContain('transcribing')
     expect(failed).toContain('failed')
+    // They came with the sound, and nothing half written stayed.
+    expect(existsSync(sheet)).toBe(true)
+    expect(existsSync(`${sheet}.tmp`)).toBe(false)
     expect(readFileSync(transcript, 'utf8')).toBe(previous)
     expect(existsSync(pending)).toBe(true)
 
@@ -89,6 +95,39 @@ it('resumes a failed transcript refresh and indexes a video-only lesson without 
     expect(silent).not.toContain('transcript')
     expect(existsSync(pending)).toBe(false)
     expect(existsSync(join(videoDir, 'storyboard-v1-0.jpg'))).toBe(true)
+  } finally {
+    if (originalPort) Object.defineProperty(process, 'parentPort', originalPort)
+    else Reflect.deleteProperty(process, 'parentPort')
+    vi.unstubAllEnvs()
+    removeTemp(dir)
+  }
+})
+
+it('takes the sound out even when the pictures for the timeline cannot be made', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'rolla-transcribe-'))
+  const originalPort = Object.getOwnPropertyDescriptor(process, 'parentPort')
+  const port = new EventEmitter()
+  const messages: Message[] = []
+  const source = join(dir, 'source.mp4')
+  const videoDir = join(dir, 'assets', 'video')
+  const blocked = join(videoDir, 'previews-v1-0000.jpg.tmp')
+  try {
+    // A folder where ffmpeg wants to write the first sheet.
+    mkdirSync(join(blocked, 'in the way'), { recursive: true })
+    execFileSync(ffmpegPath!, ['-nostdin', '-v', 'error', '-f', 'lavfi', '-i', 'color=size=32x32', '-f', 'lavfi', '-i', 'sine=frequency=440', '-t', '1', '-c:v', 'libx264', '-c:a', 'aac', source])
+    vi.stubEnv('WHISPER_CPP_ROOT', join(dir, 'runtime'))
+    vi.stubEnv('WHISPER_CPP_BIN', join(dir, 'runtime', 'whisper'))
+    vi.resetModules()
+    const done = new Promise<void>(resolve => {
+      Object.defineProperty(process, 'parentPort', { configurable: true, value: Object.assign(port, { postMessage(message: Message) { messages.push(message); if (message.type === 'completed' || message.type === 'failed') resolve() } }) })
+    })
+    await import('../src/main/processor-worker')
+    port.emit('message', { data: { type: 'start', jobId: 'job', videoId: 'video', sourcePath: source, assetsRoot: join(dir, 'assets'), logPath: join(dir, 'job.log'), instructionalTitle: 'Guard', videoTitle: 'Lesson' } })
+    await done
+    // It got as far as transcribing, which has no Whisper here.
+    expect(messages.map(message => message.stage)).toContain('transcribing')
+    expect(messages.find(message => message.type === 'failed')?.message).toContain('WHISPER_MISSING')
+    await vi.waitFor(() => expect(readFileSync(join(dir, 'job.log'), 'utf8')).toContain('Continuing without them'))
   } finally {
     if (originalPort) Object.defineProperty(process, 'parentPort', originalPort)
     else Reflect.deleteProperty(process, 'parentPort')

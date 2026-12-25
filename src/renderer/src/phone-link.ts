@@ -18,6 +18,7 @@
 import { isPlaybackQuality, type PlaybackOptions, type PlaybackQuality } from '../../shared/playback-quality'
 import type { LabelKind } from '../../shared/labels'
 import type { ResumePlace } from '../../shared/types'
+import { readPreviewRequest, type PreviewRequest } from '../../shared/timeline-preview'
 import { networkOf, sdpCandidates, type HostPlatform } from '../../shared/phone-outcome'
 import { base64Url, fromBase64Url, type PairingResult, type PhoneKind } from '../../shared/phone-pairing'
 import type { WatchQuizMode, WatchQuizResult, WatchQuizResults, WatchQuizSetting, WatchQuizVideo } from '../../shared/watch-quiz'
@@ -276,6 +277,8 @@ export type PhoneRpcReply = { id: number; result: unknown } | { id: number; erro
 export type MediaRequest = { kind: 'play'; videoId: string; startMs: number; quality?: PlaybackQuality } | { kind: 'cover'; instructionalId: string }
   /** A picture from inside a video, as a JPEG. Rolla 0.3.13 and older close the channel instead. */
   | { kind: 'still'; videoId: string; atMs: number }
+  /** A picture along a video's timeline, as a JPEG (src/shared/timeline-preview.ts). Rolla 0.3.16 and older close the channel instead. */
+  | ({ kind: 'preview'; videoId: string } & PreviewRequest)
 export interface StreamStart { startMs: number; quality: PlaybackQuality }
 export const MEDIA_LABEL_PREFIX = 'media:'
 export function mediaLabel(request: MediaRequest): string { return `${MEDIA_LABEL_PREFIX}${JSON.stringify(request)}` }
@@ -289,6 +292,8 @@ export function parseMediaLabel(label: string): MediaRequest | null {
     }
     if (value.kind === 'cover' && typeof value.instructionalId === 'string') return { kind: 'cover', instructionalId: value.instructionalId }
     if (value.kind === 'still' && typeof value.videoId === 'string' && Number.isSafeInteger(value.atMs) && (value.atMs as number) >= 0) return { kind: 'still', videoId: value.videoId, atMs: value.atMs as number }
+    const preview = value.kind === 'preview' && typeof value.videoId === 'string' && readPreviewRequest(value)
+    if (preview) return { kind: 'preview', videoId: value.videoId as string, ...preview }
   } catch { /* not a media label */ }
   return null
 }

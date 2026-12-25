@@ -19,6 +19,7 @@ import type { WatchQuizService } from './watch-quiz-service'
 import type { WatchState } from './watch-state'
 import type { LabelLibrary } from '../shared/labels'
 import { isPlaybackQuality, type PlaybackOptions, type PlaybackQuality } from '../shared/playback-quality'
+import { readPreviewRequest, type PreviewRequest } from '../shared/timeline-preview'
 import { FAILURE_CAUSES, hostPlatform, type FailureCause } from '../shared/phone-outcome'
 import { NO_PHONE_APPS, readPhoneApps, type PhoneApps } from '../shared/phone-apps'
 
@@ -48,6 +49,8 @@ export interface PhoneViewerOptions {
   file(path: string, signal: AbortSignal): Promise<Response>
   /** A small picture of a video at a moment (chapter-stills.ts). */
   still(videoId: string, atMs: number): Promise<Response>
+  /** Pictures along a video's timeline (preview-sheets.ts). */
+  preview(videoId: string, request: PreviewRequest): Promise<Response>
   readSettings(): Record<string, unknown>
   writeSettings(patch: Record<string, unknown>): void
   /** Sends the status to Rolla's window. */
@@ -311,6 +314,8 @@ export class PhoneViewer {
       response = await this.options.file(path, abort.signal)
     } else if (input.kind === 'still' && typeof input.videoId === 'string' && Number.isSafeInteger(input.atMs)) {
       response = await this.options.still(input.videoId, input.atMs as number)
+    } else if (input.kind === 'preview' && typeof input.videoId === 'string' && readPreviewRequest(input)) {
+      response = await this.options.preview(input.videoId, readPreviewRequest(input)!)
     } else {
       return { error: 'Unknown media request' }
     }
