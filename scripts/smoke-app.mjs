@@ -11,10 +11,13 @@
 //   npm run smoke:app -- /Applications/Rolla.app
 //                                     an installed Rolla (CI installs the .dmg, the .deb and the
 //                                     Windows installer, then runs this)
+//   npm run smoke:app -- "C:\\Program Files\\WindowsApps\\<package>\\app"
+//                                     the installed Microsoft Store package (scripts/store-test.ps1)
 //
 // Accepts a .dmg (its app is run from the opened disk image, without installing anything), a Rolla.app, or an unpacked
 // app folder such as those electron-builder leaves next to the Windows and Linux packages. Uses a
-// throwaway data folder, so it never touches your own library, and fails on renderer errors. The app
+// throwaway data folder, so it never touches your own library, and fails on renderer errors. The Store's Rolla
+// is tested with the folder Windows gives it, and only where it has no library there yet. The app
 // must transcribe with the speech model inside it. Drives the app through the Chrome DevTools Protocol.
 import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
@@ -24,7 +27,7 @@ import { existsSync } from 'node:fs'
 import { APP } from './lib/app-config.mjs'
 import { WHISPER_MODEL, fail, ok, info } from './lib/common.mjs'
 import { appExecutable, launchApp, readAsarFile } from './lib/app-driver.mjs'
-import { YTDLP_PROGRAMS, ytdlpVersion } from './lib/ytdlp.mjs'
+import { YTDLP_PROGRAMS, startYtdlp } from './lib/ytdlp.mjs'
 import disclaimer from './lib/disclaimer.cjs'
 
 const argv = process.argv.slice(2)
@@ -36,6 +39,8 @@ if (!target) { fail('Pass the path to a Rolla .dmg, Rolla.app or unpacked app fo
 const work = mkdtempSync(join(tmpdir(), 'rolla-smoke-app-'))
 let child = null
 let mounted = null
+/** The Store's Rolla: its own data folder, once this test has found it empty. */
+let ownData = null
 /**
  * Whether the app is still there: its own process (one that has exited but isn't collected yet is a
  * "Z") or, when it runs from a .dmg, any of its helper processes, which can outlive it for a moment.
@@ -65,6 +70,7 @@ const cleanup = () => {
   quitApp()
   if (mounted) spawnSync('hdiutil', ['detach', mounted, '-force'], { stdio: 'ignore' })
   // The app may still be writing its data as it exits.
+  if (ownData) try { rmSync(ownData, { recursive: true, force: true, maxRetries: 5 }) } catch (error) { console.warn(`Could not remove ${ownData}: ${error.message}`) }
   try { rmSync(work, { recursive: true, force: true, maxRetries: 5 }) } catch (error) { console.warn(`Could not remove ${work}: ${error.message}`) }
 }
 const finish = (code, message) => { (code ? fail : ok)(message); cleanup(); process.exit(code) }
@@ -76,7 +82,7 @@ setTimeout(() => { reportProgress(); finish(1, `Timed out after ${timeoutMs / 10
 let progress = null
 function reportProgress() {
   if (progress) info(`Last seen: ${JSON.stringify(progress)}`)
-  const logs = join(work, 'data', 'logs')
+  const logs = join(ownData ?? join(work, 'data'), 'logs')
   for (const name of existsSync(logs) ? readdirSync(logs) : []) {
     try { info(`${name}:\n${readFileSync(join(logs, name), 'utf8').slice(-3000)}`) } catch (error) { info(`${name}: ${error.message}`) }
   }
@@ -113,12 +119,20 @@ if (app.endsWith('.app')) {
 // The window icon is read from inside the app (src/main/index.ts); Linux shows it in the taskbar.
 const asar = app.endsWith('.app') ? join(app, 'Contents', 'Resources', 'app.asar') : join(app, 'resources', 'app.asar')
 // A build that updates itself has the file the auto-updater reads, and one that doesn't has none (scripts/lib/packaging.mjs).
-const followsReleases = JSON.parse(readAsarFile(asar, ['package.json'])).rollaUpdates !== 'off'
+const { rollaUpdates, rollaStore } = JSON.parse(readAsarFile(asar, ['package.json']))
+const followsReleases = rollaUpdates !== 'off'
 if (existsSync(join(dirname(asar), 'app-update.yml')) !== followsReleases) finish(1, followsReleases ? 'The app is missing app-update.yml, which the auto-updater reads.' : 'The app was built without updates, but has an app-update.yml.')
 if (!readAsarFile(asar, ['resources', 'icon.png'])) finish(1, 'The app is missing resources/icon.png, its window icon.')
 
 const env = { ...process.env, ROLLA_USER_DATA_DIR: join(work, 'data'), ROLLA_DISABLE_UPDATES: '1' }
-disclaimer.agreeToDisclaimer(join(work, 'data'))
+if (rollaStore) {
+  if (followsReleases) finish(1, 'The Store package updates itself, which is the Store\'s to do.')
+  const folder = join(process.env.LOCALAPPDATA, 'Packages', rollaStore, 'LocalState', APP.name)
+  if (existsSync(folder)) finish(1, `The Store's Rolla already has data in ${folder}, which this test would delete.`)
+  ownData = folder
+  delete env.ROLLA_USER_DATA_DIR
+}
+disclaimer.agreeToDisclaimer(ownData ?? join(work, 'data'))
 const resourcesDir = app.endsWith('.app') ? join(app, 'Contents', 'Resources') : join(app, 'resources')
 const model = join(resourcesDir, 'whisper', 'models', WHISPER_MODEL.file)
 if (!existsSync(model)) finish(1, `The app is missing its speech model: no ${model}.`)
@@ -127,11 +141,10 @@ ok('The app carries its speech model')
 delete env.WHISPER_CPP_MODEL
 // yt-dlp, which downloads YouTube videos, must start from inside the app.
 const ytdlp = join(resourcesDir, 'yt-dlp', YTDLP_PROGRAMS[process.platform])
-if (existsSync(ytdlp)) {
-  const version = ytdlpVersion(ytdlp)
-  if (!version) finish(1, 'The yt-dlp inside the app does not run.')
-  ok(`yt-dlp ${version} runs from inside the app`)
-} else finish(1, `The app is missing ${ytdlp}.`)
+if (!existsSync(ytdlp)) finish(1, `The app is missing ${ytdlp}.`)
+const { version, problem } = startYtdlp(ytdlp, rollaStore ? executable : null)
+if (!version) finish(1, `The yt-dlp inside the app does not run: ${problem}`)
+ok(`yt-dlp ${version} runs from inside the app`)
 let evaluate, rendererErrors, output
 try {
   ({ child, evaluate, rendererErrors, output } = await launchApp(executable, env, { onExit: code => finish(1, `The app exited early (code ${code}).`) }))
@@ -142,6 +155,10 @@ try {
   const status = await evaluate('window.rolla.app.status()')
   if ('speechModel' in status) finish(1, 'The app reports a speech model download, which it should never do.')
   ok('The packaged app starts and renders')
+  if (rollaStore) {
+    if (!existsSync(join(ownData, 'library.sqlite'))) finish(1, `The Store's Rolla keeps its library somewhere else than ${ownData}.`)
+    ok('It keeps its library in the folder Windows gives it')
+  }
 
   if (library) {
     const folders = readdirSync(library).map(name => join(library, name)).filter(path => statSync(path).isDirectory())

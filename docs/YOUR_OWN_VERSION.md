@@ -21,6 +21,7 @@ Follow the [quick start](DEVELOPMENT.md#quick-start-from-source), change what yo
 | `repository` | Where bug reports and the links to the code, the releases and the privacy policy go |
 | `website` | The Help link in the phone app, and the address on exported charts |
 | `discord` | The Discord button. `""` hides it |
+| `microsoftStore` | The names the Microsoft Store gave the app, for its [Store package](MICROSOFT_STORE.md). Take it out unless you have your own: releases then make no such package |
 
 The logo is drawn by [scripts/brand.mjs](../scripts/brand.mjs) ([BRAND.md](BRAND.md)).
 

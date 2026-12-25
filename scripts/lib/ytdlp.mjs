@@ -42,11 +42,24 @@ export function ytdlpPaths(platform = process.platform) {
 }
 
 /** The version a yt-dlp program reports, or null if it does not run. */
-export function ytdlpVersion(binary) {
-  if (!existsSync(binary)) return null
+export const ytdlpVersion = binary => startYtdlp(binary).version
+
+/**
+ * Starts yt-dlp, for the version it reports or the problem it had. `through` is a Rolla program to start it
+ * from: Windows lets nothing but a Microsoft Store app itself start the other programs in its package.
+ */
+export function startYtdlp(binary, through = null) {
+  if (!existsSync(binary)) return { version: null, problem: `There is no ${binary}.` }
   // The first start after unpacking can take a while: macOS and antivirus programs scan every file.
-  const result = spawnSync(binary, ['--ignore-config', '--version'], { encoding: 'utf8', timeout: 120_000 })
-  return result.status === 0 ? result.stdout.trim() : null
+  const options = { encoding: 'utf8', timeout: 120_000 }
+  const args = ['--ignore-config', '--version']
+  const inside = `const { error, status, stdout, stderr } = require('node:child_process').spawnSync(process.argv[1], ${JSON.stringify(args)}, ${JSON.stringify(options)})
+process.stdout.write(stdout ?? ''); process.stderr.write(error?.message ?? stderr); process.exitCode = status ?? 1`
+  const { error, status, stdout, stderr } = through
+    ? spawnSync(through, ['-e', inside, binary], { ...options, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } })
+    : spawnSync(binary, args, options)
+  const version = status === 0 ? stdout.trim() : ''
+  return version ? { version, problem: null } : { version: null, problem: error?.message ?? (stderr.trim() || `It ended with ${status} and said nothing.`) }
 }
 
 /**

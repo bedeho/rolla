@@ -6,8 +6,9 @@
 // Writes resources/brand/*.svg (logomark, wordmark, lockups, app icon artwork, patterns), the website's
 // copies of the patterns it uses in site/assets/brand/, and the
 // app icons resources/icon.png, resources/icon.icns (macOS), resources/icon.ico (Windows) and
-// resources/icons/<size>x<size>.png (Linux), and the window of the macOS .dmg,
-// resources/dmg/background.png and background@2x.png. The PNGs are rendered with Electron, the icns
+// resources/icons/<size>x<size>.png (Linux), the window of the macOS .dmg,
+// resources/dmg/background.png and background@2x.png, and the Microsoft Store package's icons in
+// resources/appx/. The PNGs are rendered with Electron, the icns
 // is packed with macOS iconutil.
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
@@ -133,6 +134,15 @@ export function dmgBackgroundSvg() {
 <text x="300" y="348" text-anchor="middle" font-family="-apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="600" fill="${ink}">Drag Rolla into Applications</text></svg>\n`
 }
 
+/**
+ * What the Microsoft Store's Rolla shows on a tile, `width` by 150: the mark, or the lockup where there is
+ * room. Windows draws the ground itself (electron-builder.yml, appx.backgroundColor).
+ */
+export function tileSvg(width) {
+  const body = width > 150 ? `<g transform="translate(${width / 2 - 105} 40) scale(0.7)">${markBody()}<g transform="translate(118 4) scale(1.05)">${wordBody(COLORS.bone)}</g></g>` : `<g transform="translate(37.5 37.5) scale(0.75)">${markBody()}</g>`
+  return svg(`0 0 ${width} 150`, body, 'Rolla')
+}
+
 function files() {
   const { lime, deepLime, bone, ink, moss } = COLORS
   return {
@@ -149,6 +159,8 @@ function files() {
     'rolla-app-icon.svg': appIconSvg(),
     'rolla-discord-icon.svg': discordIconSvg(),
     'rolla-dmg-background.svg': dmgBackgroundSvg(),
+    'rolla-tile.svg': tileSvg(150),
+    'rolla-tile-wide.svg': tileSvg(310),
     ...Object.fromEntries(Object.entries(PATTERN_LINES).map(([ground, color]) => [`rolla-pattern-chain-${ground}.svg`, chain(color)])),
     ...Object.fromEntries(['dark', 'light'].flatMap(ground => [
       [`rolla-pattern-mat-${ground}.svg`, matTile(PATTERN_LINES[ground])],
@@ -226,6 +238,20 @@ try {
   render('rolla-dmg-background.svg', join(dmg, 'background.png'), '600x400')
   render('rolla-dmg-background.svg', join(dmg, 'background@2x.png'), '1200x800')
   console.log('Wrote resources/dmg/background.png and background@2x.png (the macOS .dmg window)')
+
+  // The Microsoft Store package's icons, by the names electron-builder and Windows know them by. The
+  // taskbar and Start draw the "unplated" ones without a tile behind them, so those are the app icon.
+  const appx = join(ROOT, 'resources', 'appx')
+  rmSync(appx, { recursive: true, force: true }); mkdirSync(appx)
+  for (const scale of [100, 200]) {
+    const at = size => Math.round((size * scale) / 100)
+    render('rolla-tile.svg', join(appx, `Square150x150Logo.scale-${scale}.png`), at(150))
+    render('rolla-tile.svg', join(appx, `Square44x44Logo.scale-${scale}.png`), at(44))
+    render('rolla-tile-wide.svg', join(appx, `Wide310x150Logo.scale-${scale}.png`), `${at(310)}x${at(150)}`)
+    render('rolla-app-icon.svg', join(appx, `StoreLogo.scale-${scale}.png`), at(50))
+  }
+  for (const size of [16, 24, 32, 48, 256]) for (const form of ['unplated', 'lightunplated']) writeFileSync(join(appx, `Square44x44Logo.targetsize-${size}_altform-${form}.png`), readFileSync(sized(size)))
+  console.log('Wrote resources/appx/ (the Microsoft Store package)')
   // The Discord icon is uploaded by hand, so its PNG goes outside the repository.
   const discordOut = process.env.ROLLA_DISCORD_ICON_OUT
   if (discordOut) {

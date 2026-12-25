@@ -61,6 +61,7 @@ import { FanaticsService } from './bjjfanatics'
 import { YouTubeService } from './youtube'
 import { YouTubeReporter } from './youtube-report'
 import { Ytdlp, ytdlpPath } from './ytdlp'
+import { storeDataFolder, storePackage } from './microsoft-store'
 import type { YouTubeSource } from '../shared/youtube'
 import type { Question } from '../shared/question'
 import { catalogPath, StoreCatalog, STORES } from './store-catalog'
@@ -88,8 +89,12 @@ let chapterMaker: ChapterMaker | null = null
 let db: AppDatabase; let processor: ProcessingJobManager; let folderImporter: FolderImportManager; let media: MediaProcessor; let analysis: AnalysisService; let flowCharts: FlowChartService; let quizzes: QuizGenerationService; let window: BrowserWindow | null = null
 const thumbnailJobs = new Set<string>()
 let thumbnailQueue = Promise.resolve()
+/** Set in the Rolla that the Microsoft Store has: its package's name in Windows. */
+const storeFamily = storePackage(app.getAppPath())
 // Keep all data in another folder (tests, or a second profile). Set before anything reads userData.
 if (process.env.ROLLA_USER_DATA_DIR) app.setPath('userData', resolve(process.env.ROLLA_USER_DATA_DIR))
+// The Microsoft Store's Rolla has a folder of its own (microsoft-store.ts).
+else if (storeFamily && process.env.LOCALAPPDATA) app.setPath('userData', storeDataFolder(storeFamily, process.env.LOCALAPPDATA))
 // From source Electron takes the name, and so the folder, from package.json. Someone's own version has
 // its name in app.config.json, and must not open the library of the Rolla installed beside it.
 else if (app.getName() !== APP_NAME) { app.setName(APP_NAME); app.setPath('userData', join(app.getPath('appData'), APP_NAME)) }
@@ -276,7 +281,7 @@ async function checkForUpdates(): Promise<void> {
   let action: ReturnType<typeof checkResult>['action']
   try {
     await updater?.check()
-    const result = checkResult(updater?.status() ?? null, app.getVersion(), app.isPackaged)
+    const result = checkResult(updater?.status() ?? null, app.getVersion(), app.isPackaged, storeFamily !== null)
     const confirm = result.action === 'restart' ? 'Restart to update' : result.action === 'open-page' ? 'Open download page' : 'OK'
     if (await askPerson({ title: result.message, detail: result.detail, confirm, cancel: result.action ? 'Later' : null })) action = result.action
   } finally { checkingForUpdates = false }

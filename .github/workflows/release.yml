@@ -48,6 +48,7 @@ on:
       - scripts/check-release.mjs
       - scripts/check-signatures.mjs
       - scripts/install-dmg.sh
+      - scripts/store-test.ps1
       - scripts/lib/app-config.mjs
       - scripts/lib/common.mjs
       - scripts/lib/installer.mjs
@@ -60,6 +61,7 @@ on:
       - resources/installer/**
       - src/main/whisper.ts
       - src/main/updater.ts
+      - src/main/microsoft-store.ts
       - package.json
   workflow_dispatch:
     inputs:
@@ -126,7 +128,8 @@ jobs:
           version=$(node -p "require('./package.json').version")
           [ "$TAG" = "v$version" ] || { echo "::error::Tag $TAG does not match package.json version $version"; exit 1; }
 
-      # APP_NAME (Rolla), APP_SLUG (rolla) and APP_FILES (how the installers' names begin).
+      # APP_NAME (Rolla), APP_SLUG (rolla), APP_FILES (how the installers' names begin) and APP_STORE (its
+      # identity in the Microsoft Store, or nothing).
       - name: Read the app's name
         run: node scripts/lib/app-config.mjs >> "$GITHUB_ENV"
 
@@ -232,6 +235,8 @@ jobs:
           if [ "$DRY_RUN" = true ]; then unset AZURE_TENANT_ID AZURE_CLIENT_ID AZURE_CLIENT_SECRET ROLLA_AZURE_ENDPOINT ROLLA_AZURE_ACCOUNT ROLLA_AZURE_PROFILE ROLLA_AZURE_PUBLISHER MAIN_VITE_SENTRY_DSN SENTRY_AUTH_TOKEN; fi
           # Rendering the app icons runs Electron, which needs a display on Linux.
           ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}npm run dist
+          # The same app for the Microsoft Store (docs/MICROSOFT_STORE.md).
+          if [ "$RUNNER_OS" = Windows ] && [ -n "$APP_STORE" ]; then ROLLA_DIST_DIR=dist-store npm run dist -- --store; fi
           # The same app under a higher version, for the installed app to update to (scripts/update-test.mjs).
           # Signed the same way: Windows and macOS refuse an update signed differently from the installed
           # app. An unsigned Mac build only announces updates, so it needs none. It is never
@@ -407,6 +412,23 @@ jobs:
           # Rolla 0.3.15 and older downloaded the speech model there (resources/installer/windows.nsh).
           if (Test-Path "$env:LOCALAPPDATA\$env:APP_NAME\whisper") { throw 'The update left the old speech model behind' }
           Start-Process -FilePath "$app\Uninstall $env:APP_NAME.exe" -ArgumentList '/S', "_?=$app" -Wait
+
+      # After the installer's tests, as both are called Rolla in the list of apps.
+      - name: Install and test the Microsoft Store package
+        if: runner.os == 'Windows' && env.APP_STORE != ''
+        shell: pwsh
+        run: scripts/store-test.ps1 -Package (Get-Item dist-store\*-store.appx).FullName -Library local-data\demo-library
+
+      # Not among the release's files: only the Store can use it. It is uploaded to Partner Center by hand.
+      - name: Keep the Microsoft Store package
+        if: runner.os == 'Windows' && env.APP_STORE != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: microsoft-store
+          retention-days: ${{ env.DRY_RUN == 'true' && 3 || 30 }}
+          if-no-files-found: error
+          compression-level: 0
+          path: dist-store/*-store.appx
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:

@@ -2,7 +2,8 @@
 // release the app. The app's own code reads it with src/shared/app-config.ts. Also which repository's
 // releases a build updates itself from.
 //
-//   node scripts/lib/app-config.mjs >> "$GITHUB_ENV"     gives a workflow APP_NAME, APP_SLUG and APP_FILES
+//   node scripts/lib/app-config.mjs >> "$GITHUB_ENV"     gives a workflow APP_NAME, APP_SLUG and APP_FILES,
+//                                                        and APP_STORE, the app's Microsoft Store identity or ""
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -16,7 +17,7 @@ export const appSlug = name => name.toLowerCase().replace(/ /g, '-')
 
 /** Reads app.config.json, and says what is wrong with it: a bad value would only show in an installed app. */
 export function readAppConfig(text) {
-  const { name, appId, repository, website, discord } = JSON.parse(text)
+  const { name, appId, repository, website, discord, microsoftStore } = JSON.parse(text)
   const problems = []
   // The name becomes file and folder names on every system, and part of commands.
   if (!/^[A-Za-z0-9]+(?:[ -][A-Za-z0-9]+)*$/.test(name ?? '')) problems.push('"name" may hold only letters, digits, and single spaces or dashes between them')
@@ -24,10 +25,16 @@ export function readAppConfig(text) {
   if (!REPOSITORY.test(repository ?? '')) problems.push('"repository" must be a GitHub repository, as owner/name')
   if (!isLink(website)) problems.push('"website" must be an https:// address')
   if (discord !== '' && !isLink(discord)) problems.push('"discord" must be an https:// address, or "" for none')
+  // Partner Center's "Product identity" page gives all three. The Store refuses a package with others.
+  if (microsoftStore) {
+    if (!/^[A-Za-z0-9.-]{3,50}$/.test(microsoftStore.identity ?? '')) problems.push('"microsoftStore.identity" must be the Package/Identity/Name that Partner Center shows')
+    if (!/^CN=\S/.test(microsoftStore.publisher ?? '')) problems.push('"microsoftStore.publisher" must be the Package/Identity/Publisher that Partner Center shows')
+    if (!microsoftStore.publisherName) problems.push('"microsoftStore.publisherName" must be the PublisherDisplayName that Partner Center shows')
+  }
   if (problems.length) throw new Error(`app.config.json: ${problems.join('; ')}.`)
   // `files` begins the names of the installers. GitHub changes spaces in the names of a release's
   // files, and the updater would then not find them.
-  return { name, appId, repository, website, discord, slug: appSlug(name), files: name.replace(/ /g, '-') }
+  return { name, appId, repository, website, discord, microsoftStore: microsoftStore || undefined, slug: appSlug(name), files: name.replace(/ /g, '-') }
 }
 export const APP = readAppConfig(readFileSync(join(ROOT, 'app.config.json'), 'utf8'))
 
@@ -47,4 +54,4 @@ export function updateRepository(env = process.env) {
 /** The GitHub repository a git remote's address is for, as owner/name; null when it is somewhere else. */
 export const githubRepository = url => /^(?:https:\/\/(?:[^@/]+@)?github\.com\/|(?:ssh:\/\/)?git@github\.com[:/])([^/]+\/[^/]+?)(?:\.git)?\/?$/.exec(url)?.[1] ?? null
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) console.log(`APP_NAME=${APP.name}\nAPP_SLUG=${APP.slug}\nAPP_FILES=${APP.files}`)
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) console.log(`APP_NAME=${APP.name}\nAPP_SLUG=${APP.slug}\nAPP_FILES=${APP.files}\nAPP_STORE=${APP.microsoftStore?.identity ?? ''}`)

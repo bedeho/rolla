@@ -14,6 +14,7 @@ describe('checkResult', () => {
   it('always has an answer', () => {
     expect(checkResult(null, '0.1.0', true)).toMatchObject({ message: expect.stringMatching(/doesn’t update itself/), detail: expect.stringContaining('built without updates') })
     expect(checkResult(null, '0.1.0', false).detail).toContain('Only the installed app does')
+    expect(checkResult(null, '0.1.0', true, true)).toMatchObject({ message: 'The Microsoft Store updates Rolla', detail: expect.stringContaining('0.1.0') })
     expect(checkResult({ state: 'idle', mode: 'install' }, '0.1.0', true)).toMatchObject({ message: 'Rolla is up to date', detail: expect.stringContaining('0.1.0') })
     expect(checkResult({ state: 'downloading', mode: 'install', version: '0.2.0' }, '0.1.0', true).message).toBe('Downloading Rolla 0.2.0')
     expect(checkResult({ state: 'ready', mode: 'install', version: '0.2.0' }, '0.1.0', true).action).toBe('restart')
