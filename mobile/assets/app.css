@@ -1,7 +1,9 @@
 /* Rolla on a phone. Colours from docs/BRAND.md. */
 :root { color-scheme: dark; --ink: #111512; --mat: #161c15; --raised: #1a201b; --line: #2c362c; --moss: #71816d; --sage: #93a37f; --lime: #d6ff62; --bone: #eff1ed; --soft: #c8d3c6; --faint: #8e9b8c; --later: #3a473a;
   /* Clear of the notch and the system's bars. The Android app says where those are in --safe-area-inset-*. */
-  --safe-top: var(--safe-area-inset-top, env(safe-area-inset-top)); --safe-right: var(--safe-area-inset-right, env(safe-area-inset-right)); --safe-bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom)); --safe-left: var(--safe-area-inset-left, env(safe-area-inset-left)); }
+  --safe-top: var(--safe-area-inset-top, env(safe-area-inset-top)); --safe-right: var(--safe-area-inset-right, env(safe-area-inset-right)); --safe-bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom)); --safe-left: var(--safe-area-inset-left, env(safe-area-inset-left));
+  /* The width of an iPad window's own buttons, over the top left corner. RollaViewController.swift sets it. */
+  --window-buttons: 0px; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html { touch-action: manipulation; }
@@ -10,7 +12,7 @@ body { min-height: 100dvh; padding-bottom: var(--safe-bottom); }
 button, input, select { font: inherit; color: inherit; }
 button { background: none; border: 0; padding: 0; cursor: pointer; text-align: left; -webkit-tap-highlight-color: transparent; }
 
-.bar { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 10px; padding: calc(var(--safe-top) + 10px) 16px 10px; background: rgba(17, 21, 18, 0.92); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-bottom: 1px solid var(--line); }
+.bar { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 10px; padding: calc(var(--safe-top) + 10px) 16px 10px max(16px, var(--window-buttons)); background: rgba(17, 21, 18, 0.92); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-bottom: 1px solid var(--line); }
 .bar h1 { flex: 1; margin: 0; font-size: 17px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bar .star { width: 36px; height: 36px; margin: -6px -8px -6px 0; font-size: 22px; }
 .bar .back { font-size: 32px; line-height: 1; width: 28px; color: var(--lime); margin-top: -4px; }
@@ -297,7 +299,7 @@ body.filling .scrub-text, body.filling .scrub-text time { font-size: 13.5px; }
    below the picture says it. The next one also comes up by itself as a chapter ends. */
 .ov-name { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; min-width: 0; }
 .ov-now .blocks, .ov-now .path-words, .ov-left, .next-plate, .start-plate, .side-list { display: none; }
-body.filling .ov-top { padding: max(14px, var(--safe-top)) max(14px, var(--safe-right)) 0 max(14px, var(--safe-left)); }
+body.filling .ov-top { padding: max(14px, var(--safe-top)) max(14px, var(--safe-right)) 0 max(14px, var(--safe-left), var(--window-buttons)); }
 body.filling .player:not(.single) .ov-now, body.filling .start-plate, body.filling .next-plate { width: min(300px, 43vw); padding: 10px 14px; border-radius: 14px; background: rgba(17, 21, 18, 0.86); text-shadow: none; }
 body.filling .player:not(.single) :is(.ov-now .blocks, .ov-now .path-words) { display: flex; }
 body.filling .player:not(.single) .ov-volume { display: none; }
