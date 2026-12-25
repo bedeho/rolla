@@ -44,4 +44,6 @@ When your phone and computer can't connect directly, you can tap **Tell me when 
 
 **Who is responsible:** Arevo AS, organisation number 917 533 652, Åsdalsveien 33E, 1166 Oslo, Norway. It is Bedeho Mender's company, and makes Rolla. Cloudflare runs Rolla's server and Resend sends its emails. Rolla uses this data to give you what you asked for (free credit, your account, an answer to your feedback), because you agreed to it (the days you open Rolla, how phone connections turned out), or because it has a legitimate interest in it (stopping abuse, fixing problems and counting installs).
 
+**How they must protect it:** OpenAI, Cloudflare and Resend work under data protection terms. They may use your personal data only to do this work for Rolla, and must keep it secure and confidential, so it gets the same or equal protection as this policy gives it. With your own OpenAI key, your own agreement with OpenAI applies.
+
 **Your rights, questions, or something you want removed:** you can ask to see, correct, move or delete what Rolla keeps about you, or object to how it is used. Write to privacy@rolla.one. For anything that isn't private, you can also [open an issue](https://github.com/bedeho/rolla/issues) on GitHub, where everyone can read it. You can complain to your country's data protection authority too.

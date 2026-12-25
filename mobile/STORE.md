@@ -13,14 +13,14 @@ Nothing here is automated: accounts, agreements and submissions are the owner's 
 4. The key that signs what goes to Google Play: run `npm run upload-key` in this folder, once. It keeps the
    key and its password in `~/.private_keys/rolla` and gives the GitHub repository you cloned from a copy to
    sign with. Back that folder up.
-5. **A contact address.** Apple's support page must lead to real contact details. rolla.one has GitHub and
-   Discord, but no address. Google Play shows an email address and sends it a code first, so it has to work.
+5. **A contact address.** Apple's support page must lead to real contact details: a legal address, an email
+   address or a phone number. It is privacy@rolla.one, under Community on rolla.one. Google
+   Play shows an email address and sends it a code first. Check that mail to both arrives.
 
 The app asks before it counts a connection (Apple's guideline 5.1.1(ii)) and before a transcript goes to
 OpenAI (5.1.2(i)), and both can be changed in its Settings. Keep it so: nothing new may be sent without asking.
 
-The rules here were read on the stores' own pages: Apple's on 23 December 2026, Google's on 25 December 2026.
-Check them when you start: they change.
+The rules here were read on the stores' own pages on 25 December 2026. Check them when you start: they change.
 
 ## The Google Play account
 
@@ -86,7 +86,7 @@ the Phone dialog and Get started in every Rolla that has them, without a new rel
 | Short text | Subtitle (30): Your own library, on the mats | Short description (80): Watch your own jiu-jitsu instructionals, straight from your computer. |
 | Keywords (100 bytes) | jiu jitsu,grappling,no gi,technique,video player,chapters,subtitles,quiz,martial arts,wrestling | none |
 | Category | Sports | Sports |
-| Support | https://rolla.one | https://rolla.one, and post@arevo.no, which is shown |
+| Support | https://rolla.one/#community | https://rolla.one, and post@arevo.no, which is shown |
 | Privacy policy | the address above | the address above |
 | Copyright | 2026 and the owner's name | none |
 | Price | Free, no purchases | Free, no purchases, no ads |
@@ -110,7 +110,7 @@ Only of footage whose owner agreed: no other instructionals' covers, names or st
 
 | | Needed |
 |---|---|
-| iPhone | 1 to 10 of 1320 x 2868 (Pro Max), and the same of 1206 x 2622 (Pro): Apple's page is unclear which of the two it requires |
+| iPhone | 1 to 10 of 1206 x 2622 or 1179 x 2556 (Pro, and iPhone 15), which Apple's page lists as required. Add 1320 x 2868 (Pro Max) if App Store Connect asks: further down, the same page seems to require those. More than half must show the app in use. From April 2027, apps built with the iOS 27.1 SDK or later also need iPhone Duo pictures |
 | iPad | None: the app is for iPhone only. Reviewers may still open it on an iPad, where it runs as an iPhone app |
 | Android phone | 2 to 8, at least 1080 wide, no longer than 2.3 times the width |
 | Google Play icon | 512 x 512 PNG, at most 1 MB |
@@ -124,11 +124,15 @@ The app shows nothing without a computer that runs Rolla, and reviewers can't ap
 it is the most common reason Apple gives for sending an app back. So give both stores:
 
 - **A video**, on an address that stays up: a real phone being paired, the library, a video playing with its
-  chapters and subtitles, a quiz, and Settings.
-- **These notes**, with the video's address filled in:
+  chapters and subtitles, a quiz, and Settings. Film the phone and the computer with a camera: Apple doesn't
+  accept a screen recording.
+- **These notes**, with the video's address and the devices filled in. Apple's limit is 4000 bytes:
 
 > Rolla plays videos from the user's own computer, where the free, open-source Rolla desktop app runs. This
 > video shows it all on a real phone: [address]
+>
+> It is for people who train Brazilian jiu-jitsu and own instructional videos, so they can watch them away from
+> their computer. The app is free, with no purchases and no ads. It works the same in every country.
 >
 > To try it: 1. Install Rolla on a Mac from https://rolla.one and open it. 2. Add any video file as an
 > instructional. 3. Click Phone in the top bar, then "Turn on phone viewing". 4. In this app, tap "Scan the
@@ -138,6 +142,12 @@ it is the most common reason Apple gives for sending an app back. So give both s
 > It asks before it counts how connecting went, and before a video's transcript goes to OpenAI for quizzes.
 > The camera is used only to scan that code. The local network is used to stream from the user's computer
 > when both are on the same Wi-Fi.
+>
+> Outside services: a small server of ours at Cloudflare introduces the phone to the computer and never sees
+> the video. Public servers of Cloudflare and Google tell each its network address. OpenAI writes the quiz
+> questions: the computer asks it, not this app, and only after the person agrees.
+>
+> Tested on: [devices and iOS versions]
 
 Apple also asks for a contact: name, email and phone number.
 
@@ -152,6 +162,8 @@ Apple also asks for a contact: name, email and phone number.
 - **Age rating:** nothing on the list is in the app. No unrestricted web access, no content from other
   users. Read the question about contests: it names trivia quizzes, and the watch quiz is one person's own check.
 - **Content rights:** the app shows the user's own videos and contains none.
+- **Mac and Apple Vision Pro:** both are on until you turn them off, under Pricing and Availability. Turn them
+  off: the app isn't tested there, and the Mac has its own Rolla. The iPad can't be turned off.
 - **Digital Services Act:** say whether you are a trader. A trader's address, phone and email are shown in the EU.
 
 **Play Console**
