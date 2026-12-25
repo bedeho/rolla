@@ -8,6 +8,7 @@ Nothing here is automated: accounts, agreements and submissions are the owner's 
    ignores the app's outcome reports, and an older Rolla shows no code the app can use.
 2. Accounts: Apple Developer Program (US$99 a year), Google Play Console (US$25 once). On Google Play, Rolla is
    published by the owner's company, Arevo AS: see [The Google Play account](#the-google-play-account).
+   On the App Store it is published from the owner's personal account, so their own name is shown as the seller.
 3. The privacy policy both stores ask for is <https://rolla.one/privacy>, made from
    [docs/PRIVACY.md](../docs/PRIVACY.md) whenever the website is published. The app links to that file in Settings.
 4. The key that signs what goes to Google Play: run `npm run upload-key` in this folder, once. It keeps the
