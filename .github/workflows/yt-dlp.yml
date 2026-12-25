@@ -25,7 +25,7 @@ on:
 
 permissions:
   contents: write
-  # Starting release.yml and release-check.yml, and following the run. A tag pushed with the
+  # Starting release.yml, release-check.yml and pages.yml, and following the run. A tag pushed with the
   # workflow's own token starts nothing by itself.
   actions: write
   issues: write
@@ -154,8 +154,9 @@ jobs:
           fi
           gh release edit "$TAG" --draft=false --latest
           echo "published=true" >> "$GITHUB_OUTPUT"
-          # Publishing with the workflow's own token doesn't start this either.
+          # Publishing with the workflow's own token doesn't start these either.
           gh workflow run release-check.yml -f tag="$TAG"
+          gh workflow run pages.yml --ref main -f tag="$TAG"
 
       - name: Say how it went
         if: always()
