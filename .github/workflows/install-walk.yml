@@ -59,11 +59,19 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with: { ref: '${{ inputs.ref }}' }
 
-      # The website offers a release as soon as GitHub does, which can take a moment.
+      # pages.yml publishes the website again with every release, which takes a minute or two.
       - name: Wait for the release to reach the website
-        if: github.event_name == 'release'
+        if: github.event_name == 'release' && !inputs.built
         shell: bash
-        run: sleep 60
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          for _ in {1..30}; do
+            page=$(curl -fsS "https://rolla.one/?$RANDOM" || true)
+            if [[ $page == *"Version ${TAG#v}<"* ]]; then exit 0; fi
+            sleep 10
+          done
+          echo "::warning::After five minutes, the website still doesn't name $TAG."
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         if: inputs.built
