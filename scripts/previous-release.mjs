@@ -5,8 +5,9 @@
 //
 //   node scripts/previous-release.mjs <mac|deb|appimage|exe> <folder>
 //
-// Prints the downloaded file's path, or nothing when no older release exists. Uses GH_TOKEN, when
-// set, so CI isn't held to GitHub's limit for anonymous requests.
+// Prints the downloaded file's path, or nothing when no older release exists. The installer's .blockmap,
+// if it has one, is put next to it: the Windows updater needs it to download only what changed. Uses
+// GH_TOKEN, when set, so CI isn't held to GitHub's limit for anonymous requests.
 import { createWriteStream, mkdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { Readable } from 'node:stream'
@@ -62,10 +63,12 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const asset = suffixes.map(suffix => release.assets.find(item => item.name.endsWith(suffix))).find(Boolean)
   if (!asset) { console.error(`${release.tag_name} has no installer ending in ${suffixes.join(' or ')}.`); process.exit(1) }
   mkdirSync(folder, { recursive: true })
-  const path = resolve(folder, asset.name)
-  const download = await fetch(asset.browser_download_url)
-  if (!download.ok || !download.body) { console.error(`Downloading ${asset.name} failed: ${download.status}.`); process.exit(1) }
-  await pipeline(Readable.fromWeb(download.body), createWriteStream(path))
-  console.error(`Downloaded ${asset.name} from ${release.tag_name}.`)
-  console.log(path)
+  const blockmap = release.assets.find(item => item.name === `${asset.name}.blockmap`)
+  for (const file of blockmap ? [asset, blockmap] : [asset]) {
+    const download = await fetch(file.browser_download_url)
+    if (!download.ok || !download.body) { console.error(`Downloading ${file.name} failed: ${download.status}.`); process.exit(1) }
+    await pipeline(Readable.fromWeb(download.body), createWriteStream(resolve(folder, file.name)))
+    console.error(`Downloaded ${file.name} from ${release.tag_name}.`)
+  }
+  console.log(resolve(folder, asset.name))
 }

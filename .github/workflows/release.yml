@@ -275,10 +275,8 @@ jobs:
             grep -q "usr/share/icons/hicolor/${size}x${size}/apps/$APP_SLUG.png" <<<"$files" || { echo "::error::The .deb has no ${size}x${size} icon"; exit 1; }
           done
 
-      # Each platform's installer is run for real: the Windows installer and the .deb download the
-      # speech model (resources/installer/), and the installed app is tested with that model. A second
-      # install must keep it. The Mac app carries its own, and is installed the way people do it: copied
-      # out of the .dmg into Applications.
+      # Each platform's installer is run for real, and the installed app is tested with the speech model
+      # it carries. The Mac app is installed the way people do it: copied out of the .dmg into Applications.
       - name: Make the demo library
         run: npm run demo
 
@@ -289,11 +287,11 @@ jobs:
           npm run smoke:app -- dist/"$APP_FILES"-*-mac-*.dmg
           scripts/install-dmg.sh dist/"$APP_FILES"-*-mac-*.dmg
           app="/Applications/$APP_NAME.app"
-          npm run smoke:app -- "$app" --installed --library local-data/demo-library
+          npm run smoke:app -- "$app" --library local-data/demo-library
           if [ -n "${CSC_LINK:-}" ]; then
             # Signed, the installed app updates itself, and the updated app still works.
             node scripts/update-test.mjs "$app" --feed dist-update
-            npm run smoke:app -- "$app" --installed
+            npm run smoke:app -- "$app"
           else
             # Unsigned, it only announces a newer version: offer it one.
             mkdir -p "$RUNNER_TEMP/feed"
@@ -305,24 +303,21 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get install -y ./dist/"$APP_FILES"-*.deb
-          xvfb-run -a npm run smoke:app -- "/opt/$APP_NAME" --installed --library local-data/demo-library
-          sudo apt-get install -y --reinstall ./dist/"$APP_FILES"-*.deb 2>&1 | tee reinstall.log
-          grep -q "speech model is already installed" reinstall.log || { echo "::error::Reinstalling downloaded the model again"; exit 1; }
+          xvfb-run -a npm run smoke:app -- "/opt/$APP_NAME" --library local-data/demo-library
+          sudo apt-get install -y --reinstall ./dist/"$APP_FILES"-*.deb
           # Updating: as root, as the update installs with dpkg and nobody is there to type a password. -H gives
           # root its own home, so its update cache doesn't end up root-owned in the runner's.
           xvfb-run -a sudo -E -H env "PATH=$PATH" node scripts/update-test.mjs "/opt/$APP_NAME" --feed dist-update
-          xvfb-run -a npm run smoke:app -- "/opt/$APP_NAME" --installed
+          xvfb-run -a npm run smoke:app -- "/opt/$APP_NAME"
           sudo apt-get remove -y "$APP_SLUG"
-          [ ! -e "/var/lib/$APP_SLUG/whisper" ] || { echo "::error::Removing the .deb left the speech model behind"; exit 1; }
+          [ ! -e "/opt/$APP_NAME/resources/whisper" ] || { echo "::error::Removing the .deb left the speech model behind"; exit 1; }
 
-      # The AppImage has no install step: it carries the model (tested after the .deb is removed, so
-      # the app can only be using its own).
       - name: Test the AppImage
         if: runner.os == 'Linux'
         run: |
           appimage=$(ls "$PWD"/dist/"$APP_FILES"-*.AppImage)
           cd "$RUNNER_TEMP" && "$appimage" --appimage-extract > /dev/null && cd "$GITHUB_WORKSPACE"
-          xvfb-run -a npm run smoke:app -- "$RUNNER_TEMP/squashfs-root" --installed --library local-data/demo-library
+          xvfb-run -a npm run smoke:app -- "$RUNNER_TEMP/squashfs-root" --library local-data/demo-library
           # Updating replaces the AppImage file, so it runs from a copy (the original is uploaded), for
           # real, which needs FUSE.
           sudo apt-get install -y --no-install-recommends libfuse2t64 || sudo apt-get install -y --no-install-recommends libfuse2
@@ -336,20 +331,16 @@ jobs:
           $setup = (Get-Item "dist\$env:APP_FILES-*-windows-x64-setup.exe").FullName
           $app = "$env:LOCALAPPDATA\Programs\$env:APP_SLUG"
           $installer = Start-Process -FilePath $setup -ArgumentList '/S' -Wait -PassThru
-          if ($installer.ExitCode -ne 0) {
-            Get-Content "$env:TEMP\Rolla-install.log" -ErrorAction SilentlyContinue
-            throw "The installer failed with exit code $($installer.ExitCode)"
-          }
-          npm run smoke:app -- $app --installed --library local-data/demo-library
+          if ($installer.ExitCode -ne 0) { throw "The installer failed with exit code $($installer.ExitCode)" }
+          npm run smoke:app -- $app --library local-data/demo-library
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          node scripts/update-test.mjs $app --feed dist-update
+          node scripts/update-test.mjs $app --feed dist-update --previous dist
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           # The updated app still has its speech model and works.
-          npm run smoke:app -- $app --installed
+          npm run smoke:app -- $app
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          # Uninstalling removes the model (an update's uninstall step keeps it).
           Start-Process -FilePath "$app\Uninstall $env:APP_NAME.exe" -ArgumentList '/S', "_?=$app" -Wait
-          if (Test-Path "$env:LOCALAPPDATA\$env:APP_NAME\whisper") { throw 'Uninstalling left the speech model behind' }
+          if (Test-Path "$app\resources\whisper") { throw 'Uninstalling left the speech model behind' }
 
       # The update people with Rolla installed will actually get: the newest published release older
       # than this build is installed, and must update itself to this build, served the way GitHub
@@ -383,7 +374,9 @@ jobs:
               [ -n "$old" ] || exit 0
               sudo apt-get install -y "$old"
               xvfb-run -a sudo -E -H env "PATH=$PATH" node scripts/update-test.mjs "/opt/$APP_NAME" --feed dist
-              xvfb-run -a npm run smoke:app -- "/opt/$APP_NAME" --installed
+              xvfb-run -a npm run smoke:app -- "/opt/$APP_NAME"
+              # Rolla 0.3.15 and older downloaded the speech model there (scripts/lib/installer.mjs).
+              [ ! -e "/var/lib/$APP_SLUG/whisper" ] || { echo "::error::The update left the old speech model behind"; exit 1; }
               sudo apt-get remove -y "$APP_SLUG"
               old=$(node scripts/previous-release.mjs appimage "$RUNNER_TEMP/previous-appimage")
               chmod +x "$old"
@@ -401,12 +394,18 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (-not $old) { exit 0 }
           $app = "$env:LOCALAPPDATA\Programs\$env:APP_SLUG"
+          # What the updater kept from the test above is of another version than the one installed here, which
+          # would make it download everything again.
+          $cache = "$env:LOCALAPPDATA\${env:APP_SLUG}-updater"
+          if (Test-Path $cache) { Remove-Item -Recurse -Force $cache }
           $installer = Start-Process -FilePath $old -ArgumentList '/S' -Wait -PassThru
           if ($installer.ExitCode -ne 0) { throw "The previous release's installer failed with exit code $($installer.ExitCode)" }
-          node scripts/update-test.mjs $app --feed dist
+          node scripts/update-test.mjs $app --feed dist --previous "$env:RUNNER_TEMP\previous" --allow-full-download
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          npm run smoke:app -- $app --installed
+          npm run smoke:app -- $app
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # Rolla 0.3.15 and older downloaded the speech model there (resources/installer/windows.nsh).
+          if (Test-Path "$env:LOCALAPPDATA\$env:APP_NAME\whisper") { throw 'The update left the old speech model behind' }
           Start-Process -FilePath "$app\Uninstall $env:APP_NAME.exe" -ArgumentList '/S', "_?=$app" -Wait
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

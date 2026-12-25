@@ -17,10 +17,11 @@ files:
   # Development-only binary; the app ships its own ffmpeg (see extraResources).
   - '!node_modules/ffmpeg-static/ffmpeg'
   - '!node_modules/ffmpeg-static/ffmpeg.*'
-# The app never downloads the Whisper speech model itself. The Windows installer and the .deb
-# download it when they install (resources/installer/). The Mac app and the AppImage have no install
-# step, so they carry it inside (the AppImage's is added by scripts/dist.mjs).
 extraResources:
+  # The Whisper speech model, which `npm run setup` downloaded and checked (scripts/dist.mjs stops if it
+  # is missing). Every package carries it, so neither the app nor its installers download anything.
+  - from: resources/whisper/models/ggml-small.bin
+    to: whisper/models/ggml-small.bin
   - from: resources/ffmpeg/licenses
     to: licenses/ffmpeg
   # The store catalogue, committed to the repository (scripts/dist.mjs checks it is there).
@@ -41,7 +42,7 @@ extraResources:
 npmRebuild: true
 mac:
   # The .dmg is for first installs: people drag Rolla into Applications. The zip is what the
-  # auto-updater downloads. Both carry the speech model, so Rolla transcribes as soon as it opens.
+  # auto-updater downloads.
   target: [dmg, zip]
   category: public.app-category.education
   icon: resources/icon.icns
@@ -56,9 +57,6 @@ mac:
       to: ffmpeg/ffmpeg
     - from: resources/whisper/source/main
       to: whisper/source/main
-    # The model `npm run setup` downloaded and checked (scripts/dist.mjs stops if it is missing).
-    - from: resources/whisper/models/ggml-small.bin
-      to: whisper/models/ggml-small.bin
 # The window people see when they open the .dmg: Rolla, an arrow and the Applications folder, on a
 # background drawn by `npm run brand` (scripts/brand.mjs; background@2x.png is used on Retina
 # screens). Finder shows the volume with Rolla's icon. People agree to the disclaimer when Rolla
@@ -86,16 +84,15 @@ win:
       to: whisper/source/main.exe
 nsis:
   # One click, per user: no administrator prompt, and updates install silently. The one page it
-  # shows is the licence (whisper-model.nsh), which updates skip.
+  # shows is the licence, which updates skip: DISCLAIMER.md and LICENSE, as scripts/dist.mjs writes them.
   oneClick: true
   perMachine: false
   deleteAppDataOnUninstall: false
-  # The licence page, and downloading the speech model once it is agreed to (relative to resources/).
-  include: installer/whisper-model.nsh
+  # Both relative to resources/.
+  license: installer/license.txt
+  include: installer/windows.nsh
 linux:
-  # AppImage updates itself; the .deb is updated by the app too (it asks for the password). The .deb
-  # downloads the speech model when installing (scripts/dist.mjs adds that to its install script)
-  # and the AppImage carries it inside, so dist.mjs builds them one after the other.
+  # AppImage updates itself; the .deb is updated by the app too (it asks for the password).
   target: [AppImage, deb]
   category: Education
   # One PNG per size, as Linux desktops look icons up by size.
@@ -107,7 +104,3 @@ linux:
       to: ffmpeg/ffmpeg
     - from: resources/whisper/source/main
       to: whisper/source/main
-    # What the .deb's install script runs to download the speech model.
-    - from: resources/installer
-      to: installer
-      filter: [install-whisper-model.sh, whisper-model.conf]
