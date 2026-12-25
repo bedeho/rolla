@@ -2,8 +2,11 @@
 # Sets a throwaway Mac up like one at home and runs mac.swift on it.
 #
 #   scripts/install-walkthrough/mac.sh walkthrough
+#   scripts/install-walkthrough/mac.sh walkthrough dist/Rolla-1.2.3-mac-arm64.dmg
+#
+# The second way tests an installer that isn't public yet: marked as downloaded, as Safari would.
 set -euo pipefail
-here=$(cd "$(dirname "$0")" && pwd); out=${1:-walkthrough}; website=${2:-https://rolla.one/}
+here=$(cd "$(dirname "$0")" && pwd); out=${1:-walkthrough}; installer=${2:-}; website=https://rolla.one/
 mkdir -p "$out"; work=$(mktemp -d); trap 'rm -rf "$work"; kill %1 2>/dev/null || true' EXIT
 
 # Copies of Rolla launched here must not reach the live server: an address nothing answers on, not
@@ -11,6 +14,13 @@ mkdir -p "$out"; work=$(mktemp -d); trap 'rm -rf "$work"; kill %1 2>/dev/null ||
 launchctl setenv ROLLA_CREDITS_URL http://127.0.0.1:9; launchctl setenv ROLLA_CRASH_REPORTS_OFF 1; launchctl setenv ROLLA_DISABLE_UPDATES 1
 
 swiftc -O -o "$work/walkthrough" "$here/mac.swift"
+
+if [ -n "$installer" ]; then
+  cp "$installer" ~/Downloads/
+  xattr -w com.apple.quarantine "0083;$(printf %x "$(date +%s)");Safari;" ~/Downloads/"$(basename "$installer")"
+  "$work/walkthrough" "$out" installer
+  exit
+fi
 
 # The website counts clicks on Download, but not from a browser that calls itself a bot. Safari's
 # answer is checked here; if it will not change its name, the file is opened from GitHub instead.

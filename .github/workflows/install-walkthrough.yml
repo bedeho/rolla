@@ -1,10 +1,14 @@
 # Installs the published Rolla the way a visitor does, every day: opens the website, presses
-# Download, and presses through every window until Rolla shows its first page. It keeps a picture of
-# each screen, and fails when people would meet a new screen, miss one, or not get through
-# (scripts/install-walkthrough/expected.json lists the screens). Windows, macOS and the browsers
-# change without us releasing anything, so it doesn't wait for a release.
+# Download, and presses through every window until Rolla shows its first page (install-walk.yml). It
+# fails when people would meet a new screen, miss one, press more, wait on a frozen window, get an old
+# version, or not get through; scripts/install-walkthrough/expected.json says what is normal. Windows,
+# macOS and the browsers change without us releasing anything, so it doesn't wait for a release.
 #
-# release.yml tests that the installers work, before a release. This tests what installing is like.
+# While something is wrong, an issue labelled install-test stays open, with a link to the pictures.
+# release.yml runs the same test on the installers it built, before a release is drafted.
+#
+# Schedules run from the default branch only, and GitHub turns them off in a public repository after
+# 60 days without activity (Actions → Install walkthrough → Enable workflow turns it on again).
 name: Install walkthrough
 
 on:
@@ -13,7 +17,7 @@ on:
   release:
     types: [published]
   pull_request:
-    paths: ['scripts/install-walkthrough/**', 'scripts/lib/walkthrough.mjs', '.github/workflows/install-walkthrough.yml']
+    paths: ['scripts/install-walkthrough/**', 'scripts/lib/walkthrough.mjs', '.github/workflows/install-walk*.yml']
   workflow_dispatch:
 
 permissions:
@@ -24,71 +28,57 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  walk:
-    name: ${{ matrix.name }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 18
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: Windows Server 2025, os: windows-2025 }
-          # The home version of Windows. It runs Rolla's x64 build through Windows' own emulation.
-          - { name: Windows 11 (Arm), os: windows-11-arm }
-          - { name: macOS 15, os: macos-15 }
-          - { name: macOS 26, os: macos-26 }
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+  install:
+    name: Install
+    uses: ./.github/workflows/install-walk.yml
 
-      # The website offers a release as soon as GitHub does, which can take a moment.
-      - name: Wait for the release to reach the website
-        if: github.event_name == 'release'
-        shell: bash
-        run: sleep 60
-
-      - name: Install Rolla on Windows
-        if: runner.os == 'Windows'
-        shell: powershell
-        run: ./scripts/install-walkthrough/windows.ps1 -Out walkthrough
-
-      - name: Install Rolla on a Mac
-        if: runner.os == 'macOS'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: scripts/install-walkthrough/mac.sh walkthrough
-
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: always()
-        with:
-          name: walk-${{ matrix.os }}
-          path: walkthrough/
-          retention-days: 3
-
-  report:
-    name: What people see
-    needs: walk
-    if: always() && !cancelled()
+  # The page's own links, which visitors get when GitHub doesn't answer its script.
+  website:
+    name: The website's downloads
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
+    outputs:
+      problems: ${{ steps.check.outputs.problems }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
-        with:
-          node-version-file: .nvmrc
-
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          path: walks
-          pattern: walk-*
-
-      - name: Compare with what people should see
+        with: { node-version-file: .nvmrc, cache: npm }
+      - run: npm ci --ignore-scripts
+      - name: Check them
+        id: check
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node scripts/install-walkthrough/report.mjs walks report --version "$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)"
+        run: node scripts/site-release.mjs --check --wait
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: always()
-        with:
-          name: install-pictures
-          path: report/
-          retention-days: 90
+  tell:
+    name: Open or close the issue
+    needs: [install, website]
+    if: always() && !cancelled() && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version-file: .nvmrc }
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ASSIGNEE: ${{ github.repository_owner }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          PICTURES_URL: ${{ needs.install.outputs.pictures }}
+          INSTALL: ${{ needs.install.outputs.problems }}
+          INSTALL_RESULT: ${{ needs.install.result }}
+          WEBSITE: ${{ needs.website.outputs.problems }}
+          WEBSITE_RESULT: ${{ needs.website.result }}
+        run: |
+          # A test that broke down before it could say anything is a problem of its own.
+          list() {
+            if [ -n "$1" ] && [ "$1" != '[]' ]; then echo "$1"
+            elif [ "$2" = success ]; then echo '[]'
+            else echo "[\"$3\"]"; fi
+          }
+          PROBLEMS=$(jq -cs add <(list "$INSTALL" "$INSTALL_RESULT" 'The install test itself did not finish.') <(list "$WEBSITE" "$WEBSITE_RESULT" "The check of the website's downloads did not finish."))
+          export PROBLEMS
+          node scripts/install-walkthrough/issue.mjs

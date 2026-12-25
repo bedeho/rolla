@@ -420,9 +420,25 @@ jobs:
             dist/SHA256SUMS-*.txt
             dist/*.tar*
 
+  # What installing these files is like, screen by screen, before anyone can download them: a new
+  # warning, a frozen window or an install that stops means no release. Dry runs leave out the Mac,
+  # because macOS refuses their unsigned builds. In a fork, whose app has another name, it is left out.
+  walk:
+    name: Install it by hand
+    needs: build
+    if: github.repository == 'bedeho/rolla'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/install-walk.yml
+    with:
+      built: true
+      mac: ${{ github.event_name != 'pull_request' }}
+      ref: ${{ github.event.inputs.tag || '' }}
+
   release:
     name: Release files
-    needs: build
+    needs: [build, walk]
+    if: ${{ !cancelled() && needs.build.result == 'success' && (needs.walk.result == 'success' || needs.walk.result == 'skipped') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -440,9 +456,11 @@ jobs:
       - name: Install dependencies
         run: npm ci --ignore-scripts
 
+      # Not the install test's pictures.
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           path: artifacts
+          pattern: '{darwin,win32,linux,signatures}-*'
 
       # The signature check's findings go in the draft's notes, not among the release files.
       - name: Gather the release files

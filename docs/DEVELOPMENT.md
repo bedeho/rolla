@@ -142,7 +142,15 @@ To move to a new version by hand, run `npm run ytdlp:update` (needs `gpg`) and `
 
 ### What installing looks like
 
-[install-walkthrough.yml](../.github/workflows/install-walkthrough.yml) installs the published Rolla the way a visitor does, every day and after each release, on Windows 11, Windows Server, macOS 15 and macOS 26: it opens the website, presses Download, and presses through every window until Rolla shows its first page. It fails when people would meet a screen that isn't in [expected.json](../scripts/install-walkthrough/expected.json), miss one, or not get through. The pictures are in the run's `install-pictures` file; open `index.html`. When a change is intended, or is Microsoft's or Apple's to make, update `expected.json`.
+[install-walkthrough.yml](../.github/workflows/install-walkthrough.yml) installs the published Rolla the way a visitor does, every day and after each release, on Windows 11, Windows Server, macOS 15 and macOS 26: it opens the website, presses Download, and presses through every window until Rolla shows its first page. [release.yml](../.github/workflows/release.yml) does the same with the installers it just built, and drafts no release if something is wrong.
+
+It fails when people would meet a screen nobody expected, miss one, get an old version or not get through, or when installing goes over its limits: the presses it takes, the warnings among them, and how long a window may hang. A computer where something is off tries again on a fresh one first. Every day it also checks that the website offers the latest release when GitHub doesn't answer the page's script.
+
+- **The pictures:** the run's summary and the issue link to a page with every screen.
+- **The issue:** while the published Rolla has a problem, an issue labelled `install-test` is open. It closes itself.
+- **What is normal:** [expected.json](../scripts/install-walkthrough/expected.json) lists the screens and the limits. Change it when a change is meant, or is Microsoft's or Apple's to make. A step marked `fault` is a problem we know of; take it out once it is fixed and lower the limits, so it can't come back.
+
+It can't show Smart App Control, which some Windows 11 computers use to block unsigned apps: it is off on GitHub's.
 
 ### Releasing
 

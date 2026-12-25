@@ -4,6 +4,7 @@
 // Started by mac.sh, which sets the computer up. Meant for a throwaway computer: it installs Rolla.
 //
 //   walkthrough <folder> <address to open> [address to download from instead of pressing Download]
+//   walkthrough <folder> installer              the .dmg is in Downloads already
 import AppKit
 import ApplicationServices
 
@@ -13,6 +14,7 @@ let out = URL(fileURLWithPath: arguments[1])
 try! FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
 let downloads = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Downloads")
 let installed = "/Applications/Rolla.app"
+let fromInstaller = arguments[2] == "installer"
 guard AXIsProcessTrusted() else { print("This program may not read other apps' windows (Accessibility)."); exit(3) }
 
 @discardableResult func run(_ command: String, _ args: String...) -> String {
@@ -91,8 +93,8 @@ var steps: [[String: Any]] = []
 var notes = ""
 let started = Date()
 func record(_ id: String, _ title: String, _ view: [Item], target: CGRect? = nil, window: String? = nil) {
-  let file = String(format: "%02d-%@.png", steps.count + 1, id), path = out.appendingPathComponent(file)
-  run("/usr/sbin/screencapture", "-x", path.path)
+  let file = String(format: "%02d-%@.jpg", steps.count + 1, id), path = out.appendingPathComponent(file)
+  run("/usr/sbin/screencapture", "-x", "-t", "jpg", path.path)
   if let target, let image = NSImage(contentsOf: path), let bitmap = image.representations.first {
     // The picture can be twice the screen's size, on a Retina screen.
     let scale = CGFloat(bitmap.pixelsWide) / CGDisplayBounds(CGMainDisplayID()).width
@@ -102,7 +104,7 @@ func record(_ id: String, _ title: String, _ view: [Item], target: CGRect? = nil
     NSColor.red.setStroke()
     let box = NSBezierPath(rect: CGRect(x: target.minX * scale, y: CGFloat(bitmap.pixelsHigh) - target.maxY * scale, width: target.width * scale, height: target.height * scale).insetBy(dx: -5 * scale, dy: -5 * scale))
     box.lineWidth = 3 * scale; box.stroke(); NSGraphicsContext.restoreGraphicsState()
-    try? drawn.representation(using: .png, properties: [:])?.write(to: path)
+    try? drawn.representation(using: .jpeg, properties: [.compressionFactor: 0.8])?.write(to: path)
   }
   var step: [String: Any] = ["id": id, "title": title, "picture": file, "seconds": Int(-started.timeIntervalSinceNow), "clicked": [String]()]
   if let window { step["window"] = window }
@@ -121,7 +123,7 @@ func drag(_ from: CGPoint, _ to: CGPoint) {
 func finish(_ stopped: String?) -> Never {
   let version = (NSDictionary(contentsOfFile: "\(installed)/Contents/Info.plist")?["CFBundleShortVersionString"] as? String)
   let os = ProcessInfo.processInfo.operatingSystemVersion
-  let result: [String: Any] = ["system": "macOS \(os.majorVersion)", "build": "\(os.majorVersion).\(os.minorVersion).\(os.patchVersion)", "version": version ?? NSNull(), "stopped": stopped ?? NSNull(), "seen": steps]
+  let result: [String: Any] = ["system": "macOS \(os.majorVersion)", "build": "\(os.majorVersion).\(os.minorVersion).\(os.patchVersion)", "from": fromInstaller ? "installer" : "website", "version": version ?? NSNull(), "stopped": stopped ?? NSNull(), "seen": steps]
   try! JSONSerialization.data(withJSONObject: result, options: [.prettyPrinted, .sortedKeys]).write(to: out.appendingPathComponent("walkthrough.json"))
   try! notes.write(to: out.appendingPathComponent("windows.txt"), atomically: true, encoding: .utf8)
   print(stopped.map { "Stopped: \($0)" } ?? "Installed Rolla \(version ?? "?") in \(steps.count) screens.")
@@ -145,13 +147,13 @@ let ours: Set<String> = ["Safari", "Finder", "Rolla", "CoreServicesUIAgent"]
 
 let beforeWindows = Set(windows().map(\.number))
 let beforeOwners = Set(windows().map(\.owner)).subtracting(ours)
-run("/usr/bin/open", "-a", "Safari", arguments[2])
+if !fromInstaller { run("/usr/bin/open", "-a", "Safari", arguments[2]) }
 
 // Whatever this hangs on, what it saw so far is still written down.
 Thread.detachNewThread {
   Thread.sleep(forTimeInterval: 720)
   run("/usr/bin/sample", "\(getpid())", "1", "-file", out.appendingPathComponent("hang.txt").path)
-  finish("the test itself hung after \"\(steps.last?["title"] ?? "opening the website")\" (hang.txt says where).")
+  finish("the test itself hung after \"\(steps.last?["title"] ?? "opening it")\" (hang.txt says where).")
 }
 var done = Set<String>(), noticed = Set<Int>(), lastNews = Date(), looks = 0
 func disk() -> URL? { (try? FileManager.default.contentsOfDirectory(at: downloads, includingPropertiesForKeys: nil))?.first { $0.pathExtension == "dmg" } }
@@ -182,8 +184,9 @@ while true {
   }
   // Between the download and Rolla opening, what the person does is in Finder.
   if !done.contains("disk"), let file = disk() {
-    record("downloaded", "Safari has downloaded Rolla", now)
-    run("/usr/bin/open", file.path); pressed("Opened \(file.lastPathComponent)")
+    if !fromInstaller { record("downloaded", "Safari has downloaded Rolla", now) }
+    run("/usr/bin/open", file.path)
+    if !fromInstaller { pressed("Opened \(file.lastPathComponent)") }
     done.insert("disk"); lastNews = Date(); continue
   }
   if done.contains("disk"), !done.contains("drag"), let window = NSWorkspace.shared.runningApplications.first(where: { $0.bundleIdentifier == "com.apple.finder" }).flatMap({ finder in
@@ -208,6 +211,6 @@ while true {
   let patience = done.contains("website") && !done.contains("disk") ? 240.0 : 90.0
   if -lastNews.timeIntervalSinceNow > patience || -started.timeIntervalSinceNow > 600 {
     record("stuck", "Where it got stuck", now)
-    finish("nothing it recognised appeared for \(Int(-lastNews.timeIntervalSinceNow)) seconds after \"\(steps.dropLast().last?["title"] ?? "opening the website")\".")
+    finish("nothing it recognised appeared for \(Int(-lastNews.timeIntervalSinceNow)) seconds after \"\(steps.dropLast().last?["title"] ?? "opening it")\".")
   }
 }

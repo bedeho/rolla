@@ -4,11 +4,15 @@
 # what is pressed. Meant for a throwaway computer: it changes security settings and installs Rolla.
 #
 #   powershell -File scripts/install-walkthrough/windows.ps1 -Out walkthrough
+#   powershell -File scripts/install-walkthrough/windows.ps1 -Out walkthrough -Installer dist\Rolla-setup.exe
+#
+# The second way tests an installer that isn't public yet: marked as downloaded, as a browser would,
+# and opened from the Downloads folder.
 #
 # Writes the pictures, walkthrough.json (the steps, for scripts/install-walkthrough/report.mjs) and
 # windows.txt (every window and button it could see at each step). It only reports what it saw: the
 # report decides whether that is what people should see.
-param([string]$Out = 'walkthrough', [string]$Website = 'https://rolla.one/')
+param([string]$Out = 'walkthrough', [string]$Website = 'https://rolla.one/', [string]$Installer = '')
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms, System.Drawing
 Add-Type @"
@@ -126,6 +130,8 @@ $started = Get-Date; $done = @()
 # Every named thing on screen in the windows that opened since the start. windows.txt also gets a
 # line each time those windows change, whether or not it is a step.
 $script:lastWindows = ''
+# How long Windows said, in all, that one of Rolla's windows had stopped answering.
+$script:frozen = 0; $script:frozenSince = $null
 function Get-View {
   # Once the licence is agreed to, only Rolla itself is asked what it shows: the installer doesn't
   # answer while the speech model downloads, and asking it would wait for that.
@@ -133,6 +139,9 @@ function Get-View {
   $windows = @(Get-Windows | Where-Object { $before -notcontains $_.handle })
   $names = ($windows | ForEach-Object { "$($_.name) ($($_.process))" }) -join ' | '
   if ($names -ne $script:lastWindows) { $script:lastWindows = $names; "[$([int]((Get-Date) - $started).TotalSeconds)s] $names" | Add-Content "$Out\windows.txt" }
+  $frozenNow = [bool]($windows | Where-Object { $_.process -eq 'dwm' -and $_.name -match '^Rolla' })
+  if ($frozenNow -and -not $script:frozenSince) { $script:frozenSince = Get-Date }
+  if (-not $frozenNow -and $script:frozenSince) { $script:frozen += ((Get-Date) - $script:frozenSince).TotalSeconds; $script:frozenSince = $null }
   foreach ($window in $windows) {
     [pscustomobject]@{ window = $window; process = $window.process; type = 'Window'; name = $window.name; rect = $null }
     if ($window.process -match '^Rolla-' -and [Screen]::Holds($window.handle, 'msctls_progress32')) { [pscustomobject]@{ window = $window; process = $window.process; type = 'ProgressBar'; name = 'progress'; rect = $null } }
@@ -164,13 +173,13 @@ function Close-StartMenu {
 
 $steps = New-Object System.Collections.ArrayList
 function Add-Step($id, $title, $view, $target, $window) {
-  $file = '{0:d2}-{1}.png' -f ($steps.Count + 1), $id
+  $file = '{0:d2}-{1}.jpg' -f ($steps.Count + 1), $id
   $area = [System.Windows.Forms.SystemInformation]::VirtualScreen
   $picture = New-Object System.Drawing.Bitmap $area.Width, $area.Height
   $graphics = [System.Drawing.Graphics]::FromImage($picture)
   $graphics.CopyFromScreen($area.Left, $area.Top, 0, 0, $picture.Size)
   if ($target) { $pen = New-Object System.Drawing.Pen ([System.Drawing.Color]::Red), 4; $r = $target.rect; $graphics.DrawRectangle($pen, [int]$r.X - 5, [int]$r.Y - 5, [int]$r.Width + 10, [int]$r.Height + 10) }
-  $picture.Save("$Out\$file", [System.Drawing.Imaging.ImageFormat]::Png); $graphics.Dispose(); $picture.Dispose()
+  $picture.Save("$Out\$file", [System.Drawing.Imaging.ImageFormat]::Jpeg); $graphics.Dispose(); $picture.Dispose()
   $step = [ordered]@{ id = $id; title = $title; picture = $file; seconds = [int]((Get-Date) - $started).TotalSeconds; clicked = @(); window = $window }
   $steps.Add($step) | Out-Null
   "`n===== $file $title" | Add-Content "$Out\windows.txt"
@@ -192,7 +201,7 @@ $screens = @(
   @{ id = 'ready'; title = 'Rolla is open on Get started'; process = '^Rolla$'; see = '^Add an instructional'; last = $true }
   @{ id = 'sharing'; title = 'Rolla asks whether to share usage'; process = '^Rolla$'; see = '^Help improve Rolla'; press = "^Don.t share$" }
   @{ id = 'notice'; title = "Rolla's own notice"; process = '^Rolla$'; see = '^Agree and continue$'; press = '^Agree and continue$' }
-  @{ id = 'model'; title = 'The speech model downloads'; process = '.'; seeWindow = 'curl'; brief = $true }
+  @{ id = 'model'; title = 'A black window downloads the speech model'; process = '.'; seeWindow = 'curl'; brief = $true }
   @{ id = 'licence'; title = "The installer's licence"; process = '^Rolla-.*setup'; see = '^I &?Agree$'; press = '^I &?Agree$' }
   # Windows puts a pale copy of its own ("dwm") over a window that has stopped answering.
   @{ id = 'frozen'; title = 'The licence page freezes while the speech model is checked'; process = '.'; seeWindow = '^Rolla Setup\s+dwm$'; brief = $true }
@@ -230,10 +239,17 @@ function Show-Buttons($screen, $view) {
 
 # ---------- Installing ----------
 
-# The website counts clicks on Download, but not from a browser that calls itself a bot.
-$edge = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
-$agent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$((Get-Item $edge).VersionInfo.FileMajorPart).0.0.0 Safari/537.36 RollaInstallTestBot"
-Start-Process $edge "--no-first-run --start-maximized --force-renderer-accessibility --user-agent=`"$agent`" $Website"
+if ($Installer) {
+  $file = Join-Path "$env:USERPROFILE\Downloads" (Split-Path $Installer -Leaf)
+  Copy-Item $Installer $file
+  Set-Content -LiteralPath $file -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3"
+  Start-Process explorer.exe "`"$file`""
+} else {
+  # The website counts clicks on Download, but not from a browser that calls itself a bot.
+  $edge = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
+  $agent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$((Get-Item $edge).VersionInfo.FileMajorPart).0.0.0 Safari/537.36 RollaInstallTestBot"
+  Start-Process $edge "--no-first-run --start-maximized --force-renderer-accessibility --user-agent=`"$agent`" $Website"
+}
 
 $noticed = @(); $stopped = $null; $lastNews = Get-Date; $looks = 0; $pressed = $null
 while ($true) {
@@ -263,7 +279,7 @@ while ($true) {
     if (Get-Process curl -ErrorAction SilentlyContinue) { $lastNews = Get-Date }
     $patience = if ($done -contains 'licence') { 180 } else { 90 }
     if (((Get-Date) - $lastNews).TotalSeconds -gt $patience -or ((Get-Date) - $started).TotalSeconds -gt 720) {
-      $stopped = "nothing it recognised appeared for $([int]((Get-Date) - $lastNews).TotalSeconds) seconds after `"$(if ($steps.Count) { $steps[$steps.Count - 1].title } else { 'opening the website' })`"."
+      $stopped = "nothing it recognised appeared for $([int]((Get-Date) - $lastNews).TotalSeconds) seconds after `"$(if ($steps.Count) { $steps[$steps.Count - 1].title } else { if ($Installer) { 'opening the installer' } else { 'opening the website' } })`"."
       Add-Step 'stuck' 'Where it got stuck' $view $null $null | Out-Null
       break
     }
@@ -296,7 +312,7 @@ $exe = "$env:LOCALAPPDATA\Programs\rolla\Rolla.exe"
 $version = $null
 if (Test-Path $exe) { $version = (Get-Item $exe).VersionInfo.ProductVersion }
 if (-not $version -and -not $stopped) { $stopped = 'Rolla is not installed.' }
-[ordered]@{ system = $os.Caption -replace '^Microsoft ', ''; build = $os.Version; version = $version; stopped = $stopped; seen = $steps } | ConvertTo-Json -Depth 6 | Set-Content "$Out\walkthrough.json" -Encoding utf8
+[ordered]@{ system = $os.Caption -replace '^Microsoft ', ''; build = $os.Version; from = $(if ($Installer) { 'installer' } else { 'website' }); version = $version; frozenSeconds = [int]$script:frozen; stopped = $stopped; seen = $steps } | ConvertTo-Json -Depth 6 | Set-Content "$Out\walkthrough.json" -Encoding utf8
 Write-Host $(if ($stopped) { "Stopped: $stopped" } else { "Installed Rolla $version in $($steps.Count) screens." })
 Get-Process Rolla, msedge -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 exit 0

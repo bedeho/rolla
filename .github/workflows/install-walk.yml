@@ -1,0 +1,175 @@
+# Installs Rolla on real Windows and Mac computers by pressing through every window, and compares what
+# it saw with what people should see (scripts/install-walkthrough/). A computer where something is off
+# tries again on a fresh one before it counts: GitHub's computers have hiccups too.
+#
+# Started by install-walkthrough.yml with the published Rolla, from the website, and by release.yml
+# with the installers it just built, before anyone can download them.
+name: Install walk
+
+on:
+  workflow_call:
+    inputs:
+      built:
+        description: Install what this run built (its win32-x64 and darwin-arm64 files), not the published Rolla
+        type: boolean
+        default: false
+      mac:
+        description: Install it on Macs too. Not for unsigned builds, which macOS refuses to open
+        type: boolean
+        default: true
+      ref:
+        description: The tag that was built, when this doesn't run on it
+        type: string
+        default: ''
+    outputs:
+      problems:
+        description: What is wrong, as a JSON list of sentences
+        value: ${{ jobs.report.outputs.problems }}
+      pictures:
+        description: The address of the page with every screen
+        value: ${{ jobs.report.outputs.pictures }}
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    name: Choose the computers
+    runs-on: ubuntu-latest
+    outputs:
+      machines: ${{ steps.machines.outputs.machines }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with: { ref: '${{ inputs.ref }}' }
+      - id: machines
+        run: echo "machines=$(jq -c 'map(select($mac or (.os | startswith("windows"))))' --argjson mac "$MAC" scripts/install-walkthrough/machines.json)" >> "$GITHUB_OUTPUT"
+        env:
+          MAC: ${{ inputs.mac }}
+
+  walk:
+    name: ${{ matrix.name }}
+    needs: plan
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.machines) }}
+    steps: &walk
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with: { ref: '${{ inputs.ref }}' }
+
+      # The website offers a release as soon as GitHub does, which can take a moment.
+      - name: Wait for the release to reach the website
+        if: github.event_name == 'release'
+        shell: bash
+        run: sleep 60
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        if: inputs.built
+        with:
+          name: ${{ matrix.installer }}
+          path: built
+
+      - name: Install Rolla on Windows
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $installer = if (Test-Path built) { (Get-Item built\*-windows-x64-setup.exe).FullName } else { '' }
+          ./scripts/install-walkthrough/windows.ps1 -Out walkthrough -Installer $installer
+
+      - name: Install Rolla on a Mac
+        if: runner.os == 'macOS'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          shopt -s nullglob
+          scripts/install-walkthrough/mac.sh walkthrough built/*-mac-arm64.dmg
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: walk-${{ matrix.os }}${{ matrix.again }}
+          path: walkthrough/
+          retention-days: 3
+
+  first-look:
+    name: Compare the first try
+    needs: [plan, walk]
+    if: always() && !cancelled() && needs.plan.result == 'success'
+    runs-on: ubuntu-latest
+    outputs:
+      again: ${{ steps.compare.outputs.again }}
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with: { ref: '${{ inputs.ref }}' }
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version-file: .nvmrc }
+      - name: Read the version that should be installed
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILT: ${{ inputs.built }}
+        run: |
+          if [ "$BUILT" = true ]; then version=$(node -p "require('./package.json').version")
+          else version=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName); fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        continue-on-error: true
+        with: { path: walks, pattern: walk-* }
+      - id: compare
+        env:
+          MACHINES: ${{ needs.plan.outputs.machines }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: node scripts/install-walkthrough/report.mjs walks --again --version "$VERSION" --machines "$MACHINES"
+
+  walk-again:
+    name: ${{ matrix.name }}, again
+    needs: first-look
+    if: always() && !cancelled() && needs.first-look.result == 'success' && needs.first-look.outputs.again != '[]'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.first-look.outputs.again) }}
+    steps: *walk
+
+  report:
+    name: What people see
+    needs: [plan, first-look, walk-again]
+    if: always() && !cancelled() && needs.first-look.result == 'success'
+    runs-on: ubuntu-latest
+    outputs:
+      problems: ${{ steps.compare.outputs.problems }}
+      pictures: ${{ steps.pictures.outputs.artifact-url }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with: { ref: '${{ inputs.ref }}' }
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version-file: .nvmrc }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        continue-on-error: true
+        with: { path: walks, pattern: walk-* }
+
+      - name: Compare with what people should see
+        id: compare
+        env:
+          MACHINES: ${{ needs.plan.outputs.machines }}
+          VERSION: ${{ needs.first-look.outputs.version }}
+        run: node scripts/install-walkthrough/report.mjs walks install-pictures.html --version "$VERSION" --machines "$MACHINES"
+
+      # Not zipped, so the link opens the page in the browser.
+      - id: pictures
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          path: install-pictures.html
+          archive: false
+          retention-days: 90
+      - name: Link to the pictures
+        if: always()
+        env:
+          PICTURES: ${{ steps.pictures.outputs.artifact-url }}
+        run: echo "[**See every screen**]($PICTURES)" >> "$GITHUB_STEP_SUMMARY"
