@@ -6,7 +6,7 @@ import ffmpegPath from 'ffmpeg-static'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { FileState } from '../src/main/cloud-files'
 import { KEYFRAMES_ONLY, PreviewMaker, keyframesTooSparse, missingSheets, previewOutput, previewSheetArgs, previewSheetPath, runQuietly, type PreviewRun } from '../src/main/preview-sheets'
-import { PREVIEW_SHEET_MS } from '../src/shared/timeline-preview'
+import { PREVIEW_SHEET_MS, PREVIEW_SIDE } from '../src/shared/timeline-preview'
 import { removeTemp } from './helpers/temp'
 
 let directory = ''
@@ -22,9 +22,17 @@ function video(name: string, seconds: number, keyframe: number, size = '96x54'):
 }
 /** The second each of a sheet's pictures is from. */
 function seconds(sheet: string): number[] {
-  const raw = execFileSync(ffmpegPath!, ['-v', 'error', '-i', sheet, '-vf', 'extractplanes=y,scale=5:5:flags=area', '-pix_fmt', 'gray', '-f', 'rawvideo', 'pipe:1'])
-  // JPEG brightness goes from 0 to 255, video's from 16 to 235.
-  return [...raw].map(value => Math.round((value * 219) / 255))
+  // Read dot by dot: ffmpeg's own scaling is off by several seconds here on Intel processors, where it rounds more coarsely.
+  const dots = execFileSync(ffmpegPath!, ['-v', 'error', '-i', sheet, '-vf', 'extractplanes=y', '-pix_fmt', 'gray', '-f', 'rawvideo', 'pipe:1'], { maxBuffer: 4_000_000 })
+  const width = PREVIEW_SIDE * 5, height = dots.length / width
+  expect(height).toBe(670)
+  return Array.from({ length: 25 }, (_, index) => {
+    const left = (index % 5) * (width / 5), top = Math.floor(index / 5) * (height / 5)
+    let sum = 0
+    for (let y = 0; y < height / 5; y++) for (let x = 0; x < width / 5; x++) sum += dots[(top + y) * width + left + x]
+    // JPEG brightness goes from 0 to 255, video's from 16 to 235.
+    return Math.round((sum / (width / 5) / (height / 5) * 219) / 255)
+  })
 }
 const closeTo = (actual: number[], wanted: number[]) => {
   expect(actual).toHaveLength(25)
