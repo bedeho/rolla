@@ -250,8 +250,8 @@
   };
   applyDetection();
 
-  // Point every download at the latest release, so the page doesn't need editing for
-  // each version. If GitHub can't be reached, the links in the HTML still work.
+  // Point every download at the latest release. The page already names the one that was the latest
+  // when it was published (scripts/site-release.mjs), for when GitHub doesn't answer.
   const formatSize = (bytes) => `${Math.round(bytes / 1024 / 1024)} MB`;
   fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { headers: { Accept: "application/vnd.github+json" } })
     .then((response) => (response.ok ? response.json() : Promise.reject(response.status)))
