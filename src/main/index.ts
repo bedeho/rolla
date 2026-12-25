@@ -49,7 +49,6 @@ import { acceptsCurrentDisclaimer, DISCLAIMER_VERSION, type DisclaimerAcceptance
 import { checkApiKey, fallbackSessionTitle, formatProblem } from './openai-check'
 import { keyFor } from '../shared/api-key-format'
 import { ffmpegPath } from './ffmpeg'
-import { installedModelDir } from './whisper'
 import { AppUpdater, testFeed, updateSettings } from './updater'
 import { checkResult, restartWarnings } from './update-prompts'
 import { Questions } from './questions'
@@ -101,10 +100,6 @@ process.on('uncaughtExceptionMonitor', (error, origin) => console.error(`[main] 
 process.on('warning', warning => console.warn('[main] Warning:', warning.stack ?? warning.message))
 app.on('render-process-gone', (_event, contents, details) => console.error(`[renderer] Process gone (${details.reason}, exit code ${details.exitCode}) at ${contents.getURL()}`))
 app.on('child-process-gone', (_event, details) => console.error(`[process] ${details.name ?? details.type} gone (${details.reason}, exit code ${details.exitCode})`))
-// Where the packaged app finds the speech model its installer downloaded (whisper.ts); the Mac app
-// and the AppImage carry their own. Set before any worker starts: they inherit it. The app never
-// downloads the model itself.
-if (app.isPackaged && !process.env.ROLLA_WHISPER_MODEL_DIR) process.env.ROLLA_WHISPER_MODEL_DIR = installedModelDir()
 const processingLog: ProcessingLogEntry[] = []
 const dataRoot = () => app.getPath('userData'); const settingsPath = () => join(dataRoot(), 'settings.json')
 // Crash reports are on unless the person turned them off (Feedback dialog). Sentry must start before

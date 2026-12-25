@@ -1,18 +1,18 @@
-// Serves a folder of update files over HTTP the way GitHub's release downloads do, byte ranges
+// Serves folders of update files over HTTP the way GitHub's release downloads do, byte ranges
 // included, for scripts/update-test.mjs. Counts the bytes it sends of each file, so a test can
 // tell whether the updater downloaded only what changed.
 import { createReadStream, existsSync, statSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { resolve, sep } from 'node:path'
 
-/** A server (not yet listening) for the files in `folder`, and the bytes it has sent of each. */
-export function serveUpdates(folder) {
+/** A server (not yet listening) for the files in `folders`, the first that has a file, and the bytes it has sent of each. */
+export function serveUpdates(...folders) {
   const served = new Map()
-  const root = resolve(folder)
+  const roots = folders.map(folder => resolve(folder))
   const server = createServer((request, response) => {
     const name = decodeURIComponent(new URL(request.url, 'http://localhost').pathname.slice(1))
-    const path = resolve(root, name)
-    if (!path.startsWith(root + sep) || !existsSync(path) || !statSync(path).isFile()) { response.writeHead(404).end(); return }
+    const path = roots.map(root => ({ root, path: resolve(root, name) })).find(({ root, path }) => path.startsWith(root + sep) && existsSync(path) && statSync(path).isFile())?.path
+    if (!path) { response.writeHead(404).end(); return }
     const total = statSync(path).size
     const count = bytes => served.set(name, (served.get(name) ?? 0) + bytes)
     const ranges = /^bytes=(.+)$/.exec(request.headers.range ?? '')?.[1].split(',').map(part => {

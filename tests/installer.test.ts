@@ -1,170 +1,62 @@
-// The installers' speech model step: the Linux download script run against a local server, and
-// every installer kept in step with the one model definition and with where the app looks. The Mac
-// app carries the model instead (electron-builder.yml).
-import yaml from 'js-yaml'
-import { createHash } from 'node:crypto'
-import { execFile, execFileSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
-import { createServer, type Server } from 'node:http'
-import type { AddressInfo } from 'node:net'
+// The speech model inside every package, kept in step with where the app looks for it, and what the
+// installers do besides installing Rolla: delete the copy that older versions downloaded.
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { ROOT, WHISPER, WHISPER_MODEL as SCRIPTS_MODEL, whisperPaths as scriptsWhisperPaths } from '../scripts/lib/common.mjs'
-import { debScripts, installedModelDir as scriptsInstalledModelDir } from '../scripts/lib/installer.mjs'
-import { WHISPER_MODEL, installedModelDir } from '../src/main/whisper'
-import { APP_NAME, APP_SLUG } from '../src/shared/app-config'
+import { debAfterInstall } from '../scripts/lib/installer.mjs'
+import { packagingConfig } from '../scripts/lib/packaging.mjs'
+import { WHISPER_MODEL } from '../src/main/whisper'
+import { APP_SLUG } from '../src/shared/app-config'
 import { removeTemp } from './helpers/temp'
 
-const installer = join(ROOT, 'resources', 'installer')
-const read = (name: string) => readFileSync(join(installer, name), 'utf8')
 const temporary: string[] = []
-const servers: Server[] = []
-afterEach(async () => {
-  for (const server of servers.splice(0)) await new Promise(resolve => server.close(resolve))
-  for (const dir of temporary.splice(0)) removeTemp(dir)
-})
+afterEach(() => { for (const dir of temporary.splice(0)) removeTemp(dir) })
 
-describe('the speech model definition', () => {
+describe('the speech model', () => {
   it('is the same for the app, the scripts and `npm run setup`', () => {
     expect(WHISPER_MODEL).toEqual({ file: 'ggml-small.bin', url: expect.stringMatching(/^https:\/\//), sha256: expect.stringMatching(/^[0-9a-f]{64}$/), bytes: expect.any(Number) })
     expect(SCRIPTS_MODEL).toEqual(WHISPER_MODEL)
     expect({ url: WHISPER.modelUrl, sha256: WHISPER.modelSha256, bytes: WHISPER.modelBytes }).toEqual({ url: WHISPER_MODEL.url, sha256: WHISPER_MODEL.sha256, bytes: WHISPER_MODEL.bytes })
   })
 
-  it('is what the Windows installer reads', () => {
-    const nsh = read('whisper-model.nsh')
-    for (const key of ['WHISPER_MODEL_FILE', 'WHISPER_MODEL_URL', 'WHISPER_MODEL_SHA256', 'WHISPER_MODEL_BYTES']) {
-      expect(nsh).toContain(`"${key}=" ${key}`)
-      expect(read('whisper-model.conf')).toMatch(new RegExp(`^${key}=\\S+$`, 'm'))
-    }
-  })
-})
-
-describe("the installers' model folders", () => {
-  it('match where the app looks', () => {
-    for (const platform of ['darwin', 'win32', 'linux'] as const) expect(scriptsInstalledModelDir(platform, { LOCALAPPDATA: 'C:\\L' })).toBe(installedModelDir(platform, { LOCALAPPDATA: 'C:\\L' }))
-    expect(read('whisper-model.nsh')).toContain('ReadEnvStr $rollaModelDir LOCALAPPDATA')
-    expect(read('whisper-model.nsh')).toContain('StrCpy $rollaModelDir "$rollaModelDir\\${PRODUCT_NAME}\\whisper"')
-    expect(installedModelDir('win32', { LOCALAPPDATA: 'C:\\L' })).toBe(`C:\\L\\${APP_NAME}\\whisper`)
-  })
-
-  it("add the model step to electron-builder's own .deb scripts", () => {
-    const { afterInstall, afterRemove } = debScripts()
-    expect(afterInstall).toMatch(/^#!\/bin\/bash/)
-    expect(afterInstall).toContain('update-alternatives --install')
-    expect(afterInstall).toContain(`/bin/sh '/opt/\${sanitizedProductName}/resources/installer/install-whisper-model.sh' '/var/lib/${APP_SLUG}/whisper' || exit 1`)
-    expect(afterRemove).toContain('update-alternatives --remove')
-    expect(afterRemove).toContain(`remove|purge) rm -rf '/var/lib/${APP_SLUG}/whisper'`)
-    // electron-builder fills in ${name} itself and fails on a name it doesn't know.
-    for (const script of [afterInstall, afterRemove]) for (const [, name] of script.matchAll(/\$\{([a-zA-Z]+)\}/g)) expect(['executable', 'sanitizedProductName']).toContain(name)
-  })
-
-  it('are executable where the installer runs them', () => {
-    if (process.platform === 'win32') return
-    expect(statSync(join(installer, 'install-whisper-model.sh')).mode & 0o111).not.toBe(0)
-  })
-})
-
-describe('the Mac app', () => {
-  it('carries the model `npm run setup` downloads, where the app looks for it', () => {
-    const config = yaml.load(readFileSync(join(ROOT, 'electron-builder.yml'), 'utf8')) as { mac: { target: string[]; extraResources: { from: string; to: string }[] } }
-    expect(config.mac.target).toEqual(['dmg', 'zip'])
-    expect(config.mac.extraResources).toContainEqual({ from: `resources/whisper/models/${WHISPER_MODEL.file}`, to: `whisper/models/${WHISPER_MODEL.file}` })
+  it('is inside every package, where the app looks for it', () => {
+    const config = packagingConfig({ version: '1.0.0', updates: null, canInstallUpdates: true }) as { extraResources: { from: string; to: string }[]; mac: { target: string[] }; win: { target: string[] }; linux: { target: string[] } }
+    expect(config.extraResources).toContainEqual({ from: `resources/whisper/models/${WHISPER_MODEL.file}`, to: `whisper/models/${WHISPER_MODEL.file}` })
     expect(join(ROOT, `resources/whisper/models/${WHISPER_MODEL.file}`)).toBe(scriptsWhisperPaths({}).model)
+    expect([config.mac.target, config.win.target, config.linux.target]).toEqual([['dmg', 'zip'], ['nsis'], ['AppImage', 'deb']])
+  })
+
+  it('is never downloaded by an installer', () => {
+    const folder = join(ROOT, 'resources', 'installer')
+    for (const name of readdirSync(folder).filter(name => name.endsWith('.nsh') || name.endsWith('.sh'))) expect(readFileSync(join(folder, name), 'utf8')).not.toMatch(/https?:|curl|wget|powershell/i)
+    expect(debAfterInstall()).not.toMatch(/curl|wget/)
   })
 })
 
-// The script is the same on macOS and Linux; Windows does this in NSIS instead.
-describe.skipIf(process.platform === 'win32')('install-whisper-model.sh', () => {
-  const model = Buffer.from('a stand-in for the 466 MB model '.repeat(4096))
-  const sha256 = (data: Buffer) => createHash('sha256').update(data).digest('hex')
-
-  /** The script and a model definition pointing at a local server that answers with `body`. */
-  async function setup(body: Buffer | null, definition = { sha256: sha256(model), bytes: model.length }) {
-    const server = createServer((_request, response) => {
-      requests++
-      if (!body) { response.writeHead(404).end(); return }
-      response.writeHead(200, { 'Content-Length': body.length }).end(body)
-    })
-    servers.push(server)
-    let requests = 0
-    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
-    const dir = mkdtempSync(join(tmpdir(), 'rolla-installer-')); temporary.push(dir)
-    mkdirSync(join(dir, 'scripts'))
-    copyFileSync(join(installer, 'install-whisper-model.sh'), join(dir, 'scripts', 'install-whisper-model.sh'))
-    writeFileSync(join(dir, 'scripts', 'whisper-model.conf'), [
-      'WHISPER_MODEL_FILE=ggml-small.bin',
-      `WHISPER_MODEL_URL=http://127.0.0.1:${(server.address() as AddressInfo).port}/ggml-small.bin`,
-      `WHISPER_MODEL_SHA256=${definition.sha256}`,
-      `WHISPER_MODEL_BYTES=${definition.bytes}`
-    ].join('\n'))
-    const target = join(dir, 'Application Support', 'Rolla', 'whisper')
-    const install = (env: NodeJS.ProcessEnv = process.env) => new Promise<{ code: number; stdout: string; stderr: string }>(resolve =>
-      execFile('/bin/sh', [join(dir, 'scripts', 'install-whisper-model.sh'), target], { env }, (error, stdout, stderr) => resolve({ code: error ? Number(error.code) : 0, stdout, stderr })))
-    return { dir, target, install, requests: () => requests }
-  }
-
-  it('downloads the model, checks it and moves it into place', async () => {
-    const { target, install } = await setup(model)
-    const result = await install()
-    expect(result).toMatchObject({ code: 0 })
-    expect(result.stdout).toContain('Installed Rolla\'s speech model')
-    expect(readFileSync(join(target, 'ggml-small.bin'))).toEqual(model)
-    expect(statSync(join(target, 'ggml-small.bin')).mode & 0o777).toBe(0o644)
-    expect(existsSync(join(target, 'ggml-small.bin.download'))).toBe(false)
+describe("the .deb's install script", () => {
+  it("is electron-builder's own, with Rolla's step after it", () => {
+    const script = debAfterInstall()
+    expect(script).toMatch(/^#!\/bin\/bash/)
+    expect(script).toContain('update-alternatives --install')
+    // electron-builder fills in ${name} itself and fails on a name it doesn't know.
+    for (const [, name] of script.matchAll(/\$\{([a-zA-Z]+)\}/g)) expect(['executable', 'sanitizedProductName']).toContain(name)
   })
 
-  it('keeps a model that is already there and correct, without downloading', async () => {
-    const { install, requests } = await setup(model)
-    await install()
-    const again = await install()
-    expect(again.code).toBe(0)
-    expect(again.stdout).toContain('already installed')
-    expect(requests()).toBe(1)
-  })
-
-  it('replaces a damaged model', async () => {
-    const { target, install, requests } = await setup(model)
-    mkdirSync(target, { recursive: true }); writeFileSync(join(target, 'ggml-small.bin'), 'damaged')
-    expect((await install()).code).toBe(0)
-    expect(readFileSync(join(target, 'ggml-small.bin'))).toEqual(model)
-    expect(requests()).toBe(1)
-  })
-
-  it('fails, and keeps nothing, when the checksum is wrong', async () => {
-    const { target, install } = await setup(model, { sha256: '0'.repeat(64), bytes: model.length })
-    const result = await install()
-    expect(result.code).toBe(1)
-    expect(result.stderr.trim().split('\n').at(-1)).toMatch(/^Rolla: The downloaded speech model did not match its checksum .*Install Rolla again/)
-    expect(existsSync(join(target, 'ggml-small.bin'))).toBe(false)
-    expect(existsSync(join(target, 'ggml-small.bin.download'))).toBe(false)
-  })
-
-  it('fails when the download is cut short', async () => {
-    const { target, install } = await setup(model.subarray(0, 1000), { sha256: sha256(model), bytes: model.length })
-    const result = await install()
-    expect(result.code).toBe(1)
-    expect(result.stderr).toContain(`stopped at 1000 of ${model.length} bytes`)
-    expect(existsSync(join(target, 'ggml-small.bin'))).toBe(false)
-  })
-
-  // Some Linux desktops have wget but not curl.
-  const which = (tool: string) => { try { return execFileSync('/bin/sh', ['-c', `command -v ${tool}`], { encoding: 'utf8' }).trim() } catch { return '' } }
-  it.skipIf(!which('wget'))('downloads with wget when there is no curl', async () => {
-    const { dir, target, install } = await setup(model)
-    const bin = join(dir, 'bin'); mkdirSync(bin)
-    for (const tool of ['dirname', 'wc', 'tr', 'cut', 'sha256sum', 'shasum', 'mkdir', 'rm', 'chmod', 'mv', 'wget']) { const path = which(tool); if (path) symlinkSync(path, join(bin, tool)) }
-    const result = await install({ ...process.env, PATH: bin })
-    expect(result).toMatchObject({ code: 0 })
-    expect(readFileSync(join(target, 'ggml-small.bin'))).toEqual(model)
-  })
-
-  it('fails with a clear reason when the server refuses', async () => {
-    const { target, install } = await setup(null)
-    const result = await install()
-    expect(result.code).toBe(1)
-    expect(result.stderr.trim().split('\n').at(-1)).toMatch(/^Rolla: Could not download the speech model .*Check the internet connection/)
-    expect(existsSync(join(target, 'ggml-small.bin'))).toBe(false)
+  // Rolla's own part, run on a folder standing in for /var/lib.
+  it.skipIf(process.platform === 'win32')('deletes the speech model an older version downloaded, and nothing else', () => {
+    const own = debAfterInstall().split('\n').filter(line => line.includes(`/var/lib/${APP_SLUG}`) && !line.startsWith('#')).join('\n')
+    const run = (varLib: string) => execFileSync('/bin/bash', ['-ec', own.replaceAll('/var/lib', varLib)])
+    const varLib = mkdtempSync(join(tmpdir(), 'rolla-installer-')); temporary.push(varLib)
+    const folder = join(varLib, APP_SLUG)
+    run(varLib)
+    mkdirSync(join(folder, 'whisper'), { recursive: true }); writeFileSync(join(folder, 'whisper', WHISPER_MODEL.file), '')
+    run(varLib)
+    expect(existsSync(folder)).toBe(false)
+    mkdirSync(join(folder, 'whisper'), { recursive: true }); writeFileSync(join(folder, 'other'), '')
+    run(varLib)
+    expect(readdirSync(folder)).toEqual(['other'])
   })
 })

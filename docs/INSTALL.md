@@ -11,7 +11,7 @@ Download Rolla for your computer from the [Releases page](https://github.com/bed
 
 ## The speech model
 
-Rolla transcribes with a speech model (465 MB). The Mac app and the AppImage have it inside, which makes them the bigger downloads. The Windows installer and the `.deb` download it while installing instead, so installing them needs an internet connection and takes a few minutes. If the model goes missing, videos without subtitles can't be transcribed until you install Rolla again; videos with subtitles don't need it.
+Every download carries the speech model Rolla transcribes with (465 MB), which is most of its size. Installing needs no internet connection. If the model goes missing, videos without subtitles can't be transcribed until you install Rolla again; videos with subtitles don't need it.
 
 ## Opening it the first time
 

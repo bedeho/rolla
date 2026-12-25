@@ -1,10 +1,9 @@
-// Where Rolla's installers put the speech model, and the .deb's install scripts that download it.
-// The Windows installer has its own in resources/installer/; the .deb's are electron-builder's own
-// with the model step added, made here by scripts/dist.mjs. The Mac app carries the model. Also the
-// licence page the Windows installer shows, made from DISCLAIMER.md and LICENSE.
+// What scripts/dist.mjs writes for the installers: the licence page the Windows installer shows, made
+// from DISCLAIMER.md and LICENSE, and the script the .deb runs after installing. The Windows
+// installer's own step is resources/installer/windows.nsh.
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { dirname, join, win32 } from 'node:path'
+import { dirname, join } from 'node:path'
 import { APP } from './app-config.mjs'
 import { ROOT } from './common.mjs'
 
@@ -36,33 +35,19 @@ ${readFileSync(join(ROOT, 'LICENSE'), 'utf8').trim()}
   return text
 }
 
-/** Mirrors installedModelDir() in src/main/whisper.ts (tests/installer.test.ts keeps them equal). */
-export function installedModelDir(platform = process.platform, env = process.env) {
-  if (platform === 'darwin') return `/Library/Application Support/${APP.name}/whisper`
-  if (platform === 'win32') return win32.join(env.LOCALAPPDATA ?? win32.join(env.USERPROFILE ?? 'C:\\Users\\Default', 'AppData', 'Local'), APP.name, 'whisper')
-  return `/var/lib/${APP.slug}/whisper`
-}
-
 /**
- * The .deb's postinst and postrm: electron-builder's templates, so its own steps (the command-line
- * link, the sandbox helper, AppArmor) stay as they are, followed by Rolla's. electron-builder fills
- * in `${sanitizedProductName}` when it packages them.
+ * The .deb's postinst: electron-builder's template, so its own steps (the command-line link, the sandbox
+ * helper, AppArmor) stay as they are, followed by Rolla's. electron-builder fills in the names in it
+ * when it packages the .deb.
  */
-export function debScripts() {
+export function debAfterInstall() {
   const templates = join(dirname(createRequire(join(ROOT, 'package.json')).resolve('app-builder-lib/package.json')), 'templates', 'linux')
-  const dir = installedModelDir('linux')
-  const afterInstall = `${readFileSync(join(templates, 'after-install.tpl'), 'utf8').trimEnd()}
+  const dir = `/var/lib/${APP.slug}`
+  return `${readFileSync(join(templates, 'after-install.tpl'), 'utf8').trimEnd()}
 
-# Rolla: install the speech model into ${dir}, where the app looks for it (src/main/whisper.ts).
-# A failed download fails the installation; an upgrade keeps a model that is already there and correct.
-/bin/sh '/opt/\${sanitizedProductName}/resources/installer/install-whisper-model.sh' '${dir}' || exit 1
+# Rolla 0.3.15 and older downloaded the speech model into ${dir}/whisper. Rolla now carries it inside,
+# so that copy (465 MB) is deleted: nothing uses it, and removing Rolla would leave it behind.
+rm -rf '${dir}/whisper'
+rmdir '${dir}' 2> /dev/null || true
 `
-  const afterRemove = `${readFileSync(join(templates, 'after-remove.tpl'), 'utf8').trimEnd()}
-
-# Rolla: remove the speech model the installation downloaded, but not when upgrading.
-case "$1" in
-  remove|purge) rm -rf '${dir}'; rmdir '${dirname(dir)}' 2> /dev/null || true ;;
-esac
-`
-  return { afterInstall, afterRemove }
 }

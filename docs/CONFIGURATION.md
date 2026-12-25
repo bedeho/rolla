@@ -60,13 +60,12 @@ Set in the environment of `npm run dev` or of the app itself. All are optional.
 | `ROLLA_UPDATE_URL` | The address of a folder of update files | The app looks for updates there instead of on GitHub, if it was packaged with updates. For testing them ([scripts/update-test.mjs](../scripts/update-test.mjs)) | GitHub releases |
 | `ROLLA_STORE_CATALOG` | The path of a store catalogue `.sqlite` file | Uses that catalogue | The one shipped in the app |
 | `WHISPER_CPP_BIN` | The path of a whisper.cpp `main` or `whisper-cli` binary | Transcribes with that binary. `npm run setup` then builds none | The one `npm run setup` built |
-| `WHISPER_CPP_MODEL` | The path of a ggml model file | Transcribes with that model. `npm run setup` then downloads none | The model `npm run setup` or the installer downloaded |
+| `WHISPER_CPP_MODEL` | The path of a ggml model file | Transcribes with that model. `npm run setup` then downloads none | The one in the app, or in `resources/whisper/` from `npm run setup` |
 | `WHISPER_CPP_ROOT` | A folder containing `source/` and `models/` | Looks for the binary and the model there | `resources/whisper/` |
 | `ROLLA_YTDLP_BIN` | The path of a yt-dlp program | Downloads YouTube videos with that program | The one in the app, or `resources/yt-dlp/` from `npm run setup` |
 
-The app sets two more by itself. Do not set them: `ROLLA_CRASH_REPORTS` (tells its helper processes
-that crash reports are on) and `ROLLA_WHISPER_MODEL_DIR` (where an installed app's installer put the
-model).
+The app sets one more by itself. Do not set it: `ROLLA_CRASH_REPORTS` tells its helper processes that
+crash reports are on.
 
 ### Packaging and signing
 

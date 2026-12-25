@@ -15,11 +15,10 @@
 //
 // "Rolla" is the name in app.config.json. A build without updates has no latest*.yml.
 //
-// Needs `npm run setup` first (it builds Whisper, which the app bundles, and downloads the model).
-// The Windows installer and the .deb download the model when they install (resources/installer/);
-// the Mac app and the AppImage, which have no install step, carry the one `npm run setup` downloaded. Builds the app's own ffmpeg the first time (about 5 minutes, longer
-// on Windows), renders the icons if they are missing, builds the app and packages it. CI does
-// this on each platform for every release (.github/workflows/release.yml).
+// Needs `npm run setup` first: it builds Whisper and downloads its model, and every package carries
+// both. Builds the app's own ffmpeg the first time (about 5 minutes, longer on Windows), renders the
+// icons if they are missing, builds the app and packages it. CI does this on each platform for every
+// release (.github/workflows/release.yml).
 //
 // Signing is optional. Without it everything still works, but people see a warning on first launch
 // and, on macOS, the app can only tell them about updates rather than install them.
@@ -34,13 +33,12 @@ import { copyFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSyn
 import { spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import yaml from 'js-yaml'
 import { buildFfmpeg } from './build-ffmpeg.mjs'
-import { mergeUpdateInfo, refreshManifestEntry } from './release-assets.mjs'
+import { refreshManifestEntry } from './release-assets.mjs'
 import { APP, updateRepository } from './lib/app-config.mjs'
 import { TARGET, WHISPER_MODEL, WHISPER_STAMP, fail, formatBytes, hint, info, ok, pkg, platformSupport, sha256, whisperPaths, whisperRuns, ROOT } from './lib/common.mjs'
 import { readPin, ytdlpPaths, ytdlpReady } from './lib/ytdlp.mjs'
-import { debScripts, INSTALLER_LICENSE, installerLicenseText } from './lib/installer.mjs'
+import { debAfterInstall, INSTALLER_LICENSE, installerLicenseText } from './lib/installer.mjs'
 import { packagingConfig } from './lib/packaging.mjs'
 
 function die(message, ...hints) { fail(message); for (const line of hints) hint(line); process.exit(1) }
@@ -71,9 +69,9 @@ const whisper = whisperPaths({})
 const stamp = existsSync(whisper.stamp) ? readFileSync(whisper.stamp, 'utf8').trim() : null
 if (!whisperRuns(whisper.binary) || stamp !== WHISPER_STAMP) die('Whisper is not built, or was built by an older setup.', 'Run `npm run setup`, then try again.')
 ok('Whisper is built')
-// The Mac app and the AppImage carry the model `npm run setup` downloaded (checked against its
-// SHA-256 then); electron-builder.yml names the same file for the Mac app.
-if ((MAC || LINUX) && !(existsSync(whisper.model) && statSync(whisper.model).size === WHISPER_MODEL.bytes)) die(`The Whisper model, which the ${MAC ? 'Mac app' : 'AppImage'} carries, is not downloaded.`, 'Run `npm run setup`, then try again.')
+// Every package carries the model `npm run setup` downloaded, and checked against its SHA-256 then.
+const isModel = path => existsSync(path) && statSync(path).size === WHISPER_MODEL.bytes
+if (!isModel(whisper.model)) die('The Whisper model, which the app carries, is not downloaded.', 'Run `npm run setup`, then try again.')
 
 // The store catalogue the chat suggests instructionals from: compiled by us, committed to the
 // repository and shipped in the app.
@@ -131,40 +129,31 @@ if (MAC) {
 const config = packagingConfig({ version, updates, canInstallUpdates: !MAC || signed })
 
 info('Packaging…')
-// The licence page of the macOS and Windows installers (electron-builder.yml, whisper-model.nsh).
+// The licence page of the Windows installer (electron-builder.yml).
 writeFileSync(INSTALLER_LICENSE, installerLicenseText())
 const work = mkdtempSync(join(tmpdir(), 'rolla-dist-'))
-/** Packages `targets` with a configuration, given to electron-builder as a file. */
-const build = (targets, name, configuration) => {
-  const path = join(work, `${name}.json`)
-  writeFileSync(path, JSON.stringify(configuration))
-  // On Windows npx starts through a shell, which would split a path with a space in it.
-  run('npx', ['electron-builder', ...targets, ...builderArgs, '--config', WINDOWS ? `"${path}"` : path], { env })
-}
 try {
   if (LINUX) {
-    // Two runs, as only the AppImage carries the model. The .deb's install scripts are electron-builder's
-    // own plus downloading the model (scripts/lib/installer.mjs).
-    const model = { from: whisper.model, to: `whisper/models/${WHISPER_MODEL.file}` }
-    build(['--linux', 'AppImage'], 'appimage', { ...config, linux: { ...config.linux, extraResources: [...config.linux.extraResources, model] } })
-    const updateInfo = join(out, 'latest-linux.yml')
-    const appImageUpdate = updates ? yaml.load(readFileSync(updateInfo, 'utf8')) : null
-    const { afterInstall, afterRemove } = debScripts()
-    writeFileSync(join(work, 'after-install.sh'), afterInstall); writeFileSync(join(work, 'after-remove.sh'), afterRemove)
-    build(['--linux', 'deb'], 'deb', { ...config, deb: { ...config.deb, afterInstall: join(work, 'after-install.sh'), afterRemove: join(work, 'after-remove.sh') } })
-    // Each run wrote latest-linux.yml, so the two are merged: the auto-updater finds the AppImage and
-    // the .deb in the one file.
-    if (appImageUpdate) writeFileSync(updateInfo, yaml.dump(mergeUpdateInfo([appImageUpdate, yaml.load(readFileSync(updateInfo, 'utf8'))]), { lineWidth: -1 }))
-  } else build([MAC ? '--mac' : '--win'], 'config', config)
+    const afterInstall = join(work, 'after-install.sh')
+    writeFileSync(afterInstall, debAfterInstall())
+    config.deb = { ...config.deb, afterInstall }
+  }
+  const path = join(work, 'config.json')
+  writeFileSync(path, JSON.stringify(config))
+  // On Windows npx starts through a shell, which would split a path with a space in it.
+  run('npx', ['electron-builder', MAC ? '--mac' : WINDOWS ? '--win' : '--linux', ...builderArgs, '--config', WINDOWS ? `"${path}"` : path], { env })
 } finally { rmSync(work, { recursive: true, force: true }) }
+
+// The app as it was packaged, which electron-builder leaves next to the packages.
+const unpacked = join(out, MAC ? join(process.arch === 'arm64' ? 'mac-arm64' : 'mac', `${APP.name}.app`, 'Contents', 'Resources') : join(WINDOWS ? 'win-unpacked' : 'linux-unpacked', 'resources'))
+const packagedModel = join(unpacked, 'whisper', 'models', WHISPER_MODEL.file)
+if (!isModel(packagedModel)) die(`The app does not carry the speech model: no ${packagedModel} of ${WHISPER_MODEL.bytes} bytes.`, `electron-builder.yml (extraResources) must name resources/whisper/models/${WHISPER_MODEL.file}.`)
+ok('The app carries the speech model')
 
 if (MAC) {
   const app = join(out, process.arch === 'arm64' ? 'mac-arm64' : 'mac', `${APP.name}.app`)
   run('codesign', ['--verify', '--deep', '--strict', app])
   ok('The app\'s code signature is valid')
-  const model = join(app, 'Contents', 'Resources', 'whisper', 'models', WHISPER_MODEL.file)
-  if (!existsSync(model) || statSync(model).size !== WHISPER_MODEL.bytes) die(`The app does not carry the speech model: no ${model} of ${WHISPER_MODEL.bytes} bytes.`, 'electron-builder.yml (mac.extraResources) must name resources/whisper/models/' + WHISPER_MODEL.file + '.')
-  ok('The app carries the speech model')
   // electron-builder notarizes the app inside the .dmg, but not the .dmg: macOS checks that too
   // when it is downloaded, so it is notarized here, and the ticket stapled to it so it opens offline.
   const dmg = join(out, `${APP.files}-${version}-mac-${process.arch}.dmg`)

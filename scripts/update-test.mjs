@@ -3,7 +3,7 @@
 // build from a web server on this computer and points the app's updater at it instead of
 // GitHub (ROLLA_UPDATE_URL, src/main/updater.ts). The release workflow runs it on each platform.
 //
-//   node scripts/update-test.mjs <installed app> --feed <folder> [--allow-full-download]
+//   node scripts/update-test.mjs <installed app> --feed <folder> [--previous <folder>] [--allow-full-download]
 //
 // <installed app>  what an installer installed: %LOCALAPPDATA%\Programs\rolla on Windows, /opt/Rolla
 //                  for the .deb (run this as root: the update installs with dpkg, and CI has no one
@@ -11,10 +11,12 @@
 // <folder>         the newer build's latest*.yml and installers (`npm run dist` with ROLLA_VERSION
 //                  and ROLLA_DIST_DIR). An unsigned Mac build only announces an update, so for it
 //                  the folder needs only a latest-mac.yml with a higher version.
+// --previous       a folder with the installed version's .exe.blockmap, which the Windows updater compares
+//                  with the new one's to find what changed. GitHub has it in that version's release.
 //
 // Windows, a signed Mac app, the .deb and the AppImage must download the update and install it when Rolla quits;
-// the script then checks the installed version (or, for the AppImage, the new file). The
-// AppImage must download only what changed: the speech model inside it is the same.
+// the script then checks the installed version (or, for the AppImage, the new file). Windows and the
+// AppImage must download only what changed: the speech model inside, most of the download, is the same.
 import { createHash } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
 import { createReadStream, existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
@@ -29,11 +31,13 @@ import disclaimer from './lib/disclaimer.cjs'
 const argv = process.argv.slice(2)
 const feedIndex = argv.indexOf('--feed')
 const feed = feedIndex >= 0 ? resolve(argv[feedIndex + 1]) : null
-const target = argv.find((value, index) => !value.startsWith('--') && (feedIndex < 0 || index !== feedIndex + 1))
-if (!target || !feed) { fail('Usage: node scripts/update-test.mjs <installed app> --feed <folder>'); process.exit(1) }
+const previousIndex = argv.indexOf('--previous')
+const previous = previousIndex >= 0 ? resolve(argv[previousIndex + 1]) : null
+const target = argv.find((value, index) => !value.startsWith('--') && !['--feed', '--previous'].includes(argv[index - 1]))
+if (!target || !feed) { fail('Usage: node scripts/update-test.mjs <installed app> --feed <folder> [--previous <folder>] [--allow-full-download]'); process.exit(1) }
 const app = resolve(target)
 const appImage = app.endsWith('.AppImage')
-// From an older release, a changed speech model makes the AppImage download it again, rightly.
+// From an older release, a new or changed speech model has to be downloaded, rightly.
 const allowFullDownload = argv.includes('--allow-full-download')
 
 const channel = process.platform === 'win32' ? 'latest.yml' : process.platform === 'darwin' ? 'latest-mac.yml' : 'latest-linux.yml'
@@ -42,7 +46,7 @@ const updateFile = update.files.find(file => process.platform === 'win32' ? file
 
 const work = mkdtempSync(join(tmpdir(), 'rolla-update-test-'))
 let running = null
-const { server, served } = serveUpdates(feed)
+const { server, served } = serveUpdates(feed, ...(previous ? [previous] : []))
 const finish = (code, message) => {
   (code ? fail : ok)(message)
   if (code && running) console.log(running.output().slice(-3000))
@@ -93,7 +97,7 @@ if (status.state !== 'ready') finish(1, `The update did not finish downloading (
 const size = statSync(join(feed, updateFile.url)).size
 const downloaded = served.get(updateFile.url) ?? 0
 ok(`Downloaded Rolla ${update.version}: ${formatBytes(downloaded)} of the ${formatBytes(size)} ${updateFile.url}`)
-if (appImage && !allowFullDownload && downloaded > size / 2) finish(1, `The AppImage update downloaded ${formatBytes(downloaded)} of ${formatBytes(size)}: it should fetch only the parts that changed, not the speech model again.`)
+if ((appImage || process.platform === 'win32') && !allowFullDownload && downloaded > size / 2) finish(1, `The update downloaded ${formatBytes(downloaded)} of ${formatBytes(size)}: it should fetch only the parts that changed, not the speech model again.`)
 
 // On a Mac the app says "ready" once it has the .zip, a few seconds before macOS's updater (Squirrel) has
 // unpacked and checked it. Quitting sooner leaves the update for the next time, so wait for that.

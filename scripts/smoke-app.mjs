@@ -8,25 +8,21 @@
 //                                     the bundled ffmpeg and Whisper
 //   npm run smoke:app -- dist/win-unpacked             Windows: the folder the installer installs
 //   npm run smoke:app -- dist/linux-unpacked           Linux: the files the .deb contains
-//   npm run smoke:app -- /Applications/Rolla.app --installed
-//                                     an installed Rolla, with the speech model its installer
-//                                     downloaded or, on a Mac, the one it carries (CI installs the
-//                                     .dmg, the .deb and the Windows installer, then runs this)
+//   npm run smoke:app -- /Applications/Rolla.app
+//                                     an installed Rolla (CI installs the .dmg, the .deb and the
+//                                     Windows installer, then runs this)
 //
 // Accepts a .dmg (its app is run from the opened disk image, without installing anything), a Rolla.app, or an unpacked
 // app folder such as those electron-builder leaves next to the Windows and Linux packages. Uses a
-// throwaway data folder, so it never touches your own library, and fails on renderer errors. It
-// drives the app through the Chrome DevTools Protocol. Without --installed, when the installer's
-// speech model is not on this computer, the app uses the one `npm run setup` downloaded
-// (WHISPER_CPP_MODEL).
+// throwaway data folder, so it never touches your own library, and fails on renderer errors. The app
+// must transcribe with the speech model inside it. Drives the app through the Chrome DevTools Protocol.
 import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { existsSync } from 'node:fs'
 import { APP } from './lib/app-config.mjs'
-import { WHISPER_MODEL, fail, ok, info, whisperPaths } from './lib/common.mjs'
-import { installedModelDir } from './lib/installer.mjs'
+import { WHISPER_MODEL, fail, ok, info } from './lib/common.mjs'
 import { appExecutable, launchApp, readAsarFile } from './lib/app-driver.mjs'
 import { YTDLP_PROGRAMS, ytdlpVersion } from './lib/ytdlp.mjs'
 import disclaimer from './lib/disclaimer.cjs'
@@ -34,7 +30,6 @@ import disclaimer from './lib/disclaimer.cjs'
 const argv = process.argv.slice(2)
 const libraryIndex = argv.indexOf('--library')
 const library = libraryIndex >= 0 ? resolve(argv[libraryIndex + 1]) : null
-const installed = argv.includes('--installed')
 const target = argv.find((value, index) => !value.startsWith('--') && (libraryIndex < 0 || index !== libraryIndex + 1))
 if (!target) { fail('Pass the path to a Rolla .dmg, Rolla.app or unpacked app folder.'); process.exit(1) }
 
@@ -124,18 +119,12 @@ if (!readAsarFile(asar, ['resources', 'icon.png'])) finish(1, 'The app is missin
 
 const env = { ...process.env, ROLLA_USER_DATA_DIR: join(work, 'data'), ROLLA_DISABLE_UPDATES: '1' }
 disclaimer.agreeToDisclaimer(join(work, 'data'))
-// The model the app will use: the one inside it (the AppImage), or the one its installer downloaded.
 const resourcesDir = app.endsWith('.app') ? join(app, 'Contents', 'Resources') : join(app, 'resources')
-const appModel = [join(resourcesDir, 'whisper', 'models', WHISPER_MODEL.file), join(installedModelDir(), WHISPER_MODEL.file)].find(path => existsSync(path))
-if (installed) {
-  delete env.WHISPER_CPP_MODEL
-  if (!appModel) finish(1, `The speech model is not installed: no ${join(installedModelDir(), WHISPER_MODEL.file)}.`)
-  if (statSync(appModel).size !== WHISPER_MODEL.bytes) finish(1, `The installed speech model ${appModel} is ${statSync(appModel).size} bytes, not ${WHISPER_MODEL.bytes}.`)
-  ok(`The speech model is installed: ${appModel}`)
-} else if (!env.WHISPER_CPP_MODEL && !appModel && existsSync(whisperPaths().model)) {
-  info(`No installed speech model on this computer, so the app uses ${whisperPaths().model} (npm run setup).`)
-  env.WHISPER_CPP_MODEL = whisperPaths().model
-}
+const model = join(resourcesDir, 'whisper', 'models', WHISPER_MODEL.file)
+if (!existsSync(model)) finish(1, `The app is missing its speech model: no ${model}.`)
+if (statSync(model).size !== WHISPER_MODEL.bytes) finish(1, `The speech model ${model} is ${statSync(model).size} bytes, not ${WHISPER_MODEL.bytes}.`)
+ok('The app carries its speech model')
+delete env.WHISPER_CPP_MODEL
 // yt-dlp, which downloads YouTube videos, must start from inside the app.
 const ytdlp = join(resourcesDir, 'yt-dlp', YTDLP_PROGRAMS[process.platform])
 if (existsSync(ytdlp)) {

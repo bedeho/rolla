@@ -135,7 +135,7 @@ async function run(command: Extract<Command, { type: 'start' }>): Promise<void> 
           }
           stage('transcribing')
           const whisper = whisperPaths(); const { binary, model } = whisper
-          if (whisperMissing(whisper)) throw new Error(`WHISPER_MISSING: ${whisperMissingMessage()}`)
+          if (whisperMissing(whisper)) throw new Error(`WHISPER_MISSING: ${whisperMissingMessage(whisper)}`)
           await execute(jobId, binary, ['-m', model, '-f', audio, '-t', '2', '--prompt', whisperPrompt, '-osrt', '-of', whisperBase], log, line => {
             const processedMs = timeMs(line)
             if (processedMs !== null && durationMs) send({ type: 'progress', jobId, progress: Math.min(.99, processedMs / durationMs), processedMs })

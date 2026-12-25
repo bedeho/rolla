@@ -57,6 +57,16 @@ describe('the update test server', () => {
     })
   }
 
+  it("serves the installed version's block map from a folder of its own, as the Windows updater asks for it", async () => {
+    const [feed, previous] = ['feed', 'previous'].map(name => { const dir = mkdtempSync(join(tmpdir(), `rolla-update-${name}-`)); temps.push(dir); return dir })
+    writeFileSync(join(feed, 'latest.yml'), 'new'); writeFileSync(join(previous, 'latest.yml'), 'old'); writeFileSync(join(previous, 'Rolla-1.0.0.exe.blockmap'), 'map')
+    const { server } = serveUpdates(feed, previous); servers.push(server)
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', () => resolve()))
+    const text = (name: string) => fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/${name}`).then(response => response.text())
+    expect(await text('latest.yml')).toBe('new')
+    expect(await text('Rolla-1.0.0.exe.blockmap')).toBe('map')
+  })
+
   it('serves whole files and refuses paths outside its folder', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'rolla-update-feed-')); temps.push(dir)
     writeFileSync(join(dir, 'latest.yml'), 'version: 9.9.9\n')
