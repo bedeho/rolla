@@ -2,12 +2,18 @@ name: Website
 
 # Publishes site/ to GitHub Pages. The site is static HTML, CSS and JS, except for its live flow
 # chart, which is the app's own, built from src/site into site/assets/chart, and the privacy policy,
-# made from docs/PRIVACY.md.
+# made from docs/PRIVACY.md. The latest release's version and downloads are written into the page as it
+# is published, so it is published again with every release.
 on:
+  release:
+    types: [published]
   push:
     branches: [main]
-    paths: ["site/**", "src/site/**", "docs/PRIVACY.md", "scripts/site-privacy.mjs", "src/shared/**", "app.config.json", "src/renderer/**", "package-lock.json", ".github/workflows/pages.yml"]
+    paths: ["site/**", "src/site/**", "docs/PRIVACY.md", "scripts/site-privacy.mjs", "scripts/site-release.mjs", "src/shared/**", "app.config.json", "src/renderer/**", "package-lock.json", ".github/workflows/pages.yml"]
   workflow_dispatch:
+    inputs:
+      tag:
+        description: Release to wait for, when GitHub may not call it the latest yet (e.g. v0.3.0)
 
 permissions:
   contents: read
@@ -19,7 +25,21 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # A release runs this on its tag, and only main may publish the website: start it again there.
+  after-release:
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh workflow run pages.yml --ref main -f tag="$TAG"
+
   deploy:
+    if: github.event_name != 'release'
     runs-on: ubuntu-latest
     environment:
       name: github-pages
@@ -31,9 +51,19 @@ jobs:
       # Only what builds the chart and the policy is run, not the app's own install steps.
       - run: npm ci --ignore-scripts
       - run: npm run site
+      - name: Offer the latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: node scripts/site-release.mjs ${TAG:+--version "$TAG"}
       - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         with:
           path: site
       - id: deployment
         uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
+      # What visitors now get, also when GitHub doesn't answer the page's script.
+      - name: Check the published downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/site-release.mjs --check --wait
