@@ -9,7 +9,7 @@
 //                                                      download works; --wait gives a new version time to appear
 //
 // It changes a file git tracks: put it back after trying it here (git checkout site/index.html).
-import { readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { fail, info, ok } from './lib/common.mjs'
 import { publishTarget } from './previous-release.mjs'
@@ -88,7 +88,12 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
       const html = await response.text()
       const problems = response.ok ? [...pageProblems(html, release), ...await downloadProblems(site, html, release)] : [`${site} answers with ${response.status}.`]
       if (!problems.length) { ok(`${site} offers Rolla ${versionOf(release)}, also when GitHub doesn't answer, and every download works.`); break }
-      if (!argv.includes('--wait') || attempt === 10) { for (const problem of problems) fail(problem); process.exit(1) }
+      if (!argv.includes('--wait') || attempt === 10) {
+        for (const problem of problems) fail(problem)
+        // For the install test's issue (install-walkthrough.yml).
+        if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `problems=${JSON.stringify(problems)}\n`)
+        process.exit(1)
+      }
       info(`${problems[0]} Looking again in a minute.`)
       await minute()
       release = await latestRelease()

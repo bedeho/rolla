@@ -1,0 +1,34 @@
+{
+  "windows": [
+    { "id": "website", "title": "The website", "browser": true },
+    { "id": "edge-blocked", "title": "Edge holds the download back: it isn't commonly downloaded", "browser": true, "warning": true },
+    { "id": "edge-menu", "title": "The menu that holds Edge's Keep", "browser": true, "warning": true },
+    { "id": "edge-trust", "title": "Edge asks whether to trust Rolla, and offers to delete it", "browser": true, "warning": true },
+    { "id": "edge-keep-anyway", "title": "The menu beside Delete that holds Keep anyway", "browser": true, "warning": true },
+    { "id": "open-file", "title": "Edge has downloaded Rolla", "browser": true },
+    { "id": "smartscreen", "title": "SmartScreen: Windows protected your PC", "warning": true, "alwaysOn": "Windows 11" },
+    { "id": "smartscreen-run", "title": "SmartScreen, after More info", "warning": true, "alwaysOn": "Windows 11" },
+    { "id": "licence", "title": "The installer's licence" },
+    { "id": "model", "title": "A black window downloads the speech model", "fault": true, "fixedIn": "0.3.16" },
+    { "id": "frozen", "title": "The installer stops answering", "fault": true, "fixedIn": "0.3.16" },
+    { "id": "installing", "title": "Rolla installs", "optional": true },
+    { "id": "notice", "title": "Rolla's own notice" },
+    { "id": "sharing", "title": "Rolla asks whether to share usage" },
+    { "id": "ready", "title": "Rolla is open on Get started" }
+  ],
+  "mac": [
+    { "id": "website", "title": "The website", "browser": true },
+    { "id": "safari-allow", "title": "Safari asks whether to allow the download", "browser": true },
+    { "id": "downloaded", "title": "Safari has downloaded Rolla", "browser": true },
+    { "id": "drag", "title": "The disk's window: drag Rolla into Applications" },
+    { "id": "downloaded-app", "title": "macOS asks about an app downloaded from the internet", "warning": true },
+    { "id": "notice", "title": "Rolla's own notice" },
+    { "id": "sharing", "title": "Rolla asks whether to share usage" },
+    { "id": "ready", "title": "Rolla is open on Get started" }
+  ],
+  "limits": {
+    "Windows 11": { "presses": 11, "warnings": 6, "frozenSeconds": 60 },
+    "Windows Server": { "presses": 11, "warnings": 6, "frozenSeconds": 30 },
+    "macOS": { "presses": 7, "warnings": 1, "frozenSeconds": 0 }
+  }
+}

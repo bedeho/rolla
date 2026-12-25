@@ -1,0 +1,83 @@
+# Installs the published Rolla the way a visitor does, every day: opens the website, presses
+# Download, and presses through every window until Rolla shows its first page (install-walk.yml). It
+# fails when people would meet a new screen, miss one, press more, wait on a frozen window, get an old
+# version, or not get through; scripts/install-walkthrough/expected.json says what is normal. Windows,
+# macOS and the browsers change without us releasing anything, so it doesn't wait for a release.
+#
+# While something is wrong, an issue labelled install-test stays open, with a link to the pictures.
+# release.yml runs the same test on the installers it built, before a release is drafted.
+#
+# Schedules run from the default branch only, and GitHub turns them off in a public repository after
+# 60 days without activity (Actions → Install walkthrough → Enable workflow turns it on again).
+name: Install walkthrough
+
+on:
+  schedule:
+    - cron: '23 5 * * *'
+  release:
+    types: [published]
+  pull_request:
+    paths: ['scripts/install-walkthrough/**', 'scripts/lib/walkthrough.mjs', '.github/workflows/install-walk*.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: install-walkthrough-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  install:
+    name: Install
+    uses: ./.github/workflows/install-walk.yml
+
+  # The page's own links, which visitors get when GitHub doesn't answer its script.
+  website:
+    name: The website's downloads
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    outputs:
+      problems: ${{ steps.check.outputs.problems }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version-file: .nvmrc }
+      - name: Check them
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/site-release.mjs --check --wait
+
+  tell:
+    name: Open or close the issue
+    needs: [install, website]
+    if: always() && !cancelled() && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version-file: .nvmrc }
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ASSIGNEE: ${{ github.repository_owner }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          PICTURES_URL: ${{ needs.install.outputs.pictures }}
+          INSTALL: ${{ needs.install.outputs.problems }}
+          INSTALL_RESULT: ${{ needs.install.result }}
+          WEBSITE: ${{ needs.website.outputs.problems }}
+          WEBSITE_RESULT: ${{ needs.website.result }}
+        run: |
+          # A test that broke down before it could say anything is a problem of its own.
+          list() {
+            if [ -n "$1" ] && [ "$1" != '[]' ]; then echo "$1"
+            elif [ "$2" = success ]; then echo '[]'
+            else echo "[\"$3\"]"; fi
+          }
+          PROBLEMS=$(jq -cs add <(list "$INSTALL" "$INSTALL_RESULT" 'The install test itself did not finish.') <(list "$WEBSITE" "$WEBSITE_RESULT" "The check of the website's downloads did not finish."))
+          export PROBLEMS
+          node scripts/install-walkthrough/issue.mjs
