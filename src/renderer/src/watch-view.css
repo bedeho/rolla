@@ -125,7 +125,7 @@
 .player.fullscreen .player-controls { padding: 60px 24px 16px; }
 
 /* The timeline: played, loaded, chapter breaks, and a tip naming the time and chapter under the pointer. */
-.player-timeline { position: relative; height: 24px; margin: 0 6px 4px; touch-action: none; }
+.player-timeline { container-type: inline-size; position: relative; height: 24px; margin: 0 6px 4px; touch-action: none; }
 .player-timeline[aria-disabled="true"] { cursor: default; }
 .player-track { position: absolute; left: 0; right: 0; top: 9px; height: 6px; overflow: hidden; border-radius: 4px; background: rgba(255, 255, 255, .22); transition: top .12s, height .12s; }
 .player-timeline:hover .player-track, .player-timeline.scrubbing .player-track { top: 8px; height: 8px; }
@@ -134,10 +134,18 @@
 .player-marker { position: absolute; top: 0; bottom: 0; width: 3px; margin-left: -1.5px; background: rgba(0, 0, 0, .75); }
 .player-thumb { position: absolute; top: 3px; width: 18px; height: 18px; margin-left: -9px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .5); transform: scale(0); transition: transform .12s; }
 .player-timeline:hover .player-thumb, .player-timeline.scrubbing .player-thumb { transform: scale(1); }
-.player-tip { position: absolute; bottom: 28px; display: grid; justify-items: center; gap: 2px; max-width: 260px; padding: 6px 10px; border: 1px solid rgba(255, 255, 255, .12); border-radius: 8px; background: rgba(9, 12, 9, .94); transform: translateX(-50%); pointer-events: none; white-space: nowrap; }
+/* Over the place pointed at (--at, from 0 to 1), and never past either end of the timeline. */
+.player-tip { --preview: 240px; position: absolute; bottom: 28px; left: 0; display: grid; box-sizing: border-box; width: max-content; justify-items: center; gap: 2px; max-width: 260px; padding: 6px 10px; border: 1px solid rgba(255, 255, 255, .12); border-radius: 8px; background: rgba(9, 12, 9, .94); transform: translateX(clamp(0px, calc(var(--at) * 100cqw - 50%), calc(100cqw - 100%))); pointer-events: none; white-space: nowrap; }
 .player-tip span { max-width: 240px; overflow: hidden; font-size: 12px; font-weight: 600; text-overflow: ellipsis; }
 .player-tip small { color: #8e9b8c; font-size: 11px; }
 .player-tip time { color: #c8d3c6; font: 500 12px "DM Mono", monospace; }
+/* With a picture of the moment (timeline-preview.tsx): the picture, and the chapter and time under it on one line. */
+.player-tip.pictured { gap: 6px; max-width: none; padding: 5px 5px 7px; border-radius: 10px; background: #090c09; }
+.timeline-preview { box-sizing: border-box; width: min(var(--preview), calc(var(--preview) * .7 * var(--ratio))); aspect-ratio: var(--ratio); border-radius: 6px; background-color: #1a201b; background-repeat: no-repeat; }
+.player-tip.pictured .tip-text { display: flex; align-items: baseline; justify-content: center; gap: 12px; box-sizing: border-box; width: var(--preview); padding: 0 5px; }
+.player-tip.pictured .tip-text > span { flex: 1; min-width: 0; max-width: none; }
+.tip-text { display: contents; }
+@container player (max-width: 640px) { .player-tip { --preview: 180px; } }
 
 .player-buttons { display: flex; align-items: center; gap: 2px; min-width: 0; }
 .player-buttons button, .player-volume button { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 4px; min-width: var(--control); height: var(--control); padding: 0 8px; border: 0; border-radius: 8px; background: transparent; color: #eef3ea; font: inherit; }
@@ -389,6 +397,12 @@
 .clip-video > .error-notice { z-index: 3; align-self: center; justify-self: center; max-width: calc(100% - 32px); }
 .clip-video .player-controls { --control: 38px; --control-play: 44px; --control-icon: 22px; --control-play-icon: 26px; align-self: end; padding: 32px 8px 6px; z-index: 2; }
 .clip-video:not(.controls-shown, :hover, :focus-within) .player-controls { opacity: 0; pointer-events: none; }
+/* A small player has little room above its timeline: a smaller picture, with the time on it. */
+.clip-video { container: clip / inline-size; }
+.clip-video .player-tip.pictured { --preview: 132px; padding: 4px; }
+.clip-video .player-tip.pictured .tip-text { position: absolute; right: 8px; bottom: 8px; width: auto; padding: 1px 6px; border-radius: 5px; background: rgba(9, 12, 9, .8); }
+@container clip (min-width: 520px) { .clip-video .player-tip.pictured { --preview: 180px; } }
+@container clip (min-width: 860px) { .clip-video .player-tip.pictured { --preview: 240px; } }
 .clip-video .player-timeline:focus-visible { outline: 2px solid rgba(255, 255, 255, .6); outline-offset: 1px; border-radius: 4px; }
 .clip-time { flex: none; margin-left: 4px; color: #f3f6f0; font: 500 13px "DM Mono", monospace; white-space: nowrap; }
 .clip-time span { color: #a7b2a4; }

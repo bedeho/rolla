@@ -5,6 +5,8 @@ import { join } from 'node:path'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { ffmpegPath } from './ffmpeg'
 import { discardWhisperAudio, normalizeSrt, videoInspectionArgs, videoSeekArgs, videoStreamInfo } from './media'
+import { KEYFRAMES_ONLY, keyframesTooSparse, missingSheets, previewOutput, removePreviewSheets } from './preview-sheets'
+import { previewSheets } from '../shared/timeline-preview'
 import type { ProcessingStage } from '../shared/types'
 import { selectWhisperPrompt, whisperPromptFingerprint } from '../shared/terminology'
 import { whisperMissing, whisperMissingMessage, whisperPaths } from './whisper'
@@ -107,11 +109,32 @@ async function run(command: Extract<Command, { type: 'start' }>): Promise<void> 
     })
     const { durationMs, hasAudio } = videoStreamInfo(headers.join('\n'))
     send({ type: 'duration', jobId, totalMs: durationMs || null })
+    // Taking the sound or the subtitles out reads the whole file, which can take long from a slow drive
+    // or a cloud folder. The pictures for its timeline come out of the same reading. They are extra: if
+    // that fails, the pass runs again without them, and watching the video makes them (preview-sheets.ts).
+    const withPreviews = async (args: string[], progress?: (line: string) => void) => {
+      const report = ['-progress', 'pipe:2', '-nostats']
+      if (missingSheets(dir, durationMs).length) {
+        let decoded = ''
+        try {
+          await execute(jobId, ffmpegPath!, ['-y', '-v', 'verbose', ...KEYFRAMES_ONLY, ...args, ...previewOutput(dir, 0, previewSheets(durationMs)), ...report], log, line => {
+            if (line.includes('frames decoded')) decoded += `${line}\n`
+            progress?.(line)
+          })
+          if (keyframesTooSparse(decoded, durationMs)) removePreviewSheets(dir, durationMs)
+          return
+        } catch (error) {
+          if (active?.cancelled) throw error
+          log.write('Timeline pictures failed. Continuing without them.\n')
+        }
+      }
+      await execute(jobId, ffmpegPath!, ['-y', ...args, ...report], log, progress)
+    }
     try {
       let subtitleReady = existsSync(subtitle)
       if (!subtitleReady) {
         stage('extracting_subtitles')
-        await execute(jobId, ffmpegPath!, ['-y', '-i', sourcePath, '-map', '0:s:0', subtitlePart, '-progress', 'pipe:2', '-nostats'], log)
+        await (headers.some(line => line.includes(': Subtitle:')) ? withPreviews(['-i', sourcePath, '-map', '0:s:0', subtitlePart]) : execute(jobId, ffmpegPath!, ['-y', '-i', sourcePath, '-map', '0:s:0', subtitlePart, '-progress', 'pipe:2', '-nostats'], log))
           .then(() => { renameSync(subtitlePart, subtitle); subtitleReady = true })
           .catch(error => { if (active?.cancelled) throw error })
       }
@@ -124,10 +147,11 @@ async function run(command: Extract<Command, { type: 'start' }>): Promise<void> 
         if (!existsSync(whisperOut) || existsSync(refreshPending)) {
           if (!existsSync(audio)) {
             stage('extracting_audio')
-            await execute(jobId, ffmpegPath!, ['-y', '-i', sourcePath, '-vn', '-ac', '1', '-ar', '16000', audioPart, '-progress', 'pipe:2', '-nostats'], log, line => {
+            await withPreviews(['-i', sourcePath, '-vn', '-ac', '1', '-ar', '16000', audioPart], line => {
               const out = line.match(/^out_time_ms=(\d+)/)
               if (out && durationMs) {
-                const processedMs = Number(out[1]) / 1000
+                // The last sheet of pictures goes on past the end of the video.
+                const processedMs = Math.min(durationMs, Number(out[1]) / 1000)
                 send({ type: 'progress', jobId, progress: Math.min(.99, processedMs / durationMs), processedMs })
               }
             })

@@ -7,6 +7,8 @@ import { notifyError, useDelayedFlag, useResource } from "./feedback";
 import { ErrorNotice, LoadingRegion, Skeleton } from "./feedback-ui";
 import { useSetting } from "./player-preferences";
 import { PlayFlash } from "./play-flash";
+import { TimelineTip } from "./timeline-preview";
+import { useTimelinePreview } from "./use-timeline-preview";
 import { TopicEnd } from "./topic-end";
 import { time } from "./ui-helpers";
 import { recordWatched } from "./watch-progress";
@@ -54,6 +56,8 @@ export function ClipVideo({ citation, control }: { citation: Citation; control: 
   const [failed, setFailed] = useState(false);
   const [topicOver, setTopicOver] = useState(false);
   const [scrubbing, setScrubbing] = useState<number | null>(null);
+  const [hover, setHover] = useState<number | null>(null);
+  const hoverPicture = useTimelinePreview(videoId, durationMs, hover);
   const [playFlash, setPlayFlash] = useState<{ action: "play" | "pause"; key: number } | null>(null);
   const [muted, setMuted] = useSetting("muted", false);
   const [volume] = useSetting("volume", 1);
@@ -223,12 +227,17 @@ export function ClipVideo({ citation, control }: { citation: Citation; control: 
               event.currentTarget.setPointerCapture(event.pointerId);
               setScrubbing(msAt(event.clientX));
             }}
-            onPointerMove={(event) => { if (scrubbing !== null) setScrubbing(msAt(event.clientX)); }}
+            onPointerMove={(event) => {
+              if (toMs) setHover(msAt(event.clientX));
+              if (scrubbing !== null) setScrubbing(msAt(event.clientX));
+            }}
+            onPointerLeave={() => setHover(null)}
             onPointerUp={(event) => { if (scrubbing !== null) { setScrubbing(null); seek(msAt(event.clientX)); } }}
             onPointerCancel={() => setScrubbing(null)}
           >
             <div className="player-track"><div className="player-played" style={{ width: `${share * 100}%` }} /></div>
             <div className="player-thumb" style={{ left: `${share * 100}%` }} />
+            {hover !== null && toMs && <TimelineTip picture={hoverPicture} at={(hover - fromMs) / Math.max(1, toMs - fromMs)} time={time(hover)} />}
           </div>
           <div className="player-buttons">
             <button type="button" className="player-play" onClick={toggle} title={paused ? "Play" : "Pause"} aria-label={paused ? "Play" : "Pause"}>

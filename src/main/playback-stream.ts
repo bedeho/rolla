@@ -9,6 +9,11 @@ export function stopPlaybackStreams(): void {
   for (const child of playing) child.kill()
 }
 
+/** Whether a player is waiting for video at this moment. Once it has all it wants for now, it stops reading. */
+export function playerWaiting(): boolean {
+  return [...playing].some(child => child.stdout !== null && !child.stdout.isPaused())
+}
+
 /**
  * How a stream's video is made. Without one: Rolla's own player, 720p at most, by x264.
  * - encode: scaled to fit width × height, by the encoder these arguments pick (playback-quality.ts).

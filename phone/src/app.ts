@@ -26,6 +26,7 @@ import {
   quizClock, quizNeedsAttention, quizResult, QuizScheduler, quizStuckLabel, rewatchMs, shuffledChoices, withAnswer, withSegmentAnswer,
   type QuizSegmentResult, type WatchQuizMode, type WatchQuizQuestion, type WatchQuizSetting, type WatchQuizVideo,
 } from '../../src/shared/watch-quiz'
+import { scrubPreview } from './scrub'
 import { allow, allowed, answered, type Consent } from './consent'
 import {
   askForRelay, computer, computerKind, connectionState, connectTo, disconnect, forgetHost, onConnected, onEvent, openMedia, rememberHost, rpc,
@@ -1490,7 +1491,8 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
   const seek = h('input', { class: 'seek', type: 'range', min: '0', max: String(durationS || 1), step: '0.1', value: String(startMs / 1000), 'aria-label': 'Position' })
   const ticks = h('div', { class: 'ticks' }, ...(durationS ? parts.filter(part => part.videoId === info.id && part.chapter && part.startMs > 0).map(part => h('span', { style: `left:${(part.startMs / 1000 / durationS) * 100}%` })) : []))
   const bufferedBar = h('div', { class: 'buffered' })
-  const timeline = h('div', { class: 'timeline' }, bufferedBar, ticks, seek)
+  const scrub = scrubPreview(info.id, info.durationMs ?? 0)
+  const timeline = h('div', { class: 'timeline' }, bufferedBar, ticks, seek, scrub.element)
   const timeText = h('span', { class: 'ov-time' })
   const ccButton = h('button', { class: 'ov-button cc', 'aria-label': 'Subtitles', disabled: true }, 'CC')
   const settingsButton = h('button', { class: 'ov-button', 'aria-label': 'Settings' }, icon('settings'))
@@ -1686,8 +1688,20 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
 
   // ----- The timeline -----
   let dragging = false
-  seek.addEventListener('input', () => { dragging = true; timeText.textContent = `${clock(Number(seek.value))} / ${clock(durationS)}`; showControls() })
-  seek.addEventListener('change', () => { dragging = false; video.currentTime = Number(seek.value); showControls() })
+  seek.addEventListener('input', () => {
+    dragging = true
+    const at = Number(seek.value)
+    timeText.textContent = `${clock(at)} / ${clock(durationS)}`
+    const part = durationS ? partAt(groups, info.id, at * 1000) : null
+    playerBox.classList.add('scrubbing')
+    scrub.show(at * 1000, part?.chapter ? part.title : '', clock(at))
+    showControls()
+    drawTime()
+  })
+  const letGo = () => { dragging = false; playerBox.classList.remove('scrubbing'); scrub.hide() }
+  seek.addEventListener('change', () => { letGo(); video.currentTime = Number(seek.value); showControls() })
+  // Let go where it was picked up, or taken away by the phone: there is no change then.
+  for (const name of ['pointerup', 'pointercancel', 'touchend', 'touchcancel']) seek.addEventListener(name, () => setTimeout(() => { if (dragging) { letGo(); showControls(); drawTime() } }))
   const drawTime = () => {
     const time = video.currentTime
     if (!dragging) { seek.value = String(time); timeText.textContent = `${clock(time)}${durationS ? ` / ${clock(durationS)}` : ''}` }
@@ -2168,7 +2182,7 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
   changeListeners.add(event => { if ((event.what === 'marks' || event.what === 'favourites' || event.what === 'watch') && (!event.instructionalId || event.instructionalId === detail!.id)) reload() })
 
   const tick = setInterval(() => {
-    if (player !== current) { clearInterval(tick); if (!player) platform.keepAwake(false); preferenceListeners.delete(onPreferences); removeEventListener('resize', reveal); flush(); if (subtitlesUrl) URL.revokeObjectURL(subtitlesUrl); return }
+    if (player !== current) { clearInterval(tick); if (!player) platform.keepAwake(false); preferenceListeners.delete(onPreferences); removeEventListener('resize', reveal); scrub.close(); flush(); if (subtitlesUrl) URL.revokeObjectURL(subtitlesUrl); return }
     current.sample()
     // Auto: step down before the video runs out if the connection is slower than this quality
     // needs; step up, where the buffered video ends, once the buffer is full and the connection has

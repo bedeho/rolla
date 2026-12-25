@@ -54,6 +54,9 @@ the server that introduces the two. **Prototype.**
    none), a notice in a chapter's last ten seconds, and a page at the end of a volume that offers
    the parts answered wrong again. Rolla's own player does the same in full screen, where its
    outline is out of view. Both follow the rules in `src/shared/watch-path.ts`.
+   Dragging along the timeline shows a picture of the moment under the finger, from the same sheets
+   as in Rolla's own player (`src/shared/timeline-preview.ts`). They are not kept on the phone. Rolla
+   0.3.16 and older send none: the chapter and the time show without one.
 8. The library has three pages. **Home** has what to carry on with (the chapter it was left at, and
    how far into that video), favourites, what was watched and added lately, and the technique areas.
    **Library** has the structure of Rolla's Instructionals page: instructors, techniques, academies

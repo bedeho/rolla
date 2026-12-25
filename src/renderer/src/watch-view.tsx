@@ -25,6 +25,8 @@ import { ErrorNotice, LoadingRegion, Skeleton } from "./feedback-ui";
 import { adoptSharedPlace, lastPlace, loadClips, loadSharedPlaces, onSharedPlace, savePlace, saveClips, sharedPlace } from "./watch-session";
 import { usePlayerPreference, useSetting } from "./player-preferences";
 import { reachedTopicEnd, topicAt } from "../../shared/topic";
+import { TimelineTip } from "./timeline-preview";
+import { useTimelinePreview } from "./use-timeline-preview";
 import { TopicEnd } from "./topic-end";
 import { PlayFlash } from "./play-flash";
 import { QuizScheduler, quizNeedsAttention, quizStatusText, quizStuckLabel, rewatchMs, shuffledChoices, WATCH_QUIZ_MODE_LABELS, type WatchQuizQuestion } from "../../shared/watch-quiz";
@@ -1505,6 +1507,7 @@ function WatchPlayer({ instructionalId, videos, byVideo, sections, initial, mome
   };
   const shownMs = scrubbing ?? position;
   const percent = (ms: number) => `${duration ? Math.max(0, Math.min(100, (ms / duration) * 100)) : 0}%`;
+  const hoverPicture = useTimelinePreview(video?.id, duration, hover);
   const hoverChapter = hover === null ? null : videoChapters[currentChapterIndex(videoChapters, hover)] ?? null;
   const cue = subtitlesOn && cues ? cueAt(cues, position) : null;
   const hasSubtitles = (cues?.length ?? 0) > 0;
@@ -1646,11 +1649,9 @@ function WatchPlayer({ instructionalId, videos, byVideo, sections, initial, mome
                   </div>
                   <div className="player-thumb" style={{ left: percent(shownMs) }} />
                   {hover !== null && duration > 0 && (
-                    <div className="player-tip" style={{ left: `clamp(70px, ${percent(hover)}, calc(100% - 70px))` }}>
-                      {hoverChapter && <span>{hoverChapter.title}</span>}
-                      <time>{clock(hover)}</time>
+                    <TimelineTip picture={hoverPicture} at={hover / duration} title={hoverChapter?.title} time={clock(hover)}>
                       {newTabHint && <small>Click to open in a new tab</small>}
-                    </div>
+                    </TimelineTip>
                   )}
                 </div>
                 <div className="player-buttons">

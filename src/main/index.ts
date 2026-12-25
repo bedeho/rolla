@@ -1,16 +1,19 @@
 import { app, autoUpdater as nativeUpdater, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, Menu, nativeTheme, net, powerMonitor, protocol, safeStorage, shell } from 'electron'
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, statSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import { extname, isAbsolute, join, relative, resolve } from 'node:path'
 import { AppDatabase } from './database'
 import { mediaResponse } from './media-response'
 import { PhoneViewer, phoneHostPage } from './phone-viewer'
 import { WatchState } from './watch-state'
 import { servableMediaPath } from './media-access'
-import { playbackStream, stopPlaybackStreams } from './playback-stream'
+import { playbackStream, playerWaiting, stopPlaybackStreams } from './playback-stream'
 import { PlaybackQualities, runFfmpeg } from './playback-quality'
 import type { PlaybackQuality } from '../shared/playback-quality'
 import { fileState, requestDownload } from './cloud-files'
 import { ChapterStills } from './chapter-stills'
+import { PreviewMaker, runQuietly } from './preview-sheets'
+import { ROUGH_STEP_MS, readPreviewRequest, type PreviewRequest } from '../shared/timeline-preview'
 import { AnalysisService } from './analysis'
 import { renderAnnotatedFrame } from './annotation-render'
 import { FlowChartService } from './flow-chart-service'
@@ -78,6 +81,7 @@ let openai: OpenAIAccess
 let sharing: UseSharing
 let credit: RollaCredit
 let phone: PhoneViewer | undefined
+let previews: PreviewMaker | undefined
 let watchState: WatchState
 let watchQuiz: WatchQuizService
 let chapterMaker: ChapterMaker | null = null
@@ -430,12 +434,15 @@ async function bootstrap(): Promise<void> {
   // A video converted for playback from a position, for Rolla's player and for phones.
   // Phones pick a quality; Rolla's own player doesn't, and gets 720p.
   const qualities = new PlaybackQualities(runFfmpeg(ffmpegPath))
+  const timeline = previews = new PreviewMaker({ assetsRoot: join(dataRoot(), 'assets'), video: id => db.getVideo(id), fileState, run: runQuietly(ffmpegPath), playerWaiting, log: message => console.warn(`[previews] ${message}`) })
   const playbackResponse = async (videoId: string, start: number, signal: AbortSignal, quality?: PlaybackQuality): Promise<Response> => {
     const video = db.getVideo(videoId)
     if (!video || !existsSync(video.sourcePath)) return new Response('Video unavailable', { status: 404 })
     if (!Number.isSafeInteger(start) || start < 0 || (video.durationMs && start >= video.durationMs)) return new Response('Invalid playback position', { status: 416 })
     // ffmpeg would block on a file still in the cloud until all of it downloads; ask for it instead.
     if (await fileState(video.sourcePath) === 'cloud') { requestDownload(video.sourcePath); return new Response('Downloading from cloud storage', { status: 503, headers: { 'Retry-After': '5' } }) }
+    // Watched for the first time since Rolla made these: its timeline gets its pictures, once the player has what it needs.
+    timeline.want(video.id, start)
     if (!quality) return playbackStream(video.sourcePath, start, signal)
     let plan = await qualities.video(video.sourcePath, quality)
     let from = start
@@ -451,6 +458,15 @@ async function bootstrap(): Promise<void> {
     response.headers.set('X-Rolla-Quality', plan.quality)
     return response
   }
+  const previewResponse = async (videoId: string, request: PreviewRequest): Promise<Response> => {
+    const jpeg = 'sheet' in request ? await timeline.sheet(videoId, request.sheet) : await roughPreview(videoId, request.atMs)
+    return jpeg ? new Response(new Uint8Array(jpeg), { headers: { 'Content-Type': 'image/jpeg' } }) : new Response('No picture', { status: 404, headers: { 'Cache-Control': 'no-store' } })
+  }
+  // The frame taken when the video was added, if one was taken around then.
+  const roughPreview = async (videoId: string, atMs: number): Promise<Buffer | null> => {
+    const frame = db.visualFrames(videoId, Math.max(0, atMs - ROUGH_STEP_MS + 1), atMs, 3).at(-1)
+    return frame ? readFile(frame.path).catch(() => null) : null
+  }
   const stills = new ChapterStills({ video: id => db.getVideo(id), fileState, extract: extractAnalysisFrame })
   const stillResponse = async (videoId: string, atMs: number): Promise<Response> => {
     const picture = await stills.picture(videoId, atMs)
@@ -459,6 +475,11 @@ async function bootstrap(): Promise<void> {
   protocol.handle('rolla-media', async request => {
     const url = new URL(request.url)
     if (url.host === 'still') return stillResponse(decodeURIComponent(url.pathname.slice(1)), Number(url.searchParams.get('at')))
+    if (url.host === 'preview') {
+      const number = (name: string) => (url.searchParams.has(name) ? Number(url.searchParams.get(name)) : undefined)
+      const wanted = readPreviewRequest({ sheet: number('sheet'), atMs: number('at') })
+      return wanted ? previewResponse(decodeURIComponent(url.pathname.slice(1)), wanted) : new Response('Invalid picture', { status: 400 })
+    }
     if (url.host === 'playback') return playbackResponse(decodeURIComponent(url.pathname.slice(1)), Number(url.searchParams.get('start')), request.signal)
     // Only the library's own videos and covers, and what Rolla made from them: never any file on the disk.
     const path = servableMediaPath(mediaPathFromUrl(request.url), dataRoot(), file => db.isLibraryFile(file))
@@ -480,6 +501,7 @@ async function bootstrap(): Promise<void> {
     },
     file: async path => (existsSync(path) ? mediaResponse(path, null) : new Response('Not found', { status: 404 })),
     still: stillResponse,
+    preview: previewResponse,
     readSettings,
     writeSettings,
     onStatus: status => sendToRenderer('phone:status', status),
@@ -547,7 +569,7 @@ async function bootstrap(): Promise<void> {
   ipcMain.handle('library:list', () => ({ instructionals: db.listInstructionals(), videos: db.listVideosInChapterOrder() }))
   ipcMain.handle('library:inspections', (_, ids?: string[]) => db.listVideoInspections(ids))
   ipcMain.handle('library:create', (_, title: string, coverPath?: string | null) => { const instructional = db.createInstructional(title, coverPath && existsSync(coverPath) ? coverPath : null); queueCoverThumbnail(instructional); labels.schedule(); return instructional })
-  ipcMain.handle('library:delete', async (_, id: string) => { const instructional = db.listInstructionals().find(item => item.id === id); if (!instructional) return false; if (!(await askPerson({ title: `Delete “${instructional.title}”?`, detail: 'Generated transcripts and media assets will be removed. Your original video files will remain untouched.', confirm: 'Delete instructional', danger: true }))) return false; const videoIds = db.listVideos().filter(video => video.instructionalId === id).map(video => video.id); await youtube?.removeInstructional(id); await folderImporter.removeInstructional(id); await processor.removeVideos(videoIds); for (const videoId of db.deleteInstructional(id)) rmSync(join(dataRoot(), 'assets', videoId), { recursive: true, force: true }); rmSync(join(dataRoot(), 'assets', 'covers', `${id}.jpg`), { force: true }); log(`Deleted instructional: ${instructional.title}`); watchState.changed({ what: 'library' }, 'window'); return true })
+  ipcMain.handle('library:delete', async (_, id: string) => { const instructional = db.listInstructionals().find(item => item.id === id); if (!instructional) return false; if (!(await askPerson({ title: `Delete “${instructional.title}”?`, detail: 'Generated transcripts and media assets will be removed. Your original video files will remain untouched.', confirm: 'Delete instructional', danger: true }))) return false; const videoIds = db.listVideos().filter(video => video.instructionalId === id).map(video => video.id); await youtube?.removeInstructional(id); await folderImporter.removeInstructional(id); await processor.removeVideos(videoIds); await previews?.forget(videoIds); for (const videoId of db.deleteInstructional(id)) rmSync(join(dataRoot(), 'assets', videoId), { recursive: true, force: true }); rmSync(join(dataRoot(), 'assets', 'covers', `${id}.jpg`), { force: true }); log(`Deleted instructional: ${instructional.title}`); watchState.changed({ what: 'library' }, 'window'); return true })
   ipcMain.handle('library:add-videos', async (_, instructionalId: string) => { const result = await dialog.showOpenDialog({ properties: ['openFile','multiSelections'] }); return result.canceled ? [] : importPaths(instructionalId, result.filePaths) })
   ipcMain.handle('library:choose-import-items', async () => { const result = await dialog.showOpenDialog({ properties: ['openFile', 'openDirectory', 'multiSelections'] }); return result.canceled ? [] : result.filePaths })
   ipcMain.handle('library:import-files', (_, instructionalId: string, paths: string[]) => importPaths(instructionalId, paths))
@@ -778,6 +800,7 @@ const STOP_WORK_TIMEOUT_MS = 20_000
 function stopWork(): Promise<void> {
   return stopping ??= (async () => {
     stopPlaybackStreams()
+    previews?.stop()
     fanatics?.shutdown()
     updater?.stop()
     chapterMaker?.shutdown()

@@ -272,6 +272,19 @@ body:not([data-screen="player"]) .page { padding-bottom: 88px; }
 .seek::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; margin-top: -6px; border-radius: 50%; background: #fff; }
 .seek::-moz-range-track { height: 4px; border-radius: 2px; background: transparent; }
 .seek::-moz-range-thumb { width: 16px; height: 16px; border: 0; border-radius: 50%; background: #fff; }
+/* Dragging along the timeline: the moment under the finger, above it, with everything else over the
+   picture out of the way. */
+.scrub { --preview: 164px; --half: calc(var(--preview) / 2 + 5px); position: absolute; bottom: 34px; width: max-content; left: clamp(var(--half), var(--at, 0%), calc(100% - var(--half))); z-index: 3; display: grid; justify-items: center; gap: 5px; padding: 5px 5px 7px; border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 12px; background: rgba(17, 21, 18, 0.94); transform: translateX(-50%); pointer-events: none; }
+.scrub[hidden] { display: none; }
+.scrub-picture { width: min(var(--preview), calc(var(--preview) * 0.7 * var(--ratio))); aspect-ratio: var(--ratio); border-radius: 8px; background-color: #1a201b; background-repeat: no-repeat; }
+.scrub-picture[hidden] { display: none; }
+.scrub-text { display: flex; align-items: baseline; justify-content: center; gap: 8px; box-sizing: border-box; max-width: var(--preview); padding: 0 4px; font-size: 12px; line-height: 1.3; }
+.scrub-text span { min-width: 0; overflow: hidden; font-weight: 600; white-space: nowrap; text-overflow: ellipsis; }
+.scrub-text time { flex: none; font: 600 12px ui-monospace, "SF Mono", monospace; font-variant-numeric: tabular-nums; }
+body.filling .scrub { --preview: 216px; }
+body.filling .scrub-text, body.filling .scrub-text time { font-size: 13.5px; }
+.ov-top, .ov-middle { transition: opacity 120ms; }
+.player.scrubbing :is(.ov-top, .ov-middle, .subtitle) { opacity: 0; pointer-events: none; }
 .ov-row { display: flex; align-items: center; gap: 4px; }
 .ov-time { font: 12px ui-monospace, "SF Mono", monospace; font-variant-numeric: tabular-nums; }
 .ov-spacer { flex: 1; }
@@ -305,6 +318,7 @@ body.filling .start-plate.shown { opacity: 1; }
 body.filling .side-list:not([hidden]) { --list: min(400px, 52vw); position: absolute; inset: 0 0 0 auto; z-index: 7; display: flex; flex-direction: column; width: var(--list); background: rgba(17, 21, 18, 0.94); }
 body.filling .side-list:not([hidden]) ~ .subtitle { right: calc(min(400px, 52vw) + 3%); left: 3%; }
 body.filling .side-list:not([hidden]) ~ .next-plate, body.filling .player:has(.side-list:not([hidden])) .next-plate { opacity: 0; pointer-events: none; }
+body.filling .player.scrubbing :is(.next-plate, .start-plate) { opacity: 0; pointer-events: none; }
 .side-head { padding: max(12px, var(--safe-top)) max(16px, var(--safe-right)) 8px 18px; }
 .side-title { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; }
 .side-title strong { flex: 1; font-size: 16px; }
