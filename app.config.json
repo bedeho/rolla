@@ -3,5 +3,10 @@
   "appId": "io.github.bedeho.rolla",
   "repository": "bedeho/rolla",
   "website": "https://rolla.one",
-  "discord": "https://discord.gg/mEstyPm8h6"
+  "discord": "https://discord.gg/mEstyPm8h6",
+  "microsoftStore": {
+    "identity": "Arevo.Rolla",
+    "publisher": "CN=31BD78C8-40FC-415C-B1C4-D0D39E46F155",
+    "publisherName": "Arevo"
+  }
 }

@@ -8,6 +8,8 @@
 //   ROLLA_UPDATE_REPOSITORY=owner/name npm run dist
 //                                     an app that updates itself from that GitHub repository's
 //                                     releases. Without it, the app never updates itself.
+//   npm run dist -- --store           on Windows: the package for the Microsoft Store instead, which
+//                                     the Store updates (docs/MICROSOFT_STORE.md)
 //
 //   macOS    Rolla-<version>-mac-<arch>.dmg, plus a .zip and latest-mac.yml for the auto-updater
 //   Windows  Rolla-<version>-windows-x64-setup.exe, plus latest.yml
@@ -54,15 +56,18 @@ const outIndex = argv.indexOf('--out')
 const out = resolve(outIndex >= 0 && argv[outIndex + 1] ? argv[outIndex + 1] : process.env.ROLLA_DIST_DIR || join(ROOT, 'dist'))
 
 const version = process.env.ROLLA_VERSION || pkg.version
-console.log(`\nPackaging ${APP.name} ${version}\n`)
+const store = argv.includes('--store')
+console.log(`\nPackaging ${APP.name} ${version}${store ? ' for the Microsoft Store' : ''}\n`)
 let updates
-try { updates = updateRepository() } catch (error) { die(error.message) }
+try { updates = store ? null : updateRepository() } catch (error) { die(error.message) }
 const platform = platformSupport()
 if (!platform.supported) die(`Rolla cannot be packaged on ${platform.label}.`)
 ok(`Packaging for ${platform.label}`)
 const MAC = process.platform === 'darwin'
 const WINDOWS = process.platform === 'win32'
 const LINUX = process.platform === 'linux'
+if (store && !WINDOWS) die('The Microsoft Store package can only be made on Windows.')
+if (store && !APP.microsoftStore) die('app.config.json has no "microsoftStore", the identity Partner Center gives an app.')
 
 // Whisper: the packaged app needs the self-contained build that `npm run setup` makes.
 const whisper = whisperPaths({})
@@ -88,7 +93,7 @@ const ffmpeg = await buildFfmpeg()
 
 // icon.png is also the window icon inside the app; Linux packages use the set in resources/icons.
 // The .dmg's window background is rendered with them.
-const icons = [join(ROOT, 'resources', 'icon.png'), join(ROOT, 'resources', MAC ? 'icon.icns' : WINDOWS ? 'icon.ico' : join('icons', '256x256.png')), ...(MAC ? [join(ROOT, 'resources', 'dmg', 'background.png'), join(ROOT, 'resources', 'dmg', 'background@2x.png')] : [])]
+const icons = [join(ROOT, 'resources', 'icon.png'), join(ROOT, 'resources', MAC ? 'icon.icns' : WINDOWS ? 'icon.ico' : join('icons', '256x256.png')), ...(MAC ? [join(ROOT, 'resources', 'dmg', 'background.png'), join(ROOT, 'resources', 'dmg', 'background@2x.png')] : []), ...(store ? [join(ROOT, 'resources', 'appx', 'StoreLogo.scale-100.png')] : [])]
 if (!icons.every(existsSync)) { info('Rendering the app icons…'); run('npm', ['run', 'brand']) }
 const missingIcon = icons.find(icon => !existsSync(icon))
 if (missingIcon) die(`Rendering the icons did not produce ${missingIcon}.`)
@@ -101,6 +106,7 @@ else if (!process.env.SENTRY_AUTH_TOKEN) info('Crash reports are on, but without
 else ok('Crash reports are on, and the source maps go to Sentry')
 
 if (updates) ok(`The app updates itself from the releases of ${updates.owner}/${updates.repo}`)
+else if (store) info('The Microsoft Store updates this build.')
 else info('This build never updates itself. Set ROLLA_UPDATE_REPOSITORY=owner/name to have it follow a repository\'s releases (docs/YOUR_OWN_VERSION.md).')
 
 info('Building the app…')
@@ -116,6 +122,10 @@ if (MAC) {
   // the keychain. An ad-hoc signature uses no secrets, so it is safe in a pull request's CI run,
   // where electron-builder would otherwise skip signing and leave an app macOS refuses to open.
   if (signed) { builderArgs.push('-c.mac.hardenedRuntime=true', '-c.dmg.sign=true'); delete env.CSC_IDENTITY_AUTO_DISCOVERY } else { builderArgs.push('-c.mac.identity=-'); env.CSC_FOR_PULL_REQUEST = 'true' }
+} else if (store) {
+  // Microsoft signs the package once it is approved. A certificate of our own would have to carry the
+  // Store's name for us, so none is used, even where one is set for the installer.
+  for (const name of ['CSC_LINK', 'CSC_KEY_PASSWORD', 'WIN_CSC_LINK', 'WIN_CSC_KEY_PASSWORD']) delete env[name]
 } else if (WINDOWS) {
   const azure = ['ROLLA_AZURE_ENDPOINT', 'ROLLA_AZURE_ACCOUNT', 'ROLLA_AZURE_PROFILE', 'ROLLA_AZURE_PUBLISHER'].map(name => process.env[name])
   if (azure.every(Boolean)) {
@@ -126,7 +136,7 @@ if (MAC) {
 }
 // macOS only installs an update signed by the same Developer ID as the running app, so an
 // unsigned Mac build tells people about updates instead.
-const config = packagingConfig({ version, updates, canInstallUpdates: !MAC || signed })
+const config = packagingConfig({ version, updates, canInstallUpdates: !MAC || signed, store })
 
 info('Packaging…')
 // The licence page of the Windows installer (electron-builder.yml).
@@ -149,6 +159,14 @@ const unpacked = join(out, MAC ? join(process.arch === 'arm64' ? 'mac-arm64' : '
 const packagedModel = join(unpacked, 'whisper', 'models', WHISPER_MODEL.file)
 if (!isModel(packagedModel)) die(`The app does not carry the speech model: no ${packagedModel} of ${WHISPER_MODEL.bytes} bytes.`, `electron-builder.yml (extraResources) must name resources/whisper/models/${WHISPER_MODEL.file}.`)
 ok('The app carries the speech model')
+
+if (store) {
+  const name = `${APP.files}-${version}-windows-${process.arch}-store.appx`
+  if (!existsSync(join(out, name))) die(`electron-builder finished, but ${name} is not in ${out}.`)
+  ok(`Built ${join(out, name)} (${formatBytes(statSync(join(out, name)).size)})`)
+  hint('Upload it to Partner Center. Windows does not install it as it is: Microsoft signs it when it is approved.')
+  process.exit(0)
+}
 
 if (MAC) {
   const app = join(out, process.arch === 'arm64' ? 'mac-arm64' : 'mac', `${APP.name}.app`)

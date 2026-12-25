@@ -31,6 +31,7 @@ resources/icon.icns
 resources/icon.ico
 resources/icons/
 resources/dmg/
+resources/appx/
 # Credits server: local secrets and the local Cloudflare state
 .dev.vars
 .wrangler/

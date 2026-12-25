@@ -50,7 +50,7 @@ are valid, is in [CONFIGURATION.md](CONFIGURATION.md).
 
 | What | Where |
 | --- | --- |
-| Library database, transcripts, thumbnails, logs, and encrypted API key | `~/Library/Application Support/Rolla/` on macOS, `%APPDATA%\Rolla\` on Windows, `~/.config/Rolla/` on Linux |
+| Library database, transcripts, thumbnails, logs, and encrypted API key | `~/Library/Application Support/Rolla/` on macOS, `%APPDATA%\Rolla\` on Windows (the Microsoft Store's Rolla has [a folder of its own](MICROSOFT_STORE.md)), `~/.config/Rolla/` on Linux |
 | Pictures shown over the player's timeline | `assets/<video>/previews-v1-*.jpg` in the data folder above: one for every 5 seconds, 25 to a file. Made as a video is added, or in the background while an older one is watched. Safe to delete: they are made again |
 | Whisper runtime and model (packaged app) | `whisper/` in the app's resources |
 | Whisper runtime and model (from source) | `resources/whisper/` in the repository (git-ignored) |
@@ -168,6 +168,8 @@ Releases are signed with repository secrets, which the workflow's header lists. 
 
 - **macOS:** a Developer ID Application certificate (signs the app and the `.dmg`) and an App Store Connect API key (notarizes both), from the Apple Developer Program ($99 a year). Signed Mac builds open without a warning and install their own updates.
 - **Windows:** an Azure Artifact Signing account (about $10 a month). SmartScreen still warns about a signed installer until enough people have installed it, but that reputation carries over to later versions.
+
+The run for a version's tag also keeps a package for the Microsoft Store, which is uploaded there by hand: [MICROSOFT_STORE.md](MICROSOFT_STORE.md).
 
 To sign a local build, set the same variables that [scripts/dist.mjs](../scripts/dist.mjs) lists before running `npm run dist`.
 

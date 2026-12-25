@@ -91,6 +91,14 @@ nsis:
   # Both relative to resources/.
   license: installer/license.txt
   include: installer/windows.nsh
+# The Microsoft Store's package: `npm run dist -- --store` (scripts/lib/packaging.mjs adds the identity in
+# app.config.json). Its icons are resources/appx/, drawn by `npm run brand`.
+appx:
+  backgroundColor: '#111512'
+  languages: [en-US]
+  # Windows 10 1809, the oldest the Store still gives apps like this one to.
+  minVersion: 10.0.17763.0
+  maxVersionTested: 10.0.26100.0
 linux:
   # AppImage updates itself; the .deb is updated by the app too (it asks for the password).
   target: [AppImage, deb]

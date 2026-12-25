@@ -28,9 +28,10 @@ export interface CheckResult { message: string; detail: string; action?: 'restar
 
 /**
  * The answer to "Check for Updates…". `status` is null without an updater: when running from source, and
- * in a packaged app built without updates.
+ * in a packaged app built without updates. `store` is the Rolla that the Microsoft Store updates.
  */
-export function checkResult(status: UpdateStatus | null, currentVersion: string, packaged: boolean): CheckResult {
+export function checkResult(status: UpdateStatus | null, currentVersion: string, packaged: boolean, store = false): CheckResult {
+  if (store) return { message: 'The Microsoft Store updates Rolla', detail: `You have Rolla ${currentVersion}. New versions install by themselves. To look for one now, open the Microsoft Store and check for updates there.` }
   if (!status) return { message: 'This Rolla doesn’t update itself', detail: `${packaged ? 'It was built without updates, so a newer version has to be built or downloaded again.' : 'Only the installed app does.'} Updates are also off when ROLLA_DISABLE_UPDATES is set.` }
   switch (status.state) {
     case 'ready': return { message: `Rolla ${status.version} is ready to install`, detail: `You have Rolla ${currentVersion}. The new version installs when you restart or quit Rolla.`, action: 'restart' }

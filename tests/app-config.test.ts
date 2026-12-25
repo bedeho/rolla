@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { APP, appSlug, githubRepository, readAppConfig, updateRepository } from '../scripts/lib/app-config.mjs'
 import { ROOT } from '../scripts/lib/common.mjs'
-import { packagingConfig } from '../scripts/lib/packaging.mjs'
+import { packageFamily, packagingConfig } from '../scripts/lib/packaging.mjs'
 import { publishTarget } from '../scripts/previous-release.mjs'
 import { phoneServer } from '../mobile/phone-server.mjs'
 import { APP_NAME, APP_SLUG, REPOSITORY, WEBSITE_NAME, WEBSITE_URL } from '../src/shared/app-config'
@@ -32,6 +32,9 @@ describe('app.config.json', () => {
     expect(() => read({ repository: 'https://github.com/a/b' })).toThrow(/"repository"/)
     expect(() => read({ website: 'example.com' })).toThrow(/"website"/)
     expect(() => read({ discord: 'x' })).toThrow(/"discord"/)
+    const microsoftStore = { identity: 'Someone.TheirRolla', publisher: 'CN=1234', publisherName: 'Someone' }
+    expect(read({ microsoftStore }).microsoftStore).toEqual(microsoftStore)
+    for (const wrong of [{ identity: 'Their Rolla' }, { publisher: '1234' }, { publisherName: '' }]) expect(() => read({ microsoftStore: { ...microsoftStore, ...wrong } })).toThrow(new RegExp(`microsoftStore.${Object.keys(wrong)[0]}`))
   })
 })
 
@@ -77,6 +80,28 @@ describe("the packaged app's name", () => {
     expect(config).toMatchObject({ appId: 'com.example.rolla', productName: 'Guard Lab', extraMetadata: { name: 'guard-lab', productName: 'Guard Lab' }, dmg: { title: 'Guard Lab' } })
     expect([config.mac.artifactName, config.win.artifactName, config.linux.artifactName]).toEqual(['Guard-Lab-${version}-mac-${arch}.${ext}', 'Guard-Lab-${version}-windows-${arch}-setup.${ext}', 'Guard-Lab-${version}-linux-${arch}.${ext}'])
   })
+})
+
+describe('the Microsoft Store package', () => {
+  const config = packagingConfig({ version: '1.2.3', updates: null, canInstallUpdates: true, store: true })
+  it('is made under the names Partner Center gave Rolla', () => {
+    // As its "Product identity" page shows them.
+    expect(packageFamily(APP.microsoftStore!)).toBe('Arevo.Rolla_mwdw4rf2g6fbj')
+    expect(config.appx).toMatchObject({ identityName: 'Arevo.Rolla', publisher: 'CN=31BD78C8-40FC-415C-B1C4-D0D39E46F155', publisherDisplayName: 'Arevo', applicationId: 'Rolla', displayName: 'Rolla' })
+    expect(config.win.target).toEqual(['appx'])
+  })
+  it('leaves updates to the Store', () => {
+    expect(config.publish).toBeNull()
+    expect(config.extraMetadata).toMatchObject({ rollaUpdates: 'off', rollaStore: 'Arevo.Rolla_mwdw4rf2g6fbj' })
+    expect(() => packagingConfig({ version: '1.2.3', updates: { owner: 'a', repo: 'b' }, canInstallUpdates: true, store: true })).toThrow(/never updates itself/)
+  })
+  it('changes nothing about the other builds', () => {
+    const other = packagingConfig({ version: '1.2.3', updates: null, canInstallUpdates: true })
+    expect(other.win.target).toEqual(['nsis'])
+    expect(other.extraMetadata).not.toHaveProperty('rollaStore')
+    expect(config.extraResources).toEqual(other.extraResources)
+  })
+  it('needs an app the Store knows', () => { expect(() => packagingConfig({ version: '1.2.3', updates: null, canInstallUpdates: true, store: true, app: read({}) })).toThrow(/microsoftStore/) })
 })
 
 describe('the GitHub repository of a checkout', () => {
