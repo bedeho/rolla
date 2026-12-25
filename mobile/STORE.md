@@ -63,8 +63,9 @@ The simulator can't show these, so they are untested until someone does:
 3. Merge that into `main`, and build from there:
 
 - **iPhone:** `NODE_ENV=production npm run sync`, with the phone server's address set
-  ([README.md](README.md#build-it)): it says where typed codes are looked up. Then in Xcode, choose the team under Signing, then Product > Archive > Distribute. Test with
-  TestFlight first.
+  ([README.md](README.md#build-it)): it says where typed codes are looked up. Then in Xcode, choose the team
+  under Signing, then Product > Archive > Distribute. Test with TestFlight first. With `xcodebuild` in a terminal
+  instead, keep Homebrew out of `PATH`: with its `rsync` there, `-exportArchive` stops with "Copy failed".
 - **Android:** on GitHub, Actions > Android store build > Run workflow. The run keeps the signed bundle for
   14 days: download it, unzip it and upload the `.aab` to Play Console, with Play App Signing.
 
