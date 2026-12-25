@@ -87,7 +87,7 @@ describe('the Microsoft Store package', () => {
   it('is made under the names Partner Center gave Rolla', () => {
     // As its "Product identity" page shows them.
     expect(packageFamily(APP.microsoftStore!)).toBe('Arevo.Rolla_mwdw4rf2g6fbj')
-    expect(config.appx).toMatchObject({ identityName: 'Arevo.Rolla', publisher: 'CN=31BD78C8-40FC-415C-B1C4-D0D39E46F155', publisherDisplayName: 'Arevo', applicationId: 'Rolla', displayName: 'Rolla' })
+    expect(config.appx).toMatchObject({ identityName: 'Arevo.Rolla', publisher: 'CN=31BD78C8-40FC-415C-B1C4-D0D39E46F155', publisherDisplayName: 'Bedeho Mender', applicationId: 'Rolla', displayName: 'Rolla' })
     expect(config.win.target).toEqual(['appx'])
   })
   it('leaves updates to the Store', () => {

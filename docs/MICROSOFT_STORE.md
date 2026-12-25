@@ -32,8 +32,8 @@ Submitting is the owner's to do. In Partner Center, open **Rolla** and press **S
 
 **Before the first time**
 
-- **Account type.** A company account is needed when the publisher's name reads like a business (policy 10.14).
-- **The privacy policy** must name whoever publishes Rolla. It now names Bedeho Mender, and the Store shows Arevo.
+- **The publisher's name** in Partner Center must be the `publisherName` in app.config.json, or the Store refuses the package. It is Bedeho Mender, as in the privacy policy. "Arevo" in the package's identity is what the account was first called; it stays, and people don't see it.
+- **Account type.** The account is an individual one. Microsoft asks for a company account when the publisher's name reads like a business, or when someone publishes as part of their trade (policy 10.14).
 
 **Pricing and availability:** free, every market. To try it with a few people first, make it private or leave it out of search.
 
