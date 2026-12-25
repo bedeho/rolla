@@ -4,7 +4,7 @@
 #   scripts/install-walkthrough/mac.sh walkthrough
 #   scripts/install-walkthrough/mac.sh walkthrough dist/Rolla-1.2.3-mac-arm64.dmg
 #
-# The second way tests an installer that isn't public yet: marked as downloaded, as Safari would.
+# The second way tests an installer that isn't public yet; mac.swift marks it as downloaded.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd); out=${1:-walkthrough}; installer=${2:-}; website=https://rolla.one/
 mkdir -p "$out"; work=$(mktemp -d); trap 'rm -rf "$work"; kill %1 2>/dev/null || true' EXIT
@@ -17,7 +17,6 @@ swiftc -O -o "$work/walkthrough" "$here/mac.swift"
 
 if [ -n "$installer" ]; then
   cp "$installer" ~/Downloads/
-  xattr -w com.apple.quarantine "0083;$(printf %x "$(date +%s)");Safari;" ~/Downloads/"$(basename "$installer")"
   "$work/walkthrough" "$out" installer
   exit
 fi

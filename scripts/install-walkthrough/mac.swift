@@ -147,7 +147,16 @@ let ours: Set<String> = ["Safari", "Finder", "Rolla", "CoreServicesUIAgent"]
 
 let beforeWindows = Set(windows().map(\.number))
 let beforeOwners = Set(windows().map(\.owner)).subtracting(ours)
-if !fromInstaller { run("/usr/bin/open", "-a", "Safari", arguments[2]) }
+func disk() -> URL? { (try? FileManager.default.contentsOfDirectory(at: downloads, includingPropertiesForKeys: nil))?.first { $0.pathExtension == "dmg" } }
+if !fromInstaller {
+  run("/usr/bin/open", "-a", "Safari", arguments[2])
+} else if var file = disk() {
+  // As a browser marks what it downloads. The mark alone, written with xattr, lacks macOS's own note
+  // of the download, and then macOS asks about an app "created by the app Safari" instead.
+  var values = URLResourceValues()
+  values.quarantineProperties = [kLSQuarantineTypeKey as String: kLSQuarantineTypeWebDownload, kLSQuarantineAgentNameKey as String: "Safari", kLSQuarantineAgentBundleIdentifierKey as String: "com.apple.Safari", kLSQuarantineTimeStampKey as String: Date(), kLSQuarantineDataURLKey as String: URL(string: "https://rolla.one/")!]
+  do { try file.setResourceValues(values) } catch { finish("it could not mark \(file.lastPathComponent) as downloaded: \(error.localizedDescription)") }
+}
 
 // Whatever this hangs on, what it saw so far is still written down.
 Thread.detachNewThread {
@@ -156,7 +165,6 @@ Thread.detachNewThread {
   finish("the test itself hung after \"\(steps.last?["title"] ?? "opening it")\" (hang.txt says where).")
 }
 var done = Set<String>(), noticed = Set<Int>(), lastNews = Date(), looks = 0
-func disk() -> URL? { (try? FileManager.default.contentsOfDirectory(at: downloads, includingPropertiesForKeys: nil))?.first { $0.pathExtension == "dmg" } }
 while true {
   pause(0.7)
   if let stranger = windows().first(where: { !ours.contains($0.owner) && !beforeOwners.contains($0.owner) && !beforeWindows.contains($0.number) && !noticed.contains($0.number) }) {
