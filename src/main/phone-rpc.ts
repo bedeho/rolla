@@ -165,7 +165,7 @@ export function phoneRpc(context: PhoneRpcContext, method: string, rawParams: un
     case 'setQuizSetting':
       return context.quiz.setSetting(text(params, 'instructionalId'), { enabled: params.enabled, mode: params.mode }, 'phone')
     case 'quiz':
-      return context.quiz.video(text(params, 'videoId'))
+      return context.quiz.video(text(params, 'videoId'), 'phone')
     case 'quizAnswer':
       return context.quiz.answer(text(params, 'questionId'), params.choice ?? null, 'phone')
     case 'quizResults':

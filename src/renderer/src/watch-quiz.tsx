@@ -5,7 +5,7 @@ import {
   type QuizSegmentResult, type WatchQuizMode, type WatchQuizOverview, type WatchQuizResult, type WatchQuizResults, type WatchQuizSetting,
 } from "../../shared/watch-quiz";
 import { useResource } from "./feedback";
-import { answerQuiz, type AskedQuestion } from "./watch-quiz-store";
+import { answerQuiz, quizPictureUrl, type AskedQuestion } from "./watch-quiz-store";
 import { ErrorNotice } from "./feedback-ui";
 import "./watch-quiz.css";
 
@@ -53,8 +53,9 @@ export function QuizCard({ asked, onContinue, onRewatch, full }: {
       <h3>{question.prompt}</h3>
     </>
   );
-  // With what comes next beside it, only what was right and what was picked still matter.
-  const listed = full && answered ? choices.filter((choice) => choice.index === question.correctIndex || choice.index === chosen) : choices;
+  const url = quizPictureUrl(question);
+  // With a picture or what comes next beside it, only what was right and what was picked still matter.
+  const listed = (full || url) && answered ? choices.filter((choice) => choice.index === question.correctIndex || choice.index === chosen) : choices;
   const list = (
     <ol>
       {listed.map((choice, position) => {
@@ -71,6 +72,7 @@ export function QuizCard({ asked, onContinue, onRewatch, full }: {
       })}
     </ol>
   );
+  const still = url && <img className="wq-still" src={url} alt="The moment in the video the question is about" draggable={false} />;
   const verdict = <><strong>{correct ? "That’s it." : "Not quite."}</strong> {question.explanation}</>;
   const buttons = answered ? (
     <footer>
@@ -87,8 +89,9 @@ export function QuizCard({ asked, onContinue, onRewatch, full }: {
   return (
     <div className="wq-overlay" role="dialog" aria-modal="true" aria-label="A question about what you just watched">
       {full ? (
-        <div className={`wq-card path${answered && full.next ? " with-next" : ""}`}>
+        <div className={`wq-card path${answered && full.next ? " with-next" : ""}${still ? " pictured" : ""}`}>
           {full.progress(answered && correct)}
+          {still}
           <div className="wq-body">
             {!answered && head}
             {list}
@@ -98,15 +101,18 @@ export function QuizCard({ asked, onContinue, onRewatch, full }: {
           {buttons}
         </div>
       ) : (
-        <div className="wq-card">
-          {head}
-          {list}
-          {answered && (
-            <div className={`wq-verdict${correct ? " correct" : " wrong"}`} role="status">
-              {correct ? <CircleCheck size={17} /> : <CircleX size={17} />}
-              <p>{verdict}</p>
-            </div>
-          )}
+        <div className={`wq-card${still ? " pictured" : ""}`}>
+          {still}
+          <div className="wq-body">
+            {head}
+            {list}
+            {answered && (
+              <div className={`wq-verdict${correct ? " correct" : " wrong"}`} role="status">
+                {correct ? <CircleCheck size={17} /> : <CircleX size={17} />}
+                <p>{verdict}</p>
+              </div>
+            )}
+          </div>
           {buttons}
         </div>
       )}
@@ -127,6 +133,18 @@ export function QuizOptions({ setting, onChange }: { setting: WatchQuizSetting |
           <span className="wq-option-mark">{on && <Check size={13} />}</span>{label}
         </button>
       ))}
+    </div>
+  );
+}
+
+/** Under them, for every instructional: questions about stills too, and where this video's stand. */
+export function QuizPicturesOption({ on, status, onChange }: { on: boolean; status: string; onChange: (on: boolean) => void }): ReactElement {
+  return (
+    <div className="wq-options wq-pictures">
+      <button className={on ? "on" : ""} role="menuitemcheckbox" aria-checked={on} onClick={() => onChange(!on)}>
+        <span className="wq-option-mark">{on && <Check size={13} />}</span>Picture questions
+      </button>
+      <p className="wq-status">{status}</p>
     </div>
   );
 }

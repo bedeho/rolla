@@ -4,13 +4,13 @@ Your videos stay yours: Rolla never copies, uploads or changes your videos. It r
 
 Transcripts are made on your computer, from the video's subtitles or with local speech recognition ([whisper.cpp](https://github.com/ggml-org/whisper.cpp)). That costs nothing and needs no internet.
 
-Only when you ask a question, make a quiz, draw a flow chart, press **Generate chapters** or play a video with its watch quiz on does Rolla send anything to an AI provider, OpenAI. The watch quiz is on until you turn it off in the player: the first time you play a video, Rolla sends that video's transcript and chapter titles once, to write its questions. **Generate chapters** sends the transcript of each long video without chapters once.
+Only when you ask a question, make a quiz, draw a flow chart, press **Generate chapters** or play a video with its watch quiz on does Rolla send anything to an AI provider, OpenAI. The watch quiz is on until you turn it off in the player: the first time you play a video, Rolla sends that video's transcript and chapter titles once, to write its questions. **Picture questions**, in the player's quiz menu, are off until you turn them on: Rolla then also sends the transcript once more and, for about every other chapter, up to 12 stills from it, to write a question about one of them. **Generate chapters** sends the transcript of each long video without chapters once.
 
 | Stays on your computer | Sent to OpenAI (only for chat, quizzes, flow charts and chapters) |
 | --- | --- |
 | Your video and audio files | Your question and the conversation so far |
 | Transcripts and your library | Transcript excerpts relevant to the question; a video's whole transcript for its watch quiz or its chapters |
-| Your API key (encrypted with your system's keychain) | Up to 3 still frames per request and 12 per answer, when Rolla needs to see the video |
+| Your API key (encrypted with your system's keychain) | Up to 3 still frames per request and 12 per answer, when Rolla needs to see the video; up to 12 for a chapter with picture questions on |
 
 **Your own key:** with your own OpenAI key, OpenAI bills your account for each answer, quiz and flow chart at [their API prices](https://openai.com/api/pricing/). Requests with your own key go straight to OpenAI. Longer conversations and higher effort cost more.
 

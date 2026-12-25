@@ -5,6 +5,8 @@ import type { FileState } from './cloud-files'
 
 /** The longest side, in pixels: shown at most about 350 points wide. */
 export const STILL_MAX_SIDE = 640
+/** For a quiz question about it, where the grips have to be seen. */
+export const LARGE_STILL_SIDE = 1280
 const KEPT = 40
 
 export interface ChapterStillsOptions {
@@ -22,15 +24,15 @@ export class ChapterStills {
   constructor(private readonly options: ChapterStillsOptions) {}
 
   /** The picture at a moment of a video, or null when there is none to be had now. */
-  async picture(videoId: string, atMs: number): Promise<Buffer | null> {
+  async picture(videoId: string, atMs: number, maxSide = STILL_MAX_SIDE): Promise<Buffer | null> {
     const video = this.options.video(videoId)
     if (!video || !Number.isSafeInteger(atMs) || atMs < 0 || (video.durationMs && atMs >= video.durationMs)) return null
-    const key = `${video.sourcePath}\n${atMs}`
+    const key = `${video.sourcePath}\n${atMs}\n${maxSide}`
     const kept = this.kept.get(key)
     if (kept) { this.kept.delete(key); this.kept.set(key, kept); return kept }
     let making = this.making.get(key)
     if (!making) {
-      making = this.queue.then(() => this.make(video.sourcePath, atMs, key))
+      making = this.queue.then(() => this.make(video.sourcePath, atMs, maxSide, key))
       this.queue = making.catch(() => undefined)
       this.making.set(key, making)
       void making.finally(() => this.making.delete(key)).catch(() => undefined)
@@ -38,10 +40,10 @@ export class ChapterStills {
     return making
   }
 
-  private async make(path: string, atMs: number, key: string): Promise<Buffer | null> {
+  private async make(path: string, atMs: number, maxSide: number, key: string): Promise<Buffer | null> {
     // A file still in the cloud would be downloaded whole for one picture.
     if (await this.options.fileState(path) !== 'local') return null
-    const picture = await this.options.extract(path, atMs, STILL_MAX_SIDE)
+    const picture = await this.options.extract(path, atMs, maxSide)
     if (!picture) return null
     this.kept.set(key, picture)
     if (this.kept.size > KEPT) this.kept.delete(this.kept.keys().next().value!)

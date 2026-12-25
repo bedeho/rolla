@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AppDatabase } from '../src/main/database'
 import { OpenAIAccess } from '../src/main/openai-access'
+import { firstJson } from '../src/main/picture-quiz'
 import { WatchState } from '../src/main/watch-state'
 import { quizBatches, quizPauseText, quizRequest, WatchQuizService } from '../src/main/watch-quiz-service'
 import {
@@ -22,7 +23,7 @@ let count = 0
 function question(patch: Partial<WatchQuizQuestion> = {}): WatchQuizQuestion {
   return {
     id: `q${++count}`, videoId: 'v1', segmentStartMs: 0, segmentEndMs: 120_000, segmentTitle: 'Knee shield', chapter: true, concept: 'Frame on the hip',
-    prompt: 'Where does the knee go?', choices: ['On the hip', 'On the chest', 'On the floor'], correctIndex: 0, explanation: 'It frames the hip.', evidenceMs: 40_000,
+    prompt: 'Where does the knee go?', choices: ['On the hip', 'On the chest', 'On the floor'], correctIndex: 0, explanation: 'It frames the hip.', evidenceMs: 40_000, stillMs: null,
     askedCount: 0, lastAskedAt: null, lastResult: null, ...patch,
   }
 }
@@ -211,13 +212,13 @@ function reply(text: string): Response {
   }), { headers: { 'Content-Type': 'application/json' } })
 }
 
-function setUp(options: { key?: string | null } = {}) {
+function setUp(options: { key?: string | null; frame?: (videoId: string, atMs: number, maxSide: number) => Promise<Buffer | null>; chapters?: Array<{ title: string; startMs: number }> } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'rolla-watch-quiz-')); roots.push(root)
   const db = new AppDatabase(join(root, 'library.sqlite'))
   const course = db.createInstructional('Half guard')
   const video = db.createVideo({ instructionalId: course.id, title: 'Part 1', sourcePath: '/tmp/Half guard/1.mp4', sourceSize: 1, sourceMtimeMs: 1 })
   db.updateVideo(video.id, { durationMs: 300_000 })
-  db.replaceVideoChapters(video.id, 'publisher', [{ title: 'Intro', startMs: 0 }, { title: 'Knee shield', startMs: 20_000 }, { title: 'Sweep', startMs: 160_000 }], { volumeLabel: 'Volume 1' })
+  db.replaceVideoChapters(video.id, 'publisher', options.chapters ?? [{ title: 'Intro', startMs: 0 }, { title: 'Knee shield', startMs: 20_000 }, { title: 'Sweep', startMs: 160_000 }], { volumeLabel: 'Volume 1' })
   db.replaceTranscript(video.id, 'embedded_subtitles', 'en', [line(0, 'Welcome back everybody'), ...talk(20_000, 160_000), ...talk(160_000, 300_000)])
   let settings: Record<string, unknown> = {}
   const toWindow: WatchChange[] = []
@@ -225,12 +226,14 @@ function setUp(options: { key?: string | null } = {}) {
   const state = new WatchState({ db, readSettings: () => settings, writeSettings: patch => { settings = { ...settings, ...patch } }, toWindow: change => toWindow.push(change), toPhones: change => toPhones.push(change) })
   states.push(state)
   const key = options.key === undefined ? 'test-key' : options.key
+  const frames: Array<[atMs: number, maxSide: number]> = []
   const service = new WatchQuizService({
+    frame: options.frame ?? (async (_, atMs, maxSide) => { frames.push([atMs, maxSide]); return Buffer.from(`frame ${atMs}`) }),
     db, openai: new OpenAIAccess(() => key), state,
     model: async () => { if (!key) throw new Error('Set up AI access first.'); return 'gpt-5.6-luna' },
     readSettings: () => settings, writeSettings: patch => { settings = { ...settings, ...patch } },
   })
-  return { db, course, video, service, toWindow, toPhones }
+  return { db, course, video, service, toWindow, toPhones, frames }
 }
 
 const generated = (segment: number, prompts: string[]) => ({
@@ -240,14 +243,14 @@ const generated = (segment: number, prompts: string[]) => ({
 describe('the quiz setting of an instructional', () => {
   it('is on until turned off, and a new instructional starts in the mode last picked', () => {
     const { db, course, service, toWindow, toPhones } = setUp()
-    expect(service.setting(course.id)).toEqual({ enabled: true, mode: 'chapter' })
-    expect(service.setSetting(course.id, { mode: 'random' }, 'window')).toEqual({ enabled: true, mode: 'random' })
-    expect(service.setSetting(course.id, { enabled: false }, 'phone')).toEqual({ enabled: false, mode: 'random' })
+    expect(service.setting(course.id)).toEqual({ enabled: true, mode: 'chapter', pictures: false })
+    expect(service.setSetting(course.id, { mode: 'random' }, 'window')).toEqual({ enabled: true, mode: 'random', pictures: false })
+    expect(service.setSetting(course.id, { enabled: false }, 'phone')).toEqual({ enabled: false, mode: 'random', pictures: false })
     // A change in Rolla's window goes to the phones; one on a phone goes to both.
     expect(toPhones).toEqual([{ what: 'quiz', instructionalId: course.id }, { what: 'quiz', instructionalId: course.id }])
     expect(toWindow).toEqual([{ what: 'quiz', instructionalId: course.id }])
     const other = db.createInstructional('Leg locks')
-    expect(service.setting(other.id)).toEqual({ enabled: true, mode: 'random' })
+    expect(service.setting(other.id)).toEqual({ enabled: true, mode: 'random', pictures: false })
     expect(() => service.setSetting(course.id, { mode: 'often' }, 'phone')).toThrow('mode must be')
     expect(() => service.setting('nope')).toThrow('no longer in the library')
   })
@@ -364,6 +367,159 @@ describe('a quiz that nothing can pay for', () => {
     expect(quizPauseText({ source: 'credit', fix: 'set-up-access', message: 'Your free credit is used up. Choose how to keep asking questions.' })).toBe(QUIZ_PAUSED.freeCredit)
     expect(quizPauseText({ source: 'own-key', fix: 'add-credit', message: 'no credit' })).toBe(QUIZ_PAUSED.ownCredit)
     expect(quizPauseText({ source: null, fix: 'set-up-access', message: 'Questions, quizzes and diagrams need AI access.' })).toBe(QUIZ_PAUSED.access)
+  })
+})
+
+// ---------- Questions about stills ----------
+
+describe('questions about stills', () => {
+  const chapters = [{ title: 'Intro', startMs: 0 }, { title: 'Knee shield', startMs: 20_000 }, { title: 'Sweep', startMs: 110_000 }, { title: 'Back take', startMs: 210_000 }]
+  const setUpStills = (options: Parameters<typeof setUp>[0] = {}) => setUp({ chapters, ...options })
+  /** Answers each step by how its instructions begin, and notes what was sent. */
+  function model(answers: { moments?: unknown; question?: (request: string) => unknown; check?: unknown }) {
+    const sent: Array<{ step: 'text' | 'moments' | 'question' | 'check'; body: string }> = []
+    vi.stubGlobal('fetch', async (input: string | URL | Request, init?: RequestInit) => {
+      const body = JSON.stringify(await new Request(input, init).json())
+      const step = body.includes('You choose moments') ? 'moments' : body.includes('You write one multiple-choice question about a still') ? 'question' : body.includes('You check a quiz question') ? 'check' : 'text'
+      sent.push({ step, body })
+      return reply(JSON.stringify(step === 'text' ? { segments: [generated(1, ['Where does the knee go?']), generated(2, ['What comes before the sweep?']), generated(3, ['Which hook goes in first?'])] }
+        : step === 'moments' ? answers.moments ?? { moments: [{ segment: 1, setup: 'Knee shield', answer: 'Take the underhook', answerAtSeconds: 60 }, { segment: 2, setup: 'Up on the elbow', answer: 'Come up on top', answerAtSeconds: 150 }, { segment: 3, setup: 'Behind them', answer: 'Hook first', answerAtSeconds: 240 }] }
+          : step === 'question' ? (answers.question?.(body) ?? picture) : answers.check ?? { position: 'Knee shield', matches: true, answerShowing: false, problem: null }))
+    })
+    return { sent, steps: () => sent.map(item => item.step) }
+  }
+  const picture = { usable: true, frame: 'C', seen: 'the knee', concept: 'Underhook', prompt: 'What does the person on the bottom do next?', choices: ['Take the underhook', 'Lie flat', 'Let go of the knee'], correctChoiceIndex: 0, explanation: 'It starts the sweep.' }
+  const written = async (service: WatchQuizService, videoId: string) => { service.video(videoId); await service.idle(); service.video(videoId); await service.idle(); return service.video(videoId) }
+
+  it('are off until turned on, on the computer, for every instructional', async () => {
+    const { db, video, course, service } = setUpStills()
+    const { steps } = model({})
+    expect(await written(service, video.id)).toMatchObject({ status: 'ready' })
+    expect(steps()).toEqual(['text'])
+    expect(service.setting(course.id).pictures).toBe(false)
+    expect(() => service.setSetting(course.id, { pictures: true }, 'phone')).toThrow('on the computer')
+    expect(service.setSetting(course.id, { pictures: true }, 'window')).toEqual({ enabled: true, mode: 'chapter', pictures: true })
+    expect(service.setting(db.createInstructional('Leg locks').id).pictures).toBe(true)
+  })
+
+  it('are added to the written ones, for every other part, and those keep their answers', async () => {
+    const { video, course, service, frames } = setUpStills()
+    const { sent, steps } = model({})
+    const before = await written(service, video.id)
+    service.answer(before.questions[0].id, 0, 'window')
+    service.setSetting(course.id, { pictures: true }, 'window')
+    expect(service.video(video.id).pictures).toEqual({ status: 'preparing', detail: null })
+    await service.idle()
+    const after = service.video(video.id)
+    expect(after.pictures).toEqual({ status: 'ready', detail: null })
+    expect(after.questions.map(item => [item.segmentTitle, item.prompt, item.evidenceMs, item.stillMs])).toEqual([
+      ['Knee shield', 'Where does the knee go?', 30_000, null], ['Knee shield', picture.prompt, 60_000, 57_000],
+      ['Sweep', 'What comes before the sweep?', 110_000, null],
+      ['Back take', 'Which hook goes in first?', 210_000, null], ['Back take', picture.prompt, 240_000, 237_000],
+    ])
+    expect(after.questions[0].askedCount).toBe(1)
+    expect(steps().sort()).toEqual(['check', 'check', 'moments', 'question', 'question', 'text'])
+    // Six frames to choose from, the last marked as after the action; the check sees one, and no transcript.
+    const asked = sent.find(item => item.step === 'question')!.body
+    expect(asked.match(/data:image\/jpeg/g)).toHaveLength(6)
+    expect(asked.match(/"detail":"high"/g)).toHaveLength(6)
+    expect(asked).toContain('F, 65s (after)')
+    const check = sent.find(item => item.step === 'check')!.body
+    expect(check.match(/data:image\/jpeg/g)).toHaveLength(1)
+    expect(check).not.toContain('underhook before you move')
+    expect(frames).toContainEqual([57_000, 1280])
+    // Kept: nothing is asked for twice. Off again, they are out of the way.
+    await written(service, video.id)
+    expect(sent).toHaveLength(6)
+    service.setSetting(course.id, { pictures: false }, 'window')
+    expect(service.video(video.id).questions).toHaveLength(3)
+    expect(service.video(video.id).pictures).toBeUndefined()
+  })
+
+  it('never go to a phone, and a phone never has them written', async () => {
+    const { video, course, service } = setUpStills()
+    const { steps } = model({})
+    service.setSetting(course.id, { pictures: true }, 'window')
+    service.video(video.id, 'phone')
+    await service.idle()
+    expect(service.video(video.id, 'phone').questions).toHaveLength(3)
+    await service.idle()
+    expect(steps()).toEqual(['text'])
+    await written(service, video.id)
+    expect(service.video(video.id).questions).toHaveLength(5)
+    expect(service.video(video.id, 'phone').questions).toHaveLength(3)
+  })
+
+  it('try a part’s second moment when the first can’t be asked from a still, and leave the part out after that', async () => {
+    const { video, course, service } = setUpStills()
+    const moments = { moments: [40, 90].flatMap(at => [{ segment: 1, setup: 'x', answer: `answer at ${at}`, answerAtSeconds: at }, { segment: 3, setup: 'x', answer: 'never', answerAtSeconds: at + 180 }]) }
+    const { steps } = model({ moments, question: request => (request.includes('answer at 90') ? picture : { usable: false, why: 'talking to the camera' }) })
+    service.setSetting(course.id, { pictures: true }, 'window')
+    const { questions, pictures } = await written(service, video.id)
+    expect(questions.filter(item => item.stillMs !== null).map(item => [item.segmentTitle, item.evidenceMs])).toEqual([['Knee shield', 90_000]])
+    expect(pictures?.status).toBe('ready')
+    expect(steps().filter(step => step === 'question')).toHaveLength(4)
+    expect(steps().filter(step => step === 'check')).toHaveLength(1)
+  })
+
+  it('are dropped when the check finds the answer showing or something not in the picture', async () => {
+    for (const check of [{ matches: true, answerShowing: true }, { matches: false, answerShowing: false }]) {
+      const { video, course, service } = setUpStills()
+      model({ check })
+      service.setSetting(course.id, { pictures: true }, 'window')
+      expect((await written(service, video.id)).questions).toHaveLength(3)
+    }
+  })
+
+  it('wait for the file when it is not on this computer, without asking the model anything', async () => {
+    const { video, course, service } = setUpStills({ frame: async () => null })
+    const { steps } = model({})
+    service.setSetting(course.id, { pictures: true }, 'window')
+    const { questions, pictures } = await written(service, video.id)
+    expect(questions).toHaveLength(3)
+    expect(pictures?.status).toBe('no-video')
+    expect(steps()).toEqual(['text'])
+  })
+
+  it('say why they stopped, and carry on with the parts left once they are asked for again', async () => {
+    const { video, course, service } = setUpStills()
+    service.setSetting(course.id, { pictures: true }, 'window')
+    const { steps } = model({ question: request => { if (request.includes('Hook first')) throw new Error('offline'); return picture } })
+    vi.stubGlobal('fetch', ((answer: typeof fetch): typeof fetch => async (input, init) => {
+      try { return await answer(input, init) } catch { return new Response(JSON.stringify({ error: { message: 'You exceeded your current quota.', code: 'insufficient_quota' } }), { status: 429, headers: { 'content-type': 'application/json' } }) }
+    })(globalThis.fetch))
+    const stopped = await written(service, video.id)
+    expect(stopped.pictures).toEqual({ status: 'paused', detail: QUIZ_PAUSED.ownCredit })
+    expect(stopped.status).toBe('ready')
+    expect(stopped.questions.filter(item => item.stillMs !== null)).toHaveLength(1)
+    const before = steps().length
+    const { sent } = model({ moments: { moments: [{ segment: 1, setup: 'x', answer: 'y', answerAtSeconds: 240 }] } })
+    service.accessChanged(true)
+    expect((await written(service, video.id)).questions.filter(item => item.stillMs !== null)).toHaveLength(2)
+    expect(sent.map(item => item.step)).toEqual(['moments', 'question', 'check'])
+    // Neither the part that has one nor the one after it is gone through again.
+    expect(sent[0].body).toContain('Back take')
+    expect(sent[0].body).not.toMatch(/Knee shield|"Sweep/)
+    expect(before).toBeGreaterThan(0)
+  })
+
+  it('take turns with the written ones, whichever way questions come', () => {
+    const parts = Array.from({ length: 6 }, (_, index) => ({ segmentStartMs: index * 60_000, segmentEndMs: (index + 1) * 60_000, evidenceMs: index * 60_000 + 20_000 }))
+    const questions = parts.flatMap(part => [question(part), question({ ...part, stillMs: part.evidenceMs })])
+    const kinds = (mode: 'chapter' | 'random', length = 360_000) => play(new QuizScheduler(() => 0), 0, length, { mode, questions, durationMs: 360_000 }).map(item => (item.stillMs === null ? 'text' : 'picture'))
+    expect(kinds('chapter')).toEqual(['picture', 'text', 'picture', 'text', 'picture', 'text'])
+    expect(kinds('random')).toEqual(['picture', 'text'])
+    // Where a part has only the one kind, that is asked.
+    const written = questions.filter(item => item.stillMs === null || item.segmentStartMs % 120_000 === 0)
+    expect(play(new QuizScheduler(() => 0), 60_000, 360_000, { mode: 'chapter', questions: written, durationMs: 360_000 }).map(item => item.stillMs === null)).toEqual([true, false, true, false, true])
+    // One already asked waits until the others of its part have been.
+    const list = [question({ prompt: 'a' }), question({ prompt: 'b', stillMs: 5000 })]
+    expect(pickQuestion(withAnswer(list, list[1].id, 'correct', 1000), () => 0)?.prompt).toBe('a')
+  })
+
+  it('are read even with something after the JSON', () => {
+    expect(firstJson('Here: {"a":"}","b":{"c":1}}} {"a":2}')).toEqual({ a: '}', b: { c: 1 } })
+    expect(() => firstJson('no')).toThrow('no JSON')
   })
 })
 

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { quizResult, withAnswer, withSegmentAnswer, type QuizSegmentResult, type WatchQuizQuestion, type WatchQuizResult, type WatchQuizSetting, type WatchQuizVideo } from "../../shared/watch-quiz";
+import { stillUrl } from "../../shared/media-url";
 import { notifyError } from "./feedback";
 
 // Quizzes while watching, in Rolla's own player (src/shared/watch-quiz.ts has the rules both
@@ -26,8 +27,29 @@ function loadSetting(instructionalId: string): void {
 
 function loadVideo(videoId: string): void {
   window.rolla.watchQuiz.video(videoId)
-    .then((saved) => { videos.set(videoId, saved); emit(); })
+    .then((saved) => { videos.set(videoId, saved); loadPictures(saved); emit(); })
     .catch((error: unknown) => console.warn("Loading the quiz questions failed", error));
+}
+
+/** The stills of the questions about one, by their address, loaded ahead so a question never waits for its picture. */
+const pictures = new Map<string, { image: HTMLImageElement; videoId: string; loaded: boolean }>();
+export const quizPictureUrl = (question: Pick<WatchQuizQuestion, "videoId" | "stillMs">): string | null => (question.stillMs === null ? null : stillUrl(question.videoId, question.stillMs, true));
+function loadPictures(video: WatchQuizVideo): void {
+  for (const question of video.questions) {
+    const url = quizPictureUrl(question);
+    if (!url || pictures.has(url)) continue;
+    const picture = { image: new Image(), videoId: video.videoId, loaded: false };
+    pictures.set(url, picture);
+    picture.image.onload = () => { picture.loaded = true; };
+    // Forgotten, so it is tried again the next time the questions load.
+    picture.image.onerror = () => { pictures.delete(url); };
+    picture.image.src = url;
+  }
+}
+/** Whether a question can be put now: one about a still only once that is there, as its words alone don't say enough. */
+export function canAsk(question: WatchQuizQuestion): boolean {
+  const url = quizPictureUrl(question);
+  return url === null || pictures.get(url)?.loaded === true;
 }
 
 function loadSegments(instructionalId: string, videoIds: ReadonlySet<string>): void {
@@ -77,7 +99,9 @@ export function useQuizVideo(videoId: string | null, wanted: boolean): WatchQuiz
     loadVideo(videoId);
     return () => {
       const count = (shown.get(videoId) ?? 1) - 1;
-      if (count > 0) shown.set(videoId, count); else shown.delete(videoId);
+      if (count > 0) { shown.set(videoId, count); return; }
+      shown.delete(videoId);
+      for (const [url, picture] of pictures) if (picture.videoId === videoId) pictures.delete(url);
     };
   }, [videoId, wanted]);
   return useSyncExternalStore(subscribe, () => (videoId && wanted ? videos.get(videoId) ?? null : null));

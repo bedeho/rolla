@@ -25,7 +25,7 @@ export function previewUrl(id: string, request: PreviewRequest): string {
   return `rolla-media://preview/${encodeURIComponent(id)}?${"sheet" in request ? `sheet=${request.sheet}` : `at=${request.atMs}`}`;
 }
 
-/** A small picture of a video at a moment (src/main/chapter-stills.ts). */
-export function stillUrl(id: string, atMs: number): string {
-  return `rolla-media://still/${encodeURIComponent(id)}?at=${Math.round(atMs)}`;
+/** A small picture of a video at a moment (src/main/chapter-stills.ts). `large`: big enough to read a position from. */
+export function stillUrl(id: string, atMs: number, large = false): string {
+  return `rolla-media://still/${encodeURIComponent(id)}?at=${Math.round(atMs)}${large ? "&large" : ""}`;
 }

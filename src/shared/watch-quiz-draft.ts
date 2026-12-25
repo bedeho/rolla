@@ -15,7 +15,7 @@ const generatedQuestion = z.object({
 })
 export type GeneratedQuestion = z.infer<typeof generatedQuestion>
 /** A question as stored: one the model wrote, placed in its part of the video. */
-export interface WatchQuizDraft { segment: QuizSegment; concept: string; prompt: string; choices: string[]; correctIndex: number; explanation: string; evidenceMs: number }
+export interface WatchQuizDraft { segment: QuizSegment; concept: string; prompt: string; choices: string[]; correctIndex: number; explanation: string; evidenceMs: number; /** For a question about a still (src/main/picture-quiz.ts): its place in the video. */ stillMs?: number }
 
 /** At most this many questions are kept for a part, so the one asked can change from time to time. */
 export const QUESTIONS_PER_SEGMENT = 3

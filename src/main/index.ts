@@ -11,7 +11,7 @@ import { playbackStream, playerWaiting, stopPlaybackStreams } from './playback-s
 import { PlaybackQualities, runFfmpeg } from './playback-quality'
 import type { PlaybackQuality } from '../shared/playback-quality'
 import { fileState, requestDownload } from './cloud-files'
-import { ChapterStills } from './chapter-stills'
+import { ChapterStills, LARGE_STILL_SIDE } from './chapter-stills'
 import { PreviewMaker, runQuietly } from './preview-sheets'
 import { ROUGH_STEP_MS, readPreviewRequest, type PreviewRequest } from '../shared/timeline-preview'
 import { AnalysisService } from './analysis'
@@ -420,7 +420,9 @@ async function bootstrap(): Promise<void> {
   sharing = new UseSharing({ url: sharingServerUrl(CREDITS_URL, TEST_COPY), version: app.getVersion(), platform: hostPlatform(process.platform), read: () => readSettings().sharing, write: saved => writeSettings({ sharing: saved }) })
   app.on('browser-window-focus', () => void sharing.opened())
   openai = new OpenAIAccess(apiKey, error => { if (!apiKey()) credit.noteFailure(error); else keyMonitor.noteFailure(error) }, credit); flowCharts = new FlowChartService(db, openai); analysis = new AnalysisService(db, openai, renderAnnotatedFrame, storeCatalog, flowCharts); quizzes = new QuizGenerationService(db, openai)
-  watchQuiz = new WatchQuizService({ db, openai, state: watchState, model: async () => { let availability: ApiAvailability; try { availability = await requireOpenAI() } catch { throw new Error(quizPauseText(currentAvailability())) } return usableModel(WATCH_QUIZ_MODEL, availability) }, readSettings, writeSettings, log })
+  watchQuiz = new WatchQuizService({ db, openai, state: watchState, model: async () => { let availability: ApiAvailability; try { availability = await requireOpenAI() } catch { throw new Error(quizPauseText(currentAvailability())) } return usableModel(WATCH_QUIZ_MODEL, availability) }, readSettings, writeSettings, log,
+    // A file still in the cloud would be downloaded whole for its frames.
+    frame: async (id, atMs, maxSide) => { const video = db.getVideo(id); return video && await fileState(video.sourcePath) === 'local' ? extractAnalysisFrame(video.sourcePath, atMs, maxSide) : null } })
   chapterMaker = new ChapterMaker({
     db, log,
     ask: askForChapters(openai),
@@ -468,13 +470,13 @@ async function bootstrap(): Promise<void> {
     return frame ? readFile(frame.path).catch(() => null) : null
   }
   const stills = new ChapterStills({ video: id => db.getVideo(id), fileState, extract: extractAnalysisFrame })
-  const stillResponse = async (videoId: string, atMs: number): Promise<Response> => {
-    const picture = await stills.picture(videoId, atMs)
+  const stillResponse = async (videoId: string, atMs: number, maxSide?: number): Promise<Response> => {
+    const picture = await stills.picture(videoId, atMs, maxSide)
     return picture ? new Response(new Uint8Array(picture), { headers: { 'Content-Type': 'image/jpeg' } }) : new Response('No picture', { status: 404 })
   }
   protocol.handle('rolla-media', async request => {
     const url = new URL(request.url)
-    if (url.host === 'still') return stillResponse(decodeURIComponent(url.pathname.slice(1)), Number(url.searchParams.get('at')))
+    if (url.host === 'still') return stillResponse(decodeURIComponent(url.pathname.slice(1)), Number(url.searchParams.get('at')), url.searchParams.has('large') ? LARGE_STILL_SIDE : undefined)
     if (url.host === 'preview') {
       const number = (name: string) => (url.searchParams.has(name) ? Number(url.searchParams.get(name)) : undefined)
       const wanted = readPreviewRequest({ sheet: number('sheet'), atMs: number('at') })

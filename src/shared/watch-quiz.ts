@@ -10,8 +10,8 @@ export type WatchQuizMode = 'chapter' | 'random'
 export const WATCH_QUIZ_MODES: readonly WatchQuizMode[] = ['chapter', 'random']
 export const WATCH_QUIZ_MODE_LABELS: Record<WatchQuizMode, string> = { chapter: 'After each chapter', random: 'At random moments' }
 export const isWatchQuizMode = (value: unknown): value is WatchQuizMode => (WATCH_QUIZ_MODES as readonly unknown[]).includes(value)
-/** One instructional's quiz setting. On unless turned off. */
-export interface WatchQuizSetting { enabled: boolean; mode: WatchQuizMode }
+/** One instructional's quiz setting. On unless turned off. `pictures`: also ask about stills of the video, the same for every instructional and off unless turned on. */
+export interface WatchQuizSetting { enabled: boolean; mode: WatchQuizMode; pictures: boolean }
 export const DEFAULT_WATCH_QUIZ_MODE: WatchQuizMode = 'chapter'
 
 export type WatchQuizResult = 'correct' | 'wrong' | 'skipped'
@@ -37,6 +37,8 @@ export interface WatchQuizQuestion extends QuizAsked {
   explanation: string
   /** Where in the video the answer is taught: asked only after this, and where "rewatch" goes. */
   evidenceMs: number
+  /** For a question about a still of the video: where in the video it is. Null for one that is only text. */
+  stillMs: number | null
 }
 /** How often a question was put, when last (ms since 1970) and how that went. */
 export interface QuizAsked { askedCount: number; lastAskedAt: number | null; lastResult: WatchQuizResult | null }
@@ -48,7 +50,16 @@ export interface QuizAsked { askedCount: number; lastAskedAt: number | null; las
  * nothing to ask about.
  */
 export type WatchQuizStatus = 'ready' | 'preparing' | 'no-transcript' | 'paused' | 'failed' | 'empty'
-export interface WatchQuizVideo { videoId: string; status: WatchQuizStatus; detail: string | null; questions: WatchQuizQuestion[] }
+export interface WatchQuizVideo {
+  videoId: string
+  status: WatchQuizStatus
+  detail: string | null
+  questions: WatchQuizQuestion[]
+  /** Where the questions about stills stand, with those on. They are added to the others as they are written. */
+  pictures?: { status: QuizPicturesStatus; detail: string | null }
+}
+/** no-video: there is no file on this computer to take stills from, as with one still in the cloud. */
+export type QuizPicturesStatus = 'ready' | 'preparing' | 'no-video' | 'paused' | 'failed'
 
 /** Why no questions are being written, for the viewer. The video plays either way. */
 export const QUIZ_PAUSED = {
@@ -84,6 +95,20 @@ export function quizStatusText(video: WatchQuizVideo | null): string {
     case 'paused': return video.detail ?? QUIZ_PAUSED.access
     case 'failed': return `The questions couldn’t be written${video.detail ? `: ${video.detail}` : '.'}`
     case 'empty': return 'Nothing in this video to ask about.'
+  }
+}
+
+/** The same for the questions about stills; with nothing to say about this video, what turning them on does. */
+export function quizPicturesText(video: WatchQuizVideo | null): string {
+  const count = video?.questions.filter(question => question.stillMs !== null).length ?? 0
+  const ready = `${count} picture question${count === 1 ? '' : 's'} ready for this video`
+  switch (video?.pictures?.status) {
+    case 'ready': return count ? ready : 'Nothing in this video to ask about from a picture.'
+    case 'preparing': return count ? `${ready}, more on the way…` : 'Writing picture questions for this video…'
+    case 'no-video': return 'Picture questions need this video’s file on this computer.'
+    case 'paused': return video.pictures.detail ?? QUIZ_PAUSED.access
+    case 'failed': return `The picture questions couldn’t be written${video.pictures.detail ? `: ${video.pictures.detail}` : '.'}`
+    case undefined: return 'Sends a few stills from the video to OpenAI.'
   }
 }
 
@@ -124,12 +149,17 @@ export function quizClock(ms: number): string {
 
 // ---------- Choosing and asking ----------
 
-/** The question of these asked longest ago, never-asked ones first, so a part's question changes from time to time. */
-export function pickQuestion<Q extends QuizAsked>(candidates: Q[], random: () => number = Math.random): Q | null {
+/**
+ * The question of these asked longest ago, never-asked ones first, so a part's question changes from
+ * time to time. Among equals, one about a still when `picture`, else one that is only text, if there is one.
+ */
+export function pickQuestion<Q extends QuizAsked & { stillMs?: number | null }>(candidates: Q[], random: () => number = Math.random, picture = true): Q | null {
   if (!candidates.length) return null
   const age = (question: Q) => question.lastAskedAt ?? -Infinity
   const oldest = Math.min(...candidates.map(age))
-  const pool = candidates.filter(question => age(question) === oldest)
+  const equal = candidates.filter(question => age(question) === oldest)
+  const kind = equal.filter(question => (typeof question.stillMs === 'number') === picture)
+  const pool = kind.length ? kind : equal
   return pool[Math.min(pool.length - 1, Math.floor(random() * pool.length))]
 }
 
@@ -187,6 +217,8 @@ export class QuizScheduler {
   private watchedSinceQuestion = 0
   private nextRandomAfter: number
   private asked = new Map<string, number>()
+  /** Questions about stills and written ones take turns, where a part has both. */
+  private pictureNext = true
 
   constructor(private readonly random: () => number = Math.random) {
     this.nextRandomAfter = this.gap()
@@ -219,6 +251,7 @@ export class QuizScheduler {
     this.watchedSinceQuestion = 0
     this.nextRandomAfter = this.gap()
     this.asked.set(segmentKey(question), moment.now)
+    this.pictureNext = question.stillMs === null
     return question
   }
 
@@ -229,17 +262,17 @@ export class QuizScheduler {
     const crossed = (endMs: number) => { const boundary = Math.min(endMs, lead); return last < boundary && boundary <= at }
     const chapters = questions.filter(question => question.chapter && crossed(question.segmentEndMs)
       && this.sittingStart <= question.segmentStartMs + (question.segmentEndMs - question.segmentStartMs) * (1 - WATCHED_SHARE))
-    if (chapters.length) return pickQuestion(chapters, this.random)
+    if (chapters.length) return pickQuestion(chapters, this.random, this.pictureNext)
     // Without chapters there is one question, as the video ends, about something watched on the way.
     if (!crossed(videoEnd)) return null
-    return pickQuestion(questions.filter(question => !question.chapter && question.evidenceMs >= this.sittingStart - JUMP_MS), this.random)
+    return pickQuestion(questions.filter(question => !question.chapter && question.evidenceMs >= this.sittingStart - JUMP_MS), this.random, this.pictureNext)
   }
 
   private atRandom(at: number, questions: WatchQuizQuestion[]): WatchQuizQuestion | null {
     if (this.watchedSinceQuestion < this.nextRandomAfter) return null
     // Only what was just taught, and watched: nothing still to come, nothing skipped over.
     return pickQuestion(questions.filter(question =>
-      question.evidenceMs >= this.sittingStart - JUMP_MS && question.evidenceMs + EVIDENCE_SPAN_MS <= at && at - question.evidenceMs <= RANDOM_REACH_MS), this.random)
+      question.evidenceMs >= this.sittingStart - JUMP_MS && question.evidenceMs + EVIDENCE_SPAN_MS <= at && at - question.evidenceMs <= RANDOM_REACH_MS), this.random, this.pictureNext)
   }
 }
 

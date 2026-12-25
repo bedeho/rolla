@@ -29,9 +29,9 @@ import { TimelineTip } from "./timeline-preview";
 import { useTimelinePreview } from "./use-timeline-preview";
 import { TopicEnd } from "./topic-end";
 import { PlayFlash } from "./play-flash";
-import { QuizScheduler, quizNeedsAttention, quizStatusText, quizStuckLabel, rewatchMs, shuffledChoices, WATCH_QUIZ_MODE_LABELS, type WatchQuizQuestion } from "../../shared/watch-quiz";
-import { QuizCard, QuizOptions, QuizResultsPanel } from "./watch-quiz";
-import { useQuizSetting, useQuizVideo, type AskedQuestion } from "./watch-quiz-store";
+import { QuizScheduler, quizNeedsAttention, quizPicturesText, quizStatusText, quizStuckLabel, rewatchMs, shuffledChoices, WATCH_QUIZ_MODE_LABELS, type WatchQuizQuestion } from "../../shared/watch-quiz";
+import { QuizCard, QuizOptions, QuizPicturesOption, QuizResultsPanel } from "./watch-quiz";
+import { canAsk, useQuizSetting, useQuizVideo, type AskedQuestion } from "./watch-quiz-store";
 import { endsIn, isEnding, NEXT_NOTICE_MS, partAfter, partKey, pathFinish, type PathFinish, type PathPart } from "../../shared/watch-path";
 import { NextUp, PathFinished, PathList, PathPlates, QuizProgress } from "./watch-path";
 import { useWatchPath } from "./watch-path-state";
@@ -1226,7 +1226,7 @@ function WatchPlayer({ instructionalId, videos, byVideo, sections, initial, mome
     const usable = quizOn && !results && !finish && !document.pictureInPictureElement;
     // Watching again is for the questions that were missed, at the end of each part.
     const missed = (question: WatchQuizQuestion) => path.segments.some((segment) => segment.last === "wrong" && segment.videoId === question.videoId && segment.startMs === question.segmentStartMs);
-    const questions = usable ? quizVideo?.questions ?? [] : [];
+    const questions = usable ? (quizVideo?.questions ?? []).filter(canAsk) : [];
     const question = scheduler.progress(at, { mode: again.current ? "chapter" : quizSetting?.mode ?? "chapter", questions: again.current ? questions.filter(missed) : questions, durationMs: video.durationMs, now: Date.now() });
     if (!question) return false;
     player.current?.pause();
@@ -1706,6 +1706,7 @@ function WatchPlayer({ instructionalId, videos, byVideo, sections, initial, mome
                         {quizOn && (quizStuck
                           ? <p className="wq-status stuck" title={quizStatusText(quizVideo)}><CirclePause size={14} aria-hidden="true" />{quizStuckLabel(quizVideo)}</p>
                           : <p className="wq-status">{played ? quizStatusText(quizVideo) : "Questions come up as you watch."}</p>)}
+                        {quizOn && <QuizPicturesOption on={quizSetting.pictures} status={quizPicturesText(played ? quizVideo : null)} onChange={(pictures) => setQuizSetting({ pictures })} />}
                         <button className="player-menu-link" onClick={openResults}><GraduationCap size={15} /> Results and what to review</button>
                       </div>
                     )}

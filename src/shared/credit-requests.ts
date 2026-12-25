@@ -20,6 +20,10 @@ export const CREDIT_PROMPT_OPENINGS: readonly string[] = [
   'You are the BJJ Quiz Architect.',
   // Questions while watching (watch-quiz-service.ts).
   'You write quick comprehension checks for someone watching a Brazilian jiu-jitsu instructional.',
+  // Questions about stills while watching (picture-quiz.ts).
+  'You choose moments of a Brazilian jiu-jitsu instructional to pause at, to ask the viewer what comes next.',
+  'You write one multiple-choice question about a still picture from a Brazilian jiu-jitsu instructional',
+  'You check a quiz question about a still picture from a Brazilian jiu-jitsu instructional',
   // Flow charts (flow-chart-maker.ts and flow-chart-service.ts).
   'You turn Brazilian jiu-jitsu teaching into flow-chart data for Rolla.',
   // Chapters for long videos (chapter-draft.ts).
