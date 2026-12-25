@@ -156,8 +156,9 @@ Apple also asks for a contact: name, email and phone number.
 
 **App Store Connect**
 
-- **App privacy:** Diagnostics > Other Diagnostic Data, not linked to the user, not used for tracking, for
-  Analytics. That is the daily count of how connections turn out; `PrivacyInfo.xcprivacy` says the same.
+- **App privacy:** two types, both not linked to the user, not used for tracking, for Analytics.
+  Diagnostics > Other Diagnostic Data is the daily count of how connections turn out. Usage Data > Product
+  Interaction is the count of taps on "Tell me when this network works". `PrivacyInfo.xcprivacy` says the same.
 - **Encryption:** only the encryption in iOS itself (HTTPS and WebRTC), so `ITSAppUsesNonExemptEncryption`
   is false and nothing is asked.
 - **Age rating:** nothing on the list is in the app. No unrestricted web access, no content from other
