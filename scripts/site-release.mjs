@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Points the website's downloads at the latest release, in the page itself (pages.yml, each time it
 // publishes the site). The page's script asks GitHub for the latest release too, but GitHub doesn't
-// always answer: visitors then get what is written here, which used to be a version of weeks ago.
+// always answer: visitors then get what is written here, which used to be a version nobody had updated since.
 //
 //   node scripts/site-release.mjs                      writes the latest release into site/index.html
 //   node scripts/site-release.mjs --version v1.2.3     waits a few minutes for GitHub to call that the latest
