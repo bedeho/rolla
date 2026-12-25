@@ -6,21 +6,42 @@ Nothing here is automated: accounts, agreements and submissions are the owner's 
 
 1. **Deploy the phone server from `main`** and release a Rolla with the new pairing. An older server
    ignores the app's outcome reports, and an older Rolla shows no code the app can use.
-2. Accounts: Apple Developer Program (US$99 a year), Google Play Console (US$25 once). A new personal
-   Google account must first run a closed test with 12 testers for 14 days in a row; an organisation's
-   account need not.
+2. Accounts: Apple Developer Program (US$99 a year), Google Play Console (US$25 once). On Google Play, Rolla is
+   published by the owner's company, Arevo AS: see [The Google Play account](#the-google-play-account).
 3. The privacy policy both stores ask for is <https://rolla.one/privacy>, made from
    [docs/PRIVACY.md](../docs/PRIVACY.md) whenever the website is published. The app links to that file in Settings.
 4. The key that signs what goes to Google Play: run `npm run upload-key` in this folder, once. It keeps the
    key and its password in `~/.private_keys/rolla` and gives the GitHub repository you cloned from a copy to
    sign with. Back that folder up.
 5. **A contact address.** Apple's support page must lead to real contact details. rolla.one has GitHub and
-   Discord, but no address.
+   Discord, but no address. Google Play shows an email address and sends it a code first, so it has to work.
 
 The app asks before it counts a connection (Apple's guideline 5.1.1(ii)) and before a transcript goes to
 OpenAI (5.1.2(i)), and both can be changed in its Settings. Keep it so: nothing new may be sent without asking.
 
-The rules here were read on the stores' own pages on 23 December 2026. Check them when you start: they change.
+The rules here were read on the stores' own pages: Apple's on 23 December 2026, Google's on 25 December 2026.
+Check them when you start: they change.
+
+## The Google Play account
+
+An **organisation** account, for Arevo AS. [The test with 12 testers for 14 days](https://support.google.com/googleplay/android-developer/answer/14151465)
+and the check that you own an Android phone are only for personal ones.
+
+[What Google asks for](https://support.google.com/googleplay/android-developer/answer/13628312):
+
+- The company's **D-U-N-S number**, which it has. The name and address in the Google payments profile must match
+  Dun & Bradstreet's exactly, so check there first that they are still right.
+- An official document for the company, and the owner's government ID.
+- The company's phone number and website. Google may ask for proof that the website is yours, through Search Console.
+- A contact name, email and phone number for Google, and an email and phone number to show. The email is
+  post@arevo.no: Google wants one that belongs to the company. It sends each a code, and
+  [again whenever a phone number is changed](https://support.google.com/googleplay/android-developer/answer/10841920).
+- **Trader status**, at once ([what counts](https://support.google.com/googleplay/android-developer/answer/17594752)).
+  Having a D-U-N-S number, running the app as a business, and meaning to earn from it all point to a trader. This is the
+  owner's to decide, and a false "non-trader" can close the account. A trader is also asked for a link to the app's terms
+  of service, which Rolla doesn't have.
+
+People see the company's legal name, D-U-N-S number, address, email and phone number on Google Play.
 
 ## Try it on real phones first
 
@@ -65,7 +86,7 @@ the Phone dialog and Get started in every Rolla that has them, without a new rel
 | Short text | Subtitle (30): Your own library, on the mats | Short description (80): Watch your own jiu-jitsu instructionals, straight from your computer. |
 | Keywords (100 bytes) | jiu jitsu,grappling,no gi,technique,video player,chapters,subtitles,quiz,martial arts,wrestling | none |
 | Category | Sports | Sports |
-| Support | https://rolla.one | https://rolla.one, and a contact email, which is shown |
+| Support | https://rolla.one | https://rolla.one, and post@arevo.no, which is shown |
 | Privacy policy | the address above | the address above |
 | Copyright | 2026 and the owner's name | none |
 | Price | Free, no purchases | Free, no purchases, no ads |
@@ -135,10 +156,38 @@ Apple also asks for a contact: name, email and phone number.
 
 **Play Console**
 
-- **Data safety:** App info and performance > Diagnostics, collected, not shared, encrypted in transit, optional
-  (the app asks first). No account, so no account deletion page is needed.
-- **App access:** some of it needs a computer: the notes above.
-- **Content rating:** the questionnaire. **Target audience:** 18 and over, or 13 and over, never children.
-- **Ads:** none. **Advertising ID:** not used. **News, government, financial and health features:** none.
-- **Trader status**, as above.
-- New apps must target Android 16 (API 36), which this one does.
+Under Monitor and improve > Policy and programs > App content:
+
+| Form | Answer |
+|---|---|
+| Privacy policy | https://rolla.one/privacy |
+| Ads | No |
+| Sign-in details | Parts are restricted: the app must be paired with a computer. Paste the notes above, with the video's address. A picture of a code is no use, since codes last 10 minutes |
+| Target audience | 18 and over only. Google says 13 to 17 may count as children in some countries. Leave "Restrict minor access" off |
+| Content rating | An app, not a game. It shows the user's own grappling videos, has none of its own, and has no chat, purchases, gambling or location |
+| Data safety | Below |
+| Health | No health features: it records what was watched, not training. The form is asked of every app |
+| Financial, government, news | None |
+| Advertising ID | Not used |
+| Trader status | Confirm the account's answer for this app |
+
+**Data safety.** Collected: yes. Encrypted in transit: yes. A way to ask for deletion: yes, privacy@rolla.one. No accounts.
+
+| Data type | Collected | Shared | Required or optional | Purpose |
+|---|---|---|---|---|
+| App info and performance > Diagnostics | Yes | No | Required | Analytics |
+| Device or other IDs | Yes | No | Required | Analytics |
+| App activity > App interactions | Yes | No | Optional | Analytics |
+
+- **Diagnostics** is Google's scanner (the phone's model, speed, errors) and Rolla's count of how connecting went.
+  Rolla asks before its own, but nothing turns the scanner's off, so the answer is Required.
+- **Device or other IDs** is only [Google's scanner](https://developers.google.com/ml-kit/android-data-disclosure).
+  That page says the data isn't passed to third parties, hence "No" under Shared.
+- **App interactions** is the count of taps on "Tell me when this network works".
+- **Left out:** videos, the library and the phone's name, which go encrypted from end to end between the phone and the
+  person's own computer. Network addresses, which pass through to make the connection, are not kept and are not
+  used to tell where someone is.
+
+Change these answers and [docs/PRIVACY.md](../docs/PRIVACY.md) together: Google wants them to agree.
+
+New apps must target Android 16 (API 36), which this one does.
