@@ -148,7 +148,7 @@ It fails when people would meet a screen nobody expected, miss one, get an old v
 
 - **The pictures:** the run's summary and the issue link to a page with every screen.
 - **The issue:** while the published Rolla has a problem, an issue labelled `install-test` is open. It closes itself.
-- **What is normal:** [expected.json](../scripts/install-walkthrough/expected.json) lists the screens and the limits. Change it when a change is meant, or is Microsoft's or Apple's to make. A step marked `fault` is a problem we know of; take it out once it is fixed and lower the limits, so it can't come back.
+- **What is normal:** [expected.json](../scripts/install-walkthrough/expected.json) lists the screens and the limits. Change it when a change is meant, or is Microsoft's or Apple's to make. A step marked `fault` is a problem we know of; `fixedIn` names the version that fixes it, and from that version on the test fails if it comes back.
 
 It can't show Smart App Control, which some Windows 11 computers use to block unsigned apps: it is off on GitHub's.
 

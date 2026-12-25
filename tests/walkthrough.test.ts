@@ -53,7 +53,7 @@ describe('planFor', () => {
   it('leaves out what the browser asks for an installer that is not public yet', () => {
     const plan = planFor(lists, { system: 'Windows 11 Enterprise', from: 'installer' })
     expect(plan.steps[0].id).toBe('smartscreen')
-    expect(plan.limits).toEqual({ presses: 4, warnings: 2, frozenSeconds: 60 })
+    expect(plan.limits).toEqual({ presses: 5, warnings: 2, frozenSeconds: 60 })
   })
   it('expects a warning only on the systems that always show it', () => {
     const optional = (system: string) => planFor(lists, { system, from: 'website' }).steps.find(item => item.id === 'smartscreen')?.optional
@@ -62,7 +62,7 @@ describe('planFor', () => {
   })
   it('has limits for every system, which the install of today just meets', () => {
     for (const [system, from] of [['Windows 11 Enterprise', 'website'], ['Windows 11 Enterprise', 'installer'], ['macOS 26', 'website'], ['macOS 26', 'installer']]) {
-      const plan = planFor(lists, { system, from }), seen = today(system, from, ['sharing'])
+      const plan = planFor(lists, { system, from }), seen = today(system, from)
       expect(walkthroughProblems(plan.steps, seen)).toEqual([])
       expect(limitProblems(plan, seen)).toEqual([])
       expect(clicksIn(seen)).toBe(plan.limits.presses)
@@ -70,16 +70,24 @@ describe('planFor', () => {
   })
   it('accepts an install without the problems we know of', () => {
     const plan = planFor(lists, { system: 'Windows 11 Enterprise', from: 'website' })
-    expect(walkthroughProblems(plan.steps, today('Windows 11 Enterprise', 'website', ['sharing', 'model', 'frozen']))).toEqual([])
+    expect(walkthroughProblems(plan.steps, today('Windows 11 Enterprise', 'website', ['model', 'frozen']))).toEqual([])
+  })
+})
+
+describe('a fault that was fixed', () => {
+  const problems = (version: string | null) => walkthroughProblems(planFor(lists, { system: 'Windows 11 Enterprise', from: 'website', version }).steps, today('Windows 11 Enterprise', 'website'))
+  it('is allowed before the version that fixed it, and a problem when it comes back', () => {
+    expect(problems('0.3.15.0')).toEqual([])
+    for (const version of ['0.3.16', '0.3.16.0', '0.3.100', '0.10.0']) expect(problems(version).join(' ')).toContain('A black window downloads the speech model')
   })
 })
 
 describe('limitProblems', () => {
   it('reports more presses, more warnings and a window that hangs for longer', () => {
     const plan = planFor(lists, { system: 'macOS 26', from: 'website' })
-    const seen = [...today('macOS 26', 'website', ['sharing']), { id: 'downloaded-app', title: 'Again', clicked: ['Open'] }]
+    const seen = [...today('macOS 26', 'website'), { id: 'downloaded-app', title: 'Again', clicked: ['Open'] }]
     expect(limitProblems(plan, seen, 9)).toEqual([
-      'It takes 7 presses to install Rolla, and the limit is 6.',
+      'It takes 8 presses to install Rolla, and the limit is 7.',
       'People get past 2 warnings, and the limit is 1.',
       'The installer stopped answering for 9 seconds, and the limit is 0.'
     ])

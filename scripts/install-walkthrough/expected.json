@@ -9,11 +9,11 @@
     { "id": "smartscreen", "title": "SmartScreen: Windows protected your PC", "warning": true, "alwaysOn": "Windows 11" },
     { "id": "smartscreen-run", "title": "SmartScreen, after More info", "warning": true, "alwaysOn": "Windows 11" },
     { "id": "licence", "title": "The installer's licence" },
-    { "id": "model", "title": "A black window downloads the speech model", "fault": true },
-    { "id": "frozen", "title": "The licence page freezes while the speech model is checked", "fault": true },
+    { "id": "model", "title": "A black window downloads the speech model", "fault": true, "fixedIn": "0.3.16" },
+    { "id": "frozen", "title": "The installer stops answering", "fault": true, "fixedIn": "0.3.16" },
     { "id": "installing", "title": "Rolla installs", "optional": true },
     { "id": "notice", "title": "Rolla's own notice" },
-    { "id": "sharing", "title": "Rolla asks whether to share usage", "optional": true },
+    { "id": "sharing", "title": "Rolla asks whether to share usage" },
     { "id": "ready", "title": "Rolla is open on Get started" }
   ],
   "mac": [
@@ -23,12 +23,12 @@
     { "id": "drag", "title": "The disk's window: drag Rolla into Applications" },
     { "id": "downloaded-app", "title": "macOS asks about an app downloaded from the internet", "warning": true },
     { "id": "notice", "title": "Rolla's own notice" },
-    { "id": "sharing", "title": "Rolla asks whether to share usage", "optional": true },
+    { "id": "sharing", "title": "Rolla asks whether to share usage" },
     { "id": "ready", "title": "Rolla is open on Get started" }
   ],
   "limits": {
-    "Windows 11": { "presses": 10, "warnings": 6, "frozenSeconds": 60 },
-    "Windows Server": { "presses": 10, "warnings": 6, "frozenSeconds": 30 },
-    "macOS": { "presses": 6, "warnings": 1, "frozenSeconds": 0 }
+    "Windows 11": { "presses": 11, "warnings": 6, "frozenSeconds": 60 },
+    "Windows Server": { "presses": 11, "warnings": 6, "frozenSeconds": 30 },
+    "macOS": { "presses": 7, "warnings": 1, "frozenSeconds": 0 }
   }
 }

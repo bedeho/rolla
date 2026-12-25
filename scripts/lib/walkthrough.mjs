@@ -12,10 +12,13 @@
  *   alwaysOn   it always comes on this system; on the others it may or may not
  *   optional   it may or may not come
  *   warning    it is there only because the system or browser doesn't trust Rolla
- *   fault      a problem we know of: allowed until it is fixed, then to be taken out of the list
+ *   fault      a problem we know of, so it may come
+ *   fixedIn    the version of Rolla that no longer has it: from then on it isn't expected
  */
-export function planFor({ windows, mac, limits }, { system, from }) {
+export function planFor({ windows, mac, limits }, { system, from, version }) {
+  const fixed = step => Boolean(step.fixedIn && version) && version.localeCompare(step.fixedIn, 'en', { numeric: true }) >= 0
   const all = (system.startsWith('macOS') ? mac : windows)
+    .filter(step => !fixed(step))
     .map(step => ({ ...step, optional: Boolean(step.optional || step.fault || (step.alwaysOn && !system.startsWith(step.alwaysOn))) }))
   const left = all.filter(step => from === 'installer' && step.browser)
   const most = limits[Object.keys(limits).find(name => system.startsWith(name))]

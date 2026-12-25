@@ -204,7 +204,7 @@ $screens = @(
   @{ id = 'model'; title = 'A black window downloads the speech model'; process = '.'; seeWindow = 'curl'; brief = $true }
   @{ id = 'licence'; title = "The installer's licence"; process = '^Rolla-.*setup'; see = '^I &?Agree$'; press = '^I &?Agree$' }
   # Windows puts a pale copy of its own ("dwm") over a window that has stopped answering.
-  @{ id = 'frozen'; title = 'The licence page freezes while the speech model is checked'; process = '.'; seeWindow = '^Rolla Setup\s+dwm$'; brief = $true }
+  @{ id = 'frozen'; title = 'The installer stops answering'; process = '.'; seeWindow = '^Rolla Setup\s+dwm$'; brief = $true }
   @{ id = 'installing'; title = 'Rolla installs'; process = '^Rolla-.*setup'; seeType = 'ProgressBar'; brief = $true }
   @{ id = 'smartscreen-run'; title = 'SmartScreen, after More info'; process = '.'; see = '^Run anyway$'; press = '^Run anyway$' }
   @{ id = 'smartscreen'; title = 'SmartScreen: Windows protected your PC'; process = '.'; see = 'protected your PC'; press = '^More info' }

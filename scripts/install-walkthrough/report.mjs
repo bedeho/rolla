@@ -35,7 +35,7 @@ function look(machine, folder) {
   // Windows PowerShell begins its files with a byte order mark.
   const walk = JSON.parse(readFileSync(file, 'utf8').replace(/^\uFEFF/, ''))
   const { system, build, version, stopped, seen, frozenSeconds = 0 } = walk
-  const plan = planFor(expected, walk)
+  const plan = planFor(expected, { ...walk, version: version ?? release })
   const stale = release && version && !version.startsWith(release) ? [`It installed Rolla ${version}, not ${release}.`] : []
   const picture = name => `data:image/${extname(name) === '.png' ? 'png' : 'jpeg'};base64,${readFileSync(join(from, folder, name)).toString('base64')}`
   return {
@@ -65,13 +65,7 @@ const version = release ?? walks.find(walk => walk.version)?.version ?? ''
 writeFileSync(to, walkthroughPage(walks, { version, date: new Date().toISOString().slice(0, 10) }))
 const summary = walkthroughSummary(walks)
 console.log(summary)
-// A known problem that is gone can be taken out of the list, so that it can't come back unnoticed.
-const seenFaults = walks.flatMap(walk => walk.faults)
-const gone = expected.windows.filter(step => step.fault && !seenFaults.includes(`${step.title}.`)).map(step => step.title)
-const windows = walks.some(walk => walk.name.startsWith('Windows') && !walk.problems.length)
-const news = windows && gone.length ? `Fixed, it seems: ${gone.join(', ')}. Take it out of expected.json, so it can't come back unnoticed.\n\n` : ''
-if (news) console.log(news)
-if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## Installing Rolla ${version}\n\n${news}${summary}\n`)
+if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## Installing Rolla ${version}\n\n${summary}\n`)
 const problems = walks.flatMap(walk => walk.problems.map(problem => `${walk.name}: ${problem}`))
 output('problems', JSON.stringify(problems))
 process.exit(problems.length ? 1 : 0)
