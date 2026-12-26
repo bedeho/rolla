@@ -125,20 +125,25 @@ The iPhone's icon is in the build.
 The app shows nothing without a computer that runs Rolla, and reviewers can't approve what they can't see:
 it is the most common reason Apple gives for sending an app back. So give both stores:
 
-- **A video**, on an address that stays up: a real phone being paired, the library, a video playing with its
-  chapters and subtitles, a quiz, and Settings. Film the phone and the computer with a camera: Apple doesn't
-  accept a screen recording.
-- **These notes**, with the video's address and the devices filled in. Apple's limit is 4000 bytes:
+- **A video** of a real phone being paired and playing a video from the computer. Apple takes it as an
+  attachment, Google Play at an address that stays up. Apple asks for a video filmed with a camera, "not a screen
+  recording", when an app needs hardware, and doesn't say whether a computer counts. Version 1.0.0 has a screen
+  recording of a real iPhone, and says so.
+- **These notes**, with the devices filled in. Apple's limit is 4000 bytes. For Google Play, give the video's
+  address instead of the attachment:
 
-> Rolla plays videos from the user's own computer, where the free, open-source Rolla desktop app runs. This
-> video shows it all on a real phone: [address]
+> Rolla plays videos from the user's own computer, where the free, open-source Rolla desktop app runs. The
+> attached video shows this build on a real iPhone 15, beside Rolla on a Mac: pairing the two, the library, and a
+> video playing with its chapters and subtitles. It is a recording of both screens. If you need to see more,
+> please tell us.
 >
 > It is for people who train Brazilian jiu-jitsu and own instructional videos, so they can watch them away from
 > their computer. The app is free, with no purchases and no ads. It works the same in every country.
 >
-> To try it: 1. Install Rolla on a Mac from https://rolla.one and open it. 2. Add any video file as an
-> instructional. 3. Click Phone in the top bar, then "Turn on phone viewing". 4. In this app, tap "Scan the
-> code" and scan the code on the Mac. The video is in the library and plays.
+> To try it: 1. Install Rolla on a Mac from https://rolla.one and open it. The AI setup can be skipped. 2. Add any
+> video file as an instructional. 3. Click Phone in the top bar, then "Turn on phone viewing". 4. In this app, tap
+> "Scan the code" and scan the code on the Mac. Or tap "Type the code", type the one shown there, check that both
+> show the same number, and click "Yes, pair it" on the Mac. The video is in the library and plays.
 >
 > There is no account and no login. The app sells nothing, downloads no videos and doesn't browse the web.
 > It asks before it counts how connecting went, and before a video's transcript goes to OpenAI for quizzes.
@@ -149,7 +154,8 @@ it is the most common reason Apple gives for sending an app back. So give both s
 > the video. Public servers of Cloudflare and Google tell each its network address. OpenAI writes the quiz
 > questions: the computer asks it, not this app, and only after the person agrees.
 >
-> Tested on: [devices and iOS versions]
+> Tested on: iPhone 15 with iOS 27.2.1, and iPhone 18 Pro, iPhone 18 Pro Max and iPad Pro 13-inch in Apple's
+> Simulator.
 
 Apple also asks for a contact: name, email and phone number.
 
