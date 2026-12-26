@@ -5,6 +5,7 @@
 // It follows what an instructional really has. Each block is a chapter, or a whole video when none
 // of them has chapters. They stand in groups: the volumes, the sections the videos come in, or a
 // single group when there is neither.
+import { VIDEO_END_MS, type PlayPoint } from './watch-next'
 import type { QuizSegmentResult } from './watch-quiz'
 import { chapterEnds, VIEWED_SHARE } from './watch-ranges'
 
@@ -65,10 +66,12 @@ const partsOf = (groups: readonly PathGroup[]) => groups.flatMap(group => group.
 /** Nothing to show for a single video without chapters: its own timeline says it all. */
 export const hasPath = (groups: readonly PathGroup[]): boolean => partsOf(groups).length > 1
 
+/** Playback this little before a part's start counts as in it: a seek may land a moment early. */
+export const EARLY_MS = 500
 /** The part playing at a place in a video: the last one that has started. */
 export function partAt(groups: readonly PathGroup[], videoId: string, positionMs: number): PathPart | null {
   const parts = partsOf(groups).filter(part => part.videoId === videoId)
-  return parts.findLast(part => part.startMs <= positionMs + 500) ?? parts[0] ?? null
+  return parts.findLast(part => part.startMs <= positionMs + EARLY_MS) ?? parts[0] ?? null
 }
 /** Which group a part is in; -1 for none. */
 export const groupOf = (groups: readonly PathGroup[], part: PathPart | null): number => (part ? groups.findIndex(group => group.parts.some(item => partKey(item) === partKey(part))) : -1)
@@ -76,6 +79,21 @@ export function partAfter(groups: readonly PathGroup[], part: PathPart): PathPar
   const parts = partsOf(groups)
   const index = parts.findIndex(item => partKey(item) === partKey(part))
   return index < 0 ? null : parts[index + 1] ?? null
+}
+
+/** Left this soon after a part's start, it was only passed by. */
+const PASSED_MS = 3000
+/** Where to carry on in a part: where it was last left off, or its start if that was at its end. */
+export function resumeIn(groups: readonly PathGroup[], part: PathPart, places: ReadonlyArray<PlayPoint & { updatedAt: number }>): number {
+  let last: (typeof places)[number] | null = null
+  for (const place of places) {
+    const at = partAt(groups, place.videoId, place.positionMs)
+    if (at && partKey(at) === partKey(part) && (!last || place.updatedAt > last.updatedAt)) last = place
+  }
+  if (!last || last.positionMs < part.startMs + PASSED_MS) return part.startMs
+  // Places are saved every few seconds, so one that was played to its end was left a little before it.
+  const ended = part.endMs !== null && last.positionMs >= part.endMs - Math.min(VIDEO_END_MS, (part.endMs - part.startMs) / 2)
+  return ended ? part.startMs : last.positionMs
 }
 
 // ---------- In words ----------

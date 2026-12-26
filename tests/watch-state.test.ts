@@ -51,6 +51,26 @@ describe('where an instructional was left off', () => {
     expect(db.watchPlaces()).toEqual({ [course.id]: later })
   })
 
+  it('is saved for each chapter too, or for the video when it has none', () => {
+    const { db, course, first, second, other, elsewhere } = library()
+    db.replaceVideoChapters(first.id, 'publisher', [{ title: 'Sweep', startMs: 120_000 }, { title: 'Grips', startMs: 5000 }], {})
+    db.setWatchPlace(course.id, first.id, 1000, 1)
+    db.setWatchPlace(course.id, first.id, 60_000, 2)
+    // A seek to a chapter may land a moment before it.
+    db.setWatchPlace(course.id, first.id, 119_700, 3)
+    db.setWatchPlace(course.id, second.id, 30_000, 4)
+    db.setWatchPlace(other.id, elsewhere.id, 7000, 5)
+    expect(db.chapterPlaces(course.id)).toEqual([
+      { videoId: first.id, positionMs: 60_000, updatedAt: 2 },
+      { videoId: first.id, positionMs: 119_700, updatedAt: 3 },
+      { videoId: second.id, positionMs: 30_000, updatedAt: 4 },
+    ])
+    db.clearWatched(course.id)
+    expect(db.chapterPlaces(course.id)).toEqual([])
+    db.deleteInstructional(other.id)
+    expect(db.chapterPlaces(other.id)).toEqual([])
+  })
+
   it('refuses a video of another instructional, or a time before the start', () => {
     const { db, course, first, elsewhere } = library()
     expect(() => db.setWatchPlace(course.id, elsewhere.id, 0)).toThrow('not part of that instructional')

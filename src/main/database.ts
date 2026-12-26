@@ -16,6 +16,7 @@ import type { InstructionalMap } from '../shared/instructional-map'
 import type { FlowChartResult } from '../shared/flow-chart-answer'
 import type { LabelAssignment, LabelDefinition, LabelInput, LabelKind } from '../shared/labels'
 import { SHORT_REF } from './source-ids'
+import { EARLY_MS } from '../shared/watch-path'
 import { addWatchRange, parseWatchRanges, watchedTotal, type WatchRange } from '../shared/watch-ranges'
 
 const now = () => new Date().toISOString()
@@ -136,6 +137,8 @@ export class AppDatabase {
     // Where each instructional was left off, on Rolla's window or a phone, so either can pick up where
     // the other stopped. updated_at is milliseconds since 1970, which the phones are sent as is.
     this.db.exec('CREATE TABLE IF NOT EXISTS watch_places (instructional_id TEXT PRIMARY KEY, video_id TEXT NOT NULL, position_ms INTEGER NOT NULL, updated_at INTEGER NOT NULL)')
+    // The same for each chapter, by its start (0 for a video without any), so going back to one carries on in it.
+    this.db.exec('CREATE TABLE IF NOT EXISTS chapter_places (video_id TEXT NOT NULL, start_ms INTEGER NOT NULL, position_ms INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY (video_id, start_ms))')
     // Quizzes while watching (src/shared/watch-quiz.ts): the questions written for each video, every
     // answer given, where each video's questions stand, and each instructional's setting. Answer
     // times are milliseconds since 1970, which the phones are sent as is.
@@ -232,7 +235,7 @@ export class AppDatabase {
   deleteInstructional(id: string): string[] {
     const videoIds = (this.db.prepare('SELECT id FROM videos WHERE instructional_id=?').all(id) as Array<{ id: string }>).map(video => video.id)
     const tx = this.db.transaction(() => {
-      for (const videoId of videoIds) { this.db.prepare('DELETE FROM chapter_marks WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM video_chapters WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM transcript_fts WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM transcript_segments WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM transcripts WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM derivatives WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM visual_frames WHERE video_id=?').run(videoId); this.deleteWatchQuiz(videoId) }
+      for (const videoId of videoIds) { this.db.prepare('DELETE FROM chapter_marks WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM chapter_places WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM video_chapters WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM transcript_fts WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM transcript_segments WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM transcripts WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM derivatives WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM visual_frames WHERE video_id=?').run(videoId); this.deleteWatchQuiz(videoId) }
       this.db.prepare('DELETE FROM chapter_jobs WHERE instructional_id=?').run(id)
       this.db.prepare('DELETE FROM videos WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM folder_import_items WHERE import_id IN (SELECT id FROM folder_import_jobs WHERE instructional_id=?)').run(id); this.db.prepare('DELETE FROM folder_import_jobs WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM instructional_labels WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM label_runs WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM instructional_favourites WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM watch_places WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM watch_quiz_settings WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM youtube_items WHERE import_id IN (SELECT id FROM youtube_imports WHERE instructional_id=?)').run(id); this.db.prepare('DELETE FROM youtube_imports WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM instructionals WHERE id=?').run(id)
     }); tx(); this.labelChanges += 1; return videoIds
@@ -726,6 +729,7 @@ export class AppDatabase {
   clearWatched(instructionalId: string): void {
     this.db.transaction(() => {
       this.db.prepare('DELETE FROM watch_places WHERE instructional_id=?').run(instructionalId)
+      this.db.prepare('DELETE FROM chapter_places WHERE video_id IN (SELECT id FROM videos WHERE instructional_id=?)').run(instructionalId)
       this.db.prepare('DELETE FROM watch_ranges WHERE video_id IN (SELECT id FROM videos WHERE instructional_id=?)').run(instructionalId)
       // Chapters marked viewed by hand go back to unviewed; favourites stay.
       this.db.prepare('UPDATE chapter_marks SET viewed=NULL WHERE video_id IN (SELECT id FROM videos WHERE instructional_id=?)').run(instructionalId)
@@ -814,8 +818,12 @@ export class AppDatabase {
     const rows = this.db.prepare('SELECT instructional_id as instructionalId, video_id as videoId, position_ms as positionMs, updated_at as updatedAt FROM watch_places').all() as Array<WatchPlace & { instructionalId: string }>
     return Object.fromEntries(rows.map(({ instructionalId, ...place }) => [instructionalId, { ...place, videoId: this.canonicalVideoId(place.videoId) }]))
   }
+  /** Where each of an instructional's chapters was left off, or its videos without any. */
+  chapterPlaces(instructionalId: string): WatchPlace[] {
+    return this.db.prepare('SELECT p.video_id as videoId, p.position_ms as positionMs, p.updated_at as updatedAt FROM chapter_places p JOIN videos v ON v.id=p.video_id WHERE v.instructional_id=? ORDER BY p.updated_at').all(instructionalId) as WatchPlace[]
+  }
   /**
-   * Save where an instructional was left off. Throws if the video isn't one of the instructional's,
+   * Save where an instructional was left off, and the chapter that is in. Throws if the video isn't one of the instructional's,
    * since a phone or an old saved place may name one that has gone. `updatedAt` defaults to now.
    */
   setWatchPlace(instructionalId: string, videoId: string, positionMs: number, updatedAt = Date.now()): WatchPlace {
@@ -824,7 +832,12 @@ export class AppDatabase {
     if (!video || video.instructionalId !== instructionalId) throw new Error('That video is not part of that instructional.')
     if (!Number.isFinite(positionMs) || positionMs < 0) throw new Error('A place in a video must be a time from its start.')
     const place: WatchPlace = { videoId: id, positionMs: Math.round(positionMs), updatedAt: Math.round(updatedAt) }
-    this.db.prepare('INSERT INTO watch_places (instructional_id,video_id,position_ms,updated_at) VALUES (?,?,?,?) ON CONFLICT(instructional_id) DO UPDATE SET video_id=excluded.video_id, position_ms=excluded.position_ms, updated_at=excluded.updated_at').run(instructionalId, place.videoId, place.positionMs, place.updatedAt)
+    const starts = this.videoChapters(id).map(chapter => chapter.startMs)
+    const chapter = starts.findLast(start => start <= place.positionMs + EARLY_MS) ?? starts[0] ?? 0
+    this.db.transaction(() => {
+      this.db.prepare('INSERT INTO watch_places (instructional_id,video_id,position_ms,updated_at) VALUES (?,?,?,?) ON CONFLICT(instructional_id) DO UPDATE SET video_id=excluded.video_id, position_ms=excluded.position_ms, updated_at=excluded.updated_at').run(instructionalId, place.videoId, place.positionMs, place.updatedAt)
+      this.db.prepare('INSERT INTO chapter_places (video_id,start_ms,position_ms,updated_at) VALUES (?,?,?,?) ON CONFLICT(video_id,start_ms) DO UPDATE SET position_ms=excluded.position_ms, updated_at=excluded.updated_at').run(place.videoId, chapter, place.positionMs, place.updatedAt)
+    })()
     return place
   }
   /**

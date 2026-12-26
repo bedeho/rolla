@@ -17,7 +17,7 @@ import {
   type ConvertedQuality, type PlaybackOptions, type PlaybackQuality,
 } from '../../src/shared/playback-quality'
 import {
-  endsIn, groupOf, hasPath, isDone, isEnding, lengthLabel, NEXT_NOTICE_MS, partAfter, partAt, partIdea, partKey, partLength, partResults, pathFinish, pathLine, rightSoFar, watchPath,
+  endsIn, groupOf, hasPath, isDone, isEnding, lengthLabel, NEXT_NOTICE_MS, partAfter, partAt, partIdea, partKey, partLength, partResults, pathFinish, pathLine, resumeIn, rightSoFar, watchPath,
   type PartResult, type PathGroup, type PathPart,
 } from '../../src/shared/watch-path'
 import { failureAdvice } from '../../src/shared/phone-outcome'
@@ -178,6 +178,12 @@ function throttled(action: () => void, ms: number): () => void {
 }
 
 const details = new Map<string, PhoneInstructionalDetail>()
+function keepDetail(fresh: PhoneInstructionalDetail): PhoneInstructionalDetail {
+  // Rolla 0.3.17 and older don't say where each chapter was left off: then what this phone knows of it holds.
+  fresh.places ??= details.get(fresh.id)?.places
+  details.set(fresh.id, fresh)
+  return fresh
+}
 
 /** What was watched while the connection was gone, to send once it is back. */
 let unsent: Array<{ videoId: string; startMs: number; endMs: number }> = []
@@ -1420,7 +1426,7 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
   // Carrying on where it was left off needs the place as it is now: it may have moved on another device.
   if (!detail || target.startMs === null) {
     show(header(named?.title ?? '', goBack), h('div', { class: 'player waiting' }, h('div', { class: 'video' }), spinner()), h('main', { class: 'page player-page' }, skeletonRows(6)))
-    try { detail = await rpc('instructional', { id: target.instructionalId }); details.set(detail.id, detail) } catch (error) {
+    try { detail = keepDetail(await rpc('instructional', { id: target.instructionalId })) } catch (error) {
       if (!detail) { if (screen === target) show(header(named?.title ?? 'Rolla', goBack), h('main', { class: 'page' }, problem((error as Error).message, () => render(target)))); return }
     }
   }
@@ -1453,14 +1459,37 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
   const redoing = () => (again && again.instructionalId === detail!.id ? again.parts[again.at] : null)
   const within = (part: PathPart, atMs: number) => part.videoId === info.id && atMs >= part.startMs - 1000 && (part.endMs === null || atMs <= part.endMs + 2000)
   if (again && !(redoing() && within(redoing()!.part, startMs))) again = null
+  /** Whether going there takes a new player: for another video, or while this one has nothing yet, when it would drop the new place and start at the old one. */
+  const startsAnew = (videoId: string) => videoId !== info.id || video.readyState === HTMLMediaElement.HAVE_NOTHING
   const goTo = (videoId: string, positionMs: number) => {
-    if (videoId === info.id) { video.currentTime = positionMs / 1000; void video.play().catch(() => undefined) }
+    savePlace()
+    if (!startsAnew(videoId)) { video.currentTime = positionMs / 1000; void video.play().catch(() => undefined) }
     else go({ name: 'player', instructionalId: detail!.id, videoId, startMs: positionMs }, true)
   }
   const playAt = (part: PathPart) => goTo(part.videoId, part.startMs)
   // Until the video has loaded, it is where it is about to start.
   const positionMs = () => (video.readyState === HTMLMediaElement.HAVE_NOTHING ? startMs : video.currentTime * 1000)
   const currentPart = (): PathPart => partAt(groups, info.id, positionMs())!
+  /** Where a swipe to a part carries on in it. */
+  const resumeAt = (part: PathPart) => resumeIn(groups, part, [...(detail!.places ?? []), ...(detail!.place ? [detail!.place] : [])])
+  /** Its picture there, or from inside it when it starts at its beginning, which is often a title. */
+  const pictureOf = (part: PathPart, fromMs: number) => (fromMs > part.startMs ? still(part, Math.round(fromMs)) : still(part))
+  let lastPlaceSaved = 0
+  // Once the player or the page is closing, the browser resets the video to the start and fires a
+  // last "pause": saving then would put the place back to 0.
+  let closing = false
+  const savePlace = (positionS = video.currentTime) => {
+    if (closing || player !== current || video.readyState === HTMLMediaElement.HAVE_NOTHING) return
+    lastPlaceSaved = performance.now()
+    const place = { videoId: info.id, positionMs: Math.round(positionS * 1000), updatedAt: Date.now() }
+    const part = partAt(groups, place.videoId, place.positionMs)
+    // Here at once, for a swipe back. It is the only one of its part: this phone's clock may differ from the computer's.
+    for (const copy of new Set([detail!, details.get(detail!.id) ?? detail!])) {
+      copy.place = place
+      copy.places = [...(copy.places ?? []).filter(other => partAt(groups, other.videoId, other.positionMs) !== part), place]
+    }
+    void rpc('place', { instructionalId: detail!.id, videoId: info.id, positionMs: place.positionMs }).catch(() => undefined)
+  }
   /** What plays after a part: the next one, or the next of those being watched again. */
   const following = (part: PathPart): PathPart | null => {
     const redo = redoing()
@@ -1574,9 +1603,9 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
     outlineView.redraw()
     if (!sideList.hidden) drawList()
     drawNext(following(now.now))
-    // For a swipe back to it. The next one's picture is there already, for the plate.
-    const before = parts[parts.indexOf(now.now) - 1]
-    if (before) void still(before)
+    // For a swipe to either side.
+    const at = parts.indexOf(now.now)
+    for (const near of [parts[at - 1], parts[at + 1]]) if (near) void pictureOf(near, resumeAt(near))
   }
   const drawNext = (next: PathPart | null) => {
     const nextIdea = next ? idea(next) : ''
@@ -1669,19 +1698,20 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
     if (after) { playAt(after); flash(after.title) }
   }
   // ----- A swipe over the picture: left for the next chapter, right for the one before it -----
-  /** A part as the picture will be once it plays: what it looks like, with its name over it. */
-  const partCard = (part: PathPart): HTMLElement => {
+  /** A part as the picture will be once it plays from there: what it looks like, with its name over it. */
+  const partCard = (part: PathPart, fromMs: number): HTMLElement => {
     const names = namesOf(part)
     const line = progressLine('plate')
     const picture = h('img', { alt: '', onload: () => picture.classList.add('loaded') })
-    void still(part).then(url => { if (url) picture.src = url })
+    void pictureOf(part, fromMs).then(url => { if (url) picture.src = url })
     line.draw({ ...state(), now: part })
     return h('div', { class: 'swipe-card', 'aria-hidden': 'true' }, picture,
       h('div', { class: 'swipe-text' }, h('div', { class: 'ov-top' }, h('div', { class: 'ov-now' },
-        h('div', { class: 'ov-name' }, h('div', { class: 'ov-chapter' }, names.title), h('span', { class: 'ov-left' }, part.endMs === null ? '' : `${lengthLabel(partLength(part))} left`)),
+        h('div', { class: 'ov-name' }, h('div', { class: 'ov-chapter' }, names.title), h('span', { class: 'ov-left' }, part.endMs === null ? '' : `${lengthLabel(part.endMs - fromMs)} left`)),
         h('div', { class: 'ov-volume' }, names.volume), ...line.elements))))
   }
-  let sides: { before: [PathPart, HTMLElement] | null; after: [PathPart, HTMLElement] | null } = { before: null, after: null }
+  interface Side { part: PathPart; fromMs: number; card: HTMLElement }
+  let sides: { before: Side | null; after: Side | null } = { before: null, after: null }
   const swipe = swipeable(playerBox, {
     calm,
     // Not the timeline, and not the screen's edge, where the iPhone's own swipe goes back. On the
@@ -1692,32 +1722,33 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
     },
     cards: () => {
       const at = parts.indexOf(currentPart())
-      const side = (part: PathPart | undefined): [PathPart, HTMLElement] | null => {
+      const side = (part: PathPart | undefined): Side | null => {
         if (!part) return null
-        const card = partCard(part)
+        const fromMs = resumeAt(part)
+        const card = partCard(part, fromMs)
         playerBox.append(card)
-        return [part, card]
+        return { part, fromMs, card }
       }
       sides = { before: side(parts[at - 1]), after: side(parts[at + 1]) }
-      return { out: [video, overlay, nextPlate, startPlate, subtitle, wheel, ...(landed ? [landed] : [])], before: sides.before?.[1] ?? null, after: sides.after?.[1] ?? null }
+      return { out: [video, overlay, nextPlate, startPlate, subtitle, wheel, ...(landed ? [landed] : [])], before: sides.before?.card ?? null, after: sides.after?.card ?? null }
     },
     end: step => {
       const [came, went] = step === 1 ? [sides.after, sides.before] : step === -1 ? [sides.before, sides.after] : [null, null]
       if (!came || player !== current) {
-        sides.before?.[1].remove()
-        sides.after?.[1].remove()
+        sides.before?.card.remove()
+        sides.after?.card.remove()
         if (step && !came) flash(step > 0 ? 'Last chapter' : 'First chapter')
         return
       }
-      went?.[1].remove()
+      went?.card.remove()
       landed?.remove()
       clearTimeout(startTimer)
       startPlate.classList.remove('shown')
-      const [part, card] = came
+      const { part, fromMs, card } = came
       card.classList.add('landed')
-      if (part.videoId !== info.id) { arriving = card; playAt(part); return }
+      if (startsAnew(part.videoId)) { arriving = card; goTo(part.videoId, fromMs); return }
       landed = card
-      playAt(part)
+      goTo(part.videoId, fromMs)
       // What is over the picture says the same as the card at once, not when the video is there.
       subtitle.replaceChildren()
       drawTime()
@@ -2170,15 +2201,6 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
     rangeStart = null
   }
   let playing = partKey(currentPart())
-  let lastPlaceSaved = 0
-  // Once the player or the page is closing, the browser resets the video to the start and fires a
-  // last "pause": saving then would put the place back to 0.
-  let closing = false
-  const savePlace = (positionS = video.currentTime) => {
-    if (closing || player !== current || video.readyState === HTMLMediaElement.HAVE_NOTHING) return
-    lastPlaceSaved = performance.now()
-    void rpc('place', { instructionalId: detail!.id, videoId: info.id, positionMs: Math.round(positionS * 1000) }).catch(() => undefined)
-  }
   video.addEventListener('timeupdate', () => {
     const time = video.currentTime
     if (!video.paused && !video.seeking) {
@@ -2233,9 +2255,11 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
   // Marks, stars and what was watched, changed here or on another device: show them under the player.
   const reload = throttled(() => {
     void rpc('instructional', { id: detail!.id }).then(fresh => {
-      details.set(fresh.id, fresh)
+      keepDetail(fresh)
       if (player !== current) return
       detail!.marks = fresh.marks
+      detail!.place = fresh.place
+      detail!.places = fresh.places
       detail!.favourite = fresh.favourite
       for (const video of detail!.videos) video.watched = fresh.videos.find(item => item.id === video.id)?.watched ?? video.watched
       drawPath()

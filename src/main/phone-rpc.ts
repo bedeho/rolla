@@ -119,6 +119,7 @@ export function phoneRpc(context: PhoneRpcContext, method: string, rawParams: un
         id, title: instructional.title, favourite: db.favouriteInstructionals().includes(id), videos,
         marks: db.chapterMarks(id).map(({ videoId, startMs, favourite, viewed }) => ({ videoId, startMs, favourite, viewed })),
         place: placeIn(db.watchPlace(id), new Set(videos.map(video => video.id))),
+        places: db.chapterPlaces(id),
       }
     }
     case 'record': {
