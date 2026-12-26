@@ -62,7 +62,7 @@ export const problem = (text: string, again: () => void): HTMLElement =>
 // ---------- Motion ----------
 
 /** The person asked their phone for less motion. */
-const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches
+export const calm = (): boolean => matchMedia('(prefers-reduced-motion: reduce)').matches
 /** Takes away something that lies over the page, once it has faded out. */
 export function leave(element: Element): void {
   element.classList.add('leaving')

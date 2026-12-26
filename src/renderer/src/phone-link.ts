@@ -209,7 +209,11 @@ export interface PhoneVideo {
 }
 /** A chapter's marks, keyed by video and start (0 for a video without chapters). viewed: null means "from what was watched". */
 export interface PhoneMark { videoId: string; startMs: number; favourite: boolean; viewed: boolean | null }
-export interface PhoneInstructionalDetail { id: string; title: string; favourite: boolean; videos: PhoneVideo[]; marks: PhoneMark[]; place: PhonePlace | null }
+export interface PhoneInstructionalDetail {
+  id: string; title: string; favourite: boolean; videos: PhoneVideo[]; marks: PhoneMark[]; place: PhonePlace | null
+  /** Where each chapter was left off, or video without any. Rolla 0.3.17 and older don't send it. */
+  places?: PhonePlace[]
+}
 export interface PhoneSubtitle { startMs: number; endMs: number; text: string }
 /** The player's settings, shared by Rolla's window and every phone. */
 export interface PlayerPreferences { rate: number; subtitles: boolean; subtitleSize: 'small' | 'medium' | 'large' }

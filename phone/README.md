@@ -41,9 +41,10 @@ the server that introduces the two. **Prototype.**
    Auto starts where it last settled, steps down when the video is about to run out, and steps up,
    where the buffered video ends, once the connection has plenty to spare.
 7. The player has what Rolla's own player has, short of chat, the Quizzes page and diagrams: chapters on the
-   timeline and in an outline across every volume, previous and next chapter, the chapter and volume
-   over the picture, subtitles from the transcript, speeds from 0.25× to 2×, the next volume playing
-   on its own, a star and a viewed mark on each chapter, and the questions asked while watching
+   timeline and in an outline across every volume, previous and next chapter, also by swiping the
+   picture, which moves with the finger as the next one comes in (`phone/src/swipe.ts`), each chapter
+   carrying on where it was left off, the chapter and volume over the picture, subtitles from the
+   transcript, speeds from 0.25× to 2×, the next volume playing on its own, a star and a viewed mark on each chapter, and the questions asked while watching
    (after each chapter or at random moments, set for each instructional in the player's settings,
    with the results and what to watch again). The computer writes and keeps the questions and
    answers, so the phone and Rolla's window share them. Turned sideways, or in full screen, it
@@ -68,7 +69,7 @@ the server that introduces the two. **Prototype.**
    Rolla too old to send the labels: it then lists the library without them and says to update.
 9. There is one watch state, kept on the computer, and Rolla's window and every phone share it:
    what was watched, where each instructional was left off (so **Continue watching** carries on
-   from another device), favourite instructionals, chapter stars and viewed marks, and the player's
+   from another device) and each chapter in it, favourite instructionals, chapter stars and viewed marks, and the player's
    speed and subtitle settings (`src/main/watch-state.ts`). A change on any of them is sent to the
    others as it happens: the computer sends `{"event":"changed"}` on each phone's rpc channel.
 

@@ -98,13 +98,15 @@ describe('the library on a phone', () => {
     expect(call('favouriteChapters', {})).toHaveLength(2)
   })
 
-  it('gives an instructional’s videos with their volume, every chapter, what was watched, its marks and its place', () => {
+  it('gives an instructional’s videos with their volume, every chapter, what was watched, its marks and its places', () => {
     const { db, course, one, two, call } = setUp()
     db.recordWatched(one.id, 0, 30_000)
     db.setChapterMark(one.id, 60_000, { favourite: true })
+    db.setWatchPlace(course.id, one.id, 70_000, 77)
     db.setWatchPlace(course.id, two.id, 5000, 88)
     const detail: PhoneInstructionalDetail = call('instructional', { id: course.id })
     expect(detail).toMatchObject({ id: course.id, title: 'Half guard', favourite: false, place: { videoId: two.id, positionMs: 5000, updatedAt: 88 } })
+    expect(detail.places).toEqual([{ videoId: one.id, positionMs: 70_000, updatedAt: 77 }, { videoId: two.id, positionMs: 5000, updatedAt: 88 }])
     expect(detail.videos).toEqual([
       {
         id: one.id, title: 'Part 1', durationMs: 600_000, volumeLabel: 'Volume 1', watched: [[0, 30_000]], section: null,

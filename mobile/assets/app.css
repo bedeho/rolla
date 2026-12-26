@@ -238,8 +238,8 @@ body:not([data-screen="player"]) .page { padding-bottom: 88px; }
 .active .ring { width: 34px; height: 34px; margin: 0; }
 .active .ring .icon { width: 18px; height: 18px; }
 
-/* The player's own controls, over the video. */
-.player { overflow: hidden; }
+/* The player's own controls, over the video. Swipes across it are its own too: the page only scrolls up and down from it. */
+.player { overflow: hidden; touch-action: pan-y; }
 .video::cue { background: rgba(0, 0, 0, 0.72); color: #fff; }
 .player { container-type: inline-size; }
 /* Subtitles, sized to the picture, and moved up clear of the controls while they show. */
@@ -250,7 +250,7 @@ body:not([data-screen="player"]) .page { padding-bottom: 88px; }
 .subs-large { font-size: clamp(14px, 2.7cqw, 28px); }
 .overlay.shown ~ .subtitle { bottom: 68px; }
 .start-plate.shown ~ .subtitle { bottom: 138px; }
-.overlay { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; justify-content: space-between; color: #fff; opacity: 0; transition: opacity 200ms; background: linear-gradient(rgba(0, 0, 0, 0.55), transparent 32%, transparent 62%, rgba(0, 0, 0, 0.7)); user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; touch-action: pan-y; }
+.overlay { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; justify-content: space-between; color: #fff; opacity: 0; transition: opacity 200ms; background: linear-gradient(rgba(0, 0, 0, 0.55), transparent 32%, transparent 62%, rgba(0, 0, 0, 0.7)); user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
 .overlay.shown { opacity: 1; }
 .overlay:not(.shown) > * { pointer-events: none; }
 .ov-top { padding: 10px 14px 0; pointer-events: none; text-shadow: 0 1px 3px #000; }
@@ -287,6 +287,14 @@ body.filling .scrub { --preview: 216px; }
 body.filling .scrub-text, body.filling .scrub-text time { font-size: 13.5px; }
 .ov-top, .ov-middle { transition: opacity 120ms; }
 .player.scrubbing :is(.ov-top, .ov-middle, .subtitle) { opacity: 0; pointer-events: none; }
+/* A swipe across the picture: the card beside it comes in as this one goes out (phone/src/swipe.ts), and
+   covers the video until it plays from there. Its words are where the controls have theirs. */
+.swipe-card { position: absolute; inset: 0; z-index: 1; overflow: hidden; background: #000; color: #fff; user-select: none; -webkit-user-select: none; pointer-events: none; }
+.swipe-card:not(:has(.loaded)) { background: var(--raised); }
+.swipe-card img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.swipe-card img:not(.loaded) { visibility: hidden; }
+.swipe-text { position: absolute; inset: 0; background: linear-gradient(rgba(0, 0, 0, 0.55), transparent 32%); transition: opacity 200ms; }
+.overlay.shown ~ .swipe-card.landed .swipe-text { opacity: 0; }
 .ov-row { display: flex; align-items: center; gap: 4px; }
 .ov-time { font: 12px ui-monospace, "SF Mono", monospace; font-variant-numeric: tabular-nums; }
 .ov-spacer { flex: 1; }

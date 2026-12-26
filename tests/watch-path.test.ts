@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { QuizSegmentResult } from '../src/shared/watch-quiz'
 import {
-  endsIn, finishLine, groupOf, hasPath, isEnding, lengthLabel, partAfter, partAt, partIdea, partKey, partResults, pathBlocks, pathCaption, pathFinish, pathLine, rightSoFar, stillAt, watchPath, wholeCaption,
+  endsIn, finishLine, groupOf, hasPath, isEnding, lengthLabel, partAfter, partAt, partIdea, partKey, partResults, pathBlocks, pathCaption, pathFinish, pathLine, resumeIn, rightSoFar, stillAt, watchPath, wholeCaption,
   type PathPart, type PathVideo,
 } from '../src/shared/watch-path'
 
@@ -14,6 +14,35 @@ const all = volumes.flatMap(group => group.parts)
 const upTo = (last: PathPart) => (part: PathPart) => all.findIndex(item => partKey(item) === partKey(part)) < all.findIndex(item => partKey(item) === partKey(last))
 const segment = (videoId: string, startMs: number, last: QuizSegmentResult['last'], rewatchMs = startMs): QuizSegmentResult =>
   ({ videoId, videoLabel: '', startMs, title: '', chapter: true, asked: 1, correct: 0, wrong: 0, skipped: 0, last, lastAt: 1, concept: '', rewatchMs })
+
+describe('where a part carries on', () => {
+  const [first, second] = volumes[0].parts
+  const at = (videoId: string, positionMs: number, updatedAt = 1) => ({ videoId, positionMs, updatedAt })
+  it('is where it was last left off, whatever was watched elsewhere since', () => {
+    const places = [at('a', minutes(5), 2), at('a', minutes(6), 1), at('a', minutes(1), 3), at('b', minutes(5), 4)]
+    expect(resumeIn(volumes, second, places)).toBe(minutes(5))
+    expect(resumeIn(volumes, first, places)).toBe(minutes(1))
+  })
+  it('is its start when it was never played, only passed by, or played to its end', () => {
+    expect(resumeIn(volumes, second, [])).toBe(minutes(4))
+    expect(resumeIn(volumes, second, [at('a', minutes(4) + 2000)])).toBe(minutes(4))
+    // Passed by again later: where it was left before still holds.
+    expect(resumeIn(volumes, second, [at('a', minutes(6), 1), at('a', minutes(4) + 2000, 2)])).toBe(minutes(6))
+    expect(resumeIn(volumes, second, [at('a', minutes(8) - 5000)])).toBe(minutes(4))
+    expect(resumeIn(volumes, second, [at('a', minutes(8) - 20_000)])).toBe(minutes(8) - 20_000)
+  })
+  it('goes by the half of a very short chapter, and not by the end of a video whose length is unknown', () => {
+    const short = watchPath([video('a', { durationMs: 40_000, chapters: [{ title: 'One', startMs: 0 }, { title: 'Two', startMs: 20_000 }] })])
+    expect(resumeIn(short, short[0].parts[0], [at('a', 8000)])).toBe(8000)
+    expect(resumeIn(short, short[0].parts[0], [at('a', 15_000)])).toBe(0)
+    const unknown = watchPath([video('a', { durationMs: null }), video('b')])
+    expect(resumeIn(unknown, unknown[0].parts[0], [at('a', minutes(50))])).toBe(minutes(50))
+  })
+  it('works for whole videos without chapters', () => {
+    const plain = watchPath([video('1'), video('2')])
+    expect(resumeIn(plain, plain[0].parts[1], [at('1', minutes(1)), at('2', minutes(3))])).toBe(minutes(3))
+  })
+})
 
 describe('what an instructional is made of', () => {
   it('has a group of chapters for each volume', () => {
