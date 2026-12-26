@@ -19,6 +19,7 @@ import { chartFromSource, changesIn, foldSystems, insideSystem, systemPath, syst
 import { DiagramSkeleton, DiagramWorkspace } from "./diagram-workspace";
 import { ChartAsk } from "./chart-ask";
 import { ChartKey } from "./chart-key";
+import { beforeFullScreen, type ChartView, lastSeen } from "./chart-views";
 import { ChartInAppContext } from "./chart-owner";
 import { ClipTabContext } from "./watch-opener";
 import { notifyError, usePresence } from "./feedback";
@@ -231,6 +232,9 @@ function MermaidDiagram({
   const here = path.at(-1)?.id ?? null;
   // Every system open at once, for the chart as one large drawing.
   const [spread, setSpread] = useState(false);
+  // The views come through to get here, each as it was left, and the one now being gone back to.
+  const [views, setViews] = useState<ChartView[]>([]);
+  const returning = useRef<{ view: ChartView; drawn: boolean } | null>(null);
   // The chart was changed: stay in the same system, or go where the change is, and light it up.
   const [drawnFrom, setDrawnFrom] = useState(normalizedSource);
   const changed = useRef<ChartUpdate | null>(null);
@@ -240,6 +244,7 @@ function MermaidDiagram({
     const was = systemsIn(drawnFrom).find((system) => system.id === inside)?.title;
     setDrawnFrom(normalizedSource);
     setInside(systems.find((system) => system.title === was)?.id ?? null);
+    setViews([]);
   }
   const showChange = (update: ChartUpdate) => { changed.current = update; };
   useEffect(() => {
@@ -373,8 +378,14 @@ function MermaidDiagram({
       ];
     });
   };
+  const openFullScreen = () => {
+    if (viewing) return;
+    setViews([...views, leftAs()]);
+    setViewing(true);
+  };
   const closeDiagram = () => {
     setViewing(false);
+    setViews(beforeFullScreen(views));
     setFloatingPlayers([]);
   };
 
@@ -548,6 +559,7 @@ function MermaidDiagram({
         const decorated = await drawView(drawnSource);
         if (!cancelled) {
           if (passage.current) passage.current.drawn = true;
+          if (returning.current) returning.current.drawn = true;
           setBase({ svg: decorated, hasImageSpace: withImages, references: stateReferences });
           setSvg(withImages ? withFrames(decorated, stateReferences) : decorated);
           // Coming from another view, the camera's move takes the place of the fade.
@@ -642,48 +654,106 @@ function MermaidDiagram({
     return zoomInPlace(box, MAX_ZOOM);
   }, [drawing.count, inApp, minimised]);
 
+  /** What the chart is scrolled by in the page, and where its top is in that. */
+  const placeInPage = () => {
+    const shell = stage.current?.closest<HTMLElement>(".diagram-shell") ?? null;
+    let scroller = shell?.parentElement;
+    while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+    const edge = scroller ? scroller.getBoundingClientRect().top : 0;
+    return { shell, scroller: scroller ?? document.scrollingElement, edge, top: shell ? shell.getBoundingClientRect().top - edge : 0 };
+  };
+  /** The view on show, as it is now. */
+  const leftAs = (): ChartView => ({ inside: here, spread, full: viewing, zoom: zoomRef.current, pan: panRef.current, top: placeInPage().top, left: diagramElement.current?.scrollLeft ?? 0 });
+
   // Into or out of a system: the next view is in the page, so the camera can go to it.
   useLayoutEffect(() => {
-    const leaving = passage.current;
+    const leaving = passage.current?.drawn ? passage.current : null;
+    const back = returning.current?.drawn ? returning.current.view : null;
     const root = viewing ? canvas.current : stage.current;
     const [moved, host] = viewing ? [fullCamera.current, fullGhosts.current] : [camera.current, ghosts.current];
-    if (!leaving?.drawn || !root || !moved || !host) return;
+    if ((!leaving && !back) || !root || !moved || !host) return;
     passage.current = null;
+    returning.current = null;
     if (viewing) {
-      // Each view starts where it can be read from; the camera's own move goes on top of that.
-      resetViewport();
+      // A new view starts where it can be read from, and one gone back to is as it was left. The
+      // camera's own move goes on top of that.
+      const { zoom, pan } = back ?? { zoom: 1, pan: { x: 0, y: 0 } };
+      updateZoom(zoom);
+      updatePan(pan);
       const drawing = root.querySelector<HTMLElement>(".diagram-modal-svg");
-      if (drawing) drawing.style.transform = "translate(0px, 0px) scale(1)";
+      if (drawing) drawing.style.transform = `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`;
+    } else if (back) {
+      const { scroller, top } = placeInPage();
+      if (scroller instanceof HTMLElement) {
+        // The browser keeps what is in sight in place when something above it changes size, which would
+        // scroll away again from where the chart is put back.
+        scroller.style.setProperty("overflow-anchor", "none");
+        window.setTimeout(() => scroller.style.removeProperty("overflow-anchor"), 700);
+        scroller.scrollBy({ top: top - back.top, behavior: "instant" });
+      }
+      if (diagramElement.current) diagramElement.current.scrollLeft = back.left;
     } else {
       // A chart scrolled partly out of sight comes back to its top, where the bar says where you are.
-      const shell = root.closest<HTMLElement>(".diagram-shell");
-      let scroller = shell?.parentElement;
-      while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
-      const top = scroller ? scroller.getBoundingClientRect().top : 0;
-      if (shell && shell.getBoundingClientRect().top < top + (parseFloat(getComputedStyle(shell).scrollMarginTop) || 0)) shell.scrollIntoView({ block: "start", behavior: "instant" });
+      const { shell, top } = placeInPage();
+      if (shell && top < (parseFloat(getComputedStyle(shell).scrollMarginTop) || 0)) shell.scrollIntoView({ block: "start", behavior: "instant" });
     }
-    enterView(leaving, { root, camera: moved, ghosts: host, stretch: viewing ? null : stage.current });
+    // A height that grows into place would have the browser scroll away from where it was put back.
+    if (leaving) enterView(leaving, { root, camera: moved, ghosts: host, stretch: viewing || back ? null : stage.current });
   }, [svg, viewing]);
 
-  /** Shows the inside of a system, or with null the whole chart, going there from the view on show. */
-  const goTo = (next: string | null) => {
-    if (spread && next === null) { setSpread(false); return; }
+  /** Shows a system, or with null the whole chart, going there from the view on show; `back` is how it was left before. */
+  const show = (next: string | null, everything: boolean, back: ChartView | null) => {
     const root = viewing ? canvas.current : stage.current;
-    const move = passageBetween(systems, here, next);
-    if (!move || !root) return;
-    passage.current = leaveView(root, move, here);
-    const box = root.getBoundingClientRect();
-    setNote((last) => ({
-      count: (last?.count ?? 0) + 1,
-      direction: move.direction,
-      title: systems.find((system) => system.id === next)?.title ?? "the whole chart",
-      // The middle of what can be seen of the chart.
-      top: (Math.max(0, box.top) + Math.min(window.innerHeight, box.bottom)) / 2 - box.top,
-    }));
-    setSpread(false);
+    const move = everything ? null : passageBetween(systems, here, next);
+    returning.current = back && { view: back, drawn: false };
+    if (move && root) {
+      passage.current = leaveView(root, move, here);
+      const box = root.getBoundingClientRect();
+      setNote((last) => ({
+        count: (last?.count ?? 0) + 1,
+        direction: move.direction,
+        title: systems.find((system) => system.id === next)?.title ?? "the whole chart",
+        // The middle of what can be seen of the chart.
+        top: (Math.max(0, box.top) + Math.min(window.innerHeight, box.bottom)) / 2 - box.top,
+      }));
+    }
+    setSpread(everything);
     setInside(next);
   };
+  const goTo = (next: string | null) => {
+    if (next === here && !spread) return;
+    if (next !== null && !path.some((system) => system.id === next)) {
+      setViews([...views, leftAs()]);
+      show(next, false, null);
+      return;
+    }
+    // Out, to a view come through on the way in or, when the chart opened further in, to a new one.
+    const seen = lastSeen(views, next, viewing);
+    if (seen >= 0) setViews(views.slice(0, seen));
+    show(next, false, views[seen] ?? null);
+  };
   const goOut = () => goTo(path.at(-2)?.id ?? null);
+  const toggleSpread = () => {
+    if (spread) { goTo(null); return; }
+    setViews([...views, leftAs()]);
+    show(null, true, null);
+  };
+  const cameFrom = views.at(-1);
+  /** Undoes the last step in, whatever it was: into a system, every system opened, or full screen. */
+  const goBack = () => {
+    if (viewing && !cameFrom?.full) {
+      closeDiagram();
+      // The chart in the page is as it was before full screen, too.
+      if (cameFrom && (cameFrom.inside !== here || cameFrom.spread !== spread)) {
+        returning.current = { view: cameFrom, drawn: false };
+        setSpread(cameFrom.spread);
+        setInside(cameFrom.inside);
+      }
+    } else if (cameFrom) {
+      setViews(views.slice(0, -1));
+      show(cameFrom.inside, cameFrom.spread, cameFrom);
+    } else if (here) goOut();
+  };
 
   useEffect(() => {
     if (viewing) resetViewport();
@@ -695,9 +765,10 @@ function MermaidDiagram({
       // Someone writing a request types these for themselves; Escape then leaves the line they write in.
       if (event.target instanceof HTMLInputElement) { if (event.key === "Escape") event.target.blur(); return; }
       if (event.key === "Escape") {
-        // Out of the system first, a layer at a time, and then out of the full-screen view.
-        if (here) goOut();
-        else closeDiagram();
+        // One step back at a time: a clip over the chart first, then to the view come from, as it was left.
+        const clip = floatingPlayers.at(-1);
+        if (clip) setFloatingPlayers(clip.maximized ? [...floatingPlayers.slice(0, -1), { ...clip, maximized: false }] : floatingPlayers.slice(0, -1));
+        else goBack();
       } else if (event.key === "+" || event.key === "=") {
         event.preventDefault();
         updateZoom(Math.min(MAX_ZOOM, zoomRef.current + 0.2));
@@ -847,11 +918,13 @@ function MermaidDiagram({
   const passSystem = (event: React.MouseEvent<HTMLDivElement> | React.KeyboardEvent<HTMLDivElement>): boolean => {
     const key = "key" in event ? event.key : null;
     const target = event.target instanceof Element ? event.target.closest("[data-rolla-system], [data-rolla-leave]") : null;
-    const leaves = target?.hasAttribute("data-rolla-leave") || (key === "Escape" && here);
-    if ((key && key !== "Enter" && key !== " " && key !== "Escape") || (!target && !leaves) || (key === "Escape" && !here)) return false;
+    // Full-screen, Escape is answered for the whole window.
+    const back = key === "Escape" && !viewing && Boolean(here || cameFrom);
+    if ((key && key !== "Enter" && key !== " " && !back) || (!target && !back)) return false;
     event.preventDefault();
     event.stopPropagation();
-    if (leaves) { goOut(); return true; }
+    if (back) { goBack(); return true; }
+    if (target?.hasAttribute("data-rolla-leave")) { goOut(); return true; }
     target?.setAttribute("data-rolla-opening", "true");
     goTo(target?.getAttribute("data-rolla-system") ?? null);
     return true;
@@ -885,7 +958,7 @@ function MermaidDiagram({
   const systemButtons = systems.length > 0 && (
     <button
       type="button"
-      onClick={() => { setInside(null); setSpread(!spread); }}
+      onClick={toggleSpread}
       title={spread ? "Fold every system into one card" : "Draw the whole chart with every system open"}
     >
       {spread ? <FoldVertical /> : <UnfoldVertical />} {spread ? "Fold systems" : "Open all"}
@@ -894,7 +967,7 @@ function MermaidDiagram({
   // Where you are and what the lines mean: both stay in place while the drawing moves under them.
   const chartTop = (fullScreenView: boolean) => (
     <div className="chart-top">
-      {systems.length > 0 && <SystemTrail systems={systems} here={here} spread={spread} escape={fullScreenView} onGo={goTo} />}
+      {systems.length > 0 && <SystemTrail systems={systems} here={here} spread={spread} escape={fullScreenView && Boolean(cameFrom?.full && !cameFrom.spread) && cameFrom?.inside === (path.at(-2)?.id ?? null)} onGo={goTo} />}
       <ChartKey actors={actors} yours={normalizedSource.includes(YOURS_MARK)} />
     </div>
   );
@@ -1013,7 +1086,7 @@ function MermaidDiagram({
             {!minimised && exportButton}
             <button
               type="button"
-              onClick={() => setViewing(true)}
+              onClick={openFullScreen}
               aria-label="View diagram full screen"
               title="Full screen"
               disabled={!svg}
@@ -1038,16 +1111,16 @@ function MermaidDiagram({
           onClick={(event) => {
             clickTip.hide();
             // Minimised, the states are too small to pick out: any click opens the full view.
-            if (minimised) { if (svg) setViewing(true); return; }
+            if (minimised) { if (svg) openFullScreen(); return; }
             if (copyDiagramNode(event) || passSystem(event)) return;
             openDiagramCitation(event);
-            if (!event.defaultPrevented && svg) setViewing(true);
+            if (!event.defaultPrevented && svg) openFullScreen();
           }}
           onKeyDown={(event) => {
             if (!minimised && (passSystem(event) || openDiagramCitationWithKey(event))) return;
             if (svg && (event.key === "Enter" || event.key === " ")) {
               event.preventDefault();
-              setViewing(true);
+              openFullScreen();
             }
           }}
           dangerouslySetInnerHTML={svg ? svgHtml : undefined}
