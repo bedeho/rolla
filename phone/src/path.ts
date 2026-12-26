@@ -16,7 +16,7 @@ const KEPT_PICTURES = 40
 const RETRY_PICTURE_MS = 60_000
 const pictures = new Map<string, Promise<string | null>>()
 /** A picture from inside a part, from the computer. None when it can't make one: Rolla 0.3.13 and older don't. */
-function still(part: PathPart): Promise<string | null> {
+export function still(part: PathPart): Promise<string | null> {
   const atMs = stillAt(part)
   const key = `${part.videoId}:${atMs}`
   const kept = pictures.get(key)

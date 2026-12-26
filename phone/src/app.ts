@@ -32,10 +32,11 @@ import {
   askForRelay, computer, computerKind, connectionState, connectTo, disconnect, forgetHost, onConnected, onEvent, openMedia, rememberHost, rpc,
   serverStatus, setUpConnection, stageListeners, tryAgain, wantsRelay, type Stage,
 } from './connection'
-import { app, enterAs, fill, h, icon, leave, link, problem, show, skeletonCards, skeletonRows, slide, smoothly, spinner, toast, type Child } from './dom'
+import { app, calm, enterAs, fill, h, icon, leave, link, problem, show, skeletonCards, skeletonRows, slide, smoothly, spinner, toast, type Child } from './dom'
 import { openPairingLink, pairScreen, stopPairing, type PairScreens } from './pair'
-import { blocksRow, countdownRing, finishPage, nextLabel, nextUp, progressLine, statusMark } from './path'
+import { blocksRow, countdownRing, finishPage, nextLabel, nextUp, progressLine, statusMark, still } from './path'
 import type { Platform } from './platform'
+import { swipeable } from './swipe'
 
 let platform: Platform
 let pairing: PhonePairing | null = null
@@ -1407,8 +1408,13 @@ function leaveFullScreen(): void { if (document.body.classList.contains('full'))
 let again: { instructionalId: string; parts: Array<{ part: PathPart; fromMs: number }>; at: number; /** The part that ended the volume. */ ended: PathPart } | null = null
 /** How the questions went, kept from one video to the next. */
 const answersOf = new Map<string, QuizSegmentResult[]>()
+/** The card a swipe ended on, on its way to the player of another video, which starts under it. */
+let arriving: HTMLElement | null = null
 
 async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promise<void> {
+  // The card that covers the picture until the video under it is there.
+  let landed = arriving
+  arriving = null
   const named = library && entryOf(target.instructionalId)
   let detail = details.get(target.instructionalId)
   // Carrying on where it was left off needs the place as it is now: it may have moved on another device.
@@ -1434,7 +1440,14 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
   const info = detail.videos[videoIndex]
   const groups = pathOf(detail)
   const parts = groups.flatMap(group => group.parts)
-  const volumeName = info.volumeLabel ?? videoName(detail, videoIndex)
+  /** What a part is called over the picture, and the line under it. */
+  const namesOf = (part: PathPart): { title: string; volume: string } => {
+    const index = detail!.videos.findIndex(item => item.id === part.videoId)
+    const { title, volumeLabel } = detail!.videos[index]
+    const name = volumeLabel ?? videoName(detail!, index)
+    const inTitle = name === title
+    return part.chapter ? { title: part.title, volume: [name, inTitle ? '' : title].filter(Boolean).join(' · ') } : { title, volume: inTitle ? '' : name }
+  }
   const durationS = (info.durationMs ?? 0) / 1000
   const startMs = target.startMs ?? 0
   const redoing = () => (again && again.instructionalId === detail!.id ? again.parts[again.at] : null)
@@ -1514,7 +1527,8 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
   )
   const statusLine = h('p', { class: 'player-status' })
   const problemBox = h('div', { class: 'player-problem', hidden: true })
-  const playerBox = h('div', { class: 'player' }, video, overlay, nextPlate, startPlate, sideList, subtitle, spinner(), statusLine, flashText, problemBox)
+  const wheel = spinner()
+  const playerBox = h('div', { class: 'player' }, video, overlay, nextPlate, startPlate, sideList, subtitle, wheel, statusLine, flashText, problemBox, landed)
 
   // ----- Waiting for video, and what went wrong with it -----
   let trouble = ''
@@ -1559,7 +1573,12 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
     overProgress.draw(now)
     outlineView.redraw()
     if (!sideList.hidden) drawList()
-    const next = following(now.now)
+    drawNext(following(now.now))
+    // For a swipe back to it. The next one's picture is there already, for the plate.
+    const before = parts[parts.indexOf(now.now) - 1]
+    if (before) void still(before)
+  }
+  const drawNext = (next: PathPart | null) => {
     const nextIdea = next ? idea(next) : ''
     const key = next ? `${partKey(next)} ${nextIdea}` : ''
     if (key === nextDrawn) return
@@ -1649,29 +1668,70 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
     const after = parts[parts.indexOf(currentPart()) + 1]
     if (after) { playAt(after); flash(after.title) }
   }
-  // A swipe over the picture: left for the next chapter, right for the one before it.
-  const swipe = (step: 1 | -1) => {
-    const goal = parts[parts.indexOf(currentPart()) + step]
-    if (goal) playAt(goal)
-    flash(goal?.title ?? (step > 0 ? 'Last chapter' : 'First chapter'))
+  // ----- A swipe over the picture: left for the next chapter, right for the one before it -----
+  /** A part as the picture will be once it plays: what it looks like, with its name over it. */
+  const partCard = (part: PathPart): HTMLElement => {
+    const names = namesOf(part)
+    const line = progressLine('plate')
+    const picture = h('img', { alt: '', onload: () => picture.classList.add('loaded') })
+    void still(part).then(url => { if (url) picture.src = url })
+    line.draw({ ...state(), now: part })
+    return h('div', { class: 'swipe-card', 'aria-hidden': 'true' }, picture,
+      h('div', { class: 'swipe-text' }, h('div', { class: 'ov-top' }, h('div', { class: 'ov-now' },
+        h('div', { class: 'ov-name' }, h('div', { class: 'ov-chapter' }, names.title), h('span', { class: 'ov-left' }, part.endMs === null ? '' : `${lengthLabel(partLength(part))} left`)),
+        h('div', { class: 'ov-volume' }, names.volume), ...line.elements))))
   }
-  let touch: { id: number; x: number; y: number } | null = null
-  let swipedAt = -Infinity
-  overlay.addEventListener('pointerdown', event => {
-    // Not the timeline, and not the screen's edge, where the iPhone's own swipe goes back.
-    touch = event.isPrimary && event.pointerType !== 'mouse' && event.clientX > 24 && !(event.target as HTMLElement).closest('.ov-bottom') ? { id: event.pointerId, x: event.clientX, y: event.clientY } : null
+  let sides: { before: [PathPart, HTMLElement] | null; after: [PathPart, HTMLElement] | null } = { before: null, after: null }
+  const swipe = swipeable(playerBox, {
+    calm,
+    // Not the timeline, and not the screen's edge, where the iPhone's own swipe goes back. On the
+    // box itself, the finger is ahead of the cards: the controls are still on their way out.
+    starts: event => {
+      const on = event.target as Element
+      return event.pointerType !== 'mouse' && event.clientX > 24 && parts.length > 1 && (on === playerBox || (overlay.contains(on) && !on.closest('.ov-bottom')))
+    },
+    cards: () => {
+      const at = parts.indexOf(currentPart())
+      const side = (part: PathPart | undefined): [PathPart, HTMLElement] | null => {
+        if (!part) return null
+        const card = partCard(part)
+        playerBox.append(card)
+        return [part, card]
+      }
+      sides = { before: side(parts[at - 1]), after: side(parts[at + 1]) }
+      return { out: [video, overlay, nextPlate, startPlate, subtitle, wheel, ...(landed ? [landed] : [])], before: sides.before?.[1] ?? null, after: sides.after?.[1] ?? null }
+    },
+    end: step => {
+      const [came, went] = step === 1 ? [sides.after, sides.before] : step === -1 ? [sides.before, sides.after] : [null, null]
+      if (!came || player !== current) {
+        sides.before?.[1].remove()
+        sides.after?.[1].remove()
+        if (step && !came) flash(step > 0 ? 'Last chapter' : 'First chapter')
+        return
+      }
+      went?.[1].remove()
+      landed?.remove()
+      clearTimeout(startTimer)
+      startPlate.classList.remove('shown')
+      const [part, card] = came
+      card.classList.add('landed')
+      if (part.videoId !== info.id) { arriving = card; playAt(part); return }
+      landed = card
+      playAt(part)
+      // What is over the picture says the same as the card at once, not when the video is there.
+      subtitle.replaceChildren()
+      drawTime()
+      drawPath()
+    },
   })
-  overlay.addEventListener('pointercancel', () => { touch = null })
-  overlay.addEventListener('pointerup', event => {
-    if (!touch || event.pointerId !== touch.id) return
-    const across = event.clientX - touch.x, down = event.clientY - touch.y
-    touch = null
-    if (Math.abs(across) < 50 || Math.abs(across) < Math.abs(down) * 1.5) return
-    swipedAt = performance.now()
-    swipe(across < 0 ? 1 : -1)
-  })
-  // A swipe is not also a tap on what it ended over.
-  overlay.addEventListener('click', event => { if (performance.now() - swipedAt < 400) event.stopImmediatePropagation() }, true)
+  /** The video has a picture of its own where the card is of. */
+  const uncover = () => {
+    if (!landed || video.seeking || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return
+    leave(landed)
+    landed = null
+    drawSubtitle()
+  }
+  for (const name of ['loadeddata', 'seeked', 'canplay', 'playing', 'timeupdate']) video.addEventListener(name, uncover)
   playButton.addEventListener('click', event => { event.stopPropagation(); togglePlay() })
   // Tap: show or hide the controls. Double tap on either side: back or forward 10 s.
   let lastTap = 0
@@ -1703,15 +1763,16 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
   // Let go where it was picked up, or taken away by the phone: there is no change then.
   for (const name of ['pointerup', 'pointercancel', 'touchend', 'touchcancel']) seek.addEventListener(name, () => setTimeout(() => { if (dragging) { letGo(); showControls(); drawTime() } }))
   const drawTime = () => {
-    const time = video.currentTime
+    const time = positionMs() / 1000
     if (!dragging) { seek.value = String(time); timeText.textContent = `${clock(time)}${durationS ? ` / ${clock(durationS)}` : ''}` }
     timeline.style.setProperty('--played', durationS ? `${Math.min(100, ((dragging ? Number(seek.value) : time) / durationS) * 100)}%` : '0%')
     let end = time
     for (let i = 0; i < video.buffered.length; i++) if (video.buffered.start(i) <= time + 0.5) end = Math.max(end, video.buffered.end(i))
     bufferedBar.style.width = durationS ? `${Math.min(100, (end / durationS) * 100)}%` : '0'
     const part = currentPart()
-    chapterTitle.textContent = part.chapter ? part.title : info.title
-    volumeTitle.textContent = part.chapter ? [volumeName, volumeName === info.title ? '' : info.title].filter(Boolean).join(' · ') : (volumeName === info.title ? '' : volumeName)
+    const names = namesOf(part)
+    chapterTitle.textContent = names.title
+    volumeTitle.textContent = names.volume
     const remaining = left()
     if (leftText.textContent !== remaining) leftText.textContent = remaining
     drawEnding()
@@ -1843,6 +1904,7 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
   }
   // Over the whole page, not the picture: upright, the picture is too short for a question.
   const openModal = (content: HTMLElement) => {
+    swipe.cancel()
     modal?.remove()
     modal = h('div', { class: 'quiz-modal', role: 'dialog', 'aria-modal': 'true' }, content)
     app.append(modal)
@@ -1943,6 +2005,7 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
     // Not in the phone's own full-screen player or picture in picture: the page isn't seen there.
     const finish = nativeView || finishView ? null : pathFinish(groups, ended, done, results)
     if (!finish) return false
+    swipe.cancel()
     video.pause()
     closeList()
     sheet.hidden = true
