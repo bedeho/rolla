@@ -17,7 +17,7 @@ import {
   type ConvertedQuality, type PlaybackOptions, type PlaybackQuality,
 } from '../../src/shared/playback-quality'
 import {
-  endsIn, groupOf, hasPath, isDone, isEnding, lengthLabel, NEXT_NOTICE_MS, partAfter, partAt, partIdea, partKey, partLength, partResults, pathFinish, pathLine, resumeIn, rightSoFar, watchPath,
+  endsIn, groupOf, hasPath, isDone, isEnding, lengthLabel, NEXT_NOTICE_MS, partAfter, partAt, partIdea, partKey, partLength, partResults, PASSED_MS, pathFinish, pathLine, resumeIn, rightSoFar, watchPath,
   type PartResult, type PathGroup, type PathPart,
 } from '../../src/shared/watch-path'
 import { failureAdvice } from '../../src/shared/phone-outcome'
@@ -1470,8 +1470,9 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
   // Until the video has loaded, it is where it is about to start.
   const positionMs = () => (video.readyState === HTMLMediaElement.HAVE_NOTHING ? startMs : video.currentTime * 1000)
   const currentPart = (): PathPart => partAt(groups, info.id, positionMs())!
-  /** Where a swipe to a part carries on in it. */
+  /** Where a part that is gone to carries on. */
   const resumeAt = (part: PathPart) => resumeIn(groups, part, [...(detail!.places ?? []), ...(detail!.place ? [detail!.place] : [])])
+  const carryOnIn = (part: PathPart) => goTo(part.videoId, resumeAt(part))
   /** Its picture there, or from inside it when it starts at its beginning, which is often a title. */
   const pictureOf = (part: PathPart, fromMs: number) => (fromMs > part.startMs ? still(part, Math.round(fromMs)) : still(part))
   let lastPlaceSaved = 0
@@ -1486,7 +1487,7 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
     // Here at once, for a swipe back. It is the only one of its part: this phone's clock may differ from the computer's.
     for (const copy of new Set([detail!, details.get(detail!.id) ?? detail!])) {
       copy.place = place
-      copy.places = [...(copy.places ?? []).filter(other => partAt(groups, other.videoId, other.positionMs) !== part), place]
+      if (part && place.positionMs >= part.startMs + PASSED_MS) copy.places = [...(copy.places ?? []).filter(other => partAt(groups, other.videoId, other.positionMs) !== part), place]
     }
     void rpc('place', { instructionalId: detail!.id, videoId: info.id, positionMs: place.positionMs }).catch(() => undefined)
   }
@@ -1588,7 +1589,9 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
     const part = currentPart()
     return part.endMs === null ? '' : `${lengthLabel(Math.max(1, part.endMs - positionMs()))} left`
   }
-  const listOptions: OutlineOptions = { groups, current: currentPart, next: () => following(currentPart()), left, idea, results: () => results, onPick: part => { again = null; closeList(); playAt(part) }, onMark: () => drawPath() }
+  /** A part in the outline carries on where it was left off. The one that is playing starts again. */
+  const pick = (part: PathPart) => (partKey(part) === partKey(currentPart()) ? playAt(part) : carryOnIn(part))
+  const listOptions: OutlineOptions = { groups, current: currentPart, next: () => following(currentPart()), left, idea, results: () => results, onPick: part => { again = null; closeList(); pick(part) }, onMark: () => drawPath() }
   const outlineView = outlineList(detail, listOptions)
   const sideView = outlineList(detail, { ...listOptions, compact: true })
   const progress = progressLine('page')
@@ -1684,18 +1687,17 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
     showControls()
   }
   const togglePlay = () => { if (video.paused) void video.play().catch(() => undefined); else video.pause(); showControls() }
-  // "Previous" goes to the start of this chapter if more than 3 s in, else the one before, crossing
-  // into the previous volume, as Rolla's own player does.
+  // Both go where a swipe does, crossing into the next volume or the one before. "Previous" doesn't
+  // start this chapter again first, as in Rolla's own player: that would lose where it is in it.
   const previousChapter = () => {
-    const now = currentPart()
-    const at = parts.indexOf(now)
-    const goal = video.currentTime - now.startMs / 1000 > 3 || at <= 0 ? now : parts[at - 1]
-    playAt(goal)
-    flash(goal.title)
+    const now = currentPart(), before = parts[parts.indexOf(now) - 1]
+    if (before) carryOnIn(before)
+    else playAt(now)
+    flash((before ?? now).title)
   }
   const nextChapter = () => {
     const after = parts[parts.indexOf(currentPart()) + 1]
-    if (after) { playAt(after); flash(after.title) }
+    if (after) { carryOnIn(after); flash(after.title) }
   }
   // ----- A swipe over the picture: left for the next chapter, right for the one before it -----
   /** A part as the picture will be once it plays from there: what it looks like, with its name over it. */

@@ -42,8 +42,8 @@ the server that introduces the two. **Prototype.**
    where the buffered video ends, once the connection has plenty to spare.
 7. The player has what Rolla's own player has, short of chat, the Quizzes page and diagrams: chapters on the
    timeline and in an outline across every volume, previous and next chapter, also by swiping the
-   picture, which moves with the finger as the next one comes in (`phone/src/swipe.ts`) and carries on
-   where that one was left off, the chapter and volume over the picture, subtitles from the
+   picture, which moves with the finger as the next one comes in (`phone/src/swipe.ts`), each chapter
+   carrying on where it was left off, the chapter and volume over the picture, subtitles from the
    transcript, speeds from 0.25× to 2×, the next volume playing on its own, a star and a viewed mark on each chapter, and the questions asked while watching
    (after each chapter or at random moments, set for each instructional in the player's settings,
    with the results and what to watch again). The computer writes and keeps the questions and

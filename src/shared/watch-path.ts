@@ -81,16 +81,16 @@ export function partAfter(groups: readonly PathGroup[], part: PathPart): PathPar
   return index < 0 ? null : parts[index + 1] ?? null
 }
 
-/** Left this soon after a part's start, it was only passed by. */
-const PASSED_MS = 3000
+/** Left this soon after its start, a part was only passed by: where it was left before that still holds. */
+export const PASSED_MS = 3000
 /** Where to carry on in a part: where it was last left off, or its start if that was at its end. */
 export function resumeIn(groups: readonly PathGroup[], part: PathPart, places: ReadonlyArray<PlayPoint & { updatedAt: number }>): number {
   let last: (typeof places)[number] | null = null
   for (const place of places) {
     const at = partAt(groups, place.videoId, place.positionMs)
-    if (at && partKey(at) === partKey(part) && (!last || place.updatedAt > last.updatedAt)) last = place
+    if (at && partKey(at) === partKey(part) && place.positionMs >= part.startMs + PASSED_MS && (!last || place.updatedAt > last.updatedAt)) last = place
   }
-  if (!last || last.positionMs < part.startMs + PASSED_MS) return part.startMs
+  if (!last) return part.startMs
   // Places are saved every few seconds, so one that was played to its end was left a little before it.
   const ended = part.endMs !== null && last.positionMs >= part.endMs - Math.min(VIDEO_END_MS, (part.endMs - part.startMs) / 2)
   return ended ? part.startMs : last.positionMs

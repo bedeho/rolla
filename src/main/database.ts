@@ -16,7 +16,7 @@ import type { InstructionalMap } from '../shared/instructional-map'
 import type { FlowChartResult } from '../shared/flow-chart-answer'
 import type { LabelAssignment, LabelDefinition, LabelInput, LabelKind } from '../shared/labels'
 import { SHORT_REF } from './source-ids'
-import { EARLY_MS } from '../shared/watch-path'
+import { EARLY_MS, PASSED_MS } from '../shared/watch-path'
 import { addWatchRange, parseWatchRanges, watchedTotal, type WatchRange } from '../shared/watch-ranges'
 
 const now = () => new Date().toISOString()
@@ -823,7 +823,7 @@ export class AppDatabase {
     return this.db.prepare('SELECT p.video_id as videoId, p.position_ms as positionMs, p.updated_at as updatedAt FROM chapter_places p JOIN videos v ON v.id=p.video_id WHERE v.instructional_id=? ORDER BY p.updated_at').all(instructionalId) as WatchPlace[]
   }
   /**
-   * Save where an instructional was left off, and the chapter that is in. Throws if the video isn't one of the instructional's,
+   * Save where an instructional was left off, and the chapter that is in, unless it was only passed by. Throws if the video isn't one of the instructional's,
    * since a phone or an old saved place may name one that has gone. `updatedAt` defaults to now.
    */
   setWatchPlace(instructionalId: string, videoId: string, positionMs: number, updatedAt = Date.now()): WatchPlace {
@@ -836,7 +836,7 @@ export class AppDatabase {
     const chapter = starts.findLast(start => start <= place.positionMs + EARLY_MS) ?? starts[0] ?? 0
     this.db.transaction(() => {
       this.db.prepare('INSERT INTO watch_places (instructional_id,video_id,position_ms,updated_at) VALUES (?,?,?,?) ON CONFLICT(instructional_id) DO UPDATE SET video_id=excluded.video_id, position_ms=excluded.position_ms, updated_at=excluded.updated_at').run(instructionalId, place.videoId, place.positionMs, place.updatedAt)
-      this.db.prepare('INSERT INTO chapter_places (video_id,start_ms,position_ms,updated_at) VALUES (?,?,?,?) ON CONFLICT(video_id,start_ms) DO UPDATE SET position_ms=excluded.position_ms, updated_at=excluded.updated_at').run(place.videoId, chapter, place.positionMs, place.updatedAt)
+      if (place.positionMs >= chapter + PASSED_MS) this.db.prepare('INSERT INTO chapter_places (video_id,start_ms,position_ms,updated_at) VALUES (?,?,?,?) ON CONFLICT(video_id,start_ms) DO UPDATE SET position_ms=excluded.position_ms, updated_at=excluded.updated_at').run(place.videoId, chapter, place.positionMs, place.updatedAt)
     })()
     return place
   }

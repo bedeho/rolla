@@ -26,6 +26,8 @@ describe('where a part carries on', () => {
   it('is its start when it was never played, only passed by, or played to its end', () => {
     expect(resumeIn(volumes, second, [])).toBe(minutes(4))
     expect(resumeIn(volumes, second, [at('a', minutes(4) + 2000)])).toBe(minutes(4))
+    // Passed by again later: where it was left before still holds.
+    expect(resumeIn(volumes, second, [at('a', minutes(6), 1), at('a', minutes(4) + 2000, 2)])).toBe(minutes(6))
     expect(resumeIn(volumes, second, [at('a', minutes(8) - 5000)])).toBe(minutes(4))
     expect(resumeIn(volumes, second, [at('a', minutes(8) - 20_000)])).toBe(minutes(8) - 20_000)
   })

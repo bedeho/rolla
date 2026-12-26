@@ -54,15 +54,17 @@ describe('where an instructional was left off', () => {
   it('is saved for each chapter too, or for the video when it has none', () => {
     const { db, course, first, second, other, elsewhere } = library()
     db.replaceVideoChapters(first.id, 'publisher', [{ title: 'Sweep', startMs: 120_000 }, { title: 'Grips', startMs: 5000 }], {})
-    db.setWatchPlace(course.id, first.id, 1000, 1)
+    db.setWatchPlace(course.id, first.id, 30_000, 1)
     db.setWatchPlace(course.id, first.id, 60_000, 2)
-    // A seek to a chapter may land a moment before it.
-    db.setWatchPlace(course.id, first.id, 119_700, 3)
+    db.setWatchPlace(course.id, first.id, 200_000, 3)
+    // Only passed by, or a moment before a chapter that was gone to: neither chapter's place changes.
+    db.setWatchPlace(course.id, first.id, 7000, 6)
+    db.setWatchPlace(course.id, first.id, 119_700, 7)
     db.setWatchPlace(course.id, second.id, 30_000, 4)
     db.setWatchPlace(other.id, elsewhere.id, 7000, 5)
     expect(db.chapterPlaces(course.id)).toEqual([
       { videoId: first.id, positionMs: 60_000, updatedAt: 2 },
-      { videoId: first.id, positionMs: 119_700, updatedAt: 3 },
+      { videoId: first.id, positionMs: 200_000, updatedAt: 3 },
       { videoId: second.id, positionMs: 30_000, updatedAt: 4 },
     ])
     db.clearWatched(course.id)
