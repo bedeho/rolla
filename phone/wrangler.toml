@@ -48,7 +48,7 @@ MAX_MESSAGE_BYTES = "65536"
 # Where to read about a relay: phones that asked to be told of one show it.
 RELAY_PAGE = ""
 # The phone app's pages in the App Store and on Google Play: the page behind the QR code then links to them.
-IOS_APP_PAGE = ""
+IOS_APP_PAGE = "https://apps.apple.com/app/id6852246252"
 ANDROID_APP_PAGE = ""
 
 # Secrets, set with `npx wrangler secret put <name>` (and in .dev.vars for `wrangler dev`):
