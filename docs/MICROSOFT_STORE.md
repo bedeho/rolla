@@ -8,6 +8,8 @@ Microsoft signs what its Store gives people, so Windows shows none of the warnin
 | Its data | `%APPDATA%\Rolla` | `%LOCALAPPDATA%\Packages\Arevo.Rolla_mwdw4rf2g6fbj\LocalState\Rolla` |
 | Uninstalling | Leaves the data | **Deletes the data**, with everything downloaded from YouTube and BJJ Fanatics. Videos added from a folder stay |
 
+From the Store's web page, people download a file of under 1 MB that Microsoft has signed, and it installs Rolla and opens it. From the Store app they press Get, then Open.
+
 Someone can have both. Each has its own library, and neither sees the other's.
 
 YouTube import is in both. If Microsoft turns Rolla down for it, the import has to come out of this package. YouTube changes often need a new downloader, and here that has to pass Microsoft's review first, so the import can stay broken for longer than in the Rolla from the website.

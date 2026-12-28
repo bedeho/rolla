@@ -227,8 +227,9 @@ $screens = @(
 $screens += if ($Store) {
   @{ id = 'store-open'; title = 'The Store has installed Rolla'; process = $storeApp; see = '^Open\.?$'; press = '^Open\.?$'; stays = $true }
   @{ id = 'store-get'; title = 'Rolla in the Store app'; process = $storeApp; see = '^Get\.?$'; press = '^Get\.?$' }
-  # Microsoft's small installer either installs Rolla itself or hands over to the Store app.
-  @{ id = 'store-installer'; title = "Microsoft's installer opens"; process = '^Rolla Installer$'; seeWindow = 'Rolla Installer$'; brief = $true }
+  # Microsoft's small installer installs Rolla. When it can't, it hands over to the Store app, which
+  # expected.json doesn't list: it takes more presses.
+  @{ id = 'store-installer'; title = "Microsoft's installer installs Rolla and opens it"; process = '^Rolla Installer$'; seeWindow = 'Rolla Installer$'; brief = $true }
   @{ id = 'store-page'; title = "Rolla's page in the Microsoft Store"; process = '^msedge$'; see = '^Install Rolla$'; press = '^Install Rolla$'; stays = $true }
   @{ id = 'website'; title = 'The website'; process = '^msedge$'; see = '^Get it from Microsoft Store$'; press = '^Get it from Microsoft Store$'; stays = $true }
 } else {

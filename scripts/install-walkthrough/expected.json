@@ -3,9 +3,7 @@
     { "id": "website", "title": "The website" },
     { "id": "store-page", "title": "Rolla's page in the Microsoft Store" },
     { "id": "open-file", "title": "Edge has downloaded Microsoft's small installer" },
-    { "id": "store-installer", "title": "Microsoft's installer opens" },
-    { "id": "store-get", "title": "Rolla in the Store app", "optional": true },
-    { "id": "store-open", "title": "The Store has installed Rolla", "optional": true },
+    { "id": "store-installer", "title": "Microsoft's installer installs Rolla and opens it" },
     { "id": "notice", "title": "Rolla's own notice" },
     { "id": "sharing", "title": "Rolla asks whether to share usage" },
     { "id": "ready", "title": "Rolla is open on Get started" }
@@ -39,7 +37,7 @@
     { "id": "ready", "title": "Rolla is open on Get started" }
   ],
   "limits": {
-    "Microsoft Store": { "presses": 7, "warnings": 0, "frozenSeconds": 0 },
+    "Microsoft Store": { "presses": 5, "warnings": 0, "frozenSeconds": 0 },
     "Windows 11": { "presses": 12, "warnings": 6, "frozenSeconds": 60 },
     "Windows Server": { "presses": 12, "warnings": 6, "frozenSeconds": 30 },
     "macOS": { "presses": 7, "warnings": 1, "frozenSeconds": 0 }
