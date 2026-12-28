@@ -201,10 +201,10 @@ $screens = @(
   @{ id = 'ready'; title = 'Rolla is open on Get started'; process = '^Rolla$'; see = '^Add an instructional'; last = $true }
   @{ id = 'sharing'; title = 'sharing'; process = '^Rolla$'; see = '^Help improve Rolla'; press = "^Don.t share$" }
   @{ id = 'notice'; title = 'notice'; process = '^Rolla$'; see = '^Agree and continue$'; press = '^Agree and continue$' }
-  @{ id = 'store-open'; title = 'Installed: Open'; process = '^(Rolla.?Installer.*|StoreInstaller|WinStore.App)$'; see = '^(Open|Launch)$'; press = '^(Open|Launch)$' }
-  @{ id = 'store-get'; title = 'Get'; process = '^(Rolla.?Installer.*|StoreInstaller|WinStore.App)$'; see = '^(Get|Install)( Rolla)?$'; press = '^(Get|Install)( Rolla)?$' }
+  @{ id = 'store-open'; title = 'Installed: Open'; process = '^(?!msedge$|Rolla$)'; see = '^(Open|Launch)\.?$'; press = '^(Open|Launch)\.?$' }
+  @{ id = 'store-get'; title = 'Get'; process = '^(?!msedge$|Rolla$)'; see = '^(Get|Install)( Rolla)?\.?$'; press = '^(Get|Install)( Rolla)?\.?$' }
   @{ id = 'open-file'; title = 'Edge has downloaded'; process = '^msedge$'; see = '^Open file'; press = '^Open file'; stays = $true }
-  @{ id = 'store-page'; title = 'Store web page'; process = '^msedge$'; see = '^(Download|Get|Install|View in Store)$'; press = '^(Download|Get|Install|View in Store)$'; stays = $true }
+  @{ id = 'store-page'; title = 'Store web page'; process = '^msedge$'; see = '^Install Rolla$'; press = '^Install Rolla$'; stays = $true }
 ) + @(
   @{ id = 'ready'; title = 'Rolla is open on Get started'; process = '^Rolla$'; see = '^Add an instructional'; last = $true }
   @{ id = 'sharing'; title = 'Rolla asks whether to share usage'; process = '^Rolla$'; see = '^Help improve Rolla'; press = "^Don.t share$" }
@@ -291,7 +291,7 @@ while ($true) {
     # The speech model is a long download, and unpacking Rolla is slow on an Arm computer; nothing
     # else should keep the person waiting this long.
     if (Get-Process curl -ErrorAction SilentlyContinue) { $lastNews = Get-Date }
-    $patience = 400; $null = if ($done -contains 'licence') { 180 } else { 90 }
+    $patience = 300; $null = if ($done -contains 'licence') { 180 } else { 90 }
     if (((Get-Date) - $lastNews).TotalSeconds -gt $patience -or ((Get-Date) - $started).TotalSeconds -gt 800) {
       $stopped = "nothing it recognised appeared for $([int]((Get-Date) - $lastNews).TotalSeconds) seconds after `"$(if ($steps.Count) { $steps[$steps.Count - 1].title } else { if ($Installer) { 'opening the installer' } else { 'opening the website' } })`"."
       Add-Step 'stuck' 'Where it got stuck' $view $null $null | Out-Null
@@ -307,7 +307,7 @@ while ($true) {
   }
   # Let it finish drawing, as a person would.
   Start-Sleep -Milliseconds 1300
-  if ($screen.id -eq 'website') { Start-Sleep 4; Close-StartMenu }
+  if ($screen.id -match '^(website|store-page|store-get)$') { Start-Sleep 4; Close-StartMenu }
   $view = @(Show-Buttons $screen @(Get-View)); $lastNews = Get-Date
   $target = if ($screen.press) { Find $view $screen.process $screen.press $pressable }
   # Still being drawn, or gone again: look once more.
