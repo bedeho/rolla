@@ -6,8 +6,8 @@
 //       [--machines '<json>']    the computers that should have reported, as in machines.json
 //       [--again]                only says which computers should try again, as again=<json>
 //
-// The first folder holds walk-<os> for each computer, with a walkthrough.json and its pictures, and
-// walk-<os>-again for one that tried again: a hiccup on GitHub's side isn't worth waking anyone.
+// The first folder holds walk-<os><route> for each computer, with a walkthrough.json and its pictures, and
+// walk-<os><route>-again for one that tried again: a hiccup on GitHub's side isn't worth waking anyone.
 // Writes the page with the pictures inside it, a summary to $GITHUB_STEP_SUMMARY, and the problems
 // to $GITHUB_OUTPUT, and exits 1 if installing Rolla isn't as it should be.
 import { appendFileSync, existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
@@ -25,7 +25,9 @@ if (!from || (!to && !onlyAgain)) { console.error('Usage: node scripts/install-w
 const read = name => JSON.parse(readFileSync(new URL(name, import.meta.url), 'utf8'))
 const expected = read('./expected.json')
 const folders = existsSync(from) ? readdirSync(from) : []
-const machines = listed ? JSON.parse(listed) : read('./machines.json').filter(machine => folders.some(folder => folder.startsWith(`walk-${machine.os}`)))
+/** The folder with what a computer saw: the same system can install Rolla by more than one route. */
+const folderOf = machine => `walk-${machine.os}${machine.route ?? ''}`
+const machines = listed ? JSON.parse(listed) : read('./machines.json').filter(machine => folders.some(folder => folder.replace(/-again$/, '') === folderOf(machine)))
 if (!machines.length) { console.error(`No walkthroughs in ${from}.`); process.exit(1) }
 
 /** One computer's try: what it saw, and what is wrong with it. */
@@ -36,10 +38,11 @@ function look(machine, folder) {
   const walk = JSON.parse(readFileSync(file, 'utf8').replace(/^\uFEFF/, ''))
   const { system, build, version, stopped, seen, frozenSeconds = 0 } = walk
   const plan = planFor(expected, { ...walk, version: version ?? release })
-  const stale = release && version && !version.startsWith(release) ? [`It installed Rolla ${version}, not ${release}.`] : []
+  // The Store gets a new version when it is sent there and has passed review, not with each release.
+  const stale = walk.from !== 'store' && release && version && !version.startsWith(release) ? [`It installed Rolla ${version}, not ${release}.`] : []
   const picture = name => `data:image/${extname(name) === '.png' ? 'png' : 'jpeg'};base64,${readFileSync(join(from, folder, name)).toString('base64')}`
   return {
-    name: `${system} (${build})`, version, frozenSeconds, warnings: warningsIn(plan.steps, seen), stale,
+    name: `${system} (${build})${walk.from === 'store' ? ', from the Microsoft Store' : ''}`, version, frozenSeconds, warnings: warningsIn(plan.steps, seen), stale,
     seen: onlyAgain ? seen : seen.map(step => ({ ...step, picture: picture(step.picture) })),
     problems: [...stale, ...walkthroughProblems(plan.steps, seen, stopped), ...limitProblems(plan, seen, frozenSeconds)],
     faults: plan.steps.filter(step => step.fault && seen.some(one => one.id === step.id)).map(step => `${step.title}.`)
@@ -48,16 +51,16 @@ function look(machine, folder) {
 const output = (name, value) => { if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `${name}<<END_OF_VALUE\n${value}\nEND_OF_VALUE\n`) }
 
 if (onlyAgain) {
-  const again = machines.filter(machine => look(machine, `walk-${machine.os}`).problems.length).map(machine => ({ ...machine, again: '-again' }))
+  const again = machines.filter(machine => look(machine, folderOf(machine)).problems.length).map(machine => ({ ...machine, again: '-again' }))
   console.log(again.length ? `Trying again: ${again.map(machine => machine.name).join(', ')}.` : 'Every computer installed Rolla as expected.')
   output('again', JSON.stringify(again))
   process.exit(0)
 }
 
 const walks = machines.map(machine => {
-  const first = look(machine, `walk-${machine.os}`)
-  if (!folders.includes(`walk-${machine.os}-again`)) return first
-  const second = look(machine, `walk-${machine.os}-again`)
+  const first = look(machine, folderOf(machine))
+  if (!folders.includes(`${folderOf(machine)}-again`)) return first
+  const second = look(machine, `${folderOf(machine)}-again`)
   // Being given an old version is nobody's hiccup: some visitors get it too.
   return { ...second, problems: [...new Set([...first.stale, ...second.problems])], earlier: first.problems }
 })

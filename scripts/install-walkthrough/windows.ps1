@@ -9,10 +9,15 @@
 # The second way tests an installer that isn't public yet: marked as downloaded, as a browser would,
 # and opened from the Downloads folder.
 #
+#   powershell -File scripts/install-walkthrough/windows.ps1 -Out walkthrough -Store
+#
+# The third way takes the website's main button on Windows, to the Microsoft Store, instead of the
+# installer from its list of downloads. Only Windows 11 has the Store: Windows Server doesn't.
+#
 # Writes the pictures, walkthrough.json (the steps, for scripts/install-walkthrough/report.mjs) and
 # windows.txt (every window and button it could see at each step). It only reports what it saw: the
 # report decides whether that is what people should see.
-param([string]$Out = 'walkthrough', [string]$Website = 'https://rolla.one/', [string]$Installer = '')
+param([string]$Out = 'walkthrough', [string]$Website = 'https://rolla.one/', [string]$Installer = '', [switch]$Store)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms, System.Drawing
 Add-Type @"
@@ -195,6 +200,7 @@ function Press($step, $target) {
 
 # ---------- The screens it knows, the later ones first ----------
 
+$storeApp = '^(ApplicationFrameHost|WinStore\.App)$'
 # press: what to click. Without it the screen only needs waiting for. stays: it doesn't close when
 # pressed. brief: it may be gone in a second or two, so its picture is taken at once.
 $screens = @(
@@ -213,10 +219,21 @@ $screens = @(
   @{ id = 'edge-trust'; title = 'Edge asks whether to trust Rolla, and offers to delete it'; process = '^msedge$'; see = '^Make sure you trust .* before you open it$'; press = '^(Open menu|Show more)$' }
   @{ id = 'edge-menu'; title = "The menu that holds Edge's Keep"; process = '^msedge$'; see = '^Keep$'; press = '^Keep$' }
   @{ id = 'edge-blocked'; title = "Edge holds the download back: it isn't commonly downloaded"; process = '^msedge$'; see = 'commonly downloaded'; hover = $true; press = '^More actions' }
-  @{ id = 'website'; title = 'The website'; process = '^msedge$'; see = '^Download for Windows$'; press = '^Download for Windows$'; stays = $true }
 )
+$screens += if ($Store) {
+  @{ id = 'store-open'; title = 'The Store has installed Rolla'; process = $storeApp; see = '^Open\.?$'; press = '^Open\.?$'; stays = $true }
+  @{ id = 'store-get'; title = 'Rolla in the Store app'; process = $storeApp; see = '^Get\.?$'; press = '^Get\.?$' }
+  # Microsoft's small installer either installs Rolla itself or hands over to the Store app.
+  @{ id = 'store-installer'; title = "Microsoft's installer opens"; process = '^Rolla Installer$'; seeWindow = 'Rolla Installer$'; brief = $true }
+  @{ id = 'store-page'; title = "Rolla's page in the Microsoft Store"; process = '^msedge$'; see = '^Install Rolla$'; press = '^Install Rolla$'; stays = $true }
+  @{ id = 'website'; title = 'The website'; process = '^msedge$'; see = '^Get it from Microsoft Store$'; press = '^Get it from Microsoft Store$'; stays = $true }
+} else {
+  @{ id = 'downloads'; title = "The website's list of downloads"; process = '^msedge$'; see = '^Windows ?Installer'; press = '^Windows ?Installer'; stays = $true }
+  @{ id = 'website'; title = 'The website'; process = '^msedge$'; see = '^Get it from Microsoft Store$'; press = '^Download$'; stays = $true }
+}
 $pressable = '^(Button|Hyperlink|MenuItem|Text|ListItem|SplitButton|Pane)$'
 $ours = '^(msedge|smartscreen|curl|explorer|Rolla|Rolla-.*)$'
+if ($Store) { $ours = '^(msedge|smartscreen|explorer|Rolla|Rolla Installer|ApplicationFrameHost|WinStore\.App)$' }
 
 # A window from a program that has no part in this: something new between the person and Rolla.
 function Find-Stranger($view) {
@@ -277,8 +294,9 @@ while ($true) {
     # The speech model is a long download, and unpacking Rolla is slow on an Arm computer; nothing
     # else should keep the person waiting this long.
     if (Get-Process curl -ErrorAction SilentlyContinue) { $lastNews = Get-Date }
-    $patience = if ($done -contains 'licence') { 180 } else { 90 }
-    if (((Get-Date) - $lastNews).TotalSeconds -gt $patience -or ((Get-Date) - $started).TotalSeconds -gt 720) {
+    # The Store has shown its progress since Get, on a download as large as the installer.
+    $patience = if ($done -match '^store-(get|installer)$') { 1200 } elseif ($done -contains 'licence') { 180 } else { 90 }
+    if (((Get-Date) - $lastNews).TotalSeconds -gt $patience -or ((Get-Date) - $started).TotalSeconds -gt $(if ($Store) { 1500 } else { 720 })) {
       $stopped = "nothing it recognised appeared for $([int]((Get-Date) - $lastNews).TotalSeconds) seconds after `"$(if ($steps.Count) { $steps[$steps.Count - 1].title } else { if ($Installer) { 'opening the installer' } else { 'opening the website' } })`"."
       Add-Step 'stuck' 'Where it got stuck' $view $null $null | Out-Null
       break
@@ -293,7 +311,7 @@ while ($true) {
   }
   # Let it finish drawing, as a person would.
   Start-Sleep -Milliseconds 1300
-  if ($screen.id -eq 'website') { Start-Sleep 4; Close-StartMenu }
+  if ($screen.id -match '^(website|store-get)$') { Start-Sleep 4; Close-StartMenu }
   $view = @(Show-Buttons $screen @(Get-View)); $lastNews = Get-Date
   $target = if ($screen.press) { Find $view $screen.process $screen.press $pressable }
   # Still being drawn, or gone again: look once more.
@@ -310,9 +328,9 @@ while ($true) {
 
 $exe = "$env:LOCALAPPDATA\Programs\rolla\Rolla.exe"
 $version = $null
-if (Test-Path $exe) { $version = (Get-Item $exe).VersionInfo.ProductVersion }
+if ($Store) { $version = (Get-AppxPackage -Name 'Arevo.Rolla').Version } elseif (Test-Path $exe) { $version = (Get-Item $exe).VersionInfo.ProductVersion }
 if (-not $version -and -not $stopped) { $stopped = 'Rolla is not installed.' }
-[ordered]@{ system = $os.Caption -replace '^Microsoft ', ''; build = $os.Version; from = $(if ($Installer) { 'installer' } else { 'website' }); version = $version; frozenSeconds = [int]$script:frozen; stopped = $stopped; seen = $steps } | ConvertTo-Json -Depth 6 | Set-Content "$Out\walkthrough.json" -Encoding utf8
+[ordered]@{ system = $os.Caption -replace '^Microsoft ', ''; build = $os.Version; from = $(if ($Store) { 'store' } elseif ($Installer) { 'installer' } else { 'website' }); version = $version; frozenSeconds = [int]$script:frozen; stopped = $stopped; seen = $steps } | ConvertTo-Json -Depth 6 | Set-Content "$Out\walkthrough.json" -Encoding utf8
 Write-Host $(if ($stopped) { "Stopped: $stopped" } else { "Installed Rolla $version in $($steps.Count) screens." })
 Get-Process Rolla, msedge -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 exit 0

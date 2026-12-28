@@ -40,3 +40,10 @@ it('writes the latest release into the page, for visitors whose browser gets no 
 it('publishes nothing when the release lacks an installer the page offers', () => {
   expect(() => withRelease(page, { ...release, assets: release.assets.slice(1) })).toThrow('mac-arm64.dmg')
 })
+
+it('sends people on Windows to the Store, and keeps the installer for those without it', () => {
+  const store = 'https://apps.microsoft.com/detail/9MT18HJ8LTMH'
+  expect(page).toMatch(new RegExp(`<a class="platform" data-store="windows" href="${store}">`))
+  expect(page).toContain('data-asset="windows-x64-setup.exe"')
+  expect(readFileSync('site/main.js', 'utf8')).toContain('store: "windows"')
+})

@@ -8,20 +8,21 @@
 /**
  * The steps expected.json lists for a computer, and how much it may ask of people. An installer
  * tested before it is public (`from` is "installer") isn't downloaded with a browser, so what the
- * browser asks is left out. In a step:
+ * browser asks is left out. From the Microsoft Store (`from` is "store") the screens are others. In a step:
  *   alwaysOn   it always comes on this system; on the others it may or may not
  *   optional   it may or may not come
  *   warning    it is there only because the system or browser doesn't trust Rolla
  *   fault      a problem we know of, so it may come
  *   fixedIn    the version of Rolla that no longer has it: from then on it isn't expected
  */
-export function planFor({ windows, mac, limits }, { system, from, version }) {
+export function planFor({ store, windows, mac, limits }, { system, from, version }) {
   const fixed = step => Boolean(step.fixedIn && version) && version.localeCompare(step.fixedIn, 'en', { numeric: true }) >= 0
-  const all = (system.startsWith('macOS') ? mac : windows)
+  const fromStore = from === 'store'
+  const all = (fromStore ? store : system.startsWith('macOS') ? mac : windows)
     .filter(step => !fixed(step))
     .map(step => ({ ...step, optional: Boolean(step.optional || step.fault || (step.alwaysOn && !system.startsWith(step.alwaysOn))) }))
   const left = all.filter(step => from === 'installer' && step.browser)
-  const most = limits[Object.keys(limits).find(name => system.startsWith(name))]
+  const most = limits[fromStore ? 'Microsoft Store' : Object.keys(limits).find(name => system.startsWith(name))]
   return {
     steps: all.filter(step => !left.includes(step)),
     // Each screen in the browser takes one press.
