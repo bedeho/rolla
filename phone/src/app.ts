@@ -33,6 +33,7 @@ import {
   serverStatus, setUpConnection, stageListeners, tryAgain, wantsRelay, type Stage,
 } from './connection'
 import { app, calm, enterAs, fill, h, icon, leave, link, problem, show, skeletonCards, skeletonRows, slide, smoothly, spinner, toast, type Child } from './dom'
+import { pastGap } from './buffer-gap'
 import { openPairingLink, pairScreen, stopPairing, type PairScreens } from './pair'
 import { blocksRow, countdownRing, finishPage, nextLabel, nextUp, progressLine, statusMark, still } from './path'
 import type { Platform } from './platform'
@@ -1185,12 +1186,13 @@ class StreamPlayer {
     if (this.info.durationMs) this.source.duration = this.info.durationMs / 1000
     this.buffer = this.source.addSourceBuffer(PLAYBACK_MIME)
     this.buffer.mode = 'segments'
-    this.buffer.addEventListener('updateend', () => this.pump())
+    this.buffer.addEventListener('updateend', () => { this.crossGap(); this.pump() })
     await this.streamFrom(startMs)
     // Safari drops a position set before the video's first data has loaded, and starts at 0.
     if (this.video.readyState === HTMLMediaElement.HAVE_NOTHING) await new Promise(resolve => this.video.addEventListener('loadedmetadata', resolve, { once: true }))
     if (this.stopped) return
     this.video.currentTime = startMs / 1000
+    this.crossGap()
   }
 
   stop(): void {
@@ -1260,8 +1262,18 @@ class StreamPlayer {
     void this.streamFrom(Math.floor(time * 1000))
   }
 
+  /** Video that starts just after where playback is (buffer-gap.ts): goes there, or the phone would wait for good. */
+  private crossGap(): boolean {
+    if (this.stopped || this.resetting || this.video.readyState === HTMLMediaElement.HAVE_NOTHING) return false
+    const start = pastGap(this.video.buffered, this.video.currentTime)
+    if (start === null) return false
+    this.video.currentTime = start
+    return true
+  }
+
   /** Playback ran out of video, not because of a seek or a stream just starting. */
   private onWaiting = () => {
+    if (this.crossGap()) return
     if (!this.stopped && !this.video.seeking && !this.resetting && performance.now() - this.streamOpenedAt > 4000) this.handlers.onStall()
   }
 
