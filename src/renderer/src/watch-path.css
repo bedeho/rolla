@@ -21,9 +21,11 @@
 .wp-words span { flex: none; }
 .wp-words .won { color: var(--wp-lime); font-weight: 700; }
 
-/* Over the picture: they come and go with the controls. */
-.wp-plate { position: absolute; z-index: 2; display: block; box-sizing: border-box; padding: .7em 1.25em .8em; border: 0; border-radius: .9em; background: rgba(17, 22, 17, .9); color: #f3f6f0; font-family: inherit; text-align: left; opacity: 0; visibility: hidden; transition: opacity .22s ease, visibility 0s .22s; }
-.wp-plate.shown { opacity: 1; visibility: visible; transition: opacity .22s ease; }
+/* Over the picture: they slide in and out with the controls, or by themselves as a part begins or ends. */
+.wp-plate { position: absolute; z-index: 2; display: block; box-sizing: border-box; padding: .7em 1.25em .8em; border: 0; border-radius: .9em; background: rgba(17, 22, 17, .9); color: #f3f6f0; font-family: inherit; text-align: left; opacity: 0; visibility: hidden; transition: translate var(--motion) var(--ease-in), opacity var(--motion) var(--ease-in), visibility 0s var(--motion); }
+.wp-plate:is(.now, .next) { translate: 0 calc(-100% - 24px); }
+.wp-plate.started { translate: calc(-100% - 32px) 0; }
+.wp-plate.shown { translate: none; opacity: 1; visibility: visible; transition: translate var(--motion-slow) var(--ease-out), opacity var(--motion-slow) var(--ease-out); }
 button.wp-plate:hover { background: rgba(26, 33, 26, .96); }
 button.wp-plate:focus-visible { outline: 2px solid rgba(255, 255, 255, .7); outline-offset: 2px; }
 .wp-plate.now { top: 24px; left: 32px; width: min(29.4em, 45%); }
@@ -47,15 +49,17 @@ button.wp-plate:focus-visible { outline: 2px solid rgba(255, 255, 255, .7); outl
 .wp-ring circle + circle { stroke: var(--wp-lime); transition: stroke-dashoffset .25s linear; }
 
 /* The chapters, over the right side. The controls move out from under it. */
-.player.fullscreen.listing { --wp-list: clamp(340px, 30%, 560px); }
+.player.fullscreen { --wp-list: clamp(340px, 30%, 560px); }
 .player.fullscreen.listing .player-controls { right: var(--wp-list); }
 /* On a small screen the controls need to be smaller to fit beside the list. */
 @media (max-width: 1279px) {
   .player.fullscreen.listing .player-controls { --control: 38px; --control-play: 46px; --control-icon: 22px; --control-play-icon: 27px; --control-text: 13.5px; }
 }
 .player.fullscreen.listing .player-subtitle { left: calc((100% - var(--wp-list)) / 2); max-width: calc((100% - var(--wp-list)) * .9); }
-.wp-list { position: absolute; top: 0; right: 0; bottom: 0; z-index: 3; display: flex; flex-direction: column; box-sizing: border-box; width: var(--wp-list); background: rgba(14, 19, 14, .97); color: #f3f6f0; text-align: left; cursor: default; animation: wp-from-right .22s ease-out; }
-@keyframes wp-from-right { from { opacity: 0; transform: translateX(32px); } }
+.wp-list { position: absolute; top: 0; right: 0; bottom: 0; z-index: 3; display: flex; flex-direction: column; box-sizing: border-box; width: var(--wp-list); background: rgba(14, 19, 14, .97); color: #f3f6f0; text-align: left; cursor: default; animation: wp-from-right var(--motion-slow) var(--ease-out); }
+.wp-list[data-presence="exiting"] { animation: wp-to-right var(--motion) var(--ease-in) forwards; }
+@keyframes wp-from-right { from { transform: translateX(100%); } }
+@keyframes wp-to-right { to { transform: translateX(100%); } }
 .wp-list header { padding: 1.6em 1.5em 1em; }
 .wp-list header > div:first-child { display: flex; align-items: center; gap: .8em; margin-bottom: .8em; }
 .wp-list h2 { flex: 1; margin: 0; font-size: 1.3em; font-weight: 700; }

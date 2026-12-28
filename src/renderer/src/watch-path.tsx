@@ -5,6 +5,7 @@ import {
   finishLine, groupOf, lengthLabel, partKey, partLength, pathBlocks, pathCaption, pathLine, rightSoFar, stillAt, wholeCaption,
   type PathFinish, type PathPart,
 } from "../../shared/watch-path";
+import type { PresenceState } from "./feedback";
 import type { WatchPath } from "./watch-path-state";
 import "./watch-path.css";
 
@@ -124,7 +125,7 @@ export function QuizProgress({ path, now, about, won }: { path: WatchPath; now: 
 }
 
 /** Every chapter, over the right side of the picture, which plays on. */
-export function PathList({ path, now, next, onPick, onClose }: { path: WatchPath; now: PathPart; next: PathPart | null; onPick: (part: PathPart) => void; onClose: () => void }): ReactElement {
+export function PathList({ path, now, next, presence, onPick, onClose }: { path: WatchPath; now: PathPart; next: PathPart | null; presence: PresenceState; onPick: (part: PathPart) => void; onClose: () => void }): ReactElement {
   const rows = useRef<HTMLDivElement | null>(null);
   const nowKey = partKey(now), nextKey = next && partKey(next);
   // The one before the one playing stays in sight above it.
@@ -153,7 +154,7 @@ export function PathList({ path, now, next, onPick, onClose }: { path: WatchPath
     );
   };
   return (
-    <aside className="wp-list" aria-label="Chapters">
+    <aside className="wp-list" aria-label="Chapters" data-presence={presence} inert={presence === "exiting"}>
       <header>
         <div><h2>{{ chapter: "Chapters", video: "Videos", volume: "Volumes", part: "Parts" }[unit]}</h2>{right > 0 && <span>{right} right so far</span>}<button onClick={onClose} aria-label="Close" title="Close"><X size={18} /></button></div>
         <Progress path={path} now={now} />

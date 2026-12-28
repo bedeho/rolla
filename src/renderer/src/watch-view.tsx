@@ -20,7 +20,7 @@ import { cueAt, PLAYBACK_RATES, PLAYER_SHORTCUTS, playerCommand, rateLabel, step
 import { filterTerms, highlightParts, matchesTerms } from "../../shared/chapter-filter";
 import { newerSharedPlace, resumePlace, samePlace } from "../../shared/watch-session";
 import { markKey, recordWatched, setChapterMark, useChapterProgress } from "./watch-progress";
-import { notifyError, useDelayedFlag, useResource } from "./feedback";
+import { notifyError, useDelayedFlag, usePresence, useResource } from "./feedback";
 import { ErrorNotice, LoadingRegion, Skeleton } from "./feedback-ui";
 import { adoptSharedPlace, lastPlace, loadClips, loadSharedPlaces, onSharedPlace, savePlace, saveClips, sharedPlace } from "./watch-session";
 import { usePlayerPreference, useSetting } from "./player-preferences";
@@ -1099,6 +1099,7 @@ function WatchPlayer({ instructionalId, videos, byVideo, sections, initial, mome
   const path = useWatchPath(instructionalId, videos, byVideo, sections, quizVideo, fullscreen);
   const pathShown = fullscreen && path.shown;
   const [listing, setListing] = useState(false);
+  const listPresence = usePresence(listing, 220);
   const [finish, setFinish] = useState<{ finish: PathFinish; ended: PathPart } | null>(null);
   const [startedPart, setStartedPart] = useState(false);
   const startedTimer = useRef<number | undefined>(undefined);
@@ -1455,7 +1456,7 @@ function WatchPlayer({ instructionalId, videos, byVideo, sections, initial, mome
     seek(video, position + direction * FRAME_MS, { play: false });
   };
 
-  // The controls fade out while the video plays and the pointer rests.
+  // The controls slide out while the video plays and the pointer rests.
   const wake = () => {
     setIdle(false);
     window.clearTimeout(idleTimer.current);
@@ -1600,8 +1601,8 @@ function WatchPlayer({ instructionalId, videos, byVideo, sections, initial, mome
             {video && pathShown && nowPart && (
               <PathPlates path={path} now={nowPart} next={following(nowPart)} positionMs={position} controls={controlsShown && !listing} soon={listing ? null : soon} started={startedPart && !listing} onOpenList={() => setListing(true)} />
             )}
-            {pathShown && listing && nowPart && (
-              <PathList path={path} now={nowPart} next={following(nowPart)} onPick={(part) => { again.current = null; setListing(false); playPart(part); }} onClose={() => setListing(false)} />
+            {pathShown && listPresence.mounted && nowPart && (
+              <PathList path={path} now={nowPart} next={following(nowPart)} presence={listPresence.state} onPick={(part) => { again.current = null; setListing(false); playPart(part); }} onClose={() => setListing(false)} />
             )}
             {video && !pathShown && (
               <div className="player-top">
