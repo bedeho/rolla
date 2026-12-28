@@ -1,21 +1,22 @@
 name: Store explore (throwaway)
-on: { push: { branches: ['claude/store-explore'] } }
+on: { push: { branches: ['claude/store-control'] } }
 permissions: { contents: read }
 jobs:
   walk:
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 35
+    timeout-minutes: 14
     strategy:
       fail-fast: false
       matrix:
         os: [windows-11-arm]
         way: [web, app]
+        app: [9NCBCSZSJRSB, 9NKSQGP7F2NH]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
       - shell: powershell
         env:
-          ADDRESS: ${{ matrix.way == 'web' && 'https://apps.microsoft.com/detail/9MT18HJ8LTMH?hl=en-US&gl=US' || 'ms-windows-store://pdp/?ProductId=9MT18HJ8LTMH' }}
+          ADDRESS: ${{ matrix.way == 'web' && format('https://apps.microsoft.com/detail/{0}?hl=en-US&gl=US', matrix.app) || format('ms-windows-store://pdp/?ProductId={0}', matrix.app) }}
         run: ./scripts/install-walkthrough/explore.ps1 -Out walkthrough -Website $env:ADDRESS
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
-        with: { name: 'explore-${{ matrix.os }}-${{ matrix.way }}', path: walkthrough/, retention-days: 3 }
+        with: { name: 'explore-${{ matrix.os }}-${{ matrix.way }}-${{ matrix.app }}', path: walkthrough/, retention-days: 3 }
