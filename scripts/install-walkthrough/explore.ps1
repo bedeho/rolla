@@ -204,7 +204,8 @@ $screens = @(
   @{ id = 'store-open'; title = 'Installed: Open'; process = '^(?!msedge$|Rolla$)'; see = '^(Open|Launch)\.?$'; press = '^(Open|Launch)\.?$' }
   @{ id = 'store-get'; title = 'Get'; process = '^(?!msedge$|Rolla$)'; see = '^(Get|Install)( Rolla)?\.?$'; press = '^(Get|Install)( Rolla)?\.?$' }
   @{ id = 'open-file'; title = 'Edge has downloaded'; process = '^msedge$'; see = '^Open file'; press = '^Open file'; stays = $true }
-  @{ id = 'store-page'; title = 'Store web page'; process = '^msedge$'; see = '^Install (Spotify|WhatsApp).*$'; press = '^Install (Spotify|WhatsApp).*$'; stays = $true }
+  @{ id = 'edge-ask'; title = 'Edge asks'; process = '^msedge$'; see = '^Open( Microsoft Store)?$'; press = '^Open( Microsoft Store)?$' }
+  @{ id = 'store-page'; title = 'Store web page'; process = '^msedge$'; see = '^Install (Rolla|Spotify|WhatsApp).*$'; press = '^Install (Rolla|Spotify|WhatsApp).*$'; stays = $true }
 ) + @(
   @{ id = 'ready'; title = 'Rolla is open on Get started'; process = '^Rolla$'; see = '^Add an instructional'; last = $true }
   @{ id = 'sharing'; title = 'Rolla asks whether to share usage'; process = '^Rolla$'; see = '^Help improve Rolla'; press = "^Don.t share$" }

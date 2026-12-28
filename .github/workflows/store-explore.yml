@@ -8,15 +8,31 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-11-arm]
-        way: [web, app]
-        app: [9NCBCSZSJRSB, 9NKSQGP7F2NH]
+        include:
+          - { os: windows-11-arm, way: web, app: 9MT18HJ8LTMH }
+          - { os: windows-2025, way: web, app: 9NCBCSZSJRSB }
+          - { os: windows-2025, way: web, app: 9MT18HJ8LTMH }
+          - { os: windows-11-arm, way: link, app: 9MT18HJ8LTMH }
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
       - shell: powershell
         env:
-          ADDRESS: ${{ matrix.way == 'web' && format('https://apps.microsoft.com/detail/{0}?hl=en-US&gl=US', matrix.app) || format('ms-windows-store://pdp/?ProductId={0}', matrix.app) }}
-        run: ./scripts/install-walkthrough/explore.ps1 -Out walkthrough -Website $env:ADDRESS
+          ADDRESS: ${{ matrix.way != 'app' && format('https://apps.microsoft.com/detail/{0}?hl=en-US&gl=US', matrix.app) || format('ms-windows-store://pdp/?ProductId={0}', matrix.app) }}
+          WAY: ${{ matrix.way }}
+        run: |
+          if ($env:WAY -eq 'link') {
+            Set-Content page.html '<title>t</title><a style="font-size:40px" href="ms-windows-store://pdp/?productid=9MT18HJ8LTMH">Install Rolla</a>'
+            Invoke-CimMethod Win32_Process Create -Arguments @{ CommandLine = "`"$((Get-Command python).Source)`" -m http.server 8000 --bind 127.0.0.1 --directory `"$pwd`"" } | Out-Null
+            $env:ADDRESS = 'http://localhost:8000/page.html'
+          }
+          ./scripts/install-walkthrough/explore.ps1 -Out walkthrough -Website $env:ADDRESS
+      - shell: powershell
+        if: always()
+        run: |
+          foreach ($log in 'Microsoft-Windows-Store/Operational', 'Microsoft-Windows-AppXDeploymentServer/Operational', 'Application') {
+            Get-WinEvent -FilterHashtable @{ LogName = $log; StartTime = (Get-Date).AddMinutes(-15) } -ErrorAction SilentlyContinue | Sort-Object TimeCreated | ForEach-Object { "$($_.TimeCreated.ToString('HH:mm:ss')) $($_.Id) $($_.LevelDisplayName) $($_.Message)" } | Set-Content "walkthrough\log-$($log -replace '\W', '-').txt"
+          }
+          Get-ChildItem $env:TEMP, "$env:LOCALAPPDATA\Temp", "$env:LOCALAPPDATA\Microsoft" -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt (Get-Date).AddMinutes(-15) -and $_.Name -match 'store|install' } | Select-Object FullName, Length | Format-Table -Wrap | Out-String -Width 250 | Set-Content walkthrough\files.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with: { name: 'explore-${{ matrix.os }}-${{ matrix.way }}-${{ matrix.app }}', path: walkthrough/, retention-days: 3 }
