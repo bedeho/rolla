@@ -96,6 +96,10 @@ Set-ItemProperty $policy EnableSmartScreen 1 -Type DWord
 Set-ItemProperty $policy ShellSmartScreenLevel 'Warn'
 Set-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer' SmartScreenEnabled 'Warn'
 Set-MpPreference -DisableRealtimeMonitoring $false -DisableIOAVProtection $false -MAPSReporting Advanced -ErrorAction SilentlyContinue
+# GitHub keeps its machines from Windows Update, which Microsoft's small Store installer needs: without it
+# that says "Something went wrong" and sends people to the Store app.
+$updates = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate'
+Remove-ItemProperty $updates DoNotConnectToWindowsUpdateInternetLocations -ErrorAction SilentlyContinue
 # A new account's privacy questions cover the whole screen on Windows 11.
 $oobe = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\OOBE'
 New-Item $oobe -Force | Out-Null
