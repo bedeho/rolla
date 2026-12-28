@@ -822,7 +822,7 @@ em { font-style: normal; color: var(--bone); }
   background: radial-gradient(60% 50% at 50% 0%, rgba(214, 255, 98, 0.07), transparent 70%), var(--ink);
 }
 .download-mark { margin: 0 auto 36px; width: 94px; height: 94px; }
-.platforms { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; }
+.platforms { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
 .platform {
   position: relative;
   display: flex;
@@ -898,7 +898,6 @@ em { font-style: normal; color: var(--bone); }
 }
 
 @media (max-width: 1080px) {
-  .platforms { grid-template-columns: repeat(3, 1fr); }
   .map-head, .ask, .print, .quiz, .sync, .phone-head { grid-template-columns: minmax(0, 1fr); }
   /* The heading, then the scene, then what the marks on the sheet are for. */
   .print-copy { display: contents; }

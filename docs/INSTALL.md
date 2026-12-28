@@ -1,12 +1,12 @@
 # Install Rolla
 
-Download Rolla for your computer from the [Releases page](https://github.com/bedeho/rolla/releases):
+On Windows, get Rolla from the [Microsoft Store](https://apps.microsoft.com/detail/9MT18HJ8LTMH). For everything else, download it from the [Releases page](https://github.com/bedeho/rolla/releases):
 
 | Computer | Download |
 | --- | --- |
 | Mac with Apple Silicon (M1 or later), macOS 12+ | `Rolla-<version>-mac-arm64.dmg`: open it and drag Rolla into Applications |
 | Mac with an Intel processor, macOS 12+ | `Rolla-<version>-mac-x64.dmg`: open it and drag Rolla into Applications |
-| Windows 10 or 11 (x64) | `Rolla-<version>-windows-x64-setup.exe` |
+| Windows 10 or 11 (x64), without the Store | `Rolla-<version>-windows-x64-setup.exe` |
 | Linux (x64) | `Rolla-<version>-linux-x86_64.AppImage` (make it executable with `chmod +x`, then run it), or the `.deb` for Debian and Ubuntu (`sudo apt install ./Rolla-*.deb`) |
 
 ## The speech model
@@ -16,7 +16,10 @@ Every download carries the speech model Rolla transcribes with (465 MB), which i
 ## Opening it the first time
 
 - **macOS:** drag Rolla into Applications and open it from there. The app is signed and checked by Apple, so macOS only asks whether you want to open an app downloaded from the internet: click **Open**.
-- **Windows:** the installer isn't signed yet, so SmartScreen says it protected your PC. Click **More info**, then **Run anyway**.
+- **Windows, from the Store:** Microsoft has signed it, so Windows shows no warnings.
+- **Windows, with the installer:** it isn't signed yet, so Edge holds the download back (choose **Keep**) and SmartScreen says it protected your PC. Click **More info**, then **Run anyway**.
+
+The Store's Rolla and the installer's keep separate libraries. If you already use one, stay with it: the other starts empty ([the differences](MICROSOFT_STORE.md)).
 
 ## Closing and quitting
 
@@ -27,7 +30,7 @@ Closing the window only hides it: Rolla keeps running, so transcription, downloa
 
 ## Updates
 
-Rolla checks for new versions by itself, shortly after it opens and then every hour. It downloads them in the background, with the progress in the top bar, and installs them the next time you quit; **Restart to update** in the top bar installs one at once, and asks first if that would interrupt something.
+The Microsoft Store updates the Rolla you got there. Any other Rolla checks for new versions by itself, shortly after it opens and then every hour. It downloads them in the background, with the progress in the top bar, and installs them the next time you quit; **Restart to update** in the top bar installs one at once, and asks first if that would interrupt something.
 
 To check yourself, choose **Check for Updates…** in the Rolla menu on a Mac or the Help menu on Linux (press Alt to show it), or **Check for updates** under **Feedback** on any system.
 
