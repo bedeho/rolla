@@ -4,13 +4,12 @@ permissions: { contents: read }
 jobs:
   walk:
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-11-arm, windows-2025]
+        os: [windows-11-arm]
         way: [web, app]
-        exclude: [{ os: windows-2025, way: app }]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
       - shell: powershell

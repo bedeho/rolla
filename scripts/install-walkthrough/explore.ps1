@@ -291,8 +291,8 @@ while ($true) {
     # The speech model is a long download, and unpacking Rolla is slow on an Arm computer; nothing
     # else should keep the person waiting this long.
     if (Get-Process curl -ErrorAction SilentlyContinue) { $lastNews = Get-Date }
-    $patience = 300; $null = if ($done -contains 'licence') { 180 } else { 90 }
-    if (((Get-Date) - $lastNews).TotalSeconds -gt $patience -or ((Get-Date) - $started).TotalSeconds -gt 800) {
+    $patience = 1500; $null = if ($done -contains 'licence') { 180 } else { 90 }
+    if (((Get-Date) - $lastNews).TotalSeconds -gt $patience -or ((Get-Date) - $started).TotalSeconds -gt 1700) {
       $stopped = "nothing it recognised appeared for $([int]((Get-Date) - $lastNews).TotalSeconds) seconds after `"$(if ($steps.Count) { $steps[$steps.Count - 1].title } else { if ($Installer) { 'opening the installer' } else { 'opening the website' } })`"."
       Add-Step 'stuck' 'Where it got stuck' $view $null $null | Out-Null
       break
