@@ -62,8 +62,22 @@ export class AppDatabase {
   private db: Database.Database
   /** How many times labels were changed since Rolla started; see labelsVersion. */
   private labelChanges = 0
-  constructor(file: string) {
+  /** @param onLibraryChange Told after instructionals or videos were added, changed or deleted, once however many were. */
+  constructor(file: string, onLibraryChange?: () => void) {
     mkdirSync(dirname(file), { recursive: true }); this.db = new Database(file); this.db.pragma('journal_mode = WAL'); this.migrate()
+    if (onLibraryChange) this.watchLibrary(onLibraryChange)
+  }
+  /** SQLite itself reports each write to the library's tables, so no code that makes one can forget to. The triggers are temporary: they are never saved in the file. */
+  private watchLibrary(changed: () => void): void {
+    let told = false
+    this.db.function('library_changed', () => {
+      // Told once the write, and the transaction it may be part of, is over.
+      if (!told) { told = true; setImmediate(() => { told = false; changed() }) }
+      return null
+    })
+    for (const table of ['instructionals', 'videos']) {
+      for (const write of ['INSERT', 'UPDATE', 'DELETE']) this.db.exec(`CREATE TEMP TRIGGER ${table}_${write.toLowerCase()}_told AFTER ${write} ON main.${table} BEGIN SELECT library_changed(); END`)
+    }
   }
   private migrate(): void {
     this.db.exec(`

@@ -30,6 +30,18 @@ export const reuseShallowEqualArray = <T extends object>(current: T[], next: T[]
   }
   return current;
 };
+/** The lists of a newly read library that differ from those shown; nothing when none do. */
+export const libraryChanges = <I extends object, V extends object>(
+  shown: { instructionals: I[]; videos: V[] },
+  read: { instructionals: I[]; videos: V[] },
+): { instructionals?: I[]; videos?: V[] } => {
+  const instructionals = reuseShallowEqualArray(shown.instructionals, read.instructionals);
+  const videos = reuseShallowEqualArray(shown.videos, read.videos);
+  return {
+    ...(instructionals !== shown.instructionals && { instructionals }),
+    ...(videos !== shown.videos && { videos }),
+  };
+};
 /** An error from the main process, without the wrapper Electron puts around its message. */
 export const ipcErrorMessage = (error: unknown) =>
   error instanceof Error

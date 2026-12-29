@@ -31,6 +31,7 @@ import type {
   ChatSession,
   Citation,
   Instructional,
+  LibraryStatus,
   Video,
   ReasoningEffort,
 } from "../../shared/types";
@@ -53,7 +54,8 @@ import { CommunityButtons } from "./community";
 import { AppStatusPill } from "./app-status";
 import { useFitTopbar } from "./topbar-fit";
 import { creditReturn, creditWait, type CreditStatus } from "../../shared/credit";
-import { ipcErrorMessage, reuseShallowEqualArray } from "./ui-helpers";
+import { followLibrary, type LibraryFeed } from "./library-feed";
+import { ipcErrorMessage, libraryChanges } from "./ui-helpers";
 import { SetupChecklist, type PhoneSetup, type SetupState } from "./setup-checklist";
 import { pairPhone, phoneStepPutOff, refreshPhoneApps, savePhoneStepPutOff, usePhoneStatus } from "./phone-status";
 import { inAnyStore } from "../../shared/phone-apps";
@@ -240,33 +242,50 @@ export function App(): ReactElement {
   const topbarRef = useRef<HTMLElement>(null);
   useFitTopbar(topbarRef, 3);
   const promptRef = useRef<HTMLTextAreaElement>(null);
-  // Reads the library and the analysis list. Throws, so callers that add something can report
-  // the failure where it happened; the initial load and the retry button use loadOrReport.
-  const load = async () => {
-    const library = await window.rolla.library.list();
-    setInstructionals(library.instructionals);
-    setVideos(library.videos);
+  // The library as last given to the window, for the next read to be compared with.
+  const shownRef = useRef({ instructionals, videos });
+  // Sets only what changed: React keeps every update until the window next renders, even one that changes
+  // nothing, along with the whole library it was given. Left idle, the window once filled its memory that way.
+  const showLibrary = (library: LibraryStatus) => {
+    const changed = libraryChanges(shownRef.current, library);
+    shownRef.current = { ...shownRef.current, ...changed };
+    if (changed.instructionals) setInstructionals(changed.instructionals);
+    if (changed.videos) setVideos(changed.videos);
     setLibraryLoaded(true);
-    setLibraryError(null);
+  };
+  // The analysis list is read with the library at first, after an answer and after a failure, not on every change.
+  const sessionsDueRef = useRef(true);
+  const readSessions = async () => {
     const all = await window.rolla.sessions.list();
     setSessions(all);
     setSessionsLoaded(true);
-    sessionsLoadedRef.current = true;
-    if (!active && all[0]) setActive(all[0].id);
+    setActive((current) => current ?? all[0]?.id ?? null);
+    sessionsDueRef.current = false;
   };
-  const sessionsLoadedRef = useRef(false);
-  // One full read at a time: the poll may ask for one while a slow first read is still going.
-  const fullLoadRunningRef = useRef(false);
+  // Reads both. Throws, so callers that add something can report the failure where it happened; the
+  // first read, the retry button and changes made elsewhere go through the feed below.
+  const load = async () => {
+    showLibrary(await window.rolla.library.list());
+    await readSessions();
+    setLibraryError(null);
+  };
+  const feedRef = useRef<LibraryFeed | null>(null);
+  useEffect(() => {
+    const feed = followLibrary({
+      read: async () => {
+        showLibrary(await window.rolla.library.list());
+        if (sessionsDueRef.current) await readSessions();
+        setLibraryError(null);
+      },
+      onChanged: window.rolla.library.onChanged,
+      onFailure: (error) => { sessionsDueRef.current = true; setLibraryError(error); },
+    });
+    feedRef.current = feed;
+    return () => feed.stop();
+  }, []);
   const loadOrReport = async () => {
-    if (fullLoadRunningRef.current) return;
-    fullLoadRunningRef.current = true;
-    try {
-      await load();
-    } catch (error) {
-      setLibraryError(error);
-    } finally {
-      fullLoadRunningRef.current = false;
-    }
+    sessionsDueRef.current = true;
+    await feedRef.current?.refresh();
   };
   const chat = useChat(active, { model, effort, onAnswered: () => void loadOrReport() });
   const busy = chat.busy;
@@ -275,44 +294,6 @@ export function App(): ReactElement {
     await loadOrReport();
     setRetryingLibrary(false);
   };
-  // The library poll runs every 1.2 s: one failure in a row is worth reporting, the next
-  // hundred are not, and a later success clears the banner by itself.
-  const pollFailingRef = useRef(false);
-  // A slow read must not let the next ones pile up behind it, or answer after a newer one.
-  const pollRunningRef = useRef(false);
-  useEffect(() => {
-    void loadOrReport();
-    const timer = window.setInterval(() => {
-      if (pollRunningRef.current) return;
-      pollRunningRef.current = true;
-      void window.rolla.library
-        .list()
-        .then(
-          (library) => {
-            // Back after a failure, or the analysis list never loaded: read everything again.
-            if (pollFailingRef.current || !sessionsLoadedRef.current) void loadOrReport();
-            pollFailingRef.current = false;
-            setLibraryError(null);
-            setLibraryLoaded(true);
-            setInstructionals((current) =>
-              reuseShallowEqualArray(current, library.instructionals),
-            );
-            setVideos((current) =>
-              reuseShallowEqualArray(current, library.videos),
-            );
-          },
-          (error) => {
-            if (pollFailingRef.current) return;
-            pollFailingRef.current = true;
-            setLibraryError(error);
-          },
-        )
-        .finally(() => {
-          pollRunningRef.current = false;
-        });
-    }, 1200);
-    return () => clearInterval(timer);
-  }, []);
   useEffect(() => {
     if (active || startingAnalysis) return;
     const frame = window.requestAnimationFrame(() =>

@@ -5,7 +5,7 @@ import { extname, isAbsolute, join, relative, resolve } from 'node:path'
 import { AppDatabase } from './database'
 import { mediaResponse } from './media-response'
 import { PhoneViewer, phoneHostPage } from './phone-viewer'
-import { WatchState } from './watch-state'
+import { ChangeThrottle, WatchState } from './watch-state'
 import { servableMediaPath } from './media-access'
 import { playbackStream, playerWaiting, stopPlaybackStreams } from './playback-stream'
 import { PlaybackQualities, runFfmpeg } from './playback-quality'
@@ -322,7 +322,6 @@ function queueCoverThumbnail(instructional: Instructional): void {
     const thumbnailPath = await createCoverThumbnail(instructional.coverPath!, instructional.id, join(dataRoot(), 'assets', 'covers'))
     if (!thumbnailPath) return
     db.updateInstructionalCoverThumbnail(instructional.id, thumbnailPath)
-    sendToRenderer('library:cover-thumbnail', instructional.id)
   }).finally(() => thumbnailJobs.delete(instructional.id))
 }
 function backfillCoverThumbnails(): void { for (const instructional of db.listInstructionals()) queueCoverThumbnail(instructional) }
@@ -408,7 +407,9 @@ function openStoreCatalog(): void {
 async function bootstrap(): Promise<void> {
   await loadKey('apiKey')
   removeKey('anthropicKey')
-  db = new AppDatabase(join(dataRoot(), 'library.sqlite'))
+  // Rolla's window reads the library again when this says so, at most once a second while videos are processed.
+  const libraryChanges = new ChangeThrottle(() => sendToRenderer('library:changed'), 1000)
+  db = new AppDatabase(join(dataRoot(), 'library.sqlite'), () => libraryChanges.push({ what: 'library' }))
   // Rolla's window and the phones share one watch state; a change on either side is told to the other.
   watchState = new WatchState({
     db,
