@@ -55,6 +55,12 @@ export class MyCharts {
     return this.one(id)
   }
 
+  save(id: string, shown: ShownChart): void {
+    const chart = JSON.stringify(shown)
+    if (!readChart(chart)) throw new Error('This chart can’t be saved.')
+    if (!this.db.saveMyChart(id, chart)) throw new Error('This chart is no longer there.')
+  }
+
   remove(id: string): void {
     const cover = this.db.myCharts().find(chart => chart.id === id)?.cover
     this.db.removeMyChart(id)

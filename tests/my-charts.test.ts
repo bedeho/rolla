@@ -76,6 +76,17 @@ describe('a chart made one’s own', () => {
     expect(charts.rollaChart(ref)).toBeNull()
     expect(charts.get(mine.id)!.chart.states).toHaveLength(2)
   })
+  it('keeps what is changed in the editor, under its own name', () => {
+    const { charts } = setup()
+    const { id } = charts.create(made('Double guard'), details('Mine'))
+    const shown = charts.get(id)!
+    const drawing = { direction: 'DOWN' as const, boxes: { start: [0, 0] as [number, number] }, lines: {} }
+    charts.save(id, { ...shown, chart: { ...shown.chart, states: shown.chart.states.slice(1), actions: [] }, drawing })
+    expect(charts.list()[0]).toMatchObject({ name: 'Mine', positions: 1, actions: 0 })
+    expect(charts.get(id)).toMatchObject({ chart: { title: 'Mine' }, drawing })
+    expect(() => charts.save(id, {} as ShownChart)).toThrow('can’t be saved')
+    expect(() => charts.save('gone', shown)).toThrow('no longer there')
+  })
   it('can be given another name, cover and labels, and loses a label that is deleted', () => {
     const { db, charts } = setup()
     const label = db.createLabel({ kind: 'other', name: 'Competition' })

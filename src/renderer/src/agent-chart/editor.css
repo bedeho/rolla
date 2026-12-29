@@ -1,0 +1,36 @@
+/* A chart being edited (editor.tsx): the drawing, and beside it what is said about what is picked. */
+.chart-editor-body { display: flex; flex: 1; min-height: 0; }
+.chart-editor-body > .diagram-modal-canvas { flex: 1; min-width: 0; }
+.chart-editor-panel { display: flex; flex: none; flex-direction: column; box-sizing: border-box; width: 300px; overflow-y: auto; border-left: 1px solid var(--chart-rule); background: var(--chart-trail); color: var(--chart-quiet); font: 500 13px/1.5 Manrope, sans-serif; }
+.chart-editor-panel h2 { margin: 18px 18px 0; color: var(--chart-text); font-size: 15px; font-weight: 800; }
+.chart-editor-panel p { margin: 0 18px; }
+.chart-editor-panel ul { display: grid; gap: 10px; margin: 12px 18px 18px; padding: 0; list-style: none; }
+.chart-editor-panel strong { color: var(--chart-text); font-weight: 700; }
+.chart-editor-fields { display: grid; flex: 1; align-content: start; gap: 15px; padding: 18px; }
+.chart-editor-fields :is(h2, p) { margin: 0; }
+.chart-editor-field { display: grid; gap: 6px; }
+.chart-editor-field > span { font-size: 12px; font-weight: 700; }
+.chart-editor-field :is(textarea, select) { box-sizing: border-box; width: 100%; padding: 8px 10px; border: 1px solid var(--chart-edge); border-radius: 8px; outline: none; background: var(--chart-canvas); color: var(--chart-text); font: 500 13.5px/1.45 Manrope, sans-serif; resize: none; field-sizing: content; }
+.chart-editor-field textarea::placeholder { color: var(--chart-quiet); opacity: .6; }
+.chart-editor-field :is(textarea, select):focus { border-color: #d6ff62; }
+.chart-editor-choice { display: flex; gap: 2px; padding: 3px; border-radius: 9px; background: var(--chart-canvas); }
+.chart-editor-choice button { flex: 1; min-height: 28px; padding: 4px 6px; border: 0; border-radius: 7px; background: transparent; color: var(--chart-quiet); font: 600 12.5px Manrope, sans-serif; }
+.chart-editor-choice button:is(:hover, :focus-visible) { color: var(--chart-text); }
+.chart-editor-choice button[aria-pressed="true"] { background: var(--chart-hover); color: var(--chart-text); }
+.chart-editor-panel footer { position: sticky; bottom: 0; display: flex; gap: 8px; padding: 12px 18px; border-top: 1px solid var(--chart-rule); background: var(--chart-trail); }
+.chart-editor-button { display: inline-flex; align-items: center; justify-self: start; gap: 7px; min-height: 32px; padding: 5px 11px; border: 0; border-radius: 8px; background: var(--chart-bar); color: var(--chart-text); font: 600 12.5px Manrope, sans-serif; }
+.chart-editor-button:is(:hover, :focus-visible) { background: var(--chart-hover); }
+.chart-editor-button.danger:is(:hover, :focus-visible) { background: #5c2a28; }
+.chart-editor-button svg { width: 14px; height: 14px; }
+
+/* Its clips play where it is looked at. */
+.editing .ac .press { display: none; }
+.editing .ac [data-box].on .card { stroke: #d6ff62; stroke-width: 3; }
+.editing .ac [data-box].target .card { stroke: #d6ff62; stroke-width: 4; }
+.editing .ac .junction.on .ring, .editing .ac .junction.target .ring { stroke: #d6ff62; opacity: 1; }
+.editing .ac.from-far .on .card { stroke-width: 9; }
+.editing .handles { cursor: crosshair; }
+.editing .handles circle { fill: #d6ff62; stroke: #212a23; stroke-width: 2; transform: scale(var(--thick, 1)); }
+.editing .handles .reach { fill: transparent; stroke: none; }
+.editing .new-line { fill: none; stroke: #d6ff62; stroke-width: calc(2.5px * var(--thick, 1)); stroke-dasharray: calc(7px * var(--thick, 1)) calc(6px * var(--thick, 1)); pointer-events: none; }
+.editing .area { fill: rgb(214 255 98 / 8%); stroke: #d6ff62; stroke-width: calc(1px * var(--thick, 1)); pointer-events: none; }

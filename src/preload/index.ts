@@ -38,6 +38,7 @@ const api: RollaApi = {
     get: id => ipcRenderer.invoke('my-charts:get', id),
     create: (shown, details) => ipcRenderer.invoke('my-charts:create', shown, details),
     update: (id, details) => ipcRenderer.invoke('my-charts:update', id, details),
+    save: (id, shown) => ipcRenderer.invoke('my-charts:save', id, shown),
     remove: id => ipcRenderer.invoke('my-charts:remove', id),
     pickCover: () => ipcRenderer.invoke('my-charts:pick-cover'),
     rollas: () => ipcRenderer.invoke('my-charts:rollas'),

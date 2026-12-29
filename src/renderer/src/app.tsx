@@ -1140,9 +1140,9 @@ export function App(): ReactElement {
       {copyDialog.mounted && copied && (
         <ChartDetailsDialog
           key={copied.moves}
-          heading="Make this chart your own"
-          about={`A copy of “${copied.shown.chart.title}”. The original stays as it is.`}
-          action="Make my chart"
+          heading={copied.shown.chart.title ? "Edit a copy of this chart" : "New flow chart"}
+          about={copied.shown.chart.title ? `A copy of “${copied.shown.chart.title}”. The original stays as it is.` : undefined}
+          action="Start editing"
           start={{ name: "", cover: copied.like?.cover ?? null, labelIds: copied.like?.labelIds ?? [] }}
           labels={labels}
           presence={copyDialog.state}

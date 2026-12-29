@@ -437,6 +437,8 @@ export class AppDatabase {
       return true
     })()
   }
+  /** False when the chart is no longer there. */
+  saveMyChart(id: string, chart: string): boolean { return this.db.prepare('UPDATE my_charts SET chart=?, updated_at=? WHERE id=?').run(chart, now(), id).changes > 0 }
   removeMyChart(id: string): void {
     this.db.transaction(() => { this.db.prepare('DELETE FROM my_chart_labels WHERE chart_id=?').run(id); this.db.prepare('DELETE FROM my_charts WHERE id=?').run(id) })()
   }

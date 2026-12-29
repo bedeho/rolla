@@ -783,6 +783,7 @@ async function bootstrap(): Promise<void> {
   ipcMain.handle('my-charts:get', (_, id: unknown) => myCharts.get(String(id)))
   ipcMain.handle('my-charts:create', (_, shown: ShownChart, details: ChartDetails) => myCharts.create(shown, details))
   ipcMain.handle('my-charts:update', (_, id: unknown, details: ChartDetails) => myCharts.update(String(id), details))
+  ipcMain.handle('my-charts:save', (_, id: unknown, shown: ShownChart) => myCharts.save(String(id), shown))
   ipcMain.handle('my-charts:remove', (_, id: unknown) => myCharts.remove(String(id)))
   ipcMain.handle('my-charts:pick-cover', async () => {
     const result = await dialog.showOpenDialog(window!, { title: 'Choose a cover', properties: ['openFile'], filters: [{ name: 'Images', extensions: ['jpg', 'jpeg', 'png', 'webp'] }] })

@@ -28,7 +28,7 @@ const SETTINGS = {
   "elk.layered.thoroughness": "30",
   "elk.layered.cycleBreaking.strategy": "DEPTH_FIRST",
 };
-const FRAME_ROOM = { top: 52, side: 24 };
+export const FRAME_ROOM = { top: 52, side: 24 };
 const FRAME = { "elk.padding": `[top=${FRAME_ROOM.top},left=${FRAME_ROOM.side},bottom=${FRAME_ROOM.side},right=${FRAME_ROOM.side}]` };
 const FIRST = { "elk.layered.layering.layerConstraint": "FIRST" };
 

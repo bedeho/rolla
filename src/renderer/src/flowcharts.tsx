@@ -1,12 +1,14 @@
 // The Flowcharts page: the charts someone made their own, and under them every chart Rolla made, each of
 // which can be copied.
 import { type ReactElement, type ReactNode, useEffect, useMemo, useState } from "react";
-import { CopyPlus, Pencil, Search, Trash2, Workflow } from "lucide-react";
+import { CopyPlus, Pencil, Plus, Search, Tags, Trash2, Workflow } from "lucide-react";
 import { matchesLabelFilter, normalizeLabelText } from "../../shared/labels";
 import { mediaUrl, stillUrl } from "../../shared/media-url";
 import type { MyChart, RollaChart } from "../../shared/my-chart";
 import type { LabelDefinition } from "../../shared/types";
 import { ChartViewer } from "./agent-chart/agent-chart";
+import { blankChart } from "./agent-chart/edit";
+import { ChartEditor } from "./agent-chart/editor";
 import { storeMoves } from "./agent-chart/remembered";
 import type { CopyChart } from "./chart-copy";
 import { ChartDetailsDialog } from "./chart-details-dialog";
@@ -57,7 +59,7 @@ const TilesLoading = ({ label }: { label: string }): ReactElement => (
 export function Flowcharts({ charts, labels, request, onRequestHandled, onCopy }: {
   charts: Resource<MyChart[]>;
   labels: LabelState;
-  /** A chart of the person's own to open, such as one just made. */
+  /** A chart of the person's own to edit, such as one just made. */
   request: string | null;
   onRequestHandled: () => void;
   onCopy: CopyChart;
@@ -65,7 +67,9 @@ export function Flowcharts({ charts, labels, request, onRequestHandled, onCopy }
   const rollas = useResource(() => window.rolla.myCharts.rollas(), []);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<string[]>([]);
-  const [open, setOpen] = useState<{ mine: boolean; id: string } | null>(null);
+  const [open, setOpen] = useState<{ mine: boolean; id: string; edit?: boolean } | null>(null);
+  /** How often a chart was edited while this page is open: what is shown of it is then drawn afresh. */
+  const [edits, setEdits] = useState(0);
   const [busy, setBusy] = useState<string | null>(null);
   const [editing, setEditing] = useState<MyChart | null>(null);
   const dialog = usePresence(editing !== null);
@@ -73,7 +77,7 @@ export function Flowcharts({ charts, labels, request, onRequestHandled, onCopy }
 
   useEffect(() => {
     if (!request) return;
-    setOpen({ mine: true, id: request });
+    setOpen({ mine: true, id: request, edit: true });
     onRequestHandled();
   }, [request, onRequestHandled]);
 
@@ -120,6 +124,12 @@ export function Flowcharts({ charts, labels, request, onRequestHandled, onCopy }
     } catch (error) { notifyError(`Couldn’t delete “${chart.name}”`, error); }
     setBusy(null);
   };
+  /** Away from the editor, to look at the chart or back to the page. */
+  const leaveEditor = async (next: typeof open) => {
+    await Promise.all([charts.reload(), next ? opened.reload() : undefined]);
+    setEdits((count) => count + 1);
+    setOpen(next);
+  };
   const current = opened.data;
   const ownOpen = current?.mine ? all?.find((chart) => chart.id === current.id) : undefined;
 
@@ -130,10 +140,13 @@ export function Flowcharts({ charts, labels, request, onRequestHandled, onCopy }
           <h1>Flowcharts</h1>
           <p>The charts you made your own, and every chart Rolla has made for you.</p>
         </div>
-        <label className="label-search">
-          <Search size={15} />
-          <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search flow charts" aria-label="Search flow charts" />
-        </label>
+        <div className="flowcharts-tools">
+          <label className="label-search">
+            <Search size={15} />
+            <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search flow charts" aria-label="Search flow charts" />
+          </label>
+          <button type="button" className="new" onClick={() => void onCopy(blankChart())}><Plus size={16} /> New chart</button>
+        </div>
       </header>
 
       <section aria-labelledby="my-charts">
@@ -146,7 +159,7 @@ export function Flowcharts({ charts, labels, request, onRequestHandled, onCopy }
         )}
         {charts.error !== null && <ErrorNotice compact title="Couldn’t load your flow charts" error={charts.error} onRetry={() => void charts.reload()} retrying={charts.loading} />}
         {!all && charts.error === null && <TilesLoading label="Loading your flow charts" />}
-        {all?.length === 0 && <p className="flowcharts-empty">None yet. Press <strong>Make my own</strong> on any chart to get a copy with your own name, cover and labels.</p>}
+        {all?.length === 0 && <p className="flowcharts-empty">None yet. Press <strong>Edit a copy</strong> on any chart Rolla made, or begin a new one.</p>}
         {all && all.length > 0 && mine?.length === 0 && <p className="flowcharts-empty">None of your charts match.</p>}
         <div className="flowchart-grid">
           {mine?.map((chart) => (
@@ -158,7 +171,8 @@ export function Flowcharts({ charts, labels, request, onRequestHandled, onCopy }
               labels={labelsOf(chart)}
               onOpen={() => setOpen({ mine: true, id: chart.id })}
               tools={<>
-                <button type="button" onClick={() => setEditing(chart)} aria-label={`Change the name, cover and labels of ${chart.name}`} title="Name, cover and labels"><Pencil /></button>
+                <button type="button" onClick={() => setOpen({ mine: true, id: chart.id, edit: true })} aria-label={`Edit ${chart.name}`} title="Edit"><Pencil /></button>
+                <button type="button" onClick={() => setEditing(chart)} aria-label={`Change the name, cover and labels of ${chart.name}`} title="Name, cover and labels"><Tags /></button>
                 <button type="button" onClick={() => void copy(chart.id, true, chart)} disabled={busy === chart.id} aria-label={`Duplicate ${chart.name}`} title="Duplicate"><CopyPlus /></button>
                 <button type="button" onClick={() => void remove(chart)} disabled={busy === chart.id} aria-label={`Delete ${chart.name}`} title="Delete"><Trash2 /></button>
               </>}
@@ -181,22 +195,36 @@ export function Flowcharts({ charts, labels, request, onRequestHandled, onCopy }
               picture={chart.still && stillUrl(chart.still.videoId, chart.still.atMs, true)}
               about={`${count(chart.positions, "position")} · ${date(chart.createdAt)} · ${chart.from.kind === "diagram" ? FROM.diagram : `${FROM[chart.from.kind]} “${chart.from.title}”`}`}
               onOpen={() => setOpen({ mine: false, id: chart.ref })}
-              tools={<button type="button" className="with-words" onClick={() => void copy(chart.ref, false)} disabled={busy === chart.ref} title="Make your own copy of this chart, under a name you choose"><CopyPlus /> Make my own</button>}
+              tools={<button type="button" className="with-words" onClick={() => void copy(chart.ref, false)} disabled={busy === chart.ref} title="Make your own copy of this chart, under a name you choose"><CopyPlus /> Edit a copy</button>}
             />
           ))}
         </div>
         {!!rollas.data?.older && <p className="flowcharts-older">{count(rollas.data.older, "older drawing")} can’t be copied, and {rollas.data.older === 1 ? "is" : "are"} still in {rollas.data.older === 1 ? "its conversation" : "their conversations"}. Ask Rolla to draw {rollas.data.older === 1 ? "it" : "them"} again to get a chart you can copy.</p>}
       </section>
 
-      {current && (
+      {open?.edit && current?.id === open.id && ownOpen && (
+        <ChartEditor
+          key={`${current.id}:${edits}`}
+          id={current.id}
+          name={ownOpen.name}
+          shown={current.shown}
+          onView={() => void leaveEditor({ mine: true, id: current.id })}
+          onClose={() => void leaveEditor(null)}
+          actions={<button type="button" onClick={() => setEditing(ownOpen)} title="Change its name, cover and labels"><Tags /> Details</button>}
+        />
+      )}
+      {current && !open?.edit && (
         <ChartViewer
-          key={current.id}
+          key={`${current.id}:${edits}`}
           card={false}
           shown={current.shown}
           remember={current.mine ? current.id : undefined}
           open={open !== null}
           onClose={() => setOpen(null)}
-          actions={ownOpen && <button type="button" onClick={() => setEditing(ownOpen)} title="Change its name, cover and labels"><Pencil /> Details</button>}
+          actions={ownOpen && <>
+            <button type="button" onClick={() => setOpen({ mine: true, id: ownOpen.id, edit: true })} title="Change what is in the chart"><Pencil /> Edit</button>
+            <button type="button" onClick={() => setEditing(ownOpen)} title="Change its name, cover and labels"><Tags /> Details</button>
+          </>}
         />
       )}
       {dialog.mounted && edited && (
@@ -212,7 +240,8 @@ export function Flowcharts({ charts, labels, request, onRequestHandled, onCopy }
           onSave={async (details) => {
             await window.rolla.myCharts.update(edited.id, details);
             setEditing(null);
-            await Promise.all([charts.reload(), open ? opened.reload() : undefined]);
+            // The editor has its own hold of the chart, and only shows its name.
+            await Promise.all([charts.reload(), open && !open.edit ? opened.reload() : undefined]);
           }}
         />
       )}

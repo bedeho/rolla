@@ -14,6 +14,8 @@ export interface DrawnNode {
   members: string[];
   /** Has a clip. */
   plays: boolean;
+  /** Has a moment of video to show. */
+  pictured: boolean;
 }
 export interface DrawnAction {
   id: string;
@@ -114,9 +116,9 @@ export function graphOf(chart: AgentChart, look: Look): Graph {
     state.kind === "initial" ? "start" : state.kind === "middle" ? null : state.outcome?.winner === "they" ? "lost" : state.outcome?.winner === "open" ? "open" : "won";
   const marks = new Map(chart.states.map((state) => [state.id, markOf(state)]));
   const nodes: DrawnNode[] = [
-    ...closed.map((group): DrawnNode => ({ ...group, kind: "group", mark: group.members.some((member) => marks.get(member) === "start") ? "start" : null, ways: [], plays: false })),
-    ...chart.states.filter((state) => ids.has(state.id) && !stands.has(state.id)).map((state): DrawnNode => ({ id: state.id, kind: "state", name: state.name, mark: marks.get(state.id)!, ways: state.entries ?? [], members: [], plays: !!state.introduced })),
-    ...chart.junctions.filter((junction) => ids.has(junction.id)).map((junction): DrawnNode => ({ id: junction.id, kind: "junction", name: junction.name, mark: null, ways: [], members: [], plays: false })),
+    ...closed.map((group): DrawnNode => ({ ...group, kind: "group", mark: group.members.some((member) => marks.get(member) === "start") ? "start" : null, ways: [], plays: false, pictured: false })),
+    ...chart.states.filter((state) => ids.has(state.id) && !stands.has(state.id)).map((state): DrawnNode => ({ id: state.id, kind: "state", name: state.name, mark: marks.get(state.id)!, ways: state.entries ?? [], members: [], plays: !!state.introduced, pictured: !!state.picture })),
+    ...chart.junctions.filter((junction) => ids.has(junction.id)).map((junction): DrawnNode => ({ id: junction.id, kind: "junction", name: junction.name, mark: null, ways: [], members: [], plays: false, pictured: false })),
   ];
 
   const drawn: DrawnAction[] = [];

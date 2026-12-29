@@ -31,6 +31,8 @@ Free and open source, for Mac, Windows and Linux.
 
 Ask Rolla to chart a position, a game plan or a whole instructional. It draws where you are, how your opponent reacts and what you do next. Click a position to watch it taught, or save the chart as a PDF for training.
 
+Make any chart your own: move and rename its boxes, add what you do yourself, or begin a new one.
+
 You can also just ask, *"How do I finish the kimura if they straighten their arm?"*, and get the answer from your own instructors, with the clips.
 
 ## Take it to the mats

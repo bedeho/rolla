@@ -2,7 +2,7 @@
 // can be pressed (data-do) and a plainer version of every box, to be read from far away; what the
 // pointer lights and how far away it is are set on it from outside (canvas.tsx).
 import { type CSSProperties, memo, type ReactElement, type ReactNode } from "react";
-import { type ActionBox, type Contents, FONTS, GROUP_PICTURE, type NodeBox, PICTURE, PLAY } from "./boxes";
+import { type ActionBox, type Contents, FONTS, GROUP_PICTURE, type NodeBox, PICTURE, actionWordsAt, wordsAt } from "./boxes";
 import { KEY, type Palette, sceneStyle } from "./colours";
 import type { DrawnAction, DrawnNode, Graph } from "./graph";
 import { type Box, extent, heads, type Placed, pathOf, type Point, TAB, tabPlaces } from "./layout";
@@ -50,7 +50,7 @@ const PlayButton = ({ x, y, label }: { x: number; y: number; label: string }): R
 
 function Node({ node, box, content, pictures, live }: { node: DrawnNode; box: Box; content: NodeBox; pictures: Pictures | null; live: boolean }): ReactElement {
   const { w, h } = box;
-  const top = pictures && node.kind === "state" ? PICTURE : 0;
+  const top = pictures && node.pictured ? PICTURE : 0;
   let inside: ReactNode;
   if (node.kind === "junction") {
     inside = <>
@@ -74,11 +74,11 @@ function Node({ node, box, content, pictures, live }: { node: DrawnNode; box: Bo
       {live && <FarName name={node.name} w={w} h={h} fonts={FAR_GROUP} />}
     </>;
   } else {
-    const x = pictures ? 16 : PLAY;
+    const x = wordsAt(node, pictures !== null);
     const ways = top + 12 + content.name.length * FONTS.state.line + (content.ways.length ? 6 : 0);
     inside = <>
       <rect className="card" width={w} height={h} rx="13" />
-      {pictures && <Picture url={pictures.get(node.id)} w={w} h={PICTURE} corners="13px 13px 0 0" />}
+      {pictures && node.pictured && <Picture url={pictures.get(node.id)} w={w} h={PICTURE} corners="13px 13px 0 0" />}
       <rect className="card edge" width={w} height={h} rx="13" />
       <g className="near">
         <Lines lines={content.name} font={FONTS.state} x={x} y={top + 12} />
@@ -86,7 +86,7 @@ function Node({ node, box, content, pictures, live }: { node: DrawnNode; box: Bo
         {content.foot && <Lines className="foot" lines={[content.foot]} font={FONTS.foot} x={x} y={ways + content.ways.length * FONTS.ways.line + 4} />}
       </g>
       {live && <FarName name={node.name} w={w} h={h} fonts={FAR} veil />}
-      {live && node.plays && <PlayButton x={pictures ? 30 : 24} y={pictures ? PICTURE - 28 : h / 2} label={`Play ${node.name}`} />}
+      {live && node.plays && <PlayButton x={top ? 30 : 24} y={top ? PICTURE - 28 : h / 2} label={`Play ${node.name}`} />}
       {live && (
         <g className="press fade" data-do="fade" transform={`translate(${w - 26} 26)`} role="button" tabIndex={0} aria-label={`Fade ${node.name}, or bring it back`}>
           <circle r="16" /><path d="M-9 0s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6z" /><circle className="pupil" r="2.6" /><path className="slash" d="M-7-8 7 8" />
@@ -104,7 +104,7 @@ function Node({ node, box, content, pictures, live }: { node: DrawnNode; box: Bo
 function Action({ action, box, content, live }: { action: DrawnAction; box: Box; content: ActionBox; live: boolean }): ReactElement {
   const { w, h } = box;
   const { top } = content;
-  const x = PLAY;
+  const x = actionWordsAt(action);
   const split = top ? 9 + FONTS.who.line + top.lines.length * FONTS.does.line : 0;
   const height = 11 + FONTS.who.line + content.does.length * FONTS.does.line;
   const from = split + Math.max(0, (h - split - height) / 2);
@@ -147,7 +147,7 @@ function Line({ id, action, by, points, through }: { id: string; action: string;
 const [StillNode, StillAction, StillLine] = [memo(Node), memo(Action), memo(Line)];
 
 /** Everything in the drawing, in the layout's own measures. */
-export const Scene = memo(function Scene({ graph, contents, placed, pictures, live }: SceneParts & { live: boolean }): ReactElement {
+export const Scene = memo(function Scene({ graph, contents, placed, pictures, live, editing }: SceneParts & { live: boolean; /** Pressing a group's name picks its positions, instead of closing it. */ editing?: boolean }): ReactElement {
   return <>
     {graph.frames.map((frame) => {
       const { x, y, w, h } = placed.boxes.get(frame.id)!;
@@ -169,10 +169,10 @@ export const Scene = memo(function Scene({ graph, contents, placed, pictures, li
       // Over the lines, so that a name can be read even where one has to pass behind it.
       return (
         <g key={frame.id} className="frame" data-frame={frame.id} transform={`translate(${box.x} ${box.y})`}>
-          <g className="tab" data-k={frame.id} transform={`translate(${near} ${TAB.y})`} {...(live ? { role: "button", tabIndex: 0, "aria-label": `Close the group ${frame.name}`, style: { "--far-by": `${far - near}px` } as CSSProperties } : {})}>
+          <g className="tab" data-k={frame.id} transform={`translate(${near} ${TAB.y})`} {...(live ? { role: "button", tabIndex: 0, "aria-label": `${editing ? "Pick" : "Close"} the group ${frame.name}`, style: { "--far-by": `${far - near}px` } as CSSProperties } : {})}>
             <rect width={width} height={TAB.h} rx="8" />
-            {live && <Lines className="sign" lines={["−"]} font={FONTS.frame} x={11} y={4} />}
-            <Lines lines={lines} font={FONTS.frame} x={live ? 28 : 12} y={4} />
+            {live && !editing && <Lines className="sign" lines={["−"]} font={FONTS.frame} x={11} y={4} />}
+            <Lines lines={lines} font={FONTS.frame} x={live && !editing ? 28 : 12} y={4} />
           </g>
         </g>
       );

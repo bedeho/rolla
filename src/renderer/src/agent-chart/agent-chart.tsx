@@ -1,6 +1,6 @@
 // A flow chart made by the chart agent: a card, which opens it over the whole window.
 import { type ReactElement, type ReactNode, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, ArrowDown, ArrowLeft, ArrowRight, Copy, CopyPlus, Eye, FileDown, FoldVertical, Image as ImageIcon, ImageOff, LoaderCircle, Repeat, Undo2, UnfoldVertical, Workflow } from "lucide-react";
+import { AlertTriangle, ArrowDown, ArrowLeft, ArrowRight, CopyPlus, Eye, FoldVertical, Image as ImageIcon, ImageOff, Repeat, Undo2, UnfoldVertical, Workflow } from "lucide-react";
 import { type ChartClip, chartKey, readChart, type ShownChart } from "../../../shared/agent-chart";
 import type { Citation } from "../../../shared/types";
 import { ChartCopyContext } from "../chart-copy";
@@ -9,19 +9,19 @@ import { KeyBox } from "../chart-key";
 import { ChartTabContext } from "../chart-tab";
 import { connectPlayer, placePlayer } from "../clip-placing";
 import { DiagramSkeleton } from "../diagram-workspace";
-import { notifyError, usePresence } from "../feedback";
-import { reportPdfExport } from "../pdf-export";
+import { usePresence } from "../feedback";
 import { type FloatingPlayer, FloatingVideoPlayers, type PlayerConnector } from "../video-players";
 import { type Contents, contentsOf } from "./boxes";
+import { arrange } from "./arrange";
 import { type CanvasKeys, ChartCanvas, type ChartEvents } from "./canvas";
-import { KEY, type Palette } from "./colours";
+import { KEY } from "./colours";
 import { Detail } from "./detail";
 import { engine } from "./engine";
+import { ExportButtons } from "./export";
 import { type Graph, graphOf, groupsOf, isLoop, type Part } from "./graph";
-import { boxesOf, layOut, moved, type Moves, type Placed, type Point } from "./layout";
+import { layOut, moved, type Moves, type Placed, type Point } from "./layout";
 import { usePictures } from "./pictures";
 import { type Preferences, storedLook, storedMoves, storedSwitch, storeLook, storeMoves, storeSwitch } from "./remembered";
-import { SceneCopy } from "./scene";
 import { fontsReady } from "./words";
 import "./agent-chart.css";
 
@@ -62,7 +62,9 @@ export function ChartViewer({ shown, open: full, card: asCard = true, remember, 
   onClose: () => void;
 }): ReactElement {
   const { chart, videos } = shown;
-  const [look, setLook] = useState<Preferences>(storedLook);
+  /** Someone put its boxes where they are, so it opens as they left it. */
+  const own = shown.drawing !== undefined;
+  const [look, setLook] = useState<Preferences>(() => ({ ...storedLook(), ...(own && { closed: false }) }));
   const [images, setImages] = useState(() => storedSwitch(IMAGES_KEY, true));
   const [turned, setTurned] = useState<ReadonlySet<string>>(new Set());
   const [faded, setFaded] = useState<ReadonlySet<string>>(new Set());
@@ -80,7 +82,8 @@ export function ChartViewer({ shown, open: full, card: asCard = true, remember, 
   const view = part.of === "all" ? "all" : `${part.of}:${part.id}`;
   // With one position in view all of its choices are shown, those that lead back to it too.
   const loops = part.of === "around" || look.loops;
-  const key = JSON.stringify([view, look.direction, look.closed, [...turned].sort(), loops, images]);
+  const asPut = own && part.of === "all" && !look.closed && !turned.size;
+  const key = asPut ? "own" : JSON.stringify([view, look.direction, look.closed, [...turned].sort(), loops, images]);
   const layouts = useRef(new Map<string, Promise<Drawn>>());
   const [drawn, setDrawn] = useState<Drawn | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -92,6 +95,7 @@ export function ChartViewer({ shown, open: full, card: asCard = true, remember, 
       const make = async (): Promise<Drawn> => {
         // The boxes are made to fit their words, so the font has to be there first.
         await fontsReady();
+        if (asPut) { const { graph, contents, placed } = arrange(shown); return { key, view: "own", graph, contents, placed }; }
         const graph = graphOf(chart, { part, closed: look.closed, turned, loops });
         const contents = contentsOf(graph, images);
         const first = new Set(part.of === "all" ? graph.nodes.filter((node) => node.mark === "start").map((node) => node.id) : [part.id]);
@@ -114,8 +118,8 @@ export function ChartViewer({ shown, open: full, card: asCard = true, remember, 
   const undo = useRef<Array<{ key: string; id: string; from: Point }>>([]);
   const moves = (drawn && allMoves[drawn.key]) ?? NONE;
   const placed = useMemo(() => drawn && moved(drawn.placed, drawn.graph, moves), [drawn, moves]);
-  const { pictures, loading } = usePictures(shown, images);
-  const parts = useMemo(() => drawn && placed && { graph: drawn.graph, contents: drawn.contents, placed, pictures: images ? pictures : null }, [drawn, placed, pictures, images]);
+  const { pictures, loading } = usePictures(shown, images || own);
+  const parts = useMemo(() => drawn && placed && { graph: drawn.graph, contents: drawn.contents, placed, pictures: images || drawn.key === "own" ? pictures : null }, [drawn, placed, pictures, images]);
   const moveBox = (id: string, by: Point) => {
     if (!drawn) return;
     const here = { ...moves, [id]: by };
@@ -232,7 +236,7 @@ export function ChartViewer({ shown, open: full, card: asCard = true, remember, 
     onPlay: play,
     onTurn: turn,
     onFade: fade,
-    onMove: (id, by, from) => {
+    onMove: asPut ? undefined : (id, by, from) => {
       const next = moveBox(id, by);
       if (!from || !drawn || !next) return;
       undo.current.push({ key: drawn.key, id, from });
@@ -260,63 +264,36 @@ export function ChartViewer({ shown, open: full, card: asCard = true, remember, 
     return () => window.removeEventListener("keydown", pressed);
   });
 
-  // ---------- Leaving the app ----------
-
-  const [exporting, setExporting] = useState(false);
-  const [copying, setCopying] = useState(false);
-  const [copied, setCopied] = useState(false);
   const nameOf = (id: string) => [...chart.states, ...chart.junctions].find((item) => item.id === id)?.name ?? "";
   const title = part.of === "all" ? chart.title : `${chart.title}, ${nameOf(part.id)}`;
-  const videoIds = Object.values(videos).map((video) => video.id);
-  const copy = async (palette: Palette): Promise<string> => {
-    const { renderToStaticMarkup } = await import("react-dom/server");
-    return renderToStaticMarkup(<SceneCopy {...parts!} palette={palette} />);
-  };
-  const exportPdf = async () => {
-    setExporting(true);
-    await reportPdfExport(title, async () => window.rolla.diagrams.exportMermaidPdf(title, await copy("print"), boxesOf(parts!.placed, parts!.graph), videoIds), () => void exportPdf());
-    setExporting(false);
-  };
-  const copyPicture = async () => {
-    setCopying(true);
-    try {
-      await window.rolla.diagrams.copyPicture(title, await copy("screen"), videoIds);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2_000);
-    } catch (reason) { notifyError("Couldn’t copy the picture", reason); }
-    setCopying(false);
-  };
 
   // ---------- The frame ----------
 
   const copyChart = useContext(ChartCopyContext);
   const makeOwn = async () => { if (await copyChart?.(shown, name)) close(); };
-  const change = (patch: Partial<Preferences>) => { const next = { ...look, ...patch }; setLook(next); storeLook(next); };
+  const change = (patch: Partial<Preferences>) => { const next = { ...look, ...patch }; setLook(next); storeLook(own ? { ...next, closed: storedLook().closed } : next); };
   const allClosed = groups.every((group) => look.closed !== turned.has(group.id));
   const buttons = <>
-    {actions ?? (copyChart && <button type="button" onClick={() => void makeOwn()} title="Make your own copy of this chart, under a name you choose"><CopyPlus /> Make my own</button>)}
+    {actions ?? (copyChart && <button type="button" onClick={() => void makeOwn()} title="Make your own copy of this chart, under a name you choose"><CopyPlus /> Edit a copy</button>)}
     {groups.length > 0 && part.of !== "around" && (
       <button type="button" onClick={() => { setTurned(new Set()); change({ closed: !allClosed }); }} title={allClosed ? "Show the positions in every group" : "Draw every group as one box"}>
         {allClosed ? <UnfoldVertical /> : <FoldVertical />} {allClosed ? "Open groups" : "Close groups"}
       </button>
     )}
-    {chart.actions.some(isLoop) && part.of !== "around" && (
+    {chart.actions.some(isLoop) && part.of !== "around" && !asPut && (
       <button type="button" onClick={() => change({ loops: !look.loops })} aria-pressed={!look.loops} title={`${look.loops ? "Hide" : "Show"} loops: actions that end in the position they start from`}><Repeat /> {look.loops ? "Hide loops" : "Show loops"}</button>
     )}
-    <button type="button" onClick={() => change({ direction: look.direction === "DOWN" ? "RIGHT" : "DOWN" })} title={look.direction === "DOWN" ? "Draw it from left to right" : "Draw it from top to bottom"}>
-      {look.direction === "DOWN" ? <ArrowRight /> : <ArrowDown />} {look.direction === "DOWN" ? "Left to right" : "Top to bottom"}
-    </button>
-    <button type="button" onClick={() => { setImages(!images); storeSwitch(IMAGES_KEY, !images); }} aria-pressed={images} title={images ? "Hide the pictures in the positions" : "Show the pictures in the positions"}>
-      {images ? <ImageOff /> : <ImageIcon />} {images ? "Hide pictures" : "Show pictures"}
-    </button>
+    {!asPut && <>
+      <button type="button" onClick={() => change({ direction: look.direction === "DOWN" ? "RIGHT" : "DOWN" })} title={look.direction === "DOWN" ? "Draw it from left to right" : "Draw it from top to bottom"}>
+        {look.direction === "DOWN" ? <ArrowRight /> : <ArrowDown />} {look.direction === "DOWN" ? "Left to right" : "Top to bottom"}
+      </button>
+      <button type="button" onClick={() => { setImages(!images); storeSwitch(IMAGES_KEY, !images); }} aria-pressed={images} title={images ? "Hide the pictures in the positions" : "Show the pictures in the positions"}>
+        {images ? <ImageOff /> : <ImageIcon />} {images ? "Hide pictures" : "Show pictures"}
+      </button>
+    </>}
     {faded.size > 0 && <button type="button" onClick={() => setFaded(new Set())} title="Bring back every faded position"><Eye /> Show all</button>}
     {Object.keys(moves).length > 0 && <button type="button" onClick={putBack} title="Put every box back where it was"><Undo2 /> Undo moves</button>}
-    <button type="button" onClick={() => void copyPicture()} disabled={!parts || copying || loading} aria-busy={copying || undefined} title="Copy what is shown as a picture, to paste in a message or a post">
-      {copying ? <LoaderCircle className="spin" /> : <Copy />} {copying ? "Copying…" : copied ? "Copied" : "Copy picture"}
-    </button>
-    <button type="button" onClick={() => void exportPdf()} disabled={!parts || exporting || loading} aria-busy={exporting || undefined} title="Save what is shown as a PDF that prints on A4">
-      {exporting ? <LoaderCircle className="spin" /> : <FileDown />} {exporting ? "Creating…" : "PDF"}
-    </button>
+    <ExportButtons title={title} parts={parts} loading={loading} videos={videos} />
   </>;
   const top = (
     <div className="chart-top">

@@ -1116,7 +1116,7 @@ function MermaidDiagram({
           >
             {inApp && (
               <ChartFullBar title={title} onClose={closeDiagram}>
-                {canChange && copyChart && <button type="button" onClick={() => void makeOwn()} title="Make your own copy of this chart, under a name you choose"><CopyPlus /> Make my own</button>}
+                {canChange && copyChart && <button type="button" onClick={() => void makeOwn()} title="Make your own copy of this chart, under a name you choose"><CopyPlus /> Edit a copy</button>}
                 {systemButtons}
                 {layoutButton}
                 {imagesButton}

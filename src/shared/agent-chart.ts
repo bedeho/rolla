@@ -40,8 +40,11 @@ export interface AgentChart {
   doubts: Array<{ about: string; text: string }>
 }
 
-/** A chart as it is kept and shown: with the videos its short names (v1, v2) stand for. */
-export interface ShownChart { version: 1; chart: AgentChart; videos: Record<string, { id: string; title: string }> }
+/** Where someone put the boxes of their own chart, by their top left corners, and the arrows between them ("a-1:in", "a-1:out"). */
+export interface ChartDrawing { direction: 'DOWN' | 'RIGHT'; boxes: Record<string, [x: number, y: number]>; lines: Record<string, Array<[x: number, y: number]>> }
+
+/** A chart as it is kept and shown: with the videos its short names (v1, v2) stand for. Without a drawing it is laid out when it is shown. */
+export interface ShownChart { version: 1; chart: AgentChart; videos: Record<string, { id: string; title: string }>; drawing?: ChartDrawing }
 
 /** The language of the code block that carries a chart in an answer's text. */
 export const CHART_FENCE = 'rolla-chart'

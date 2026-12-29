@@ -36,6 +36,8 @@ export interface MyChartsApi {
   get(id: string): Promise<ShownChart | null>
   create(shown: ShownChart, details: ChartDetails): Promise<MyChart>
   update(id: string, details: ChartDetails): Promise<MyChart>
+  /** The chart itself, as it is after a change in the editor. */
+  save(id: string, shown: ShownChart): Promise<void>
   remove(id: string): Promise<void>
   /** Asks for a picture file; null when none was chosen. */
   pickCover(): Promise<ChartCover | null>
