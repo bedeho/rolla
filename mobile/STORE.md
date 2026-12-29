@@ -84,9 +84,9 @@ the Phone dialog and Get started in every Rolla that has them, without a new rel
 
 | | App Store | Google Play |
 |---|---|---|
-| Name (30 characters) | Rolla: BJJ Instructionals | Rolla: BJJ Instructionals |
+| Name (30 characters) | Rolla Jiu-Jitsu (from 1.1.0) | Rolla: BJJ Instructionals |
 | Short text | Subtitle (30): Your own library, on the mats | Short description (80): Watch your own jiu-jitsu instructionals, straight from your computer. |
-| Keywords (100 bytes) | jiu jitsu,grappling,no gi,technique,video player,chapters,subtitles,quiz,martial arts,wrestling | none |
+| Keywords (100 bytes) | jiu jitsu,bjj,grappling,no gi,technique,video player,chapters,subtitles,quiz,martial arts,wrestling | none |
 | Category | Sports | Sports |
 | Support | https://rolla.one/#community | https://rolla.one, and post@arevo.no, which is shown |
 | Privacy policy | the address above | the address above |
@@ -108,7 +108,7 @@ the Phone dialog and Get started in every Rolla that has them, without a new rel
 
 **Name on the App Store.** It can only change with a new version, under App Information, and whether a name is
 free shows only when it is saved. "Rolla" and "Rolla BJJ" are both held by other accounts (tried on 29 December
-2026), though a search of the store in five countries showed no app with either name. Under the icon the app is
+2026), though a search of the store in five countries showed no app with either name. "Rolla Jiu-Jitsu" was accepted. Under the icon the app is
 called Rolla, whatever its name in the store.
 
 **What's New** in 1.1.0:
