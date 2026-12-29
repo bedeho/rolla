@@ -45,6 +45,7 @@ are valid, is in [CONFIGURATION.md](CONFIGURATION.md).
 | Use your own whisper.cpp | Set `WHISPER_CPP_BIN` (the `main` or `whisper-cli` binary) and optionally `WHISPER_CPP_MODEL` (a ggml model file) before `npm run dev`. |
 | Move the Whisper install | Set `WHISPER_CPP_ROOT` to a folder containing `source/` and `models/`. |
 | Use a separate data folder | Set `ROLLA_USER_DATA_DIR`, for example to try something without touching your own library. |
+| Drive the app from a script | Also set `ROLLA_HIDE_WINDOW=1` and pass `--remote-debugging-port=0`. The window stays off the screen, and its page still runs, takes clicks and can be photographed over the DevTools protocol. |
 
 ## Where Rolla keeps data
 

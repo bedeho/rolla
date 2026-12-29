@@ -22,6 +22,8 @@ let finished = false
 
 // Not app.setPath(): the app sets the folder itself as it starts, and would open your own library.
 process.env.ROLLA_USER_DATA_DIR = userData
+// Off the screen of whoever runs it. CI opens a real window; so does ROLLA_HIDE_WINDOW=0.
+if (!process.env.CI) process.env.ROLLA_HIDE_WINDOW ??= '1'
 const finish = (code, message) => {
   if (finished) return
   finished = true

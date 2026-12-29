@@ -7,6 +7,8 @@ export interface MainWindowOptions {
   /** The dev server's address when running from source, or the built renderer's file. */
   page: { url: string } | { file: string }
   devTools: boolean
+  /** Never on screen, for a test copy driven by a script (ROLLA_HIDE_WINDOW). The page runs and draws as if it were. */
+  hidden?: boolean
   /** Opens a web or mail address in the person's own browser or mail program. */
   openExternal: (url: string) => void
   /** Anything else a new window needs before it loads, such as its menu and shortcuts. */
@@ -62,9 +64,16 @@ function hideOnClose(window: BrowserWindow, options: Pick<MainWindowOptions, 'qu
   })
 }
 
+/** The options of a window that is never shown. Chromium would slow the page's timers and animations down in it. */
+function hiddenWindowOptions(options: Electron.BrowserWindowConstructorOptions): Electron.BrowserWindowConstructorOptions {
+  return { ...options, show: false, webPreferences: { ...options.webPreferences, backgroundThrottling: false } }
+}
+
 /** Opens Rolla's window and wires its events. */
 export function createMainWindow(options: MainWindowOptions): BrowserWindow {
-  const window = new BrowserWindow(options.constructorOptions)
+  const window = new BrowserWindow(options.hidden ? hiddenWindowOptions(options.constructorOptions) : options.constructorOptions)
+  // Nobody could tell where the sound of a video came from.
+  if (options.hidden) window.webContents.setAudioMuted(true)
   window.webContents.on('console-message', event => console.error(`[renderer:${event.level}] ${event.sourceId}:${event.lineNumber} ${event.message}`))
   window.webContents.on('did-fail-load', (_event, code, description, url) => console.error(`[renderer] Failed to load ${url}: ${code} ${description}`))
   window.webContents.setWindowOpenHandler(({ url }) => windowOpenAction(url, options.openExternal))
@@ -87,7 +96,7 @@ export function createMainWindow(options: MainWindowOptions): BrowserWindow {
   options.setUp?.(window)
   if ('url' in options.page) void window.loadURL(options.page.url)
   else void window.loadFile(options.page.file)
-  if (options.devTools) window.webContents.openDevTools({ mode: 'detach' })
+  if (options.devTools && !options.hidden) window.webContents.openDevTools({ mode: 'detach' })
   return window
 }
 

@@ -206,6 +206,10 @@ function installId(): string {
 // uses only one it is given.
 const TEST_COPY = isTestCopy(app.isPackaged, process.env)
 const CREDITS_URL = creditsServerUrl(process.env.ROLLA_CREDITS_URL, import.meta.env.MAIN_VITE_ROLLA_CREDITS_URL, TEST_COPY)
+// A test copy that a script drives stays off the screen, and on macOS out of the Dock and behind the app
+// in use. Only a test copy: anyone else's Rolla would seem not to start.
+const HIDE_WINDOW = TEST_COPY && process.env.ROLLA_HIDE_WINDOW === '1'
+if (HIDE_WINDOW && process.platform === 'darwin') app.setActivationPolicy('accessory')
 const agreedToDisclaimer = () => acceptsCurrentDisclaimer(readSettings().disclaimer)
 // The phone viewer's page and signaling server (phone/): set at build time, or with ROLLA_PHONE_URL when running from source.
 const PHONE_URL = process.env.ROLLA_PHONE_URL || import.meta.env.MAIN_VITE_ROLLA_PHONE_URL || null
@@ -294,6 +298,7 @@ function createWindow(): void {
     constructorOptions: { width: 1440, height: 900, minWidth: 1100, minHeight: 700, icon: appIconPath(), ...windowFrameOptions(process.platform), webPreferences: { preload: join(__dirname, '../preload/index.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, additionalArguments: crashReportsStatus(crashReportsOn).active ? [CRASH_REPORTS_ARG] : [] } },
     page: process.env.ELECTRON_RENDERER_URL ? { url: process.env.ELECTRON_RENDERER_URL } : { file: join(__dirname, '../renderer/index.html') },
     devTools: Boolean(process.env.ELECTRON_RENDERER_URL),
+    hidden: HIDE_WINDOW,
     openExternal: url => void shell.openExternal(url),
     setUp: setUpWindowFrame,
     onFullScreen: fullScreen => sendToRenderer('window:full-screen', fullScreen),
@@ -302,7 +307,7 @@ function createWindow(): void {
     onClosed: () => { window = null; questions.dismissAll() }
   })
 }
-function showWindow(): void { if (window) showMainWindow(window) }
+function showWindow(): void { if (window && !HIDE_WINDOW) showMainWindow(window) }
 function sendToRenderer(channel: string, ...args: unknown[]): void {
   if (!window || window.isDestroyed() || window.webContents.isDestroyed()) return
   window.webContents.send(channel, ...args)

@@ -25,6 +25,7 @@ const data = mkdtempSync(join(tmpdir(), 'rolla-screenshot-'))
 const env = { ...process.env, ROLLA_USER_DATA_DIR: data, ROLLA_DISABLE_UPDATES: '1' }
 disclaimer.agreeToDisclaimer(data)
 delete env.ELECTRON_RENDERER_URL
+delete env.ROLLA_HIDE_WINDOW // The picture is of the screen.
 const app = spawn(electron, ['.', ...(process.platform === 'linux' ? ['--no-sandbox'] : [])], { env, stdio: 'inherit' })
 let exited = false
 app.on('exit', () => { exited = true })

@@ -125,6 +125,8 @@ if (existsSync(join(dirname(asar), 'app-update.yml')) !== followsReleases) finis
 if (!readAsarFile(asar, ['resources', 'icon.png'])) finish(1, 'The app is missing resources/icon.png, its window icon.')
 
 const env = { ...process.env, ROLLA_USER_DATA_DIR: join(work, 'data'), ROLLA_DISABLE_UPDATES: '1' }
+// Off the screen of whoever runs it. CI opens a real window; so does ROLLA_HIDE_WINDOW=0.
+if (!process.env.CI) env.ROLLA_HIDE_WINDOW ??= '1'
 if (rollaStore) {
   if (followsReleases) finish(1, 'The Store package updates itself, which is the Store\'s to do.')
   const folder = join(process.env.LOCALAPPDATA, 'Packages', rollaStore, 'LocalState', APP.name)

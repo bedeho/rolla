@@ -10,7 +10,7 @@ class FakeWindow extends EventEmitter {
   minimized = false
   fullScreen = false
   children: FakeWindow[] = []
-  webContents = Object.assign(new EventEmitter(), { openDevTools: vi.fn(), setWindowOpenHandler: vi.fn(), isCrashed: () => this.crashed, reload: vi.fn() })
+  webContents = Object.assign(new EventEmitter(), { openDevTools: vi.fn(), setAudioMuted: vi.fn(), setWindowOpenHandler: vi.fn(), isCrashed: () => this.crashed, reload: vi.fn() })
   loadURL = vi.fn(async () => undefined)
   loadFile = vi.fn(async () => undefined)
   constructor(public options: unknown) { super(); open.push(this) }
@@ -102,6 +102,7 @@ describe('main window', () => {
   it('wires the window it opens', () => {
     create()
     expect(current!.options).toEqual({ width: 1440 })
+    expect(current!.webContents.setAudioMuted).not.toHaveBeenCalled()
     expect(current!.loadFile).toHaveBeenCalledWith('/app/out/renderer/index.html')
     expect(current!.loadURL).not.toHaveBeenCalled()
     expect(setUp).toHaveBeenCalledWith(current)
@@ -146,6 +147,13 @@ describe('main window', () => {
     expect(window.loadURL).toHaveBeenCalledWith('http://localhost:5173')
     create()
     expect(current!.webContents.openDevTools).not.toHaveBeenCalled()
+  })
+
+  it('keeps a scripted test copy off the screen and silent, with its page running at full speed', () => {
+    const window = createMainWindow({ constructorOptions: { width: 1440, webPreferences: { sandbox: true } }, page: { url: 'http://localhost:5173' }, devTools: true, hidden: true, openExternal: vi.fn(), onFullScreen: vi.fn(), quitting: () => false, onHidden: vi.fn(), onClosed: vi.fn() }) as unknown as FakeWindow
+    expect(window.options).toEqual({ width: 1440, show: false, webPreferences: { sandbox: true, backgroundThrottling: false } })
+    expect(window.webContents.setAudioMuted).toHaveBeenCalledWith(true)
+    expect(window.webContents.openDevTools).not.toHaveBeenCalled()
   })
 
   it('sends a link in an answer to the browser instead of showing its page inside Rolla', () => {
