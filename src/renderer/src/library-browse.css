@@ -127,8 +127,8 @@
 .instructional.row .instructional-menu-button { border-color: transparent; background: none; opacity: 1; }
 
 /* A card to carry on with: as wide as two others, with where it was left beside the cover. */
-.instructional.wide { content-visibility: visible; --picture: 96px; display: grid; grid-template-columns: var(--picture) minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); gap: 0 16px; padding: 12px; border: 1px solid #293129; border-radius: 14px; background: #171d17; }
-.instructional.wide:hover { border-color: #3b473a; background: #1a211a; }
+.instructional.wide { content-visibility: visible; --picture: 96px; display: grid; grid-template-columns: var(--picture) minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); gap: 0 16px; padding: 12px; border: 1px solid #374337; border-radius: 14px; background: #252d25; }
+.instructional.wide:hover { border-color: #4a5848; background: #2c362c; }
 .instructional.wide .instructional-cover-frame { grid-row: 1 / -1; border-radius: 8px; }
 .instructional.wide:hover .instructional-cover-frame { transform: none; }
 /* A still or a wide cover gets a wider frame, as high as the upright covers beside it. The still fills it. */
