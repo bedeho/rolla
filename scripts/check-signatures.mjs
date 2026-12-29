@@ -79,7 +79,10 @@ function windowsProblems(path) {
 
 /** The programs in a folder whose signature is not valid, as one problem. */
 function windowsFolderProblems(folder) {
-  const script = 'Get-ChildItem -LiteralPath $env:ROLLA_SIGNED_FOLDER -Recurse -File -Include *.exe, *.dll, *.node, *.pyd | ForEach-Object { "$((Get-AuthenticodeSignature -LiteralPath $_.FullName).Status)|$($_.Name)" }'
+  // Every Windows program and library starts with MZ. By its name a .node file could be one for macOS.
+  const script = `Get-ChildItem -LiteralPath $env:ROLLA_SIGNED_FOLDER -Recurse -File | Where-Object {
+    $file = [IO.File]::OpenRead($_.FullName); $start = "$($file.ReadByte()) $($file.ReadByte())"; $file.Close(); $start -eq '77 90'
+  } | ForEach-Object { "$((Get-AuthenticodeSignature -LiteralPath $_.FullName).Status)|$($_.Name)" }`
   const files = execFileSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', env: { ...process.env, ROLLA_SIGNED_FOLDER: folder } }).trim().split(/\r?\n/)
   return folderProblems(files.map(line => { const [status, name] = line.split('|'); return { status, name } }))
 }
