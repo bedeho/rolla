@@ -1,11 +1,11 @@
 // A chart of someone's own, over the whole window, to be changed. Every change is kept as it is made.
 import { type ReactElement, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import { AlertTriangle, Eye, HelpCircle, Plus, Redo2, Sparkles, Undo2 } from "lucide-react";
+import { AlertTriangle, Eye, HelpCircle, Import, Plus, Redo2, Sparkles, Undo2 } from "lucide-react";
 import type { ShownChart } from "../../../shared/agent-chart";
 import { ChartFullBar } from "../chart-full-bar";
 import { KeyBox } from "../chart-key";
 import { DiagramSkeleton } from "../diagram-workspace";
-import { notifyError, useLastDefined, usePresence } from "../feedback";
+import { notifyError, showToast, useLastDefined, usePresence } from "../feedback";
 import { type Arranged, arrange, landed, tidied } from "./arrange";
 import { STATE_WIDTH } from "./boxes";
 import { ClipPicker } from "./clip-picker";
@@ -15,12 +15,15 @@ import { EditCanvas, type EditKeys } from "./edit-canvas";
 import { EditPanel } from "./edit-panel";
 import { engine } from "./engine";
 import { ExportButtons } from "./export";
+import { InsertDialog, type Inserted } from "./insert-dialog";
 import { extent, type Point } from "./layout";
 import { usePictures } from "./pictures";
 import { fontsReady } from "./words";
 import "./agent-chart.css";
 import "./editor.css";
 
+/** Between a chart and one that is inserted beside it. */
+const BESIDE = 200;
 /** What was copied, for this chart or the next one opened. */
 let clipboard: Piece | null = null;
 
@@ -143,13 +146,26 @@ export function ChartEditor({ id, name, shown, actions, onView, onClose }: {
     const spots = Object.values(piece.drawing.boxes);
     const [x, y] = keys.current!.middle();
     const [left, top] = [Math.min(...spots.map((spot) => spot[0])), Math.min(...spots.map((spot) => spot[1]))];
-    const { shown: next, ids } = putIn(now.shown, piece, beside ? [40, 40] : [x - left - STATE_WIDTH / 2, y - top - 60]);
+    bringIn(putIn(now.shown, piece, beside ? [40, 40] : [x - left - STATE_WIDTH / 2, y - top - 60]));
+  };
+  /** Picks what was put in the chart, and goes to it. */
+  const bringIn = ({ shown: next, ids }: ReturnType<typeof putIn>) => {
     const all = new Set(ids);
     const arranged = settled(next, all);
     make(arranged);
     pick(all);
     const boxes = new Map(ids.map((item) => [item, arranged.placed.boxes.get(item)!]));
-    requestAnimationFrame(() => keys.current?.show(extent({ boxes, lines: new Map() })));
+    if (ids.length) requestAnimationFrame(() => keys.current?.show(extent({ boxes, lines: new Map() })));
+  };
+  const [inserting, setInserting] = useState(false);
+  const inserter = usePresence(inserting);
+  const insert = ({ piece, from, joins }: Inserted) => {
+    setInserting(false);
+    if (!now) return;
+    const [ours, theirs] = [extent(now.placed), extent(from.placed)];
+    const both = putIn(now.shown, piece, [Math.round(ours.x + ours.w + BESIDE - theirs.x), Math.round(ours.y - theirs.y)], joins);
+    if (!both.ids.length && both.shown.chart.actions.length === now.shown.chart.actions.length) showToast("info", "Everything in that chart is here already");
+    else bringIn(both);
   };
   const duplicate = () => paste(now && pieceOf(now.shown, picked), true);
   const group = () => { if (now) { make(arrange(addGroup(now.shown, picked).shown)); setNamed((count) => count + 1); } };
@@ -216,6 +232,7 @@ export function ChartEditor({ id, name, shown, actions, onView, onClose }: {
           <button type="button" onClick={() => go(history && redone(history))} disabled={!history?.future.length} title="Redo"><Redo2 /> Redo</button>
           <button type="button" onClick={() => add("state", keys.current!.middle())} disabled={!now} title="Add a position in the middle of the view"><Plus /> Position</button>
           <button type="button" onClick={() => add("junction", keys.current!.middle())} disabled={!now} title="Add a question whose answer decides what happens"><HelpCircle /> Question</button>
+          <button type="button" onClick={() => setInserting(true)} disabled={!now} title="Bring in the boxes and arrows of another chart"><Import /> Insert</button>
           <button type="button" onClick={() => void tidy()} disabled={!now || tidying} title="Lay the whole chart out afresh. Undo brings back where everything was"><Sparkles /> Tidy up</button>
           {actions}
           <ExportButtons title={name} parts={parts} loading={loading} videos={(now?.shown ?? shown).videos} />
@@ -247,6 +264,7 @@ export function ChartEditor({ id, name, shown, actions, onView, onClose }: {
           )}
         </div>
       </section>
+      {inserter.mounted && now && <InsertDialog id={id} here={now.shown} presence={inserter.state} onInsert={insert} onClose={() => setInserting(false)} />}
       {picker.mounted && asked && now && (
         <ClipPicker
           key={`${asked.id}:${asked.what}`}

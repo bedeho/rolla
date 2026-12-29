@@ -1,6 +1,7 @@
 // What can be done to a chart someone is editing. Each gives back a new chart and leaves the old one as
 // it was, which is what undoing goes back to. Where things then go is worked out in arrange.ts.
 import type { AgentChart, ChartAction, ChartGroup, ChartJunction, ChartState, ShownChart } from "../../../shared/agent-chart";
+import { normalizeLabelText } from "../../../shared/labels";
 import type { Point } from "./layout";
 
 const fresh = (kind: "s" | "q" | "a" | "g") => `${kind}-${crypto.randomUUID().slice(0, 8)}`;
@@ -144,8 +145,27 @@ export function pieceOf({ chart, videos, drawing }: ShownChart, ids: ReadonlySet
   return { states, junctions, actions, groups: chart.groups.filter((group) => kept.has(group.id)), videos, drawing: { direction: drawing?.direction ?? "DOWN", boxes: of(drawing?.boxes), lines: of(drawing?.lines) } };
 }
 
-/** Puts a piece in a chart, moved by `by`. `ids` are what its boxes are called there. */
-export function putIn(shown: ShownChart, piece: Piece, by: Point): { shown: ShownChart; ids: string[] } {
+/** A box of a piece and the one with the same name in the chart it is put in. */
+export interface Twin { id: string; here: string; name: string }
+export function twinsOf({ chart }: ShownChart, piece: Piece): Twin[] {
+  const twins = <T extends { id: string; name: string }>(theirs: T[], ours: T[]) => {
+    const free = new Map(ours.filter(({ name }) => !Object.values(NEW_NAME).includes(name)).reverse().map((item) => [normalizeLabelText(item.name), item.id]));
+    return theirs.flatMap(({ id, name }) => {
+      const key = normalizeLabelText(name);
+      const here = key && free.get(key);
+      free.delete(key);
+      return here ? [{ id, here, name }] : [];
+    });
+  };
+  return [...twins(piece.states, chart.states), ...twins(piece.junctions, chart.junctions)];
+}
+
+/**
+ * Puts a piece in a chart, moved by `by`. `ids` are what its boxes are called there. `joins`: boxes of the
+ * piece that are a box of the chart instead, which stays as it is and gets their arrows.
+ */
+export function putIn(shown: ShownChart, piece: Piece, by: Point, joins: ReadonlyMap<string, string> = new Map()): { shown: ShownChart; ids: string[] } {
+  const { chart } = shown;
   let { videos } = shown;
   // The short names (v1, v2) mean other videos in another chart.
   const video = (name: string): string => {
@@ -158,19 +178,25 @@ export function putIn(shown: ShownChart, piece: Piece, by: Point): { shown: Show
     ...piece.states.map((state) => [state.id, fresh("s")] as const), ...piece.junctions.map((junction) => [junction.id, fresh("q")] as const),
     ...piece.actions.map((action) => [action.id, fresh("a")] as const), ...piece.groups.map((group) => [group.id, fresh("g")] as const),
   ]);
-  const name = (id: string) => names.get(id)!;
-  const states = piece.states.map((state): ChartState => ({ ...state, id: name(state.id), ...(state.introduced && { introduced: moment(state.introduced) }), ...(state.picture && { picture: moment(state.picture) }) }));
-  const junctions = piece.junctions.map((junction): ChartJunction => ({ ...junction, id: name(junction.id), ...(junction.picture && { picture: moment(junction.picture) }) }));
-  const actions = piece.actions.map((action): ChartAction => ({ ...action, id: name(action.id), from: name(action.from), to: name(action.to), ...(action.shown && { shown: moment(action.shown) }), ...(action.preview && { preview: moment(action.preview) }) }));
-  const groups = piece.groups.map((group) => ({ ...group, id: name(group.id), members: group.members.map(name) }));
+  const name = (id: string) => joins.get(id) ?? names.get(id)!;
+  const own = <T extends { id: string }>(list: T[]) => list.filter((item) => !joins.has(item.id));
+  // Between two joined boxes the same move can be there already.
+  const known = new Set(chart.actions.map((action) => JSON.stringify([action.from, action.to, action.actor, normalizeLabelText(action.name)])));
+  const added = piece.actions.filter((action) => !(joins.has(action.from) && joins.has(action.to) && known.has(JSON.stringify([name(action.from), name(action.to), action.actor, normalizeLabelText(action.name)]))));
+  const states = own(piece.states).map((state): ChartState => ({ ...state, id: name(state.id), ...(state.introduced && { introduced: moment(state.introduced) }), ...(state.picture && { picture: moment(state.picture) }) }));
+  const junctions = own(piece.junctions).map((junction): ChartJunction => ({ ...junction, id: name(junction.id), ...(junction.picture && { picture: moment(junction.picture) }) }));
+  const actions = added.map((action): ChartAction => ({ ...action, id: name(action.id), from: name(action.from), to: name(action.to), ...(action.shown && { shown: moment(action.shown) }), ...(action.preview && { preview: moment(action.preview) }) }));
+  const groups = withoutEmpty(piece.groups.map((group) => ({ ...group, id: name(group.id), members: group.members.filter((member) => !joins.has(member)).map(name) })));
+  // The words of a move between two joined boxes belong between those, and not where they were.
+  const stay = new Set([...own(piece.states), ...own(piece.junctions), ...added.filter((action) => !(joins.has(action.from) && joins.has(action.to)))].map((item) => item.id));
+  const placed = <T,>(record: Record<string, T>) => Object.entries(record).filter(([id]) => stay.has(id.split(":")[0]));
   const shift = ([x, y]: Point): Point => [x + by[0], y + by[1]];
-  const { chart } = shown;
   const next = change({ ...shown, videos }, { states: [...chart.states, ...states], junctions: [...chart.junctions, ...junctions], actions: [...chart.actions, ...actions], groups: [...chart.groups, ...groups] });
   return {
     shown: { ...next, drawing: {
       direction: shown.drawing?.direction ?? "DOWN",
-      boxes: { ...shown.drawing?.boxes, ...Object.fromEntries(Object.entries(piece.drawing.boxes).map(([id, at]) => [name(id), shift(at)])) },
-      lines: { ...shown.drawing?.lines, ...Object.fromEntries(Object.entries(piece.drawing.lines).map(([id, line]) => { const [action, end] = id.split(":"); return [`${name(action)}:${end}`, line.map(shift)]; })) },
+      boxes: { ...shown.drawing?.boxes, ...Object.fromEntries(placed(piece.drawing.boxes).map(([id, at]) => [name(id), shift(at)])) },
+      lines: { ...shown.drawing?.lines, ...Object.fromEntries(placed(piece.drawing.lines).map(([id, line]) => { const [action, end] = id.split(":"); return [`${name(action)}:${end}`, line.map(shift)]; })) },
     } },
     ids: [...states, ...junctions].map((node) => node.id),
   };

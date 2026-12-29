@@ -3,14 +3,14 @@
 import { type ReactElement, type ReactNode, useEffect, useMemo, useState } from "react";
 import { CopyPlus, Pencil, Plus, Search, Tags, Trash2, Workflow } from "lucide-react";
 import { matchesLabelFilter, normalizeLabelText } from "../../shared/labels";
-import { mediaUrl, stillUrl } from "../../shared/media-url";
-import type { MyChart, RollaChart } from "../../shared/my-chart";
+import type { MyChart } from "../../shared/my-chart";
 import type { LabelDefinition } from "../../shared/types";
 import { ChartViewer } from "./agent-chart/agent-chart";
 import { blankChart } from "./agent-chart/edit";
 import { ChartEditor } from "./agent-chart/editor";
 import { storeMoves } from "./agent-chart/remembered";
 import type { CopyChart } from "./chart-copy";
+import { count, madeFrom, pictureOf } from "./chart-words";
 import { ChartDetailsDialog } from "./chart-details-dialog";
 import { notifyError, type Resource, useLastDefined, usePresence, useResource } from "./feedback";
 import { ErrorNotice, LoadingRegion, Skeleton } from "./feedback-ui";
@@ -19,9 +19,6 @@ import type { LabelState } from "./label-state";
 import { askPerson } from "./question";
 import { date } from "./ui-helpers";
 import "./flowcharts.css";
-
-const count = (many: number, one: string) => `${many} ${one}${many === 1 ? "" : "s"}`;
-const FROM: Record<RollaChart["from"]["kind"], string> = { instructional: "From", conversation: "From the conversation", diagram: "Saved diagram" };
 
 function ChartTile({ title, picture, about, labels = [], tools, onOpen }: {
   title: string;
@@ -166,7 +163,7 @@ export function Flowcharts({ charts, labels, request, onRequestHandled, onCopy }
             <ChartTile
               key={chart.id}
               title={chart.name}
-              picture={chart.cover ? mediaUrl(chart.cover.path) : chart.still && stillUrl(chart.still.videoId, chart.still.atMs, true)}
+              picture={pictureOf(chart)}
               about={`${count(chart.positions, "position")} · changed ${date(chart.updatedAt)}`}
               labels={labelsOf(chart)}
               onOpen={() => setOpen({ mine: true, id: chart.id })}
@@ -192,8 +189,8 @@ export function Flowcharts({ charts, labels, request, onRequestHandled, onCopy }
             <ChartTile
               key={chart.ref}
               title={chart.title}
-              picture={chart.still && stillUrl(chart.still.videoId, chart.still.atMs, true)}
-              about={`${count(chart.positions, "position")} · ${date(chart.createdAt)} · ${chart.from.kind === "diagram" ? FROM.diagram : `${FROM[chart.from.kind]} “${chart.from.title}”`}`}
+              picture={pictureOf(chart)}
+              about={`${count(chart.positions, "position")} · ${date(chart.createdAt)} · ${madeFrom(chart)}`}
               onOpen={() => setOpen({ mine: false, id: chart.ref })}
               tools={<button type="button" className="with-words" onClick={() => void copy(chart.ref, false)} disabled={busy === chart.ref} title="Make your own copy of this chart, under a name you choose"><CopyPlus /> Edit a copy</button>}
             />

@@ -1,7 +1,7 @@
 import { createRequire } from 'node:module'
 import { describe, expect, it } from 'vitest'
 import { type Arranged, arrange, freeOffset, landed, movesOf, tidied } from '../src/renderer/src/agent-chart/arrange'
-import { addGroup, addNode, begun, blankChart, connect, moveBoxes, nameGroup, pieceOf, putIn, redone, remove, setAction, setClip, setGroup, setKind, setPicture, setState, step, undone } from '../src/renderer/src/agent-chart/edit'
+import { addGroup, addNode, begun, blankChart, connect, moveBoxes, nameGroup, pieceOf, putIn, redone, remove, setAction, setClip, setGroup, setKind, setPicture, setState, step, twinsOf, undone } from '../src/renderer/src/agent-chart/edit'
 import { groupsOf } from '../src/renderer/src/agent-chart/graph'
 import type { Box, Point } from '../src/renderer/src/agent-chart/layout'
 import { route, runsThrough } from '../src/renderer/src/agent-chart/route'
@@ -167,6 +167,36 @@ describe('editing a chart', () => {
     expect(groupsOf(setGroup(two, new Set(['s0-0']), id).chart)[0].members).toHaveLength(4)
     expect(setGroup(two, new Set(['s0-1', 's0-2']), null).chart.groups).toEqual([])
     expect(arrange(two).placed.boxes.get(id)).toBeDefined()
+  })
+  it('joins an inserted chart to the boxes that are in both', async () => {
+    const [ours, theirs] = [await tidy(grid(4, 3)), await tidy(grid(4, 3))]
+    const named = (shown: ShownChart, names: Record<string, string>) => ({ ...shown, chart: { ...shown.chart, states: shown.chart.states.map(state => ({ ...state, name: names[state.id] ?? `${state.name} there` })) } })
+    // Two of theirs are ours too, whatever the letters' size; a move between them is there already.
+    const other = named(theirs.shown, { 's0-0': ' position 0', 's1-0': 'POSITION 4' })
+    const piece = pieceOf(other, new Set(other.chart.states.map(state => state.id)))!
+    const twins = twinsOf(ours.shown, piece)
+    expect(twins.map(({ id, here }) => [id, here])).toEqual([['s0-0', 's0-0'], ['s1-0', 's1-0']])
+    const shared = other.chart.actions.filter(action => action.from === 's0-0' && action.to === 's1-0').length
+    expect(shared).toBe(1)
+
+    const { shown, ids } = putIn(ours.shown, piece, [3000, 0], new Map(twins.map(({ id, here }) => [id, here])))
+    expect(ids).toHaveLength(10)
+    expect(shown.chart.states).toHaveLength(22)
+    expect(shown.chart.states.slice(0, 12)).toEqual(ours.shown.chart.states)
+    expect(shown.chart.actions).toHaveLength(ours.shown.chart.actions.length * 2 - shared)
+    // Their group had the joined box and one more, which alone is not a group.
+    expect(shown.chart.groups).toEqual(ours.shown.chart.groups)
+    const settled = arrange(shown)
+    expect(faults(settled)).toEqual([])
+    for (const [id, box] of ours.placed.boxes) expect(settled.placed.boxes.get(id)).toEqual(box)
+
+    const apart = putIn(ours.shown, piece, [3000, 0])
+    expect(apart.shown.chart.states).toHaveLength(24)
+    expect(faults(arrange(apart.shown))).toEqual([])
+  })
+  it('does not take two boxes nobody has named for the same one', () => {
+    const one = addNode(addNode(blankChart(), 'state', [0, 400]).shown, 'state', [0, 800]).shown
+    expect(twinsOf(one, pieceOf(one, new Set(one.chart.states.map(state => state.id)))!).map(twin => twin.name)).toEqual(['Starting position'])
   })
   it('undoes a word at once, and one step at a time', () => {
     const typed = step(step(step(begun('a'), 'b', 'name'), 'bc', 'name'), 'd')

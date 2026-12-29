@@ -59,3 +59,23 @@
 .clip-picker-empty svg { width: 34px; height: 34px; }
 .clip-picker .new { display: inline-flex; align-items: center; gap: 8px; }
 .clip-picker .new svg { width: 15px; height: 15px; }
+
+/* Bringing in another chart. */
+.modal.chart-insert { display: flex; flex-direction: column; width: min(600px, calc(100vw - 36px)); max-height: min(680px, calc(100vh - 48px)); gap: 16px; align-items: stretch; }
+.modal .chart-insert-lists { display: flex; flex: 1; flex-direction: column; min-height: 0; gap: 18px; overflow-y: auto; }
+.chart-insert-lists h3 { margin: 0 0 6px; color: #aeb7ad; font: 700 12.5px Manrope, sans-serif; }
+.chart-insert-list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.chart-insert-list.twins { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
+.chart-insert-list button { display: flex; align-items: center; gap: 12px; width: 100%; padding: 6px; border: 0; border-radius: 10px; background: transparent; color: #eff1ed; text-align: left; }
+.chart-insert-list button:is(:hover, :focus-visible):not(:disabled) { background: #2c352b; }
+.chart-insert-list button > span:last-child { display: grid; min-width: 0; gap: 2px; }
+.chart-insert-list strong { overflow: hidden; font: 700 13.5px/1.4 Manrope, sans-serif; text-overflow: ellipsis; white-space: nowrap; }
+.chart-insert-list small { overflow: hidden; color: #8e9b8c; font: 500 12px/1.4 Manrope, sans-serif; text-overflow: ellipsis; white-space: nowrap; }
+.chart-insert-picture { display: grid; flex: none; width: 80px; aspect-ratio: 16 / 9; place-items: center; overflow: hidden; border-radius: 7px; background: #151a16; color: #8e9b8c; }
+.chart-insert-picture img { width: 100%; height: 100%; object-fit: cover; }
+.chart-insert-picture svg { width: 18px; height: 18px; }
+.chart-insert-list label { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 8px; color: #eff1ed; font: 600 13.5px/1.4 Manrope, sans-serif; cursor: pointer; }
+.chart-insert-list label:hover { background: #2c352b; }
+.modal .chart-insert-list input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: #d6ff62; }
+.chart-insert footer button { display: inline-flex; align-items: center; min-width: 0; gap: 8px; }
+.chart-insert footer .new svg { flex: none; width: 15px; height: 15px; }
