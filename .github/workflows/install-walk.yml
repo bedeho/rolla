@@ -42,15 +42,17 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with: { ref: '${{ inputs.ref }}' }
       - id: machines
-        run: echo "machines=$(jq -c 'map(select($mac or (.os | startswith("windows"))))' --argjson mac "$MAC" scripts/install-walkthrough/machines.json)" >> "$GITHUB_OUTPUT"
+        # The Store has its own Rolla, which this run didn't build.
+        run: echo "machines=$(jq -c 'map(select(($mac or (.os | startswith("windows"))) and (($built and .route) | not)))' --argjson mac "$MAC" --argjson built "$BUILT" scripts/install-walkthrough/machines.json)" >> "$GITHUB_OUTPUT"
         env:
           MAC: ${{ inputs.mac }}
+          BUILT: ${{ inputs.built }}
 
   walk:
     name: ${{ matrix.name }}
     needs: plan
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 18
+    timeout-minutes: ${{ matrix.route && 30 || 18 }}
     strategy:
       fail-fast: false
       matrix:
@@ -79,12 +81,28 @@ jobs:
           name: ${{ matrix.installer }}
           path: built
 
+      # A pull request is tried with its own website: rolla.one is still the old one.
+      - name: Open this branch's website
+        if: runner.os == 'Windows' && github.event_name == 'pull_request' && !inputs.built
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node scripts/site-release.mjs
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          "WEBSITE=http://localhost:8000/" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          # Started by Windows itself, so that it outlives this step.
+          Invoke-CimMethod Win32_Process Create -Arguments @{ CommandLine = "`"$((Get-Command python).Source)`" -m http.server 8000 --bind 127.0.0.1 --directory `"$pwd\site`"" } | Out-Null
+
       - name: Install Rolla on Windows
         if: runner.os == 'Windows'
         shell: powershell
+        env:
+          ROUTE: ${{ matrix.route }}
         run: |
           $installer = if (Test-Path built) { (Get-Item built\*-windows-x64-setup.exe).FullName } else { '' }
-          ./scripts/install-walkthrough/windows.ps1 -Out walkthrough -Installer $installer
+          $website = if ($env:WEBSITE) { $env:WEBSITE } else { 'https://rolla.one/' }
+          ./scripts/install-walkthrough/windows.ps1 -Out walkthrough -Website $website -Installer $installer -Store:$($env:ROUTE -eq '-store')
 
       - name: Install Rolla on a Mac
         if: runner.os == 'macOS'
@@ -97,7 +115,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
-          name: walk-${{ matrix.os }}${{ matrix.again }}
+          name: walk-${{ matrix.os }}${{ matrix.route }}${{ matrix.again }}
           path: walkthrough/
           retention-days: 3
 
@@ -137,7 +155,7 @@ jobs:
     needs: first-look
     if: always() && !cancelled() && needs.first-look.result == 'success' && needs.first-look.outputs.again != '[]'
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 18
+    timeout-minutes: ${{ matrix.route && 30 || 18 }}
     strategy:
       fail-fast: false
       matrix:

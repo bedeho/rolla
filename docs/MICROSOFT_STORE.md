@@ -8,6 +8,8 @@ Microsoft signs what its Store gives people, so Windows shows none of the warnin
 | Its data | `%APPDATA%\Rolla` | `%LOCALAPPDATA%\Packages\Arevo.Rolla_mwdw4rf2g6fbj\LocalState\Rolla` |
 | Uninstalling | Leaves the data | **Deletes the data**, with everything downloaded from YouTube and BJJ Fanatics. Videos added from a folder stay |
 
+From the Store's web page, people download a file of under 1 MB that Microsoft has signed, and it installs Rolla and opens it. From the Store app they press Get, then Open.
+
 Someone can have both. Each has its own library, and neither sees the other's.
 
 YouTube import is in both. If Microsoft turns Rolla down for it, the import has to come out of this package. YouTube changes often need a new downloader, and here that has to pass Microsoft's review first, so the import can stay broken for longer than in the Rolla from the website.
@@ -59,7 +61,7 @@ Submitting is the owner's to do. In Partner Center, open **Rolla** and press **S
 
 - **Notes for certification:**
 
-  > Rolla works with video files the user already has. To try it: open Rolla, agree to the notice, choose Add instructional > Folder or videos, and pick any video with speech. Rolla transcribes it on the computer, which takes a few minutes. Then open it, or ask a question about it in Analyses.
+  > Rolla works with video files the user already has. To try it: open Rolla, agree to the notice, choose Add instructional > Folder or videos, and pick any video with speech. Rolla transcribes it on the computer, which takes a few minutes. Then open it, or ask a question about it in Conversations.
   >
   > No account is needed. A new computer gets some free credit for AI answers.
   >
@@ -101,6 +103,6 @@ Submitting is the owner's to do. In Partner Center, open **Rolla** and press **S
 
 ## After it is approved
 
-Put its address, `https://apps.microsoft.com/detail/9MT18HJ8LTMH`, on the website. For each later version, press **Update** in Partner Center and upload the new package.
+It has been in the Store since 26 December 2026, at `https://apps.microsoft.com/detail/9MT18HJ8LTMH`, which is where the website sends people on Windows. For each later version, press **Update** in Partner Center and upload the new package.
 
 The rules here were read in version 7.20 of the [Store policies](https://learn.microsoft.com/en-us/windows/apps/publish/store-policies), on 25 December 2026. Check them when you submit: they change.

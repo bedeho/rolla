@@ -209,13 +209,14 @@
     });
   });
 
-  // Which installer suits this computer. Browsers can't reliably tell Apple Silicon from
+  // Which download suits this computer. Windows gets the Microsoft Store, because Edge and Windows warn
+  // people about the installer. Browsers can't reliably tell Apple Silicon from
   // Intel, so a Mac gets the Apple Silicon build (every Mac sold since 2021) and the Intel
   // card stays one click away.
   const detect = () => {
     const ua = navigator.userAgent;
     const platform = navigator.userAgentData?.platform || navigator.platform || "";
-    if (/Win/i.test(platform) || /Windows/i.test(ua)) return { key: "windows-x64-setup.exe", label: "Download for Windows" };
+    if (/Win/i.test(platform) || /Windows/i.test(ua)) return { store: "windows", label: "Get it from Microsoft Store" };
     if (/Mac/i.test(platform) || /Macintosh/i.test(ua)) {
       if (/iPhone|iPad/i.test(ua) || navigator.maxTouchPoints > 1) return null;
       return { key: "mac-arm64", label: "Download for Mac" };
@@ -243,7 +244,9 @@
       return;
     }
     // A card's data-asset lists the file endings it accepts, the preferred first.
-    const card = cards.find((c) => c.dataset.asset.split(" ")[0].startsWith(mine.key));
+    const card = mine.store
+      ? document.querySelector(`[data-store="${mine.store}"]`)
+      : cards.find((c) => c.dataset.asset.split(" ")[0].startsWith(mine.key));
     card?.classList.add("is-recommended");
     if (card) primary.href = card.href;
     primaryLabel.textContent = mine.label;

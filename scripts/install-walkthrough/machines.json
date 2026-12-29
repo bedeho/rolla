@@ -1,4 +1,5 @@
 [
+  { "name": "Windows 11 (Arm), from the Microsoft Store", "os": "windows-11-arm", "route": "-store", "about": "Where the website sends people on Windows. Windows Server has no Store." },
   { "name": "Windows 11 (Arm)", "os": "windows-11-arm", "installer": "win32-x64", "about": "The home version of Windows. It runs Rolla's x64 build through Windows' own emulation." },
   { "name": "Windows Server 2025", "os": "windows-2025", "installer": "win32-x64" },
   { "name": "macOS 15", "os": "macos-15", "installer": "darwin-arm64" },

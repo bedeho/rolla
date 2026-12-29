@@ -45,7 +45,7 @@ describe('walkthroughPage', () => {
 const lists = JSON.parse(readFileSync('scripts/install-walkthrough/expected.json', 'utf8'))
 /** Everything someone meets today on a system, pressed once where there is something to press. */
 const today = (system: string, from: string, leave: string[] = []) => {
-  const waits = ['model', 'frozen', 'installing', 'ready']
+  const waits = ['store-installer', 'model', 'frozen', 'installing', 'ready']
   return planFor(lists, { system, from }).steps.filter(item => !leave.includes(item.id)).map(item => ({ id: item.id, title: item.title, clicked: waits.includes(item.id) ? [] : ['OK'] }))
 }
 
@@ -61,7 +61,7 @@ describe('planFor', () => {
     expect(optional('Windows Server 2025 Datacenter')).toBe(true)
   })
   it('has limits for every system, which the install of today just meets', () => {
-    for (const [system, from] of [['Windows 11 Enterprise', 'website'], ['Windows 11 Enterprise', 'installer'], ['macOS 26', 'website'], ['macOS 26', 'installer']]) {
+    for (const [system, from] of [['Windows 11 Enterprise', 'store'], ['Windows 11 Enterprise', 'website'], ['Windows 11 Enterprise', 'installer'], ['macOS 26', 'website'], ['macOS 26', 'installer']]) {
       const plan = planFor(lists, { system, from }), seen = today(system, from)
       expect(walkthroughProblems(plan.steps, seen)).toEqual([])
       expect(limitProblems(plan, seen)).toEqual([])

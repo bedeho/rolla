@@ -143,7 +143,7 @@ To move to a new version by hand, run `npm run ytdlp:update` (needs `gpg`) and `
 
 ### What installing looks like
 
-[install-walkthrough.yml](../.github/workflows/install-walkthrough.yml) installs the published Rolla the way a visitor does, every day and after each release, on Windows 11, Windows Server, macOS 15 and macOS 26: it opens the website, presses Download, and presses through every window until Rolla shows its first page. [release.yml](../.github/workflows/release.yml) does the same with the installers it just built, and drafts no release if something is wrong.
+[install-walkthrough.yml](../.github/workflows/install-walkthrough.yml) installs the published Rolla the way a visitor does, every day and after each release, on Windows 11, Windows Server, macOS 15 and macOS 26: it opens the website, presses Download, and presses through every window until Rolla shows its first page. On Windows 11 it does so twice: through the Microsoft Store, where the website's main button leads, and with the installer from the list of downloads. [release.yml](../.github/workflows/release.yml) does the same with the installers it just built, and drafts no release if something is wrong.
 
 It fails when people would meet a screen nobody expected, miss one, get an old version or not get through, or when installing goes over its limits: the presses it takes, the warnings among them, and how long a window may hang. A computer where something is off tries again on a fresh one first. Every day it also checks that the website offers the latest release when GitHub doesn't answer the page's script.
 
