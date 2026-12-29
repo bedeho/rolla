@@ -22,4 +22,11 @@ describe('the step to do now', () => {
     expect(currentSetupStep([done, done, putOff, todo])).toBe(3)
     expect(currentSetupStep([done, done, putOff, done])).toBe(-1)
   })
+
+  it('leaves the first question until the steps above it are done', () => {
+    const running = { done: false, running: true }, locked = { done: false, locked: true }
+    expect(currentSetupStep([done, running, done, locked])).toBe(1)
+    expect(currentSetupStep([done, done, running, locked])).toBe(2)
+    expect(currentSetupStep([done, done, done, todo])).toBe(3)
+  })
 })

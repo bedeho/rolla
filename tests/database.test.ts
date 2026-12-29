@@ -140,6 +140,14 @@ describe('local transcript library', () => {
     expect(db.deleteSession(session.id)).toBe(false)
   })
 
+  it('knows whether a question was ever asked, which opening an instructional is not', () => {
+    const root = mkdtempSync(join(tmpdir(), 'rolla-db-')); roots.push(root); const db = new AppDatabase(join(root, 'library.sqlite'))
+    const session = db.sessionForInstructional('some-instructional', 'Guard')
+    expect(db.anyQuestionAsked()).toBe(false)
+    db.addMessage(session.id, 'user', 'Which guard?')
+    expect(db.anyQuestionAsked()).toBe(true)
+  })
+
   it('clears a conversation and keeps it', () => {
     const root = mkdtempSync(join(tmpdir(), 'rolla-db-')); roots.push(root); const db = new AppDatabase(join(root, 'library.sqlite'))
     const session = db.createSession('Passing choices'); const other = db.createSession('Guard')

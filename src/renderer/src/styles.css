@@ -1217,6 +1217,15 @@ body,
   color: #d6ff62;
   box-shadow: 0 0 0 5px rgb(214 255 98 / 13%);
 }
+/* Rolla is on this step by itself. */
+.setup-marker.spinning {
+  border-top-color: #d6ff62;
+  animation: spin 1.2s linear infinite;
+}
+.setup-steps li.current .setup-marker.spinning {
+  border-color: #d6ff62 #3d483d #3d483d;
+  box-shadow: none;
+}
 .setup-steps li.done .setup-marker {
   border-color: #d6ff62;
   background: #d6ff62;
@@ -1232,11 +1241,15 @@ body,
   font-weight: 700;
   line-height: 22px;
 }
+.setup-steps li.current .setup-body {
+  padding-top: 0;
+}
 .setup-steps li.current h3 {
-  margin-bottom: 6px;
+  margin-bottom: 0;
   color: #f2f5ef;
-  font-size: 19px;
+  font-size: 24px;
   font-weight: 800;
+  line-height: 32px;
   letter-spacing: -0.01em;
 }
 .setup-body p {
@@ -1246,10 +1259,11 @@ body,
   line-height: 1.55;
   text-wrap: pretty;
 }
-.setup-steps li.current .setup-body p {
-  color: #b9c2b6;
-  font-size: 14px;
-  line-height: 1.6;
+.setup-steps li.current .setup-body > p {
+  margin-top: 4px;
+  color: #c8d3c6;
+  font-size: 16px;
+  line-height: 1.5;
 }
 .setup-body .progress-bar {
   max-width: 320px;
@@ -1263,9 +1277,68 @@ body,
   grid-column: 2 / -1;
   flex-direction: row;
   flex-wrap: wrap;
+  align-items: center;
   justify-self: start;
   gap: 10px;
   margin-top: 18px;
+}
+/* The ways to pay for answers: a row each, with where it stands under its name. */
+.setup-pay {
+  margin: 16px 0 0;
+  padding: 0;
+  border: 1px solid #303a30;
+  border-radius: 12px;
+  background: #151a16;
+  list-style: none;
+}
+.setup-steps .setup-pay li {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 78px;
+  padding: 14px 16px 14px 20px;
+}
+.setup-steps .setup-pay li::before { content: none; }
+.setup-steps .setup-pay li + li { border-top: 1px solid #293129; }
+.setup-pay li > div { flex: 1; min-width: 0; }
+.setup-pay h4 {
+  margin: 0;
+  color: #eff1ed;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 24px;
+}
+.setup-body .setup-pay p {
+  color: #aeb7ad;
+  font-size: 14px;
+  line-height: 22px;
+}
+/* The first question to ask, under stills of the video it is about. */
+.setup-question {
+  overflow: hidden;
+  margin-top: 14px;
+  border: 1px solid #303a30;
+  border-radius: 12px;
+  background: #151a16;
+}
+.setup-stills {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2px;
+}
+.setup-stills img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: #1a201b;
+  object-fit: cover;
+}
+.setup-body .setup-question p {
+  padding: 14px 18px 15px;
+  color: #eff1ed;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 24px;
 }
 .setup .new {
   padding: 12px 18px;
@@ -1367,12 +1440,6 @@ body,
   cursor: default;
   opacity: 0.7;
 }
-.setup-error,
-.setup .setup-steps li .setup-body .setup-error {
-  margin: 8px 0 0;
-  color: #ffb6a8;
-  font-size: 13px;
-}
 .drop-empty-actions {
   display: flex;
   justify-content: center;
@@ -1397,16 +1464,18 @@ body,
   font: 600 11px "DM Mono", monospace;
 }
 .setup-skip {
-  display: block;
-  margin: 26px 0 0 50px;
-  padding: 6px 0;
+  padding: 12px 10px;
   border: 0;
   background: transparent;
-  color: #8e9a8b;
+  color: #aeb7ad;
   font: inherit;
-  font-size: 13px;
-  text-decoration: underline;
-  text-underline-offset: 3px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.setup-actions > .setup-skip:first-child { margin-left: -10px; }
+.setup > .setup-skip {
+  display: block;
+  margin: 12px 0 0 40px;
 }
 .setup-skip:hover {
   color: #dfe5dc;
@@ -1424,7 +1493,7 @@ body,
 }
 .setup-phone-app .phone-qr { width: 124px; height: 124px; }
 .setup-phone-app .store-buttons { margin-top: 12px; }
-.setup-steps li.current .setup-phone-app p { color: #dfe7da; line-height: 1.5; }
+.setup-steps li.current .setup-phone-app p { color: #dfe7da; font-size: 14px; line-height: 1.5; }
 .phone-shot.setup-phone-shot {
   position: absolute;
   top: 92px;

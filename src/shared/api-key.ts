@@ -12,6 +12,17 @@ import { classifyOpenAIError } from './openai-failure'
  * failed response. models: some models are not available to the account.
  */
 export type ApiKeyProblem = 'missing' | 'format' | 'rejected' | 'no-credit' | 'rate-limited' | 'unreachable' | 'error' | 'models'
+/** What is wrong with the saved key, in two or three words. models: it still works, with fewer models. */
+export const PROBLEM_LABELS: Record<ApiKeyProblem, string> = {
+  missing: 'Not saved',
+  format: 'Not a usable key',
+  rejected: 'Rejected by OpenAI',
+  'no-credit': 'No credit left',
+  'rate-limited': 'Rate limited',
+  unreachable: 'Can’t reach OpenAI',
+  error: 'Check failed',
+  models: 'Working'
+}
 export interface ApiKeyCheck { ok: boolean; problem: ApiKeyProblem | null; message: string; missingModels: string[] }
 
 /** What the main process knows about the saved key. */

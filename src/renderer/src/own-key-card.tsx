@@ -3,24 +3,12 @@
 // the few things that can be done with it.
 import { useState, type ReactElement } from "react";
 import { AlertTriangle, CircleCheck, KeyRound, LoaderCircle } from "lucide-react";
-import type { ApiKeyCheck, ApiKeyProblem, ApiKeyStatus } from "../../shared/api-key";
+import { PROBLEM_LABELS, type ApiKeyCheck, type ApiKeyProblem, type ApiKeyStatus } from "../../shared/api-key";
 import { checkKeyFormat, OPENAI_KEYS_PAGE } from "../../shared/api-key-format";
 import { errorText, notifyError } from "./feedback";
 import { LoadingRegion, Skeleton } from "./feedback-ui";
 
 const failedCheck = (error: unknown): ApiKeyCheck => ({ ok: false, problem: "error", message: errorText(error), missingModels: [] });
-
-/** What is wrong with the saved key, in two or three words; the full sentence is shown under it. */
-const PROBLEM_LABELS: Record<ApiKeyProblem, string> = {
-  missing: "Not saved",
-  format: "Not a usable key",
-  rejected: "Rejected by OpenAI",
-  "no-credit": "No credit left",
-  "rate-limited": "Rate limited",
-  unreachable: "Can’t reach OpenAI",
-  error: "Check failed",
-  models: "Working",
-};
 
 type SavedState = { tone: "ok" | "busy" | "error"; label: string; detail: string | null; problem: ApiKeyProblem | null };
 

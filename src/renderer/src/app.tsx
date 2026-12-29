@@ -56,7 +56,9 @@ import { useFitTopbar } from "./topbar-fit";
 import { creditReturn, creditWait, type CreditStatus } from "../../shared/credit";
 import { followLibrary, type LibraryFeed } from "./library-feed";
 import { ipcErrorMessage, libraryChanges } from "./ui-helpers";
-import { SetupChecklist, type PhoneSetup, type SetupState } from "./setup-checklist";
+import { SetupChecklist, type PhoneSetup, type SetupQuestion, type SetupState } from "./setup-checklist";
+import { useFirstQuestion } from "./first-question";
+import { payStep, type PayAction } from "../../shared/setup-pay";
 import { pairPhone, phoneStepPutOff, refreshPhoneApps, savePhoneStepPutOff, usePhoneStatus } from "./phone-status";
 import { inAnyStore } from "../../shared/phone-apps";
 import { type ChatBlocker, Quizzes } from "./quizzes";
@@ -395,6 +397,7 @@ export function App(): ReactElement {
     const paired = phoneStatus.devices[0]?.name ?? (phoneStatus.sharedLink ? "Your phone" : null);
     return { page: phoneStatus.page, apps: phoneStatus.apps, paired, putOff: phonePutOff };
   }, [phoneStatus, phonePutOff]);
+  const [firstQuestion, skipFirstQuestion] = useFirstQuestion();
   const setup = useMemo((): SetupState => {
     const ready = videos.filter((video) => video.stage === "ready").length;
     const attention = videos.filter((video) =>
@@ -407,14 +410,15 @@ export function App(): ReactElement {
       attention,
       processing: videos.length - ready - attention,
       hasKey: availability?.usable === true,
-      usingCredit: availability?.source === "credit",
       keyProblem:
         availability && !availability.usable && (availability.fix !== "set-up-access" || availability.source === "credit")
           ? availability.message
           : null,
+      pay: availability && keyStatus && creditStatus ? payStep(availability, keyStatus, creditStatus) : { state: "getting", waiting: false },
       phone: phoneSetup,
+      firstQuestion: firstQuestion ?? null,
     };
-  }, [videos, libraryLoaded, availability, phoneSetup]);
+  }, [videos, libraryLoaded, availability, keyStatus, creditStatus, phoneSetup, firstQuestion]);
   const openKeyDialog = () => setKeyOpen(true);
   const closeKeyDialog = useCallback(() => setKeyOpen(false), []);
   const openImport = () => {
@@ -438,6 +442,12 @@ export function App(): ReactElement {
                 .openBilling()
                 .catch((error) => notifyError("Couldn’t open the OpenAI billing page", error))
           : openKeyDialog,
+  };
+  // A button in the setup step where answers get paid for.
+  const payAction = (action: PayAction) => {
+    if (action === "try-again") void recheckKey();
+    else if (action === "add-credit") keyAction.onAction();
+    else openKeyDialog();
   };
   // Credit is added in the browser. Coming back to Rolla checks the account again, so the
   // features turn on without another click.
@@ -512,7 +522,7 @@ export function App(): ReactElement {
           quiet: needsAiSetup,
         }
       : null;
-  const setupSteps = [setup.total > 0, setup.ready > 0, ...(setup.phone ? [setup.phone.paired !== null] : []), setup.hasKey];
+  const setupSteps = [setup.total > 0, setup.ready > 0, ...(setup.phone ? [setup.phone.paired !== null] : []), setup.pay.state === "paid", setup.firstQuestion === "asked"];
   const setupStepsDone = setupSteps.filter(Boolean).length;
   // Only setup shows the phone app by itself, so only then is its server asked about the stores.
   const settingUp = chatLocked || setupOpen;
@@ -525,20 +535,22 @@ export function App(): ReactElement {
     startPageDecidedRef.current = true;
     if (chatLocked) setSetupOpen(true);
   }, [setup.known, chatLocked]);
-  const examplePrompts = useMemo(() => {
-    const readyInstructionals = new Set(
-      videos
-        .filter((video) => video.stage === "ready")
-        .map((video) => video.instructionalId),
+  const { examplePrompts, setupQuestion } = useMemo(() => {
+    const ready = videos.filter((video) => video.stage === "ready");
+    const instructional = instructionals.find((item) =>
+      ready.some((video) => video.instructionalId === item.id),
     );
-    const title = instructionals.find((item) =>
-      readyInstructionals.has(item.id),
-    )?.title;
-    return [
-      ...(title ? [`What are the key ideas in “${title}”?`] : []),
+    const prompts = [
+      ...(instructional ? [`What are the key ideas in “${instructional.title}”?`] : []),
       "Which positions does my library cover, and how do they connect?",
       "What common mistakes do the instructors warn about?",
     ];
+    const video = ready.find((item) => item.instructionalId === instructional?.id && item.durationMs);
+    const question: SetupQuestion = {
+      text: prompts[0],
+      video: video?.durationMs ? { id: video.id, durationMs: video.durationMs } : null,
+    };
+    return { examplePrompts: prompts, setupQuestion: question };
   }, [instructionals, videos]);
   const newAnalysis = () => {
     setActive(null);
@@ -675,9 +687,10 @@ export function App(): ReactElement {
           </button>
         </div>
         <AppStatusPill />
-        {/* Shown on the setup page too, as its selected tab: if it came and went with that page, the
-            top bar would refit and every tab would shift whenever you left or opened it. */}
-        {chatLocked && (
+        {/* Until a first question is asked or skipped, and whenever something keeps questions from being
+            asked. Shown on the setup page too, as its selected tab: if it came and went with that page,
+            the top bar would refit and every tab would shift whenever you left or opened it. */}
+        {(chatLocked || setupOpen || (setup.known && firstQuestion === null)) && (
           <button
             type="button"
             className={setupOpen ? "nav setup-pill selected" : "nav setup-pill"}
@@ -716,17 +729,26 @@ export function App(): ReactElement {
           <div className="start-page">
             <SetupChecklist
               setup={setup}
+              question={setupQuestion}
+              trying={recheckingKey}
               onAddInstructional={openImport}
               onShowLibrary={showActivity}
-              keyAction={keyAction}
+              onPayAction={payAction}
               onManageAccess={openKeyDialog}
               onPairPhone={pairPhone}
               onPutOffPhone={(putOff) => { savePhoneStepPutOff(putOff); setPhonePutOff(putOff); }}
+              onAsk={(text) => {
+                showView("analyses");
+                void send(text);
+              }}
               onFinish={() => {
                 newAnalysis();
                 showView("analyses");
               }}
-              onSkip={() => setSetupOpen(false)}
+              onSkip={(lastStep) => {
+                if (lastStep) skipFirstQuestion();
+                setSetupOpen(false);
+              }}
             />
           </div>
         ) : view === "analyses" ? (

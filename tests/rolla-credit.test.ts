@@ -67,10 +67,10 @@ describe('RollaCredit', () => {
   it('reports a server it cannot reach, and one that refuses, with its reason', async () => {
     const offline = credit({})
     await offline.instance.refresh()
-    expect(offline.instance.current()).toEqual({ state: 'unreachable', message: expect.stringContaining('could not reach its server') })
+    expect(offline.instance.current()).toEqual({ state: 'unreachable', message: expect.stringContaining('could not reach its server'), retrying: true })
     const limited = credit({ '/start': [json(429, { error: { code: 'rate_limit_exceeded', message: 'Too many sessions were started from this network.' } })] })
     await limited.instance.refresh()
-    expect(limited.instance.current()).toEqual({ state: 'unreachable', message: 'Too many sessions were started from this network.' })
+    expect(limited.instance.current()).toEqual({ state: 'unreachable', message: 'Too many sessions were started from this network.', refused: true })
   })
 
   it('shows the credit as used up at once when a request says so', async () => {
@@ -78,6 +78,71 @@ describe('RollaCredit', () => {
     await instance.refresh()
     instance.noteFailure({ status: 402, code: 'credits_exhausted' })
     expect(instance.current()).toMatchObject({ state: 'ready', account: { remainingMicros: 0, usable: false } })
+  })
+
+  describe('when it cannot get through', () => {
+    afterEach(() => { vi.useRealTimers() })
+    /** A server that answers nothing until `up`, and a RollaCredit asking it. */
+    function flaky(wanted?: () => boolean, failure: () => Error = () => new TypeError('fetch failed')) {
+      vi.useFakeTimers({ now: Date.parse('2026-12-29T15:00:00Z') })
+      const world = { up: false, tries: 0 }
+      const statuses: CreditStatus[] = []
+      const instance = new RollaCredit({
+        url: 'https://credits.test', device: async () => 'd', loadToken: async () => null, saveToken: async () => undefined, wanted,
+        onChange: status => statuses.push(status),
+        fetch: async url => {
+          if (!world.up) { world.tries++; throw failure() }
+          return json(200, url.endsWith('/start') ? { token: 'rolla_new', account: account(500_000) } : account(500_000))
+        }
+      })
+      return { instance, statuses, world }
+    }
+
+    it('tries again a few times before it counts as failed, and gets the credit once it can', async () => {
+      const { instance, statuses, world } = flaky()
+      await instance.refresh()
+      expect(instance.current()).toMatchObject({ state: 'unreachable', retrying: true })
+      await vi.advanceTimersByTimeAsync(3_000)
+      expect(world.tries).toBe(2)
+      expect(instance.current()).toMatchObject({ state: 'unreachable', retrying: true })
+      await vi.advanceTimersByTimeAsync(6_000)
+      expect(world.tries).toBe(3)
+      expect(instance.current()).toMatchObject({ state: 'unreachable' })
+      expect(instance.current()).not.toHaveProperty('retrying')
+      // It goes on quietly: never back to "starting", which the app takes for credit it can use.
+      expect(statuses.filter(status => status.state === 'starting')).toHaveLength(1)
+      world.up = true
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect(instance.current()).toMatchObject({ state: 'ready', account: { remainingMicros: 500_000 } })
+      expect(vi.getTimerCount()).toBe(0)
+    })
+
+    it('slows down to a try every five minutes', async () => {
+      const { instance, world } = flaky()
+      await instance.refresh()
+      await vi.advanceTimersByTimeAsync(3_000 + 6_000 + 30_000 + 60_000)
+      expect(world.tries).toBe(5)
+      await vi.advanceTimersByTimeAsync(299_000)
+      expect(world.tries).toBe(5)
+      await vi.advanceTimersByTimeAsync(1_000 + 300_000)
+      expect(world.tries).toBe(7)
+    })
+
+    it('counts a try that timed out as failed at once', async () => {
+      const { instance } = flaky(undefined, () => new DOMException('Timed out', 'TimeoutError'))
+      await instance.refresh()
+      expect(instance.current()).toMatchObject({ state: 'unreachable' })
+      expect(instance.current()).not.toHaveProperty('retrying')
+    })
+
+    it('leaves the server alone once a key pays', async () => {
+      let hasKey = false
+      const { instance, world } = flaky(() => !hasKey)
+      await instance.refresh()
+      hasKey = true
+      await vi.advanceTimersByTimeAsync(3_600_000)
+      expect(world.tries).toBe(1)
+    })
   })
 
   describe('while free credit is on its way', () => {

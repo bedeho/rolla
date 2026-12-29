@@ -5,7 +5,8 @@
  * off: this build has no Rolla server, so only an own key works.
  * starting: asking the server for the first time.
  * ready: the server answered with the credit left.
- * unreachable: the server could not be reached.
+ * unreachable: the server could not be reached, or (refused) answered with an error. The app keeps
+ * trying by itself; retrying marks the first few tries, before it counts as failed.
  * sign-in-required: this Mac's account is linked to an email address, and the Mac is not signed in.
  */
 export type CreditStatus =
@@ -13,7 +14,7 @@ export type CreditStatus =
   | { state: 'starting' }
   // arrived: the free credit this account was waiting for has just been given (see creditWait).
   | { state: 'ready'; account: CreditAccount; checkedAt: string; arrived?: boolean }
-  | { state: 'unreachable'; message: string }
+  | { state: 'unreachable'; message: string; retrying?: true; refused?: true }
   | { state: 'sign-in-required'; message: string }
 
 /** The server's view of the account. Amounts are micro-dollars of model cost (1 USD = 1,000,000). */

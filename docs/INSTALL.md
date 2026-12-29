@@ -42,6 +42,5 @@ Rolla's **Get started** page walks you through it:
 
 1. **Add an instructional.** Choose a folder of videos, or a folder of such folders, one per instructional.
 2. **Let Rolla transcribe it.** Videos with subtitles are ready in seconds; others are transcribed on your computer, which can take a few minutes per video.
-3. **Turn on AI answers** (unless you have free credit). Click **Set up AI access**, paste your own API key under **Your own API key** and click **Save key**. Rolla works with OpenAI keys, from [platform.openai.com/api-keys](https://platform.openai.com/api-keys), which cover chat, quizzes and flow charts. Rolla checks that your account can use the models it needs. A Rolla plan, with no key to manage, is coming soon.
-
-Then ask your first question, for example *"How do I set up the kimura from closed guard?"*, and click a clip in the answer to watch that moment.
+3. **Get free credit.** Rolla fetches it by itself, and keeps trying if there is no connection. If it can't get it, choose how to pay for answers: try again, or click **Add key**, paste your own API key under **Your own API key** and click **Save key**. Rolla works with OpenAI keys, from [platform.openai.com/api-keys](https://platform.openai.com/api-keys), which cover chat, quizzes and flow charts. Rolla checks that your account can use the models it needs. A Rolla plan, with no key to manage, is coming soon.
+4. **Ask your first question.** Rolla suggests one about your own instructional; click **Ask**, or **Ask something else** to write your own, for example *"How do I set up the kimura from closed guard?"*. Click a clip in the answer to watch that moment.

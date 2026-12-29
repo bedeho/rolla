@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { creditWait, type CreditAccount, type CreditStatus, type FreeCreditWait } from '../shared/credit'
+import { creditWait, type CreditAccount, type CreditStatus } from '../shared/credit'
 import { classifyOpenAIError } from '../shared/openai-failure'
 
 type Fetch = (url: string, init: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal }) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>
@@ -16,6 +16,8 @@ export interface RollaCreditOptions {
   loadToken: () => Promise<string | null>
   saveToken: (token: string | null) => Promise<void>
   onChange: (status: CreditStatus) => void
+  /** Whether credit is still needed: with a key saved, a server that cannot be reached is left alone. */
+  wanted?: () => boolean
   fetch?: Fetch
   timeoutMs?: number
 }
@@ -25,8 +27,11 @@ const WAIT_CHECK_MIN_MS = 60_000
 const WAIT_CHECK_MAX_MS = 3_600_000
 /** Asked a little after the wait ends, so the server's clock has surely passed it. */
 const WAIT_CHECK_SLACK_MS = 30_000
-/** After a check that could not reach the server. */
-const WAIT_RETRY_MS = 10 * 60_000
+/** After a check the server answered with an error. */
+const REFUSED_RETRY_MS = 10 * 60_000
+/** After each try that got no answer. The first few come quickly, and only then has it failed (see `retrying`). */
+const QUICK_RETRY_MS = [3_000, 6_000]
+const LATER_RETRY_MS = [30_000, 60_000, 5 * 60_000]
 
 /** The server's error message, or a plain one with the status. */
 async function serverError(response: { status: number; json(): Promise<unknown> }): Promise<Error & { status: number; code?: string }> {
@@ -49,8 +54,8 @@ export class RollaCredit {
   private starting: Promise<CreditSession> | null = null
   private refreshing: Promise<CreditStatus> | null = null
   private waitTimer: ReturnType<typeof setTimeout> | null = null
-  /** The free credit this Mac was last told is on its way, so a failed check is tried again. */
-  private waitingFor: FreeCreditWait | null = null
+  /** Tries in a row that got no credit status from the server. */
+  private failures = 0
   private readonly fetch: Fetch
   private readonly timeoutMs: number
   private readonly url: string | null
@@ -84,7 +89,8 @@ export class RollaCredit {
   private start(): Promise<CreditSession> {
     if (this.starting) return this.starting
     this.starting = (async () => {
-      if (this.status.state !== 'ready') this.set({ state: 'starting' })
+      // Another try after one that failed goes on quietly, so what the app offers doesn't flicker.
+      if (this.status.state !== 'ready' && this.status.state !== 'unreachable') this.set({ state: 'starting' })
       try {
         const response = await this.request('POST', '/start', { device: await this.options.device() })
         if (!response.ok) {
@@ -111,6 +117,7 @@ export class RollaCredit {
     if (!this.url) return Promise.resolve(this.status)
     if (this.refreshing) return this.refreshing
     this.refreshing = (async () => {
+      const failuresBefore = this.failures
       try {
         const { token } = await this.session()
         let response = await this.request('GET', '/account', undefined, token)
@@ -120,7 +127,7 @@ export class RollaCredit {
         this.ready(account, freeCreditGiven === true)
       } catch (error) {
         // A session that failed to start has already said why.
-        if (this.status.state !== 'unreachable' && this.status.state !== 'sign-in-required') this.unreachable(error)
+        if (this.failures === failuresBefore && this.status.state !== 'sign-in-required') this.unreachable(error)
       }
       return this.status
     })().finally(() => { this.refreshing = null })
@@ -217,32 +224,37 @@ export class RollaCredit {
   private ready(account: CreditAccount, given = false): void {
     const before = this.status.state === 'ready' ? this.status.account : null
     const arrived = account.grantedMicros > 0 && (given || (before !== null && creditWait(before) !== null))
-    this.waitingFor = creditWait(account)
+    this.failures = 0
     this.set({ state: 'ready', account, checkedAt: new Date().toISOString(), ...(arrived ? { arrived: true } : {}) })
-    const wait = this.waitingFor
+    const wait = creditWait(account)
     this.checkAgainIn(wait ? Math.min(WAIT_CHECK_MAX_MS, Math.max(WAIT_CHECK_MIN_MS, wait.at - Date.now() + WAIT_CHECK_SLACK_MS)) : null)
   }
 
   /**
-   * While free credit is on its way, asks the server again after a delay: when it should be there,
-   * at least hourly, and a while after a check that failed. Null stops asking.
+   * Asks the server again after a delay: while free credit is on its way, when it should be there
+   * and at least hourly; and after a check that failed. Null stops asking.
    */
   private checkAgainIn(delay: number | null): void {
     if (this.waitTimer) clearTimeout(this.waitTimer)
     this.waitTimer = null
     if (delay === null) return
-    this.waitTimer = setTimeout(() => { this.waitTimer = null; void this.refresh() }, delay)
+    this.waitTimer = setTimeout(() => { this.waitTimer = null; if (this.options.wanted?.() ?? true) void this.refresh() }, delay)
     // A timer of its own must not keep the app running.
     this.waitTimer.unref?.()
   }
 
+  /** A try that failed. Another follows by itself: soon when nothing answered, later when the server refused. */
   private unreachable(error: unknown): void {
-    const value = error as { status?: unknown } | null
-    const message = typeof value?.status === 'number' && error instanceof Error
-      ? error.message
-      : 'Rolla could not reach its server for free credit. Check your internet connection.'
-    this.set({ state: 'unreachable', message })
-    this.checkAgainIn(this.waitingFor ? WAIT_RETRY_MS : null)
+    this.failures++
+    const value = error as { status?: unknown; name?: unknown } | null
+    if (typeof value?.status === 'number') {
+      this.set({ state: 'unreachable', message: error instanceof Error ? error.message : `The Rolla server answered HTTP ${value.status}.`, refused: true })
+      return this.checkAgainIn(REFUSED_RETRY_MS)
+    }
+    // A try that timed out has already kept the person waiting as long as the quick ones take together.
+    const quick = value?.name === 'TimeoutError' ? undefined : QUICK_RETRY_MS[this.failures - 1]
+    this.set({ state: 'unreachable', message: 'Rolla could not reach its server for free credit. Check your internet connection.', ...(quick === undefined ? {} : { retrying: true }) })
+    this.checkAgainIn(quick ?? LATER_RETRY_MS[Math.min(Math.max(0, this.failures - QUICK_RETRY_MS.length - 1), LATER_RETRY_MS.length - 1)])
   }
 
   private set(status: CreditStatus): void { this.status = status; this.onChangeSafe(status) }

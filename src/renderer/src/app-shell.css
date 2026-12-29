@@ -98,12 +98,10 @@
 .setup-steps > li:nth-child(2) { animation-delay: 50ms; }
 .setup-steps > li:nth-child(3) { animation-delay: 100ms; }
 .setup-steps > li:nth-child(4) { animation-delay: 150ms; }
+.setup-steps > li:nth-child(5) { animation-delay: 200ms; }
 .setup-marker {
   transition: background-color var(--motion) ease, border-color var(--motion) ease, color var(--motion) ease;
 }
 .setup-steps li.done .setup-marker svg {
   animation: nav-count-pop var(--motion-slow) var(--ease-out) both;
-}
-.setup-error {
-  animation: ui-rise-in var(--motion) var(--ease-out) both;
 }
