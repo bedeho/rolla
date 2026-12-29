@@ -53,15 +53,71 @@ export const setKind = (shown: ShownChart, id: string, kind: ChartState["kind"],
 
 export const moveBoxes = (shown: ShownChart, boxes: Record<string, Point>): ShownChart => put(shown, boxes);
 
+// ---------- Clips ----------
+
+/** The short name a video goes by in this chart, and the videos with it among them. */
+function named(videos: ShownChart["videos"], video: { id: string; title: string }): [name: string, videos: ShownChart["videos"]] {
+  const known = Object.keys(videos).find((key) => videos[key].id === video.id);
+  if (known) return [known, videos];
+  let number = Object.keys(videos).length + 1;
+  while (videos[`v${number}`]) number++;
+  return [`v${number}`, { ...videos, [`v${number}`]: video }];
+}
+/** Without the videos nothing in the chart is from any more: a PDF names the ones it has. */
+function usedVideos(shown: ShownChart): ShownChart {
+  const { states, junctions, actions, left_out } = shown.chart;
+  const used = new Set([...states.flatMap((state) => [state.introduced, state.picture]), ...junctions.map((junction) => junction.picture), ...actions.flatMap((action) => [action.shown, action.preview]), ...left_out.map((item) => item.where)].flatMap((clip) => clip?.video ?? []));
+  return { ...shown, videos: Object.fromEntries(Object.entries(shown.videos).filter(([name]) => used.has(name))) };
+}
+
+/** What a clip that was picked by its first moment lasts, in seconds. */
+const CLIP_LENGTH = 10;
+/** Gives a position or an action another clip, or none. A position's picture goes with it. */
+export function setClip(shown: ShownChart, id: string, moment: { videoId: string; title: string; at: number } | null): ShownChart {
+  const [video, videos] = moment ? named(shown.videos, { id: moment.videoId, title: moment.title }) : ["", shown.videos];
+  const clip = moment ? { video, start: moment.at, duration: CLIP_LENGTH } : undefined;
+  return usedVideos(change({ ...shown, videos }, {
+    states: shown.chart.states.map((state) => (state.id === id ? without({ ...state, introduced: clip, picture: moment ? { video, at: moment.at } : undefined }) : state)),
+    actions: shown.chart.actions.map((action) => (action.id === id ? without({ ...action, shown: clip, preview: clip }) : action)),
+  }));
+}
+/** Another picture of the same position. */
+export function setPicture(shown: ShownChart, id: string, moment: { videoId: string; title: string; at: number }): ShownChart {
+  const [video, videos] = named(shown.videos, { id: moment.videoId, title: moment.title });
+  return usedVideos(setState({ ...shown, videos }, id, { picture: { video, at: moment.at } }));
+}
+/** Without what is undefined, as it is once it has been kept. */
+const without = <T extends object>(item: T): T => Object.fromEntries(Object.entries(item).filter(([, value]) => value !== undefined)) as T;
+
+// ---------- Groups ----------
+
+/** Puts positions in a group, or in none, and takes them out of the ones they were in. */
+export function setGroup(shown: ShownChart, ids: ReadonlySet<string>, group: string | null): ShownChart {
+  const { states, groups } = shown.chart;
+  const moved = states.filter((state) => ids.has(state.id)).map((state) => state.id);
+  return change(shown, { groups: withoutEmpty(groups.map((item) => {
+    const members = item.members.filter((member) => !moved.includes(member));
+    return { ...item, members: item.id === group ? [...members, ...moved] : members };
+  })) });
+}
+export function addGroup(shown: ShownChart, ids: ReadonlySet<string>): { shown: ShownChart; id: string } {
+  const group: ChartGroup = { id: fresh("g"), name: "New group", members: [] };
+  // First, so that its positions are its own and not an older group's around it.
+  return { shown: setGroup(change(shown, { groups: [group, ...shown.chart.groups] }), ids, group.id), id: group.id };
+}
+export const nameGroup = (shown: ShownChart, id: string, name: string): ShownChart => change(shown, { groups: shown.chart.groups.map((group) => (group.id === id ? { ...group, name } : group)) });
+
+// ---------- Deleting ----------
+
 /** Without these, the actions that began or ended in them, and the groups that leaves with fewer than two. */
 export function remove(shown: ShownChart, ids: ReadonlySet<string>): ShownChart {
   const { chart } = shown;
   const left = <T extends { id: string }>(list: T[]) => list.filter((item) => !ids.has(item.id));
-  return change(shown, {
+  return usedVideos(change(shown, {
     states: left(chart.states), junctions: left(chart.junctions),
     actions: left(chart.actions).filter((action) => !ids.has(action.from) && !ids.has(action.to)),
     groups: withoutEmpty(chart.groups.map((group) => ({ ...group, members: group.members.filter((member) => !ids.has(member)) }))),
-  });
+  }));
 }
 function withoutEmpty(groups: ChartGroup[]): ChartGroup[] {
   const small = new Set(groups.filter((group) => !group.members.length || (group.members.length === 1 && !groups.some(({ id }) => id === group.members[0]))).map((group) => group.id));
@@ -90,21 +146,11 @@ export function pieceOf({ chart, videos, drawing }: ShownChart, ids: ReadonlySet
 
 /** Puts a piece in a chart, moved by `by`. `ids` are what its boxes are called there. */
 export function putIn(shown: ShownChart, piece: Piece, by: Point): { shown: ShownChart; ids: string[] } {
-  const videos = { ...shown.videos };
-  const videoNames = new Map<string, string>();
+  let { videos } = shown;
   // The short names (v1, v2) mean other videos in another chart.
   const video = (name: string): string => {
-    const known = videoNames.get(name);
-    if (known) return known;
-    const wanted = piece.videos[name];
-    let here = Object.keys(videos).find((key) => videos[key].id === wanted?.id);
-    if (!here) {
-      let number = Object.keys(videos).length + 1;
-      while (videos[`v${number}`]) number++;
-      here = `v${number}`;
-      if (wanted) videos[here] = wanted;
-    }
-    videoNames.set(name, here);
+    const [here, all] = named(videos, piece.videos[name] ?? { id: "", title: "" });
+    videos = all;
     return here;
   };
   const moment = <T extends { video: string }>(clip: T): T => ({ ...clip, video: video(clip.video) });

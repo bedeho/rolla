@@ -1,11 +1,16 @@
 // What is said about the box or arrow being edited, beside the drawing.
 import { type ReactElement, type ReactNode, useEffect, useRef } from "react";
-import { ArrowLeftRight, CopyPlus, Trash2 } from "lucide-react";
-import type { AgentChart, ChartAction, ChartJunction, ChartState, ShownChart } from "../../../shared/agent-chart";
-import { setAction, setJunction, setKind, setState } from "./edit";
+import { ArrowLeftRight, CopyPlus, Film, Group, Image as ImageIcon, Trash2, Ungroup, X } from "lucide-react";
+import type { AgentChart, ChartAction, ChartClip, ChartJunction, ChartMoment, ChartState, ShownChart } from "../../../shared/agent-chart";
+import { stillUrl } from "../../../shared/media-url";
+import { time } from "../ui-helpers";
+import { nameGroup, setAction, setClip, setGroup, setJunction, setKind, setState } from "./edit";
+import { groupsOf } from "./graph";
 
 /** `tag` names what is being written, so that a whole word is undone at once. */
 export type Change = (next: ShownChart, tag?: string) => void;
+/** Asks for a moment of video: for the clip of this box, or only its picture. */
+export type AskClip = (id: string, what: "clip" | "picture") => void;
 
 function Words({ label, hint, value, lines = 1, longest = 2000, named, onChange }: { label: string; hint?: string; value: string; lines?: number; longest?: number; /** Counts up each time the name is to be written. */ named?: number; onChange: (value: string) => void }): ReactElement {
   const field = useRef<HTMLTextAreaElement>(null);
@@ -27,12 +32,36 @@ function Choice<T extends string>({ label, value, options, onChange }: { label: 
   );
 }
 
+/** The clip that teaches it, with its picture. */
+function Clip({ shown, id, clip, picture, onAsk, onChange }: { shown: ShownChart; id: string; clip: ChartClip | undefined; picture?: ChartMoment; onAsk: AskClip; onChange: Change }): ReactElement {
+  const video = clip && shown.videos[clip.video];
+  const still = picture ?? (clip && { video: clip.video, at: clip.start });
+  const from = still && shown.videos[still.video];
+  return (
+    <div className="chart-editor-field" role="group" aria-label="Clip">
+      <span>Clip</span>
+      {clip && video ? <>
+        <button type="button" className="chart-editor-clip" onClick={() => onAsk(id, "clip")} title="Play it, or choose another">
+          {from && <img src={stillUrl(from.id, still.at * 1000, true)} alt="" />}
+          <span>{video.title} · {time(clip.start * 1000)}</span>
+        </button>
+        <div className="chart-editor-buttons">
+          <button type="button" className="chart-editor-button" onClick={() => onAsk(id, "clip")}><Film /> Change</button>
+          {picture && <button type="button" className="chart-editor-button" onClick={() => onAsk(id, "picture")}><ImageIcon /> Picture</button>}
+          <button type="button" className="chart-editor-button" onClick={() => onChange(setClip(shown, id, null))}><X /> Remove</button>
+        </div>
+      </> : <button type="button" className="chart-editor-button" onClick={() => onAsk(id, "clip")}><Film /> Choose a clip</button>}
+    </div>
+  );
+}
+
 const KINDS = [["initial", "Start"], ["middle", "On the way"], ["terminal", "End"]] as const;
 const WINNERS = [["you", "You win"], ["they", "They win"], ["open", "Open"]] as const;
 const PLAYERS = [["you", "You"], ["they", "They"]] as const;
 const DECIDERS = [["you", "You"], ["they", "They"], ["both", "Both"]] as const;
 
-function StateFields({ shown, state, named, onChange }: { shown: ShownChart; state: ChartState; named: number; onChange: Change }): ReactElement {
+function StateFields({ shown, state, named, onAsk, onChange }: { shown: ShownChart; state: ChartState; named: number; onAsk: AskClip; onChange: Change }): ReactElement {
+  const groups = groupsOf(shown.chart);
   const set = (patch: Partial<ChartState>, field: string) => onChange(setState(shown, state.id, patch), `${state.id}:${field}`);
   return <>
     <Words label="Position" value={state.name} longest={160} named={named} onChange={(name) => set({ name }, "name")} />
@@ -41,6 +70,16 @@ function StateFields({ shown, state, named, onChange }: { shown: ShownChart; sta
     <Words label="You" hint="Your grips, feet and weight" lines={2} value={state.you} onChange={(you) => set({ you }, "you")} />
     <Words label="They" hint="Theirs" lines={2} value={state.they} onChange={(they) => set({ they }, "they")} />
     <Words label="Notes" lines={3} value={state.description} onChange={(description) => set({ description }, "description")} />
+    <Clip shown={shown} id={state.id} clip={state.introduced} picture={state.picture} onAsk={onAsk} onChange={onChange} />
+    {groups.length > 0 && (
+      <label className="chart-editor-field">
+        <span>Group</span>
+        <select value={groups.find((group) => group.members.includes(state.id))?.id ?? ""} onChange={(event) => onChange(setGroup(shown, new Set([state.id]), event.target.value || null))}>
+          <option value="">None</option>
+          {groups.map((group) => <option key={group.id} value={group.id}>{group.name || "Without a name"}</option>)}
+        </select>
+      </label>
+    )}
   </>;
 }
 
@@ -52,7 +91,7 @@ function JunctionFields({ shown, junction, named, onChange }: { shown: ShownChar
   </>;
 }
 
-function ActionFields({ shown, action, named, onChange }: { shown: ShownChart; action: ChartAction; named: number; onChange: Change }): ReactElement {
+function ActionFields({ shown, action, named, onAsk, onChange }: { shown: ShownChart; action: ChartAction; named: number; onAsk: AskClip; onChange: Change }): ReactElement {
   const set = (patch: Partial<ChartAction>, field?: string) => onChange(setAction(shown, action.id, patch), field && `${action.id}:${field}`);
   const ends = [...shown.chart.states, ...shown.chart.junctions];
   const End = ({ label, end }: { label: string; end: "from" | "to" }) => (
@@ -70,13 +109,29 @@ function ActionFields({ shown, action, named, onChange }: { shown: ShownChart; a
     {End({ label: "To", end: "to" })}
     {action.from !== action.to && <button type="button" className="chart-editor-button" onClick={() => set({ from: action.to, to: action.from })}><ArrowLeftRight /> Turn it around</button>}
     <Words label="Notes" lines={3} value={action.description ?? ""} onChange={(description) => set({ description }, "description")} />
+    <Clip shown={shown} id={action.id} clip={action.preview ?? action.shown} onAsk={onAsk} onChange={onChange} />
   </>;
 }
 
-export function EditPanel({ shown, picked, named, onChange, onDuplicate, onDelete, children }: {
+function SeveralFields({ shown, picked, named, onGroup, onChange }: { shown: ShownChart; picked: ReadonlySet<string>; named: number; onGroup: () => void; onChange: Change }): ReactElement {
+  const states = shown.chart.states.filter((state) => picked.has(state.id));
+  const whole = groupsOf(shown.chart).find((group) => group.members.length === states.length && group.members.every((member) => picked.has(member)));
+  return <>
+    <h2>{picked.size} picked</h2>
+    <p>Drag one of them to move them all.</p>
+    {whole ? <>
+      <Words label="Group" value={whole.name} longest={80} named={named} onChange={(name) => onChange(nameGroup(shown, whole.id, name), `${whole.id}:name`)} />
+      <button type="button" className="chart-editor-button" onClick={() => onChange(setGroup(shown, new Set(whole.members), null))}><Ungroup /> Ungroup</button>
+    </> : states.length > 1 && <button type="button" className="chart-editor-button" onClick={onGroup}><Group /> Make a group</button>}
+  </>;
+}
+
+export function EditPanel({ shown, picked, named, onAsk, onGroup, onChange, onDuplicate, onDelete, children }: {
   shown: ShownChart;
   picked: ReadonlySet<string>;
   named: number;
+  onAsk: AskClip;
+  onGroup: () => void;
   onChange: Change;
   onDuplicate: () => void;
   onDelete: () => void;
@@ -94,10 +149,10 @@ export function EditPanel({ shown, picked, named, onChange, onDuplicate, onDelet
     <aside className="chart-editor-panel" aria-label="What is picked">
       {!picked.size ? children : <>
         <div className="chart-editor-fields" key={one}>
-          {state && <StateFields shown={shown} state={state} named={named} onChange={onChange} />}
+          {state && <StateFields shown={shown} state={state} named={named} onAsk={onAsk} onChange={onChange} />}
           {junction && <JunctionFields shown={shown} junction={junction} named={named} onChange={onChange} />}
-          {action && <ActionFields shown={shown} action={action} named={named} onChange={onChange} />}
-          {!one && <><h2>{picked.size} picked</h2><p>Drag one of them to move them all.</p></>}
+          {action && <ActionFields shown={shown} action={action} named={named} onAsk={onAsk} onChange={onChange} />}
+          {!one && <SeveralFields shown={shown} picked={picked} named={named} onGroup={onGroup} onChange={onChange} />}
         </div>
         <footer>
           {boxes && <button type="button" className="chart-editor-button" onClick={onDuplicate}><CopyPlus /> Duplicate</button>}

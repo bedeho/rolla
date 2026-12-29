@@ -1,7 +1,7 @@
 /* A chart being edited (editor.tsx): the drawing, and beside it what is said about what is picked. */
 .chart-editor-body { display: flex; flex: 1; min-height: 0; }
 .chart-editor-body > .diagram-modal-canvas { flex: 1; min-width: 0; }
-.chart-editor-panel { display: flex; flex: none; flex-direction: column; box-sizing: border-box; width: 300px; overflow-y: auto; border-left: 1px solid var(--chart-rule); background: var(--chart-trail); color: var(--chart-quiet); font: 500 13px/1.5 Manrope, sans-serif; }
+.chart-editor-panel { display: flex; flex: none; flex-direction: column; box-sizing: border-box; width: 300px; overflow-y: auto; border-left: 1px solid var(--chart-rule); background: var(--chart-trail); color: var(--chart-quiet); font: 500 13px/1.5 Manrope, sans-serif; /* The footer stays over the end of it. */ scroll-padding-bottom: 72px; }
 .chart-editor-panel h2 { margin: 18px 18px 0; color: var(--chart-text); font-size: 15px; font-weight: 800; }
 .chart-editor-panel p { margin: 0 18px; }
 .chart-editor-panel ul { display: grid; gap: 10px; margin: 12px 18px 18px; padding: 0; list-style: none; }
@@ -17,6 +17,11 @@
 .chart-editor-choice button { flex: 1; min-height: 28px; padding: 4px 6px; border: 0; border-radius: 7px; background: transparent; color: var(--chart-quiet); font: 600 12.5px Manrope, sans-serif; }
 .chart-editor-choice button:is(:hover, :focus-visible) { color: var(--chart-text); }
 .chart-editor-choice button[aria-pressed="true"] { background: var(--chart-hover); color: var(--chart-text); }
+.chart-editor-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
+.chart-editor-clip { display: grid; gap: 6px; padding: 0 0 8px; overflow: hidden; border: 1px solid var(--chart-edge); border-radius: 9px; background: var(--chart-canvas); color: var(--chart-quiet); font: 600 12px/1.4 Manrope, sans-serif; text-align: left; }
+.chart-editor-clip:is(:hover, :focus-visible) { border-color: #d6ff62; color: var(--chart-text); }
+.chart-editor-clip img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: #0b0e0b; }
+.chart-editor-clip span { padding: 0 10px; }
 .chart-editor-panel footer { position: sticky; bottom: 0; display: flex; gap: 8px; padding: 12px 18px; border-top: 1px solid var(--chart-rule); background: var(--chart-trail); }
 .chart-editor-button { display: inline-flex; align-items: center; justify-self: start; gap: 7px; min-height: 32px; padding: 5px 11px; border: 0; border-radius: 8px; background: var(--chart-bar); color: var(--chart-text); font: 600 12.5px Manrope, sans-serif; }
 .chart-editor-button:is(:hover, :focus-visible) { background: var(--chart-hover); }
@@ -34,3 +39,23 @@
 .editing .handles .reach { fill: transparent; stroke: none; }
 .editing .new-line { fill: none; stroke: #d6ff62; stroke-width: calc(2.5px * var(--thick, 1)); stroke-dasharray: calc(7px * var(--thick, 1)) calc(6px * var(--thick, 1)); pointer-events: none; }
 .editing .area { fill: rgb(214 255 98 / 8%); stroke: #d6ff62; stroke-width: calc(1px * var(--thick, 1)); pointer-events: none; }
+
+/* Choosing a moment of video. */
+.modal.clip-picker { display: flex; flex-direction: column; width: min(1040px, calc(100vw - 48px)); height: min(640px, calc(100vh - 48px)); gap: 16px; align-items: stretch; }
+.clip-picker-body { display: grid; flex: 1; min-height: 0; grid-template-columns: 320px minmax(0, 1fr); gap: 18px; }
+.clip-picker-list { display: flex; flex-direction: column; min-height: 0; gap: 10px; }
+.clip-picker-list select { flex: none; width: 100%; padding: 9px 10px; border: 1px solid #3b473d; border-radius: 9px; outline: none; background: #151a16; color: #eff1ed; font: 600 13.5px Manrope, sans-serif; }
+.clip-picker-list select:focus { border-color: #d6ff62; }
+.clip-picker-list ol { flex: 1; min-height: 0; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.clip-picker-list li + li { margin-top: 10px; }
+.clip-picker-list li button { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; width: 100%; padding: 6px 9px; border: 0; border-radius: 7px; background: transparent; color: #aeb7ad; font: 500 13px/1.4 Manrope, sans-serif; text-align: left; }
+.clip-picker-list li button:is(:hover, :focus-visible) { background: #2c352b; color: #fff; }
+.clip-picker-list .video strong { color: #eff1ed; font-weight: 700; }
+.clip-picker-list .video[aria-current] strong { color: #d6ff62; }
+.clip-picker-list small { flex: none; color: #8e9b8c; font: 400 11.5px "DM Mono", monospace; }
+.clip-picker-player { position: relative; display: grid; min-width: 0; min-height: 0; overflow: hidden; border-radius: 12px; background: #0b0e0b; }
+.clip-picker-player .clip-video { width: 100%; height: 100%; min-height: 0; }
+.clip-picker-empty { display: grid; place-content: center; justify-items: center; gap: 10px; color: #8e9b8c; }
+.clip-picker-empty svg { width: 34px; height: 34px; }
+.clip-picker .new { display: inline-flex; align-items: center; gap: 8px; }
+.clip-picker .new svg { width: 15px; height: 15px; }

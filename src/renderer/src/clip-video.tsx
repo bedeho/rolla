@@ -20,7 +20,7 @@ export type ClipControl = {
   leave: () => number;
 };
 
-/** The clip starts a little before the moment it shows. */
+/** The clip starts a little before the moment it shows, unless that very moment is what is looked for. */
 const LEAD_IN_MS = 3_000;
 const END_MARGIN_MS = 250;
 const FILE_CHECK_MS = 3_000;
@@ -32,9 +32,9 @@ let playing: HTMLVideoElement | null = null;
  * topic (its chapter) ends, and otherwise plays for as long as it is left to. The timeline shows the
  * topic, or the whole video when it has no chapters.
  */
-export function ClipVideo({ citation, control }: { citation: Citation; control: Ref<ClipControl> }): ReactElement {
+export function ClipVideo({ citation, control, leadInMs = LEAD_IN_MS }: { citation: Citation; control: Ref<ClipControl>; leadInMs?: number }): ReactElement {
   const { videoId, startMs: momentMs } = citation;
-  const opensAt = Math.max(0, Math.round(momentMs - LEAD_IN_MS));
+  const opensAt = Math.max(0, Math.round(momentMs - leadInMs));
   const source = useContext(ClipSourceContext)(videoId);
   const instructionalId = source?.instructionalId;
   const durationMs = source?.durationMs ?? null;

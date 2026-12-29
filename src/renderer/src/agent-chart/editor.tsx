@@ -5,11 +5,12 @@ import type { ShownChart } from "../../../shared/agent-chart";
 import { ChartFullBar } from "../chart-full-bar";
 import { KeyBox } from "../chart-key";
 import { DiagramSkeleton } from "../diagram-workspace";
-import { notifyError } from "../feedback";
+import { notifyError, useLastDefined, usePresence } from "../feedback";
 import { type Arranged, arrange, landed, tidied } from "./arrange";
 import { STATE_WIDTH } from "./boxes";
+import { ClipPicker } from "./clip-picker";
 import { KEY } from "./colours";
-import { addNode, begun, connect, type History, moveBoxes, type Piece, pieceOf, putIn, redone, remove, step, undone } from "./edit";
+import { addGroup, addNode, begun, connect, type History, moveBoxes, type Piece, pieceOf, putIn, redone, remove, setClip, setPicture, step, undone } from "./edit";
 import { EditCanvas, type EditKeys } from "./edit-canvas";
 import { EditPanel } from "./edit-panel";
 import { engine } from "./engine";
@@ -151,6 +152,19 @@ export function ChartEditor({ id, name, shown, actions, onView, onClose }: {
     requestAnimationFrame(() => keys.current?.show(extent({ boxes, lines: new Map() })));
   };
   const duplicate = () => paste(now && pieceOf(now.shown, picked), true);
+  const group = () => { if (now) { make(arrange(addGroup(now.shown, picked).shown)); setNamed((count) => count + 1); } };
+  /** The box whose clip or picture is being chosen. */
+  const [asking, setAsking] = useState<{ id: string; what: "clip" | "picture" } | null>(null);
+  const picker = usePresence(asking !== null);
+  const asked = useLastDefined(asking);
+  const momentOf = ({ id: of, what }: NonNullable<typeof asking>) => {
+    const state = now?.shown.chart.states.find((item) => item.id === of);
+    const action = now?.shown.chart.actions.find((item) => item.id === of);
+    const clip = state?.introduced ?? action?.preview ?? action?.shown;
+    const moment = what === "picture" ? state?.picture : clip && { video: clip.video, at: clip.start };
+    const video = moment && now?.shown.videos[moment.video];
+    return video ? { videoId: video.id, at: moment.at } : null;
+  };
   const tidy = async () => {
     if (!now) return;
     setTidying(true);
@@ -219,13 +233,13 @@ export function ChartEditor({ id, name, shown, actions, onView, onClose }: {
             <p className="chart-full-help" role="status">{state === "failed" ? "Not saved" : state === "keeping" ? "Saving…" : "Saved"}</p>
           </div>
           {now && (
-            <EditPanel shown={now.shown} picked={picked} named={named} onChange={(next, tag) => make(arrange(next), tag ?? null)} onDuplicate={duplicate} onDelete={() => drop()}>
+            <EditPanel shown={now.shown} picked={picked} named={named} onAsk={(of, what) => setAsking({ id: of, what })} onGroup={group} onChange={(next, tag) => make(arrange(next), tag ?? null)} onDuplicate={duplicate} onDelete={() => drop()}>
               <h2>Edit your chart</h2>
               <ul>
                 <li><strong>Double-click</strong> the ground to add a position.</li>
                 <li><strong>Drag a dot</strong> on a box to another box to draw an arrow, or to the ground for a new position.</li>
                 <li><strong>Click</strong> a box or an arrow to write in it.</li>
-                <li><strong>Shift-drag</strong> over several boxes to pick them all.</li>
+                <li><strong>Shift-drag</strong> over several boxes to pick them all, and make a group of them.</li>
                 <li><strong>{command}Z</strong> undoes, <strong>{command}C</strong> and <strong>{command}V</strong> copy and paste, also to another chart.</li>
               </ul>
               <p>{now.shown.chart.states.length} positions · {now.shown.chart.actions.length} actions</p>
@@ -233,6 +247,18 @@ export function ChartEditor({ id, name, shown, actions, onView, onClose }: {
           )}
         </div>
       </section>
+      {picker.mounted && asked && now && (
+        <ClipPicker
+          key={`${asked.id}:${asked.what}`}
+          heading={asked.what === "clip" ? "Choose a clip" : "Choose a picture"}
+          action={asked.what === "clip" ? "Start the clip here" : "Use this picture"}
+          start={momentOf(asked)}
+          near={Object.values(now.shown.videos)[0]?.id}
+          presence={picker.state}
+          onClose={() => setAsking(null)}
+          onPick={(moment) => { make(arrange((asked.what === "clip" ? setClip : setPicture)(now.shown, asked.id, moment))); setAsking(null); }}
+        />
+      )}
     </div>
   );
 }

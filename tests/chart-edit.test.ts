@@ -1,7 +1,7 @@
 import { createRequire } from 'node:module'
 import { describe, expect, it } from 'vitest'
 import { type Arranged, arrange, freeOffset, landed, movesOf, tidied } from '../src/renderer/src/agent-chart/arrange'
-import { addNode, begun, blankChart, connect, moveBoxes, pieceOf, putIn, redone, remove, setAction, setKind, setState, step, undone } from '../src/renderer/src/agent-chart/edit'
+import { addGroup, addNode, begun, blankChart, connect, moveBoxes, nameGroup, pieceOf, putIn, redone, remove, setAction, setClip, setGroup, setKind, setPicture, setState, step, undone } from '../src/renderer/src/agent-chart/edit'
 import { groupsOf } from '../src/renderer/src/agent-chart/graph'
 import type { Box, Point } from '../src/renderer/src/agent-chart/layout'
 import { route, runsThrough } from '../src/renderer/src/agent-chart/route'
@@ -144,6 +144,29 @@ describe('editing a chart', () => {
     expect(shown.videos).toEqual({ v1: { id: 'video-1', title: 'One' }, v2: { id: 'video-9', title: 'Nine' } })
     expect(shown.chart.states[1]).toMatchObject({ introduced: { ...clip, video: 'v2' }, picture: { video: 'v2', at: 5 } })
     expect(Object.keys(putIn(from, pieceOf(from, new Set(['s-1']))!, [900, 0]).shown.videos)).toEqual(['v1'])
+  })
+  it('takes a clip and its picture from a moment of any video, and leaves no video behind', () => {
+    const shown = setClip(blankChart(), 's-1', { videoId: 'video-7', title: 'Seven', at: 61.5 })
+    expect(shown.videos).toEqual({ v1: { id: 'video-7', title: 'Seven' } })
+    expect(shown.chart.states[0]).toMatchObject({ introduced: { video: 'v1', start: 61.5, duration: 10 }, picture: { video: 'v1', at: 61.5 } })
+    const pictured = setPicture(shown, 's-1', { videoId: 'video-8', title: 'Eight', at: 9 })
+    expect(pictured.chart.states[0]).toMatchObject({ introduced: { video: 'v1' }, picture: { video: 'v2', at: 9 } })
+    const none = setClip(pictured, 's-1', null)
+    expect(none.videos).toEqual({})
+    expect(Object.keys(none.chart.states[0])).toEqual(Object.keys(blankChart().chart.states[0]))
+    // The video of a clip that stays keeps its name, which other clips go by.
+    const second = addNode(pictured, 'state', [0, 500])
+    expect(remove(setClip(second.shown, second.id, { videoId: 'video-8', title: 'Eight', at: 3 }), new Set(['s-1'])).videos).toEqual({ v2: { id: 'video-8', title: 'Eight' } })
+  })
+  it('makes groups, moves positions between them, and drops one that is left with too few', async () => {
+    const { shown } = await tidy(grid(4, 2))
+    const { shown: two, id } = addGroup(shown, new Set(['s0-1', 's0-2', 's0-3', 'a0-0']))
+    // The first group had s0-0 and s0-1, and one is not a group.
+    expect(groupsOf(two.chart).map(({ name, members }) => [name, members])).toEqual([['New group', ['s0-1', 's0-2', 's0-3']]])
+    expect(groupsOf(nameGroup(two, id, 'Passing').chart)[0].name).toBe('Passing')
+    expect(groupsOf(setGroup(two, new Set(['s0-0']), id).chart)[0].members).toHaveLength(4)
+    expect(setGroup(two, new Set(['s0-1', 's0-2']), null).chart.groups).toEqual([])
+    expect(arrange(two).placed.boxes.get(id)).toBeDefined()
   })
   it('undoes a word at once, and one step at a time', () => {
     const typed = step(step(step(begun('a'), 'b', 'name'), 'bc', 'name'), 'd')
