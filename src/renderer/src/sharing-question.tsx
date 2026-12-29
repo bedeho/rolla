@@ -25,22 +25,18 @@ function SharingQuestion({ leaving, onAnswer }: { leaving: boolean; onAnswer: (s
   return (
     <div className={`first-run${leaving ? " leaving" : ""}`}>
       <div className="first-run-drag" aria-hidden="true" />
-      <section ref={card} tabIndex={-1} className="first-run-card sharing-card" role="dialog" aria-modal="true" aria-labelledby="sharing-title" aria-describedby="sharing-lede sharing-note">
+      <section ref={card} tabIndex={-1} className="first-run-card sharing-card" role="dialog" aria-modal="true" aria-labelledby="sharing-title" aria-describedby="sharing-lede">
         <img className="first-run-mark" src={rollaMark} alt="" />
         <h1 id="sharing-title">Help improve Rolla?</h1>
         <p id="sharing-lede" className="first-run-lede">
-          Share your Rolla version, your type of computer and which days you open it. Never your videos, questions or name.
-        </p>
-        <p id="sharing-note" className="first-run-consent">
-          It goes to the Rolla team under a random number, to see how many people keep using Rolla. You can change your answer
-          under Feedback, and stopping deletes what you shared.{" "}
+          Share your Rolla version, your type of computer and which days you open it. Never your videos, questions or name.{" "}
           <a className="legal-link" href={PRIVACY_POLICY_URL} target="_blank" rel="noreferrer">Privacy policy</a>
         </p>
         {error && <p key={error} className="first-run-error" role="alert">Your answer wasn&apos;t saved. {error}</p>}
-        {/* Both answers look the same: neither is the suggested one. */}
+        {/* Share is the primary button; the no is as big and as easy to read. */}
         <div className="sharing-buttons">
           <button type="button" className="key-test" disabled={saving} onClick={() => void answer(false)}>Don&apos;t share</button>
-          <button type="button" className="key-test" disabled={saving} onClick={() => void answer(true)}>Share</button>
+          <button type="button" className="new" disabled={saving} onClick={() => void answer(true)}>Share</button>
         </div>
       </section>
     </div>
