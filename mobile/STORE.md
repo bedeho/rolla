@@ -145,7 +145,10 @@ it is the most common reason Apple gives for sending an app back.
 **Google Play** turned version 1.0.0 down on 28 December 2026 for this, with the notes and the video below. It wants
 [a way in that works at any time and can be used again](https://support.google.com/googleplay/android-developer/answer/15748846),
 which a computer's code, good for ten minutes, is not. The Android app therefore has a sample library with a code
-of its own. Under Sign-in details, give:
+of its own, from version 1.1.1 (version code 2). Never send in an app without it, or change the code without changing
+these texts. After a rejection, [Google asks](https://support.google.com/googleplay/android-developer/answer/2477981)
+to fix everything first, leave the rejected bundle out of the new release, and press Send for review, since nothing
+is sent by itself. Under Sign-in details, give:
 
 > No computer, account or password is needed.
 >
