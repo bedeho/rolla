@@ -106,6 +106,17 @@ the Phone dialog and Get started in every Rolla that has them, without a new rel
 >
 > Rolla is free and open source. You need Rolla on a computer, from rolla.one.
 
+**Name on the App Store.** It can only change with a new version, under App Information, and whether a name is
+free shows only when it is saved. "Rolla" and "Rolla BJJ" are both held by other accounts (tried on 29 December
+2026), though a search of the store in five countries showed no app with either name. Under the icon the app is
+called Rolla, whatever its name in the store.
+
+**What's New** in 1.1.0:
+
+> • Swipe from one chapter to the next.
+> • Each chapter carries on where you left it.
+> • Fixed: some videos could stay black and never start.
+
 ## Pictures
 
 Only of footage whose owner agreed: no other instructionals' covers, names or stills.
@@ -128,14 +139,16 @@ it is the most common reason Apple gives for sending an app back. So give both s
 - **A video** of a real phone being paired and playing a video from the computer. Apple takes it as an
   attachment, Google Play at an address that stays up. Apple asks for a video filmed with a camera, "not a screen
   recording", when an app needs hardware, and doesn't say whether a computer counts. Version 1.0.0 has a screen
-  recording of a real iPhone, and says so.
+  recording of a real iPhone, and says so. A new version in App Store Connect keeps the notes but not the
+  attachment: attach the video again.
 - **These notes**, with the devices filled in. Apple's limit is 4000 bytes. For Google Play, give the video's
   address instead of the attachment:
 
 > Rolla plays videos from the user's own computer, where the free, open-source Rolla desktop app runs. The
-> attached video shows this build on a real iPhone 15, beside Rolla on a Mac: pairing the two, the library, and a
-> video playing with its chapters and subtitles. It is a recording of both screens. If you need to see more,
-> please tell us.
+> attached video shows version 1.0.0 on a real iPhone 15, beside Rolla on a Mac: pairing the two, the library, and
+> a video playing with its chapters and subtitles. It is a recording of both screens. Version 1.1.0 pairs and plays
+> in the same way. It adds swiping from one chapter to the next, and each chapter carries on where it was left. If
+> you need to see more, please tell us.
 >
 > It is for people who train Brazilian jiu-jitsu and own instructional videos, so they can watch them away from
 > their computer. The app is free, with no purchases and no ads. It works the same in every country.
@@ -154,8 +167,8 @@ it is the most common reason Apple gives for sending an app back. So give both s
 > the video. Public servers of Cloudflare and Google tell each its network address. OpenAI writes the quiz
 > questions: the computer asks it, not this app, and only after the person agrees.
 >
-> Tested on: iPhone 15 with iOS 27.2.1, and iPhone 18 Pro, iPhone 18 Pro Max and iPad Pro 13-inch in Apple's
-> Simulator.
+> Tested on: version 1.1.0 on iPhone 18 Pro in Apple's Simulator. Version 1.0.0 on iPhone 15 with iOS 27.2.1, and
+> on iPhone 18 Pro, iPhone 18 Pro Max and iPad Pro 13-inch in the Simulator.
 
 Apple also asks for a contact: name, email and phone number.
 
