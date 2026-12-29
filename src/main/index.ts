@@ -117,7 +117,8 @@ const dataRoot = () => app.getPath('userData'); const settingsPath = () => join(
 // the app registers its own scheme: it registers one too, and keeps both only in this order.
 let crashReportsOn = readSettings().crashReports !== false
 if (isPrimaryInstance) startCrashReports(() => crashReportsOn)
-protocol.registerSchemesAsPrivileged([{ scheme: 'rolla-media', privileges: { standard: true, stream: true } }])
+// The page reads a playing video's stream itself (video-feed.ts), which takes fetch and, as its own address is another, CORS.
+protocol.registerSchemesAsPrivileged([{ scheme: 'rolla-media', privileges: { standard: true, stream: true, supportFetchAPI: true, corsEnabled: true } }])
 const processorLogPath = () => join(dataRoot(), 'logs', 'processor.log')
 // resources/icon.png sits next to out/ in development and inside the app bundle when packaged.
 const appIconPath = () => { const path = join(app.getAppPath(), 'resources', 'icon.png'); return existsSync(path) ? path : undefined }
@@ -506,7 +507,11 @@ async function bootstrap(): Promise<void> {
       const wanted = readPreviewRequest({ sheet: number('sheet'), atMs: number('at') })
       return wanted ? previewResponse(decodeURIComponent(url.pathname.slice(1)), wanted) : new Response('Invalid picture', { status: 400 })
     }
-    if (url.host === 'playback') return playbackResponse(decodeURIComponent(url.pathname.slice(1)), Number(url.searchParams.get('start')), request.signal)
+    if (url.host === 'playback') {
+      const response = await playbackResponse(decodeURIComponent(url.pathname.slice(1)), Number(url.searchParams.get('start')), request.signal)
+      response.headers.set('Access-Control-Allow-Origin', '*')
+      return response
+    }
     // Only the library's own videos and covers, and what Rolla made from them: never any file on the disk.
     const path = servableMediaPath(mediaPathFromUrl(request.url), dataRoot(), file => db.isLibraryFile(file))
     if (!path || !existsSync(path)) return new Response('Not found', { status: 404 })

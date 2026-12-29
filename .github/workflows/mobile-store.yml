@@ -38,6 +38,8 @@ jobs:
           ROLLA_SKIP_ICON: '1'
           # The phone server typed codes are looked up at. Unset, the app only scans codes.
           ROLLA_PHONE_URL: ${{ vars.ROLLA_PHONE_URL }}
+          # Where a reported quiz question goes. Unset, the app has no Report button, which Google Play asks for.
+          ROLLA_CREDITS_URL: ${{ vars.ROLLA_CREDITS_URL }}
         run: node build.mjs && npx cap sync android
 
       - name: Get the upload key
@@ -56,6 +58,8 @@ jobs:
         run: |
           export JAVA_HOME="$JAVA_HOME_21_X64"
           ./gradlew --no-daemon :app:bundleRelease
+          # The sample library is in it: without that, Google's reviewers can't use the app.
+          unzip -l app/build/outputs/bundle/release/app-release.aab | grep base/assets/public/demo/library.json
           # jarsigner succeeds for an unsigned file too, so look for what it says.
           "$JAVA_HOME/bin/jarsigner" -verify app/build/outputs/bundle/release/app-release.aab | tee /dev/stderr | grep -q 'jar verified'
 

@@ -1,0 +1,196 @@
+{
+  "lineMs": 7000,
+  "areas": [
+    { "id": "guard", "name": "Guards" },
+    { "id": "passing", "name": "Guard passing" },
+    { "id": "position", "name": "Positions & pins" },
+    { "id": "joint-lock", "name": "Arm & shoulder locks" }
+  ],
+  "labels": [
+    { "id": "otavio-quintela", "kind": "instructor", "name": "Otávio Quintela", "category": null },
+    { "id": "closed-guard", "kind": "technique", "name": "Closed guard", "category": "guard" },
+    { "id": "spider-guard", "kind": "technique", "name": "Spider guard", "category": "guard" },
+    { "id": "armbar", "kind": "technique", "name": "Armbar", "category": "joint-lock" },
+    { "id": "toreando", "kind": "technique", "name": "Toreando", "category": "passing" },
+    { "id": "side-control", "kind": "technique", "name": "Side control", "category": "position" },
+    { "id": "mount", "kind": "technique", "name": "Mount", "category": "position" }
+  ],
+  "instructionals": [
+    {
+      "id": "closed-guard",
+      "title": "The Closed Guard Clockwork by Otávio Quintela",
+      "labels": ["otavio-quintela", "closed-guard", "armbar", "spider-guard"],
+      "chapters": [
+        {
+          "title": "Introduction",
+          "lines": [
+            "This is a sample lesson. It has no sound, so read along here.",
+            "Closed guard is a clock. We break the posture, we make an angle, and then we attack.",
+            "When an attack fails, the clock goes on. The next attack is already there."
+          ],
+          "question": {
+            "line": 1,
+            "concept": "The order of closed guard",
+            "prompt": "What comes first in this closed guard system?",
+            "choices": ["Breaking the posture", "Making an angle", "Attacking the arm"],
+            "explanation": "First break the posture, then make an angle, then attack."
+          }
+        },
+        {
+          "title": "Breaking the posture",
+          "lines": [
+            "He wants a straight back and his hands on my hips. I want his head on my chest.",
+            "I pull with my knees, not with my arms. My knees come to my chest and he falls forward.",
+            "At the same time I open his elbows to the outside, so he has nothing to post with.",
+            "As soon as he is down, I hold behind his head and make an overhook on one arm.",
+            "Do not stay flat under him. Break him down, and then cut the angle."
+          ],
+          "question": {
+            "line": 1,
+            "concept": "Pulling with the knees",
+            "prompt": "What pulls him forward out of his posture?",
+            "choices": ["The knees, coming to the chest", "The arms, pulling on the collar", "The feet, pushing on his hips"],
+            "explanation": "The legs are stronger than the arms: the knees come to the chest and he falls forward."
+          }
+        },
+        {
+          "title": "Cutting the angle",
+          "lines": [
+            "Flat hips can not attack. I put my foot on his hip and turn, until I see his ear.",
+            "My leg on the back is heavy and high. It stops him from standing up straight.",
+            "From this angle I have the armbar, the triangle and the sweep, without moving my grips.",
+            "If he squares up again, I use the other foot and turn to the other side."
+          ],
+          "question": {
+            "line": 0,
+            "concept": "How far to turn",
+            "prompt": "How do you know you have turned far enough?",
+            "choices": ["You can see his ear", "Your feet are uncrossed", "He starts to stand up"],
+            "explanation": "With a foot on his hip, turn until you see his ear. Flat hips can't attack."
+          }
+        },
+        {
+          "title": "The armbar",
+          "lines": [
+            "I have his sleeve and his elbow across my chest. The elbow has to be past my middle.",
+            "My foot goes on his hip and I swing my leg high under his armpit. The other leg goes over his head.",
+            "I squeeze my knees together and pull my heels down. Then his head can not come up.",
+            "His thumb points to the ceiling. I lift my hips slowly and he taps.",
+            "If he straightens up and stacks me, I hold the leg with my arm and turn under him.",
+            "If he pulls the elbow out, his neck is open. I put my leg over the shoulder and lock the triangle."
+          ],
+          "question": {
+            "line": 5,
+            "concept": "Armbar to triangle",
+            "prompt": "He pulls his elbow out of the armbar. What is open now?",
+            "choices": ["The triangle", "The hip bump sweep", "The back"],
+            "explanation": "With the elbow out his neck is open: put the leg over the shoulder and lock the triangle."
+          }
+        },
+        {
+          "title": "When he opens the guard",
+          "lines": [
+            "He stands up and my ankles come open. I do not try to close them again.",
+            "I keep the sleeves and put my feet on his biceps. This is spider guard.",
+            "I push one arm and pull the other. He has to lean, and I choose the side.",
+            "When he comes down on his knees, I close my guard again and the clock starts from the beginning."
+          ],
+          "question": {
+            "line": 1,
+            "concept": "Feet on the biceps",
+            "prompt": "He stands and opens your guard. Where do your feet go?",
+            "choices": ["On his biceps", "Back around his waist", "Behind his knees"],
+            "explanation": "Keep the sleeves and put the feet on his biceps. That is spider guard."
+          }
+        }
+      ]
+    },
+    {
+      "id": "torreando",
+      "title": "Torreando Tempo Passing by Otávio Quintela",
+      "labels": ["otavio-quintela", "toreando", "side-control", "mount"],
+      "chapters": [
+        {
+          "title": "Introduction",
+          "lines": [
+            "This is a sample lesson. It has no sound, so read along here.",
+            "The pass is simple. What makes it work is the tempo: slow, slow, fast.",
+            "We make him hold on to a slow rhythm, and then we change it."
+          ],
+          "question": {
+            "line": 1,
+            "concept": "Changing the tempo",
+            "prompt": "What makes this pass work?",
+            "choices": ["A change of tempo", "A deeper collar grip", "More weight on the knees"],
+            "explanation": "Slow, slow, fast: he gets used to one rhythm, and then it changes."
+          }
+        },
+        {
+          "title": "Grips and distance",
+          "lines": [
+            "I hold the trousers at the knees, on the inside, with my thumbs down.",
+            "My arms are long and my hips are back. If I stand close, he puts his feet on my hips.",
+            "I push the knees toward his chest first. He pushes back, and that is the reaction I want.",
+            "When he pushes back, I throw his legs to the side and step around.",
+            "Look at his hips and not at his feet. The hips tell you which way he goes."
+          ],
+          "question": {
+            "line": 2,
+            "concept": "The push before the throw",
+            "prompt": "Why push his knees toward his chest first?",
+            "choices": ["So that he pushes back", "So that he lets go of the sleeves", "So that he turns to his knees"],
+            "explanation": "He pushes back, and that is the moment to throw his legs to the side."
+          }
+        },
+        {
+          "title": "The step around",
+          "lines": [
+            "The outside foot moves first. It steps past the line of his hips, not next to his feet.",
+            "My hands keep his knees pinned on the other side until my shoulder arrives.",
+            "Shoulder to the stomach, head on the far side. Now he can not turn into me.",
+            "If he turns away and gives the back, take it. That is a better gift than the pass."
+          ],
+          "question": {
+            "line": 0,
+            "concept": "Where to step",
+            "prompt": "Where does the outside foot step?",
+            "choices": ["Past the line of his hips", "Next to his feet", "Between his legs"],
+            "explanation": "Stepping past his hips takes you around the legs. Next to his feet, you are still in front of them."
+          }
+        },
+        {
+          "title": "Settling side control",
+          "lines": [
+            "The pass is not finished until his shoulders are flat. Three seconds, chest to chest.",
+            "My arm is under his head and my shoulder turns his face away from me.",
+            "The other hand blocks the hip so the knee can not come back in.",
+            "My legs are long behind me and my hips are low. All my weight is on his chest."
+          ],
+          "question": {
+            "line": 2,
+            "concept": "Blocking the hip",
+            "prompt": "What does the hand at his hip stop?",
+            "choices": ["His knee coming back in", "His arm reaching for the neck", "His bridge to the far side"],
+            "explanation": "With the hip blocked, he can't bring the knee back in to make guard."
+          }
+        },
+        {
+          "title": "From side control to mount",
+          "lines": [
+            "He pushes on my neck to make space. That push opens the elbow, and the elbow opens the mount.",
+            "I slide my knee across his belt, low and tight, and my foot follows over his legs.",
+            "In mount I sit on the stomach and hook my feet under his hips.",
+            "I climb up slowly, until my knees are under his armpits."
+          ],
+          "question": {
+            "line": 0,
+            "concept": "What opens the mount",
+            "prompt": "What gives you the way to mount?",
+            "choices": ["His elbow opening as he pushes", "His legs lying flat", "His head turning toward you"],
+            "explanation": "Pushing on the neck opens his elbow, and the open elbow lets the knee through."
+          }
+        }
+      ]
+    }
+  ]
+}

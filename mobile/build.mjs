@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 // Builds what goes inside the app into www/: the phone client with this app's entry (src/main.ts) and
-// its styles (assets/). Also draws the iPhone's app icon from the brand artwork if it is missing. `npm run sync` then copies www/ into the iOS and Android projects.
+// its styles (assets/). Also makes the Android app's sample library (build-demo.mjs), and draws the iPhone's
+// app icon from the brand artwork if it is missing. `npm run sync` then copies www/ into the iOS and Android projects.
 //
 // ROLLA_PHONE_URL: the phone server a typed code is for (phone-server.mjs). Without it, the app only scans codes.
+// ROLLA_CREDITS_URL: the credits server, which passes on reports of quiz questions. Without it, there is no Report button.
 // ROLLA_SKIP_ICON: leaves the iPhone icon alone. Drawing it opens Electron, which needs a display.
 import { build } from 'esbuild'
 import { execFileSync } from 'node:child_process'
@@ -11,13 +13,15 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { electronBinary, ffmpegBinary, ROOT } from '../scripts/lib/common.mjs'
-import { NO_PHONE_SERVER, phoneServer } from './phone-server.mjs'
+import { buildDemo } from './build-demo.mjs'
+import { creditsServer, NO_CREDITS_SERVER, NO_PHONE_SERVER, phoneServer } from './phone-server.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const www = join(here, 'www')
 const assets = join(here, 'assets')
 const { version } = JSON.parse(readFileSync(join(here, 'package.json'), 'utf8'))
 const server = phoneServer()
+const credits = creditsServer()
 const ffmpeg = process.env.ROLLA_FFMPEG || ffmpegBinary()
 if (!ffmpeg) throw new Error('ffmpeg is missing. Run `npm ci` in the repository first.')
 
@@ -48,10 +52,13 @@ await build({
   bundle: true,
   format: 'esm',
   target: ['safari17', 'chrome110'],
-  define: { ROLLA_VERSION: JSON.stringify(version), ROLLA_PHONE_URL: JSON.stringify(server) },
+  define: { ROLLA_VERSION: JSON.stringify(version), ROLLA_PHONE_URL: JSON.stringify(server), ROLLA_CREDITS_URL: JSON.stringify(credits) },
   minify: process.env.NODE_ENV === 'production',
   logLevel: 'info',
 })
+
+// Not in www/, which both apps get: Gradle adds it to the Android app alone (android/app/build.gradle).
+await buildDemo(join(here, 'android/demo/public/demo'), ffmpeg)
 
 const icon = join(here, 'ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png')
 if (!process.env.ROLLA_SKIP_ICON && !existsSync(icon)) {
@@ -65,3 +72,4 @@ if (!process.env.ROLLA_SKIP_ICON && !existsSync(icon)) {
 }
 console.log(`Built the app's interface ${version}${server ? `, which looks typed codes up at ${server}` : ''}`)
 if (!server) console.warn(NO_PHONE_SERVER)
+if (!credits) console.warn(NO_CREDITS_SERVER)

@@ -418,6 +418,7 @@ body.filling .finish-whole { grid-area: 4 / 2 / 5 / 3; align-self: end; }
 .quiz-verdict { margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--raised); color: var(--soft); font-size: 14px; }
 .quiz-verdict.correct strong { color: var(--lime); }
 .quiz-verdict.wrong strong { color: #ffb6a8; }
+.quiz-report { align-self: flex-start; min-height: 32px; color: var(--faint); font-size: 13px; }
 .quiz-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .quiz-action { min-height: 42px; padding: 0 16px; border: 1px solid var(--line); border-radius: 10px; color: var(--soft); font-weight: 600; }
 .quiz-action.main { border-color: var(--lime); background: var(--lime); color: var(--ink); }

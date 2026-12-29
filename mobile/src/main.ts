@@ -2,12 +2,13 @@
 // with what a web page can't have: the camera scanner, the phone's own secret storage, a kept copy
 // of the library, and a screen that turns and stays on.
 import { App } from '@capacitor/app'
-import { Capacitor, registerPlugin, SystemBars } from '@capacitor/core'
+import { Capacitor, CapacitorHttp, registerPlugin, SystemBars } from '@capacitor/core'
 import { Network } from '@capacitor/network'
 import { openLink, start } from '../../phone/src/app'
 import { indexedDbCache } from '../../phone/src/cache'
+import { DEMO, demoLibrary } from '../../phone/src/demo'
 import { h, problem, show, toast } from '../../phone/src/dom'
-import type { Platform, ScanResult } from '../../phone/src/platform'
+import type { Pairing, Platform, ScanResult } from '../../phone/src/platform'
 import { readPairing, readPairingLink } from '../../src/shared/phone-pairing'
 
 /** This app's own native code: ios/App/App/RollaNative.swift and android/…/RollaNativePlugin.java. */
@@ -22,6 +23,22 @@ interface RollaNative {
 }
 declare const ROLLA_VERSION: string
 declare const ROLLA_PHONE_URL: string | null
+declare const ROLLA_CREDITS_URL: string | null
+
+/** A file of the sample library, which only the Android app has inside it (build-demo.mjs). */
+async function demoFile(file: string): Promise<ArrayBuffer> {
+  const answer = await fetch(`demo/${file}`)
+  if (!answer.ok) throw new Error(`The app has no ${file}.`)
+  return answer.arrayBuffer()
+}
+
+/** Sent by the phone itself, not the page, which the server would have to allow to read its answer. */
+async function sendReport(server: string, message: string, platform: string): Promise<void> {
+  const answer = await CapacitorHttp.post({
+    url: `${server}/feedback`, headers: { 'Content-Type': 'application/json' }, data: { message, appVersion: ROLLA_VERSION, platform }, connectTimeout: 15_000, readTimeout: 15_000,
+  }).catch(() => { throw new Error("Couldn't send it. Check your internet connection and try again.") })
+  if (answer.status !== 200) throw new Error((answer.data as { error?: { message?: string } } | null)?.error?.message ?? "Couldn't send it. Try again later.")
+}
 
 const native = registerPlugin<RollaNative>('RollaNative')
 
@@ -33,6 +50,8 @@ async function open(): Promise<void> {
     version: ROLLA_VERSION,
     deviceName: name,
     server: ROLLA_PHONE_URL,
+    demo: kind === 'android' ? changed => demoLibrary({ load: demoFile, changed, storage: localStorage }) : null,
+    report: ROLLA_CREDITS_URL === null ? null : message => sendReport(ROLLA_CREDITS_URL, message, kind === 'android' ? 'Android phone' : 'iPhone'),
     save: pairing => native.savePairing({ value: pairing && JSON.stringify(pairing) }),
     network: async () => {
       const { connectionType } = await Network.getStatus()
@@ -52,8 +71,8 @@ async function open(): Promise<void> {
   }
   // Only links that pair: anything else that opens the app just opens it.
   const pairs = (url: string | undefined): url is string => url !== undefined && readPairingLink(url)?.kind === 'pair'
-  let saved = null
-  try { saved = readPairing(JSON.parse(value ?? 'null')) } catch { /* unreadable: pair again */ }
+  let saved: Pairing | null = null
+  try { const kept: unknown = JSON.parse(value ?? 'null'); saved = kept === DEMO ? DEMO : readPairing(kept) } catch { /* unreadable: pair again */ }
   // A reload of the page (iOS ends the page of an app in the background when memory runs low) keeps
   // the launch link, whose code was used: it is acted on once.
   const usedLink = sessionStorage.getItem('rolla-launch-link')

@@ -23,7 +23,10 @@ export function playerWaiting(): boolean {
 export type PlaybackVideo = { kind: 'encode'; width: number; height: number; encoder: string[] } | { kind: 'copy' }
 
 const AUDIO = ['-c:a', 'aac', '-ac', '2', '-b:a', '96k']
-const FRAGMENTED_MP4 = ['-movflags', '+empty_moov+default_base_moof+frag_keyframe', '-f', 'mp4', 'pipe:1']
+// delay_moov: the header waits for the first second of video, so that it can say where picture and
+// sound really start. Written before that, it can't, and video with B-frames (x264's, and most files'
+// own) plays two frames after its sound. It arrives no later: a player can't start without that second.
+const FRAGMENTED_MP4 = ['-movflags', '+empty_moov+delay_moov+default_base_moof+frag_keyframe', '-f', 'mp4', 'pipe:1']
 
 export function playbackArgs(source: string, startMs: number, video?: PlaybackVideo): string[] {
   if (video?.kind === 'copy') {

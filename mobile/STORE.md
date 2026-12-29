@@ -21,6 +21,11 @@ Nothing here is automated: accounts, agreements and submissions are the owner's 
 The app asks before it counts a connection (Apple's guideline 5.1.1(ii)) and before a transcript goes to
 OpenAI (5.1.2(i)), and both can be changed in its Settings. Keep it so: nothing new may be sent without asking.
 
+An AI writes the quiz questions, and Google wants [a way to report what an AI made](https://support.google.com/googleplay/android-developer/answer/13985936)
+without leaving the app. Its rule is about content made from a person's prompts, so it may not cover Rolla, but each
+question has **Report question** from version 1.1.2. It goes to the credits server, which emails it to the owner: read
+those emails. The build needs `ROLLA_CREDITS_URL`, or there is no button.
+
 The rules here were read on the stores' own pages on 25 December 2026. Check them when you start: they change.
 
 ## The Google Play account
@@ -52,7 +57,7 @@ The simulator can't show these, so they are untested until someone does:
 - the iPhone's question about devices on the local network: play over Wi-Fi with it allowed, then refused
 - mobile data at one end, and a network that allows no direct connection
 - a long video with the screen left alone, a phone call in the middle, and coming back an hour later
-- Android at all: it is only compiled so far
+- Android at all: it has only run in an emulator, with the sample library
 - the iPhone app on an iPad, where Apple's reviewers may open it: pairing, and a video over the whole screen
 
 ## Builds
@@ -84,9 +89,9 @@ the Phone dialog and Get started in every Rolla that has them, without a new rel
 
 | | App Store | Google Play |
 |---|---|---|
-| Name (30 characters) | Rolla: BJJ Instructionals | Rolla: BJJ Instructionals |
+| Name (30 characters) | Rolla Jiu-Jitsu (from 1.1.0) | Rolla: BJJ Instructionals |
 | Short text | Subtitle (30): Your own library, on the mats | Short description (80): Watch your own jiu-jitsu instructionals, straight from your computer. |
-| Keywords (100 bytes) | jiu jitsu,grappling,no gi,technique,video player,chapters,subtitles,quiz,martial arts,wrestling | none |
+| Keywords (100 bytes) | jiu jitsu,bjj,grappling,no gi,technique,video player,chapters,subtitles,quiz,martial arts,wrestling | none |
 | Category | Sports | Sports |
 | Support | https://rolla.one/#community | https://rolla.one, and post@arevo.no, which is shown |
 | Privacy policy | the address above | the address above |
@@ -106,6 +111,23 @@ the Phone dialog and Get started in every Rolla that has them, without a new rel
 >
 > Rolla is free and open source. You need Rolla on a computer, from rolla.one.
 
+On Google Play, one more paragraph at the end, since only the Android app has
+[the sample library](README.md#the-sample-library). Keep it there: Google allows no hidden features.
+
+> Want to look around first? Tap "Type the code" and type DEMO-2026. A small sample library opens, no computer
+> needed.
+
+**Name on the App Store.** It can only change with a new version, under App Information, and whether a name is
+free shows only when it is saved. "Rolla" and "Rolla BJJ" are both held by other accounts (tried on 29 December
+2026), though a search of the store in five countries showed no app with either name. "Rolla Jiu-Jitsu" was accepted. Under the icon the app is
+called Rolla, whatever its name in the store.
+
+**What's New** in 1.1.0:
+
+> • Swipe from one chapter to the next.
+> • Each chapter carries on where you left it.
+> • Fixed: some videos could stay black and never start.
+
 ## Pictures
 
 Only of footage whose owner agreed: no other instructionals' covers, names or stills.
@@ -123,19 +145,41 @@ The iPhone's icon is in the build.
 ## The review
 
 The app shows nothing without a computer that runs Rolla, and reviewers can't approve what they can't see:
-it is the most common reason Apple gives for sending an app back. So give both stores:
+it is the most common reason Apple gives for sending an app back.
+
+**Google Play** turned version 1.0.0 down on 28 December 2026 for this, with the notes and the video below. It wants
+[a way in that works at any time and can be used again](https://support.google.com/googleplay/android-developer/answer/15748846),
+which a computer's code, good for ten minutes, is not. The Android app therefore has a sample library with a code
+of its own, from version 1.1.1 (version code 2, never sent in: 1.1.2, code 3, was). Never send in an app without it, or change the code without changing
+these texts. After a rejection, [Google asks](https://support.google.com/googleplay/android-developer/answer/2477981)
+to fix everything first, leave the rejected bundle out of the new release on every track that had it (the internal test
+too), and press Send for review, since nothing is sent by itself. Under Sign-in details, give:
+
+> No computer, account or password is needed.
+>
+> 1. Open Rolla. 2. Tap "Type the code". 3. Type DEMO-2026 and tap Pair.
+>
+> A sample library opens: two short drawn lessons (no sound), with search, stars, player, chapters, subtitles, full screen and quiz questions, the first after 20 seconds, each with "Report question".
+>
+> Only with a paired computer: pairing itself, and being asked before AI writes quizzes and before connections are counted.
+>
+> The code always works, any number of times, also offline.
+
+It may be 500 characters long. Say what the sample library leaves out: Google forbids misleading its reviewers.
+
+**Apple** approved the iPhone app with these:
 
 - **A video** of a real phone being paired and playing a video from the computer. Apple takes it as an
-  attachment, Google Play at an address that stays up. Apple asks for a video filmed with a camera, "not a screen
-  recording", when an app needs hardware, and doesn't say whether a computer counts. Version 1.0.0 has a screen
-  recording of a real iPhone, and says so.
-- **These notes**, with the devices filled in. Apple's limit is 4000 bytes. For Google Play, give the video's
-  address instead of the attachment:
+  attachment. Apple asks for a video filmed with a camera, "not a screen recording", when an app needs hardware,
+  and doesn't say whether a computer counts. Version 1.0.0 has a screen recording of a real iPhone, and says so.
+  A new version in App Store Connect keeps the notes but not the attachment: attach the video again.
+- **These notes**, with the devices filled in. Apple's limit is 4000 bytes.
 
 > Rolla plays videos from the user's own computer, where the free, open-source Rolla desktop app runs. The
-> attached video shows this build on a real iPhone 15, beside Rolla on a Mac: pairing the two, the library, and a
-> video playing with its chapters and subtitles. It is a recording of both screens. If you need to see more,
-> please tell us.
+> attached video shows version 1.0.0 on a real iPhone 15, beside Rolla on a Mac: pairing the two, the library, and
+> a video playing with its chapters and subtitles. It is a recording of both screens. Version 1.1.0 pairs and plays
+> in the same way. It adds swiping from one chapter to the next, and each chapter carries on where it was left. If
+> you need to see more, please tell us.
 >
 > It is for people who train Brazilian jiu-jitsu and own instructional videos, so they can watch them away from
 > their computer. The app is free, with no purchases and no ads. It works the same in every country.
@@ -154,8 +198,8 @@ it is the most common reason Apple gives for sending an app back. So give both s
 > the video. Public servers of Cloudflare and Google tell each its network address. OpenAI writes the quiz
 > questions: the computer asks it, not this app, and only after the person agrees.
 >
-> Tested on: iPhone 15 with iOS 27.2.1, and iPhone 18 Pro, iPhone 18 Pro Max and iPad Pro 13-inch in Apple's
-> Simulator.
+> Tested on: version 1.1.0 on iPhone 18 Pro in Apple's Simulator. Version 1.0.0 on iPhone 15 with iOS 27.2.1, and
+> on iPhone 18 Pro, iPhone 18 Pro Max and iPad Pro 13-inch in the Simulator.
 
 Apple also asks for a contact: name, email and phone number.
 
@@ -166,11 +210,13 @@ Apple also asks for a contact: name, email and phone number.
 - **App privacy:** two types, both not linked to the user, not used for tracking, for Analytics.
   Diagnostics > Other Diagnostic Data is the daily count of how connections turn out. Usage Data > Product
   Interaction is the count of taps on "Tell me when this network works". `PrivacyInfo.xcprivacy` says the same.
+  **Before a version from 1.1.2 on goes in**, add what **Report question** sends to both, with the type on Apple's list that
+  fits, and tell Apple's reviewers of it.
 - **Encryption:** only the encryption in iOS itself (HTTPS and WebRTC), so `ITSAppUsesNonExemptEncryption`
   is false and nothing is asked.
 - **Age rating:** nothing on the list is in the app. No unrestricted web access, no content from other
   users. Read the question about contests: it names trivia quizzes, and the watch quiz is one person's own check.
-- **Content rights:** the app shows the user's own videos and contains none.
+- **Content rights:** the app shows the user's own videos and contains none. (The sample library is only in the Android app.)
 - **Mac and Apple Vision Pro:** both are on until you turn them off, under Pricing and Availability. Turn them
   off: the app isn't tested there, and the Mac has its own Rolla. The iPad can't be turned off.
 - **Digital Services Act:** say whether you are a trader. A trader's address, phone and email are shown in the EU.
@@ -183,9 +229,9 @@ Under Monitor and improve > Policy and programs > App content:
 |---|---|
 | Privacy policy | https://rolla.one/privacy |
 | Ads | No |
-| Sign-in details | Parts are restricted: the app must be paired with a computer. Paste the notes above, with the video's address. A picture of a code is no use, since codes last 10 minutes |
+| Sign-in details | Parts are restricted: the app needs a code. Give DEMO-2026 and the notes for Google Play above |
 | Target audience | 18 and over only. Google says 13 to 17 may count as children in some countries. Leave "Restrict minor access" off |
-| Content rating | An app, not a game. It shows the user's own grappling videos, has none of its own, and has no chat, purchases, gambling or location |
+| Content rating | An app, not a game. **Yes** to rated content inside the app itself, for the two drawn sample lessons: violence against people, realistic, shown close up, no blood, nobody defenceless. It is mild sport grappling, but Google counts "even mild combat action". **Yes** to online content, for the quiz questions written by AI: they describe grappling in text only. No to the rest: no chat, purchases, gambling or location. On 29 December 2026 this gave PEGI 12, Teen in North America and 16 in Germany |
 | Data safety | Below |
 | Health | No health features: it records what was watched, not training. The form is asked of every app |
 | Financial, government, news | None |
@@ -197,17 +243,20 @@ Under Monitor and improve > Policy and programs > App content:
 | Data type | Collected | Shared | Required or optional | Purpose |
 |---|---|---|---|---|
 | App info and performance > Diagnostics | Yes | No | Required | Analytics |
-| Device or other IDs | Yes | No | Required | Analytics |
+| Device or other IDs | Yes | No | Required | Analytics; Fraud prevention, security, and compliance |
 | App activity > App interactions | Yes | No | Optional | Analytics |
+| App activity > Other actions | Yes | No | Optional | App functionality |
 
 - **Diagnostics** is Google's scanner (the phone's model, speed, errors) and Rolla's count of how connecting went.
   Rolla asks before its own, but nothing turns the scanner's off, so the answer is Required.
-- **Device or other IDs** is only [Google's scanner](https://developers.google.com/ml-kit/android-data-disclosure).
-  That page says the data isn't passed to third parties, hence "No" under Shared.
+- **Device or other IDs** is [Google's scanner](https://developers.google.com/ml-kit/android-data-disclosure).
+  That page says the data isn't passed to third parties, hence "No" under Shared. It is also the scrambled network
+  address kept with a reported question, which limits how many come from one place.
 - **App interactions** is the count of taps on "Tell me when this network works".
+- **Other actions** is a reported quiz question.
 - **Left out:** videos, the library and the phone's name, which go encrypted from end to end between the phone and the
-  person's own computer. Network addresses, which pass through to make the connection, are not kept and are not
-  used to tell where someone is.
+  person's own computer. Network addresses, which pass through to make the connection, are not kept then and are
+  never used to tell where someone is.
 
 Change these answers and [docs/PRIVACY.md](../docs/PRIVACY.md) together: Google wants them to agree.
 

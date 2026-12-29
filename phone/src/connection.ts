@@ -16,8 +16,16 @@ export type Stage = 'signaling' | 'host-offline' | 'connecting' | 'connected' | 
 export interface MediaHandlers { onBytes: (bytes: ArrayBuffer) => void; onEnd: () => void; onError: (message: string) => void; onStatus?: (status: string) => void; onStart?: (start: StreamStart) => void; initialCredit: number }
 export interface MediaChannel { grant(bytes: number): void; close(): void; received(): number }
 
+/** A library that is on the phone itself, and answers as a computer would (demo.ts). */
+export interface LocalLibrary {
+  request<M extends PhoneRpcMethod>(method: M, params: PhoneRpc[M]['params']): Promise<PhoneRpc[M]['result']>
+  /** A whole video, from its start, or picture. */
+  media(request: MediaRequest): Promise<ArrayBuffer>
+}
+
 let platform: Platform
 let pairing: PhonePairing | null = null
+let local: LocalLibrary | null = null
 let stage: Stage = 'signaling'
 let stageDetail = ''
 let socket: WebSocket | null = null
@@ -94,8 +102,17 @@ export function connectTo(next: PhonePairing): void {
   connectSignaling(session)
 }
 
+/** Uses a library on the phone instead of a computer's, dropping any connection. It is there at once. */
+export function useLocal(open: (changed: (event: PhoneEvent) => void) => LocalLibrary): void {
+  disconnect()
+  const own = session
+  local = open(event => { if (own === session) for (const listener of [...eventListeners]) listener(event) })
+  setStage('connected')
+}
+
 export function disconnect(): void {
   session++
+  local = null
   closePeer()
   const old = socket
   socket = null
@@ -316,6 +333,7 @@ export async function serverStatus(server: string): Promise<ServerStatus | null>
 // ---------- Requests and media ----------
 
 function request<M extends PhoneRpcMethod>(method: M, params: PhoneRpc[M]['params'], timeoutMs = 20_000): Promise<PhoneRpc[M]['result']> {
+  if (local) return local.request(method, params)
   const channel = rpcChannel
   if (!channel || channel.readyState !== 'open') return Promise.reject(new Error(`Not connected to ${computer()}.`))
   const id = nextRpc++
@@ -329,6 +347,7 @@ export const rpc = <M extends PhoneRpcMethod>(method: M, params: PhoneRpc[M]['pa
 
 /** Opens a media channel. The computer sends only as many bytes as it is granted. */
 export function openMedia(media: MediaRequest, handlers: MediaHandlers): MediaChannel {
+  if (local) return localMedia(local.media(media), media, handlers)
   // Answered later, as a channel would be: callers use what this returns in their handlers.
   if (!connection || connection.connectionState === 'closed') { queueMicrotask(() => handlers.onError(`Not connected to ${computer()}.`)); return { grant() {}, close() {}, received: () => 0 } }
   const channel = connection.createDataChannel(mediaLabel(media))
@@ -349,4 +368,18 @@ export function openMedia(media: MediaRequest, handlers: MediaHandlers): MediaCh
     close: () => { finished = true; channel.close() },
     received: () => received,
   }
+}
+
+/** A video or picture that is on the phone: all of it at once, and a video from its start, wherever it is to play from. */
+function localMedia(loading: Promise<ArrayBuffer>, media: MediaRequest, handlers: MediaHandlers): MediaChannel {
+  let open = true
+  let received = 0
+  loading.then(bytes => {
+    if (!open) return
+    if (media.kind === 'play') handlers.onStart?.({ startMs: 0, quality: '720p' })
+    received = bytes.byteLength
+    handlers.onBytes(bytes)
+    handlers.onEnd()
+  }, () => { if (open) handlers.onError("Couldn't open this.") })
+  return { grant() {}, close: () => { open = false }, received: () => received }
 }

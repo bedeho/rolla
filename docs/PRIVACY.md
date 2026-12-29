@@ -20,11 +20,13 @@ Only when you ask a question, make a quiz, draw a flow chart, press **Generate c
 
 **Feedback:** the Feedback button sends what you write, the email you give (if any), and the app's version and platform to the Rolla team. Your message is kept with a scrambled network address (see below). Nothing else is attached.
 
+**Reporting a quiz question:** an AI writes the quiz questions. In the phone app you can report one that is offensive or incorrect. That sends the question, its answers and explanation, which of the two you picked, and the app's version and kind of phone (iPhone or Android) to the Rolla team. It is kept like feedback, with a scrambled network address (see below). Nothing else from your library is sent.
+
 **Counting downloads and installs:** the download buttons on [rolla.one](https://rolla.one) go through Rolla's server, which adds one to the day's number for that kind of computer and sends you on to GitHub. It keeps nothing about you. Each computer that starts on free credit also counts as one install.
 
 **Which days you open Rolla:** Rolla asks once if you want to share this, and shares nothing unless you say yes. If you do, then on each day you open it, Rolla sends its server a random number made for this, its version, and whether your computer runs Mac, Windows or Linux. That shows how many people keep using Rolla. The number is on nothing else Rolla sends, so it doesn't lead to your account, your credit or your email. To stop, open **Feedback** and untick **Share which days I open Rolla**: the server then deletes every day you shared.
 
-**Network address:** like any website, Rolla's server sees the address your internet connection has. It keeps only a scrambled form, which can't be read back without a key the server holds, and only with free credit, sign-ins, plan requests and feedback, to limit how many come from one place. It keeps none with downloads or with the days you share.
+**Network address:** like any website, Rolla's server sees the address your internet connection has. It keeps only a scrambled form, which can't be read back without a key the server holds, and only with free credit, sign-ins, plan requests, feedback and reported questions, to limit how many come from one place. It keeps none with downloads or with the days you share.
 
 **Crash reports:** when something in Rolla breaks, it sends a report to the Rolla team through [Sentry](https://sentry.io), so the bug can be found and fixed. A report holds the error, where in Rolla's code it happened, the last few things the app did before it, and your app version, macOS version and type of Mac. Before it leaves your Mac, Rolla removes your home folder, user name, drive names, email addresses and API keys from it. Rolla also reports YouTube downloads that fail because of a problem in Rolla or a change at YouTube: what kind of problem it was and the downloader's error message, never which video or playlist. Reports never include your videos, questions, answers or transcripts, and no IP address is kept. To turn them off, open **Feedback** and untick **Send crash reports automatically**.
 
@@ -40,7 +42,7 @@ To learn how often phones can't connect, the app asks if it may share how connec
 
 When your phone and computer can't connect directly, you can tap **Tell me when this network works**. The server then adds one to that day's number of phones that asked, and keeps nothing else about it.
 
-**How long it is kept:** the server deletes the text of AI requests after 30 days, and each day you shared after 13 months. It keeps the rest, such as your credit, your account and your feedback, until you ask for it to be removed.
+**How long it is kept:** the server deletes the text of AI requests after 30 days, and each day you shared after 13 months. It keeps the rest, such as your credit, your account, your feedback and the questions you reported, until you ask for it to be removed.
 
 **Who is responsible:** Arevo AS, organisation number 917 533 652, Åsdalsveien 33E, 1166 Oslo, Norway. It is Bedeho Mender's company, and makes Rolla. Cloudflare runs Rolla's server and Resend sends its emails. Rolla uses this data to give you what you asked for (free credit, your account, an answer to your feedback), because you agreed to it (the days you open Rolla, how phone connections turned out), or because it has a legitimate interest in it (stopping abuse, fixing problems and counting installs).
 

@@ -8,7 +8,7 @@ import {
 } from "lucide-react";
 import type { ChapterMark, Instructional, Video, VideoChapter, VideoFileState, WatchContext, WatchPlace } from "../../shared/types";
 import { chapterEnds, rangeCoverage, VIEWED_SHARE, type WatchRange } from "../../shared/watch-ranges";
-import { mediaUrl, playbackUrl } from "../../shared/media-url";
+import { mediaUrl } from "../../shared/media-url";
 import { cloudService, GENERIC_CLOUD } from "../../shared/cloud-storage";
 import { displayTitle } from "../../shared/instructional-title";
 import { nameVideos, type VideoNames } from "../../shared/video-names";
@@ -34,6 +34,7 @@ import { TimelineTip } from "./timeline-preview";
 import { useTimelinePreview } from "./use-timeline-preview";
 import { TopicEnd } from "./topic-end";
 import { PlayFlash } from "./play-flash";
+import { useVideoFeed } from "./video-feed";
 import { QuizScheduler, quizNeedsAttention, quizPicturesText, quizStatusText, quizStuckLabel, rewatchMs, shuffledChoices, WATCH_QUIZ_MODE_LABELS, type WatchQuizQuestion } from "../../shared/watch-quiz";
 import { QuizCard, QuizOptions, QuizPicturesOption, QuizResultsPanel } from "./watch-quiz";
 import { canAsk, useQuizSetting, useQuizVideo, type AskedQuestion } from "./watch-quiz-store";
@@ -1085,9 +1086,10 @@ function WatchPlayer({ instructionalId, videos, byVideo, sections, initial, mome
   onLibrary: () => void;
 }): ReactElement {
   const [videoId, setVideoId] = useState<string | null>(initial.videoId);
-  const [start, setStart] = useState(initial.positionMs);
+  // Where the video is opened: a new one, or the same again after it failed.
+  const [opening, setOpening] = useState({ atMs: initial.positionMs });
   const [position, setPosition] = useState(initial.positionMs);
-  const [bufferedMs, setBufferedMs] = useState(initial.positionMs);
+  const [loaded, setLoaded] = useState({ fromMs: initial.positionMs, toMs: initial.positionMs });
   const [scrubbing, setScrubbing] = useState<number | null>(null);
   const [hover, setHover] = useState<number | null>(null);
   // ⌘ held over the timeline: a click there opens that moment in a new tab.
@@ -1152,7 +1154,7 @@ function WatchPlayer({ instructionalId, videos, byVideo, sections, initial, mome
   const idleTimer = useRef<number | undefined>(undefined);
   const clickTimer = useRef<number | undefined>(undefined);
   const flashTimer = useRef<number | undefined>(undefined);
-  // A seek made while paused restarts the stream paused, at the new place.
+  // Another video, or a fresh start, asked for while paused: it loads, and stays paused.
   const holdPaused = useRef(false);
   // The stretch playing now. It is recorded as watched when playback stops or jumps, and every 10 seconds.
   // A clip restored from the last session stays paused until played, even when its stream restarts.
@@ -1192,6 +1194,8 @@ function WatchPlayer({ instructionalId, videos, byVideo, sections, initial, mome
   const duration = video?.durationMs ?? 0;
   const topic = moment && moment.videoId === videoId ? topicAt(videoChapters, moment.atMs, video?.durationMs) : null;
   const lastMs = Math.max(0, duration - END_MARGIN_MS);
+  const fileState = videoId ? fileStates[videoId] : undefined;
+  const feed = useVideoFeed(player, fileState === "local" ? videoId : null, video?.durationMs ?? null, opening);
 
   // The settings belong to the player, not the stream, so put them back on every new stream.
   const applySettings = useCallback((element: HTMLVideoElement) => {
@@ -1219,28 +1223,17 @@ function WatchPlayer({ instructionalId, videos, byVideo, sections, initial, mome
     setScrubbing(null);
     setPosition(offset);
     const element = player.current;
-    // Within the part of this stream already loaded, move the playhead instead of restarting it.
-    if (element && target.id === videoId && offset >= start) {
-      const seconds = (offset - start) / 1000;
-      for (let i = 0; i < element.buffered.length; i++) {
-        if (seconds >= element.buffered.start(i) && seconds <= element.buffered.end(i) - 0.05) {
-          element.currentTime = seconds;
-          if (resume) void element.play().catch(() => undefined);
-          return;
-        }
-      }
-    }
-    if (target.id === videoId && offset === start && element) {
-      element.currentTime = 0;
-      if (resume) void element.play().catch(() => undefined);
+    if (element && feed.current && target.id === videoId && !element.error) {
+      if (!feed.current.jump(offset)) { setLoading(true); setLoaded({ fromMs: offset, toMs: offset }); }
+      if (resume) { holdPaused.current = false; void element.play().catch(() => undefined); }
       return;
     }
     holdPaused.current = !resume;
     setLoading(true);
     setVideoId(target.id);
-    setStart(offset);
-    setBufferedMs(offset);
-  }, [videoId, start]);
+    setOpening({ atMs: offset });
+    setLoaded({ fromMs: offset, toMs: offset });
+  }, [videoId, feed]);
 
   // Let the outline move this player.
   useEffect(() => {
@@ -1256,7 +1249,6 @@ function WatchPlayer({ instructionalId, videos, byVideo, sections, initial, mome
 
   const index = videos.findIndex((item) => item.id === videoId);
   const nextVideo = videos.slice(index + 1).find((item) => item.availability === "available");
-  const fileState = videoId ? fileStates[videoId] : undefined;
 
   // Another video starts a new stretch of watching, and leaves any question behind.
   useEffect(() => { scheduler.reset(); setAsking(null); endPending.current = false; }, [scheduler, videoId]);
@@ -1454,7 +1446,7 @@ function WatchPlayer({ instructionalId, videos, byVideo, sections, initial, mome
     // Both signs sit in the middle of the picture, so the newest one takes the place.
     setFlash(null);
     setPlayFlash({ action: element.paused ? "play" : "pause", key: Date.now() });
-    // Playing now overrules a seek made while paused whose stream is still loading.
+    // Playing now overrules a video asked for while paused that is still loading.
     if (element.paused) { holdPaused.current = false; void element.play().catch(() => undefined); }
     else element.pause();
   };
@@ -1468,12 +1460,12 @@ function WatchPlayer({ instructionalId, videos, byVideo, sections, initial, mome
     if (document.pictureInPictureElement) document.exitPictureInPicture().catch((caught: unknown) => notifyError("Couldn’t leave picture in picture", caught));
     else element.requestPictureInPicture().catch((caught: unknown) => notifyError("Picture in picture isn’t available right now", caught));
   };
-  // Start the stream again at the place it failed.
+  // Start again at the place it failed.
   const retryPlayback = () => {
     setError(false);
     setLoading(true);
-    const at = Math.round(position);
-    if (at !== start) { setStart(at); setBufferedMs(at); } else player.current?.load();
+    setOpening({ atMs: position });
+    setLoaded({ fromMs: position, toMs: position });
   };
   const changeVolume = (next: number) => {
     const level = Math.round(Math.max(0, Math.min(1, next)) * 100) / 100;
@@ -1485,14 +1477,14 @@ function WatchPlayer({ instructionalId, videos, byVideo, sections, initial, mome
   const toggleSubtitles = () => { setSubtitlesOn(!subtitlesOn); showFlash(subtitlesOn ? "Subtitles off" : "Subtitles on"); };
   const seekBy = (ms: number) => {
     if (!video) return;
-    seek(video, (scrubbing ?? position) + ms, { play: !paused });
+    seek(video, (scrubbing ?? feed.current?.atMs ?? position) + ms, { play: !paused });
     showFlash(`${ms > 0 ? "+" : "−"}${Math.abs(ms) / 1000} s`);
   };
   const stepFrame = (direction: 1 | -1) => {
     const element = player.current;
     if (!element || !video) return;
     element.pause();
-    seek(video, position + direction * FRAME_MS, { play: false });
+    seek(video, (feed.current?.atMs ?? position) + direction * FRAME_MS, { play: false });
   };
 
   // The controls slide out while the video plays and the pointer rests.
@@ -1564,7 +1556,7 @@ function WatchPlayer({ instructionalId, videos, byVideo, sections, initial, mome
   const updateBuffered = (element: HTMLVideoElement) => {
     const at = element.currentTime;
     for (let i = 0; i < element.buffered.length; i++) {
-      if (at >= element.buffered.start(i) - 0.5 && at <= element.buffered.end(i)) { setBufferedMs(start + element.buffered.end(i) * 1000); return; }
+      if (at >= element.buffered.start(i) - 0.5 && at <= element.buffered.end(i)) { setLoaded({ fromMs: element.buffered.start(i) * 1000, toMs: element.buffered.end(i) * 1000 }); return; }
     }
   };
 
@@ -1598,7 +1590,6 @@ function WatchPlayer({ instructionalId, videos, byVideo, sections, initial, mome
               <video
                 ref={player}
                 className={videoReady ? "ready" : undefined}
-                src={playbackUrl(video.id, start)}
                 autoPlay={autoPlay || !holdFirst.current}
                 controls={false}
                 onClick={() => {
@@ -1617,7 +1608,7 @@ function WatchPlayer({ instructionalId, videos, byVideo, sections, initial, mome
                 onCanPlay={() => { markReady(); setLoading(false); }}
                 onSeeked={() => setLoading(false)}
                 onProgress={(event) => updateBuffered(event.currentTarget)}
-                onTimeUpdate={(event) => { const element = event.currentTarget; const at = start + element.currentTime * 1000; setPosition(at); updateBuffered(element); const playing = !element.paused && !element.seeking; if (playing) enterPart(at); extendStretch(element, at); const before = reached.current; reached.current = at; if (playing && !element.ended && !askAt(at) && !followParts(at) && reachedTopicEnd(topic, before, at)) { element.pause(); setTopicOver(true); } }}
+                onTimeUpdate={(event) => { const element = event.currentTarget; const at = element.currentTime * 1000; setPosition(at); updateBuffered(element); const playing = !element.paused && !element.seeking; if (playing) enterPart(at); extendStretch(element, at); const before = reached.current; reached.current = at; if (playing && !element.ended && !askAt(at) && !followParts(at) && reachedTopicEnd(topic, before, at)) { element.pause(); setTopicOver(true); } }}
                 onEnded={() => {
                   endStretch();
                   // A file that ends a little before its stated length would pass its last question by.
@@ -1681,7 +1672,7 @@ function WatchPlayer({ instructionalId, videos, byVideo, sections, initial, mome
                   onPointerLeave={() => setHover(null)}
                 >
                   <div className="player-track">
-                    <div className="player-buffered" style={{ left: percent(start), width: `calc(${percent(bufferedMs)} - ${percent(start)})` }} />
+                    <div className="player-buffered" style={{ left: percent(loaded.fromMs), width: `calc(${percent(loaded.toMs)} - ${percent(loaded.fromMs)})` }} />
                     <div className="player-played" style={{ width: percent(shownMs) }} />
                     {duration > 0 && videoChapters.slice(1).map((chapter) => (
                       <span key={chapter.id} className="player-marker" style={{ left: percent(chapter.startMs) }} />

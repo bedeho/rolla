@@ -80,6 +80,8 @@ jobs:
           ROLLA_SKIP_ICON: '1'
           # The phone server typed codes are looked up at. Unset, the app only scans codes.
           ROLLA_PHONE_URL: ${{ vars.ROLLA_PHONE_URL }}
+          # Where a reported quiz question goes. Unset, the app has no Report button, which Google Play asks for.
+          ROLLA_CREDITS_URL: ${{ vars.ROLLA_CREDITS_URL }}
         run: node build.mjs && npx cap sync android
 
       # The image has the Android SDK. Capacitor 8 needs Java 21.
@@ -91,6 +93,8 @@ jobs:
           # The version package.json gives is the one in the built app.
           version=$(node -p "require('../package.json').version")
           grep "\"versionName\": \"$version\"" app/build/outputs/apk/debug/output-metadata.json
+          # The sample library is in it: without that, Google's reviewers can't use the app.
+          unzip -l app/build/outputs/apk/debug/app-debug.apk | grep assets/public/demo/library.json
           cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/rolla-android-$version-${GITHUB_SHA::7}.apk"
 
       - name: Keep the app
@@ -129,6 +133,8 @@ jobs:
         env:
           NODE_ENV: production
           ROLLA_PHONE_URL: ${{ vars.ROLLA_PHONE_URL }}
+          # Where a reported quiz question goes. Unset, the app has no Report button, which Google Play asks for.
+          ROLLA_CREDITS_URL: ${{ vars.ROLLA_CREDITS_URL }}
         run: node build.mjs && npx cap sync ios
 
       - name: Compile for the simulator

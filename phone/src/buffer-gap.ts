@@ -1,4 +1,4 @@
-// Video that starts, or carries on, just after the moment that plays. x264 on the computer shows its first
+// Video that starts, or carries on, just after the moment that plays. Rolla up to 0.3.17 sends its first
 // picture two frames late: next to nothing at 24 frames a second or more, but 0.2 s at 10. An iPhone waits
 // for a picture at the very moment it was sent to, so past its own allowance (0.083 s) it can wait for good.
 
