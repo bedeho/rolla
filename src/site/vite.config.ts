@@ -41,7 +41,9 @@ export default defineConfig({
     name: 'site-parts', enforce: 'pre',
     // Clip players and the diagrams drawer come with the chart in the app, and are no part of the page.
     resolveId: (source, importer) => !importer?.includes('/renderer/') ? null
-      : source === './video-players' ? resolve(__dirname, 'no-clips.tsx') : source === './diagram-workspace' ? resolve(__dirname, 'no-drawer.tsx') : null,
+      : source === './video-players' ? resolve(__dirname, 'no-clips.tsx') : source === './diagram-workspace' ? resolve(__dirname, 'no-drawer.tsx')
+      // The page's chart is drawn one way only, so the other way's code (over a megabyte) stays off the site.
+      : source === '@mermaid-js/layout-elk' ? resolve(__dirname, 'no-elk.ts') : null,
   }],
   css: { postcss: { plugins: [appStylesInTheirPlace] } },
   define: { 'process.env.NODE_ENV': '"production"' },

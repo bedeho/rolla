@@ -12,13 +12,14 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
-import { AlertTriangle, ChevronsDownUp, ChevronsUpDown, Copy, FileDown, FoldVertical, Image as ImageIcon, ImageOff, LoaderCircle, Maximize2, X, Play, UnfoldVertical } from "lucide-react";
+import { AlertTriangle, ChevronsDownUp, ChevronsUpDown, Copy, FileDown, FoldVertical, Image as ImageIcon, ImageOff, LoaderCircle, Maximize2, X, Play, Route, UnfoldVertical } from "lucide-react";
 import type { ChartUpdate, ChatSession, Citation, Instructional } from "../../shared/types";
 import { diagramActorsInSource } from "../../shared/diagram-actors";
 import { chartFromSource, changesIn, foldSystems, insideSystem, systemPath, systemsIn, systemOpenAtFirst, YOURS_MARK } from "../../shared/flow-chart";
 import { DiagramSkeleton, DiagramWorkspace } from "./diagram-workspace";
 import { ChartAsk } from "./chart-ask";
 import { ChartKey } from "./chart-key";
+import { type ChartLayout, hasLayouts, storeChartLayout, storedChartLayout } from "./chart-layout";
 import { beforeFullScreen, type ChartView, lastSeen } from "./chart-views";
 import { ChartInAppContext } from "./chart-owner";
 import { ClipTabContext } from "./watch-opener";
@@ -177,6 +178,8 @@ function MermaidDiagram({
   const [base, setBase] = useState<{ svg: string; hasImageSpace: boolean; references: ReturnType<typeof mermaidEvidenceReferences> } | null>(null);
   const inApp = useContext(ChartInAppContext);
   const [showImages, setShowImages] = useState(() => !inApp || storedShowImages());
+  // On the website there is no choice: its chart is drawn one way for everyone.
+  const [layout, setLayout] = useState<ChartLayout>(() => (inApp ? storedChartLayout() : "dagre"));
   const [minimised, setMinimised] = useState(storedMinimised);
   const toggleMinimised = () => {
     const next = !minimised;
@@ -518,13 +521,14 @@ function MermaidDiagram({
   // Each view is drawn once, and ahead of time while the pointer is on the card that leads to it.
   const drawings = useRef(new Map<string, Promise<string>>());
   const drawView = useCallback((view: string): Promise<string> => {
-    const drawn = drawings.current.get(view);
+    const key = `${layout} ${view}`;
+    const drawn = drawings.current.get(key);
     if (drawn) return drawn;
-    const drawing = drawMermaid(id.current, view, actors, "screen");
-    drawings.current.set(view, drawing);
-    drawing.catch(() => drawings.current.delete(view));
+    const drawing = drawMermaid(id.current, view, actors, "screen", undefined, layout);
+    drawings.current.set(key, drawing);
+    drawing.catch(() => drawings.current.delete(key));
     return drawing;
-  }, [actors]);
+  }, [actors, layout]);
   const prepareSystem = (event: React.SyntheticEvent) => {
     const system = event.target instanceof Element ? event.target.closest("[data-rolla-system]")?.getAttribute("data-rolla-system") : null;
     if (!system || system === here) return;
@@ -838,6 +842,17 @@ function MermaidDiagram({
     }
   };
 
+  const switchLayout = () => {
+    const next = layout === "elk" ? "dagre" : "elk";
+    // Everything is somewhere else in the new drawing, so this view and those gone back to start as they
+    // are first seen, with the chart itself staying where it is in the page.
+    const afresh = (view: ChartView): ChartView => ({ ...view, zoom: 1, pan: { x: 0, y: 0 }, left: 0 });
+    returning.current = { view: afresh(leftAs()), drawn: false };
+    setViews(views.map(afresh));
+    setLayout(next);
+    storeChartLayout(next);
+  };
+
   // What is on show is what is saved, so a system's PDF is named after it.
   const chartTitle = [diagramTitle(normalizedSource), ...path.map((system) => system.title)].join(", ");
   const videoIds = [...new Set(allReferences.map(({ citation }) => citation.videoId))];
@@ -851,6 +866,7 @@ function MermaidDiagram({
       actors,
       palette,
       true,
+      layout,
     );
     return withImages ? embedMermaidStateFrames(copy, stateReferences, frames.current) : copy;
   };
@@ -982,6 +998,16 @@ function MermaidDiagram({
       {showImages ? <ImageOff /> : <ImageIcon />} {showImages ? "Hide clips" : "Show clips"}
     </button>
   );
+  // Named after what pressing it gives, like the buttons beside it.
+  const layoutButton = inApp && hasLayouts(normalizedSource) && (
+    <button
+      type="button"
+      onClick={switchLayout}
+      title={layout === "elk" ? "Draw the arrows as short as they can be, though more of them cross" : "Lead the arrows around each other, though some take a longer way"}
+    >
+      <Route /> {layout === "elk" ? "Shorter arrows" : "Fewer crossings"}
+    </button>
+  );
   const copyButton = inApp && (
     <button
       type="button"
@@ -1081,6 +1107,7 @@ function MermaidDiagram({
               {minimised ? <ChevronsUpDown /> : <ChevronsDownUp />} {minimised ? "Show" : "Minimise"}
             </button>
             {!minimised && systemButtons}
+            {!minimised && layoutButton}
             {!minimised && imagesButton}
             {!minimised && copyButton}
             {!minimised && exportButton}
@@ -1232,6 +1259,7 @@ function MermaidDiagram({
             <div className="diagram-modal-actions">
               {copyButton}
               {systemButtons}
+              {layoutButton}
               {imagesButton}
               {exportButton}
               <button

@@ -1,9 +1,11 @@
+import elkLayouts from "@mermaid-js/layout-elk";
 import mermaid from "mermaid";
 import type { DiagramActor } from "../../shared/diagram-actors";
 import type { DiagramBox } from "../../shared/diagram-pdf";
 import { FOOT_MARK, SYSTEM_MARK } from "../../shared/flow-chart";
 import { capsuleDecisions, splitActorTransitionLabels } from "../../shared/mermaid";
-import { clearCrossedArrows } from "./mermaid-routes";
+import type { ChartLayout } from "./chart-layout";
+import { clearCrossedArrows, clearSystemTabs } from "./mermaid-routes";
 import { ACTOR_PALETTES, classicFlowchartSource, type DiagramPalette, decorateMermaidSvg, hasWellFormedSvg, measureStateMedia, ON_ACTOR, withLaidOutSvg } from "./mermaid-svg";
 
 const FONT = "Manrope, system-ui, sans-serif";
@@ -126,6 +128,23 @@ function mermaidConfig(palette: DiagramPalette) {
 // The widest a state's name runs before it wraps. A state with a clip is always this wide, so
 // every clip in a diagram has the same frame.
 const STATE_TEXT_WIDTH = 208;
+// ELK itself is loaded by the first drawing that uses it. Mermaid lists a chart's systems last one
+// first, and ELK would stack them that way round, so they are put back in the order they are written in.
+mermaid.registerLayoutLoaders(elkLayouts.filter(({ name }) => name === "elk").map((elk) => ({
+  ...elk,
+  loader: async () => {
+    const { render } = await elk.loader();
+    return {
+      render: (chart, ...rest) => {
+        chart.nodes = [...chart.nodes.filter((node) => node.isGroup).reverse(), ...chart.nodes.filter((node) => !node.isGroup)];
+        return render(chart, ...rest);
+      },
+    };
+  },
+})));
+// ELK is told to keep the order the chart is written in. Left to itself it may put a later system on top.
+const ELK = { layout: "elk", elk: { considerModelOrder: "NODES_AND_EDGES", cycleBreakingStrategy: "MODEL_ORDER" } } as const;
+
 const FLOWCHART = { padding: 12, nodeSpacing: 40, rankSpacing: 56, wrappingWidth: STATE_TEXT_WIDTH, diagramPadding: 14 };
 
 /** Mermaid measures each label as it draws, so the fonts it sets them in have to be there first. */
@@ -139,9 +158,19 @@ async function fontsReady(): Promise<void> {
 
 let nextDrawing = 0;
 
+// Mermaid has one configuration for the whole page and reads it all through a drawing, so each drawing
+// sets its own and finishes before the next one starts.
+let lastDrawing: Promise<unknown> = Promise.resolve();
+function inTurn<T>(draw: () => Promise<T>): Promise<T> {
+  const drawing = lastDrawing.then(draw);
+  lastDrawing = drawing.catch(() => undefined);
+  return drawing;
+}
+
 /**
  * Draws a diagram. `diagramId` is the id the finished drawing, and the ids inside it, carry.
  * `withKey` puts what the lines mean under the drawing, where nothing around it says so.
+ * `layout` is what places the boxes and leads the arrows between them.
  */
 export async function drawMermaid(
   diagramId: string,
@@ -149,6 +178,7 @@ export async function drawMermaid(
   actors: DiagramActor[],
   palette: DiagramPalette,
   withKey = palette === "print",
+  layout: ChartLayout = "dagre",
 ): Promise<string> {
   // Mermaid finds the drawing it is working on by its id in the page. The diagram's own id is taken
   // by the copies already on show (two of them in the full-screen view): Mermaid would remove one
@@ -157,7 +187,6 @@ export async function drawMermaid(
   await fontsReady();
   // Arrows that only ever run down the page stay clear of the states and labels beside them.
   const curve = /^\s*(?:flowchart|graph)\s+(?:TB|TD)\b/im.test(source) ? "monotoneY" as const : "basis" as const;
-  mermaid.initialize({ ...mermaidConfig(palette), flowchart: { ...FLOWCHART, curve } });
   // The words on a card's foot go on a strip as wide as the card, so they are laid out as a number, on one line.
   const feet: string[] = [];
   const laidOut = source
@@ -165,22 +194,36 @@ export async function drawMermaid(
     // Room beside a folded system's title for the button that opens it, and a last line, taken out later, for the cards under it.
     .replace(new RegExp(`${SYSTEM_MARK}([^"<\\r\\n]*)([^"\\r\\n]*)`, "g"), (_label, title: string, rest: string) => `${SYSTEM_MARK}${title}\u2003\u2003${rest}<br/>W`);
   const capsuled = capsuleDecisions(laidOut);
-  let svg: string;
-  try {
-    ({ svg } = await mermaid.render(drawingId, splitActorTransitionLabels(capsuled)));
-  } catch (firstError) {
-    // The plain-text renderer cannot draw header bands, so its labels keep their "Opponent: …" wording.
-    const fallbackSource = classicFlowchartSource(capsuled);
-    if (!fallbackSource) throw firstError;
-    mermaid.initialize({
-      ...mermaidConfig(palette),
-      flowchart: { ...FLOWCHART, defaultRenderer: "dagre-d3", htmlLabels: false },
-    });
-    ({ svg } = await mermaid.render(`${drawingId}classic`, fallbackSource));
-  }
+  const render = async (by: ChartLayout): Promise<string> => {
+    mermaid.initialize({ ...mermaidConfig(palette), ...(by === "elk" ? ELK : {}), flowchart: { ...FLOWCHART, curve } });
+    const { svg } = await mermaid.render(drawingId, splitActorTransitionLabels(capsuled));
+    // ELK leads its arrows around the boxes by itself, and the repair would only make them cross more.
+    return by === "elk" ? clearSystemTabs(svg) : clearCrossedArrows(svg);
+  };
+  const svg = await inTurn(async () => {
+    if (layout === "elk") {
+      try {
+        return await render("elk");
+      } catch (elkError) {
+        console.warn("ELK couldn’t lay out this diagram, so Dagre does", elkError);
+      }
+    }
+    try {
+      return await render("dagre");
+    } catch (firstError) {
+      // The plain-text renderer cannot draw header bands, so its labels keep their "Opponent: …" wording.
+      const fallbackSource = classicFlowchartSource(capsuled);
+      if (!fallbackSource) throw firstError;
+      mermaid.initialize({
+        ...mermaidConfig(palette),
+        flowchart: { ...FLOWCHART, defaultRenderer: "dagre-d3", htmlLabels: false },
+      });
+      return clearCrossedArrows((await mermaid.render(`${drawingId}classic`, fallbackSource)).svg);
+    }
+  });
   // Where each state's clip goes is read from the drawing while its placeholder text is still
   // there; the decorations then take that text out.
-  const decorated = decorateMermaidSvg(measureStateMedia(clearCrossedArrows(svg)), actors, palette, feet, withKey);
+  const decorated = decorateMermaidSvg(measureStateMedia(svg), actors, palette, feet, withKey);
   // Avoid injecting Mermaid's XML error document: Chromium otherwise
   // displays it as “This page contains the following errors”.
   if (!hasWellFormedSvg(decorated))

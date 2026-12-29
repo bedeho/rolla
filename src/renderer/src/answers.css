@@ -1036,3 +1036,8 @@ g.node[data-rolla-new] > rect { animation: chart-new 2600ms ease 200ms both; }
   .diagram-actions { flex: none; flex-wrap: nowrap; }
   .diagram-actions button { gap: 0; padding: 7px; font-size: 0; }
 }
+/* With all seven of a flow chart's buttons, the names go sooner. */
+@container (max-width: 900px) {
+  .diagram-actions:has(> :nth-child(7)) { flex: none; flex-wrap: nowrap; }
+  .diagram-actions:has(> :nth-child(7)) button { gap: 0; padding: 7px; font-size: 0; }
+}

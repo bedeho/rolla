@@ -1,8 +1,8 @@
 // Keeps arrows readable: Mermaid can lead an arrow out of the side of its state and behind the state
 // next to it, so it seems to belong to that one. Such an arrow is led out of the bottom (or the top) instead,
-// and across in the clear strip between two rows.
+// and across in the clear strip between two rows. ELK's arrows need none of that, only the systems' names out of their way.
 import { SYSTEM_ID } from "../../shared/flow-chart";
-import { parseDiagramSvg, serializeDiagramSvg, systemTab, withLaidOutSvg } from "./mermaid-svg";
+import { parseDiagramSvg, serializeDiagramSvg, SYSTEM_TAB_AT, systemTab, withLaidOutSvg } from "./mermaid-svg";
 
 export interface RouteBox { left: number; right: number; top: number; bottom: number }
 
@@ -123,6 +123,69 @@ export function clearCrossedArrows(svg: string): string {
   const parsed = parseDiagramSvg(svg);
   if (!parsed) return svg;
   for (const [id, route] of routes) parsed.document.getElementById(id)?.setAttribute("d", route);
+  return serializeDiagramSvg(parsed);
+}
+
+/** Room kept between a system's tab and an arrow beside it. */
+const TAB_GAP = 8;
+
+/**
+ * Where a tab `width` wide goes along a frame's top edge: as near `from` as it can be without an arrow
+ * going behind it, or, with no such place before `to`, where the fewest do. `arrows` are the
+ * stretches of the edge that arrows cross.
+ */
+export function clearTabPlace(from: number, to: number, width: number, arrows: Array<[left: number, right: number]>): number {
+  const near = TAB_GAP / 2;
+  const behind = (x: number) => arrows.filter(([left, right]) => right > x - near && left < x + width + near).length;
+  const places = [from, ...arrows.map(([, right]) => right + TAB_GAP).filter((x) => x > from && x + width <= to)].sort((a, b) => a - b);
+  return places.reduce((best, x) => (behind(x) < behind(best) ? x : best));
+}
+
+/**
+ * Notes on the frame of each open system how far along its top edge its tab goes (SYSTEM_TAB_AT), so
+ * that the arrows into the system come in beside its name and not behind it. For drawings whose
+ * arrows are left where they were laid out.
+ */
+export function clearSystemTabs(svg: string): string {
+  const places = withLaidOutSvg(svg, new Map<string, number>(), (root) => {
+    const found = new Map<string, number>();
+    const paths = [...root.querySelectorAll<SVGPathElement>("path.flowchart-link")];
+    const screen = paths[0]?.getScreenCTM()?.inverse();
+    if (!screen) return found;
+    const points = paths.map((path) => {
+      const length = path.getTotalLength();
+      return Array.from({ length: Math.ceil(length / 3) + 1 }, (_, index) => path.getPointAtLength(Math.min(length, index * 3)));
+    });
+    for (const frame of root.querySelectorAll(`g.cluster.${SYSTEM_ID}`)) {
+      const box = (frame.querySelector(":scope > rect") ?? frame).getBoundingClientRect();
+      const corner = new DOMPoint(box.left, box.top).matrixTransform(screen);
+      const right = new DOMPoint(box.right, box.top).matrixTransform(screen).x;
+      const tab = systemTab(frame.querySelector(".cluster-label")?.textContent?.trim() ?? "", "screen");
+      const [top, bottom] = [corner.y + tab.y, corner.y + tab.y + tab.height];
+      // An arrow can pass the edge more than once: up past one side of the frame, and down into it.
+      const arrows = points.flatMap((line) => {
+        const passes: Array<[number, number]> = [];
+        let passing = false;
+        for (const { x, y } of line) {
+          const pass = passes.at(-1);
+          const was = passing;
+          passing = y > top && y < bottom;
+          if (!passing) continue;
+          if (was && pass) passes[passes.length - 1] = [Math.min(pass[0], x), Math.max(pass[1], x)];
+          else passes.push([x, x]);
+        }
+        return passes;
+      });
+      const start = corner.x + tab.x;
+      const place = clearTabPlace(start, right - tab.x, tab.width, arrows);
+      if (place !== start) found.set(frame.id, tab.x + place - start);
+    }
+    return found;
+  });
+  if (!places.size) return svg;
+  const parsed = parseDiagramSvg(svg);
+  if (!parsed) return svg;
+  for (const [id, x] of places) parsed.document.getElementById(id)?.setAttribute(SYSTEM_TAB_AT, String(Math.round(x)));
   return serializeDiagramSvg(parsed);
 }
 

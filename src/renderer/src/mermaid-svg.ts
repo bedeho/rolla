@@ -192,6 +192,8 @@ const WAY_IN_ICON = "M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 
 /** How much of the cards under a folded system shows. */
 const STACK_HEIGHT = 10;
 
+/** On a system's frame: how far from its left edge its tab goes, where that is not the usual place (mermaid-routes.ts). */
+export const SYSTEM_TAB_AT = "data-rolla-tab-at";
 /** Where an open system's tab sits, from its frame's top left corner; about 7.4 units a letter. The screen's has a button in it. */
 export function systemTab(title: string, palette: DiagramPalette): { x: number; y: number; width: number; height: number; lead: number } {
   const lead = palette === "screen" ? 28 : 12;
@@ -350,7 +352,8 @@ function decoratePositions(svg: string, palette: DiagramPalette, feet: string[])
     tab.setAttribute("class", "rolla-system-tab");
     const inside = frame.classList.contains(INSIDE_CLASS);
     frame.setAttribute("data-rolla-frame", system);
-    const { x, y, width, lead } = systemTab(title, palette);
+    const { x: usual, y, width, lead } = systemTab(title, palette);
+    const x = Number(frame.getAttribute(SYSTEM_TAB_AT) ?? usual);
     tab.setAttribute("transform", `translate(${Number(box.getAttribute("x")) + x} ${Number(box.getAttribute("y")) + y})`);
     control(tab, system, title, inside);
     const lit = inside && palette === "screen";
