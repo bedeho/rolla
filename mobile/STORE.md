@@ -231,7 +231,7 @@ Under Monitor and improve > Policy and programs > App content:
 | Ads | No |
 | Sign-in details | Parts are restricted: the app needs a code. Give DEMO-2026 and the notes for Google Play above |
 | Target audience | 18 and over only. Google says 13 to 17 may count as children in some countries. Leave "Restrict minor access" off |
-| Content rating | An app, not a game. **Yes** to rated content inside the app itself, for the two drawn sample lessons: mild sport grappling, no blood or injury. It also shows the user's own videos, and has no chat, purchases, gambling or location |
+| Content rating | An app, not a game. **Yes** to rated content inside the app itself, for the two drawn sample lessons: violence against people, realistic, shown close up, no blood, nobody defenceless. It is mild sport grappling, but Google counts "even mild combat action". **Yes** to online content, for the quiz questions written by AI: they describe grappling in text only. No to the rest: no chat, purchases, gambling or location. On 29 December 2026 this gave PEGI 12, Teen in North America and 16 in Germany |
 | Data safety | Below |
 | Health | No health features: it records what was watched, not training. The form is asked of every app |
 | Financial, government, news | None |
