@@ -14,6 +14,7 @@
   transition: color var(--motion-fast) var(--ease-out), text-decoration-color var(--motion-fast) var(--ease-out);
 }
 .legal-link:hover { color: #eff1ed; text-decoration-color: #93a37f; }
+.legal-link:disabled { color: inherit; text-decoration-color: transparent; }
 .legal-link:focus-visible { outline: 2px solid #93a37f; outline-offset: 2px; border-radius: 2px; }
 
 /* ---------- The disclaimer and the licence, in tabs ---------- */
