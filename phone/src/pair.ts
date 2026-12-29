@@ -2,6 +2,7 @@
 // compare a number.
 import { formatMatchingNumber, readPairingCode, readPairingLink, roomForSecret, type PairingLink } from '../../src/shared/phone-pairing'
 import { WEBSITE_URL } from '../../src/shared/app-config'
+import { isDemoCode } from './demo'
 import { h, link, show, spinner, type Child } from './dom'
 import { pairWith, type Paired } from './pair-link'
 import type { Platform } from './platform'
@@ -9,6 +10,8 @@ import type { Platform } from './platform'
 export interface PairScreens {
   /** What to do with a new pairing. */
   onPaired(paired: Paired): void
+  /** Open the sample library: its code was typed, in an app that has it. */
+  onDemo(): void
   /** Leave, when there is something to go back to. */
   onCancel?: () => void
 }
@@ -45,6 +48,7 @@ function codeScreen(platform: Platform, screens: PairScreens, server: string, ty
   for (const [name, value] of [['autocorrect', 'off'], ['autocapitalize', 'characters'], ['autocomplete', 'off'], ['spellcheck', 'false']]) input.setAttribute(name, value)
   const submit = (event: Event) => {
     event.preventDefault()
+    if (platform.demo && isDemoCode(input.value)) { screens.onDemo(); return }
     const code = readPairingCode(input.value)
     if (code) void pair(platform, screens, { server, code, token: null })
     else codeScreen(platform, screens, server, input.value, 'Check the code. It has 8 letters and numbers.')

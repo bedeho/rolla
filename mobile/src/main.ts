@@ -6,8 +6,9 @@ import { Capacitor, registerPlugin, SystemBars } from '@capacitor/core'
 import { Network } from '@capacitor/network'
 import { openLink, start } from '../../phone/src/app'
 import { indexedDbCache } from '../../phone/src/cache'
+import { DEMO, demoLibrary } from '../../phone/src/demo'
 import { h, problem, show, toast } from '../../phone/src/dom'
-import type { Platform, ScanResult } from '../../phone/src/platform'
+import type { Pairing, Platform, ScanResult } from '../../phone/src/platform'
 import { readPairing, readPairingLink } from '../../src/shared/phone-pairing'
 
 /** This app's own native code: ios/App/App/RollaNative.swift and android/…/RollaNativePlugin.java. */
@@ -23,6 +24,13 @@ interface RollaNative {
 declare const ROLLA_VERSION: string
 declare const ROLLA_PHONE_URL: string | null
 
+/** A file of the sample library, which only the Android app has inside it (build-demo.mjs). */
+async function demoFile(file: string): Promise<ArrayBuffer> {
+  const answer = await fetch(`demo/${file}`)
+  if (!answer.ok) throw new Error(`The app has no ${file}.`)
+  return answer.arrayBuffer()
+}
+
 const native = registerPlugin<RollaNative>('RollaNative')
 
 async function open(): Promise<void> {
@@ -33,6 +41,7 @@ async function open(): Promise<void> {
     version: ROLLA_VERSION,
     deviceName: name,
     server: ROLLA_PHONE_URL,
+    demo: kind === 'android' ? changed => demoLibrary({ load: demoFile, changed, storage: localStorage }) : null,
     save: pairing => native.savePairing({ value: pairing && JSON.stringify(pairing) }),
     network: async () => {
       const { connectionType } = await Network.getStatus()
@@ -52,8 +61,8 @@ async function open(): Promise<void> {
   }
   // Only links that pair: anything else that opens the app just opens it.
   const pairs = (url: string | undefined): url is string => url !== undefined && readPairingLink(url)?.kind === 'pair'
-  let saved = null
-  try { saved = readPairing(JSON.parse(value ?? 'null')) } catch { /* unreadable: pair again */ }
+  let saved: Pairing | null = null
+  try { const kept: unknown = JSON.parse(value ?? 'null'); saved = kept === DEMO ? DEMO : readPairing(kept) } catch { /* unreadable: pair again */ }
   // A reload of the page (iOS ends the page of an app in the background when memory runs low) keeps
   // the launch link, whose code was used: it is acted on once.
   const usedLink = sessionStorage.getItem('rolla-launch-link')

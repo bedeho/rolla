@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Builds what goes inside the app into www/: the phone client with this app's entry (src/main.ts) and
-// its styles (assets/). Also draws the iPhone's app icon from the brand artwork if it is missing. `npm run sync` then copies www/ into the iOS and Android projects.
+// its styles (assets/). Also makes the Android app's sample library (build-demo.mjs), and draws the iPhone's
+// app icon from the brand artwork if it is missing. `npm run sync` then copies www/ into the iOS and Android projects.
 //
 // ROLLA_PHONE_URL: the phone server a typed code is for (phone-server.mjs). Without it, the app only scans codes.
 // ROLLA_SKIP_ICON: leaves the iPhone icon alone. Drawing it opens Electron, which needs a display.
@@ -11,6 +12,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { electronBinary, ffmpegBinary, ROOT } from '../scripts/lib/common.mjs'
+import { buildDemo } from './build-demo.mjs'
 import { NO_PHONE_SERVER, phoneServer } from './phone-server.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -52,6 +54,9 @@ await build({
   minify: process.env.NODE_ENV === 'production',
   logLevel: 'info',
 })
+
+// Not in www/, which both apps get: Gradle adds it to the Android app alone (android/app/build.gradle).
+await buildDemo(join(here, 'android/demo/public/demo'), ffmpeg)
 
 const icon = join(here, 'ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png')
 if (!process.env.ROLLA_SKIP_ICON && !existsSync(icon)) {

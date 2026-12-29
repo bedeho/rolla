@@ -6,6 +6,7 @@ remembered is remembered there.
 
 - It stays paired. There is no address to lose.
 - It opens at once with a copy of the library, and can be browsed while the computer is off.
+- On Android, the code DEMO-2026 opens a small sample library, without a computer.
 - It scans the pairing code itself, keeps its key in the Keychain or Keystore, turns the screen
   sideways for full screen, and keeps it on while a video plays.
 
@@ -14,6 +15,7 @@ remembered is remembered there.
 | The interface: screens, player, connection | `../phone/src/` |
 | Its styles | `assets/app.css` |
 | What the app gives it | `src/main.ts` |
+| Android's sample library | `../phone/src/demo.ts`, texts and pictures in `demo/`, videos made by `build-demo.mjs` |
 | iPhone: Keychain, scanner, full screen | `ios/App/App/RollaNative.swift`, `ScannerViewController.swift`, `RollaViewController.swift` |
 | Android: Keystore, scanner, full screen | `android/app/src/main/java/one/rolla/app/` |
 
@@ -27,8 +29,8 @@ Once, in the repository's root and then here: `npm ci`. Then, after every change
 npm run sync
 ```
 
-That builds `www/` and copies it into both projects. `www/`, the copies and the iPhone icon are
-generated and never committed.
+That builds `www/` and copies it into both projects. `www/`, the copies, the sample library's videos
+(`android/demo/`) and the iPhone icon are generated and never committed.
 
 For the **Type the code** button, the build needs the address of the phone server your Rolla uses. Put it
 in `.env`, at the top of the repository, once: `ROLLA_PHONE_URL=https://…`. Without it, the app only scans codes.
@@ -41,6 +43,18 @@ in `.env`, at the top of the repository, once: `ROLLA_PHONE_URL=https://…`. Wi
 To use a phone server on your own computer, start it as [phone/README.md](../phone/README.md#run-it-locally)
 says and build with `ROLLA_PHONE_URL=http://127.0.0.1:8787`. The simulator reaches it. It has no camera:
 type the code, or open the link with `xcrun simctl openurl booted 'rolla://pair?server=…#pair=…'`.
+
+### The sample library
+
+Google's reviewers must be able to use the whole app at any time, without a computer. So the Android app has
+two short drawn lessons inside it: tap **Type the code** and type `DEMO-2026`. No computer ever shows that
+code: it has an O and a 0 in it, which pairing codes leave out. The code is no secret, and Google Play's
+description gives it: Google allows no hidden features, and an app must work the same for its reviewers as for
+everyone.
+
+It answers the same requests as a computer (`PhoneRpc`), so a request added there needs an answer in
+`demo.ts` too, which the type check asks for. The iPhone app has no sample library: there, the code is like any
+wrong one.
 
 ### Put it on your iPhone
 

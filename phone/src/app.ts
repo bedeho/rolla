@@ -21,7 +21,6 @@ import {
   type PartResult, type PathGroup, type PathPart,
 } from '../../src/shared/watch-path'
 import { failureAdvice } from '../../src/shared/phone-outcome'
-import type { PhonePairing } from '../../src/shared/phone-pairing'
 import {
   quizClock, quizNeedsAttention, quizResult, QuizScheduler, quizStuckLabel, rewatchMs, shuffledChoices, withAnswer, withSegmentAnswer,
   type QuizSegmentResult, type WatchQuizMode, type WatchQuizQuestion, type WatchQuizSetting, type WatchQuizVideo,
@@ -30,18 +29,23 @@ import { scrubPreview } from './scrub'
 import { allow, allowed, answered, type Consent } from './consent'
 import {
   askForRelay, computer, computerKind, connectionState, connectTo, disconnect, forgetHost, onConnected, onEvent, openMedia, rememberHost, rpc,
-  serverStatus, setUpConnection, stageListeners, tryAgain, wantsRelay, type Stage,
+  serverStatus, setUpConnection, stageListeners, tryAgain, useLocal, wantsRelay, type Stage,
 } from './connection'
+import { DEMO, forgetDemo } from './demo'
 import { app, calm, enterAs, fill, h, icon, leave, link, problem, show, skeletonCards, skeletonRows, slide, smoothly, spinner, toast, type Child } from './dom'
 import { pastGap } from './buffer-gap'
 import { openPairingLink, pairScreen, stopPairing, type PairScreens } from './pair'
 import { blocksRow, countdownRing, finishPage, nextLabel, nextUp, progressLine, statusMark, still } from './path'
-import type { Platform } from './platform'
+import type { Pairing, Platform } from './platform'
 import { swipeable } from './swipe'
 
 let platform: Platform
-let pairing: PhonePairing | null = null
+let pairing: Pairing | null = null
 const connected = () => connectionState().stage === 'connected'
+/** Shows the library of a computer, or the sample one. */
+function connect(to: Pairing): void { if (to !== DEMO) connectTo(to); else if (platform.demo) useLocal(platform.demo) }
+/** Whether quizzes may be asked. Those of the sample library come with it: nothing is sent to anyone for them. */
+const quizAllowed = () => pairing === DEMO || allowed('quiz')
 
 function formatDuration(ms: number | null): string {
   if (!ms) return ''
@@ -415,8 +419,9 @@ window.addEventListener('popstate', event => {
 /** Opens an instructional: its video at the top, where it was left off, with its chapters below. */
 const openInstructional = (id: string) => go({ name: 'player', instructionalId: id, videoId: null, startMs: null })
 
-/** Said at the top of every page, only while there is something to say. How it is connected is in Settings. */
+/** Said at the top of every page, only while there is something to say. What it means is in Settings. */
 function connectionLabel(): string {
+  if (pairing === DEMO) return 'Demo'
   const { stage } = connectionState()
   if (stage === 'connected') return ''
   return stage === 'connecting' || stage === 'signaling' ? 'Connecting…' : 'Offline'
@@ -442,6 +447,7 @@ function header(title: string, back?: () => void, action?: HTMLElement): HTMLEle
 
 /** How the connection is doing, in words. */
 function stageText(): [title: string, detail: string] {
+  if (pairing === DEMO) return ['This is the demo', 'Its instructor and videos are made up. To watch your own, pair with your computer.']
   const { stage, detail, failureCause } = connectionState()
   const messages: Record<Stage, [string, string]> = {
     signaling: [`Connecting to ${computer()}…`, detail],
@@ -545,7 +551,7 @@ function render(next: Screen): void {
 
 /** Asks once, on the first page after pairing, whether connections may be counted. It stays until it is answered. */
 function askToCount(): void {
-  if (answered('count') !== null || document.querySelector('.consent')) return
+  if (pairing === DEMO || answered('count') !== null || document.querySelector('.consent')) return
   const answer = (yes: boolean) => { allow('count', yes); leave(sheet) }
   const sheet = h('div', { class: 'guide-backdrop consent' },
     h('div', { class: 'sheet guide', role: 'alertdialog', 'aria-modal': 'true', 'aria-label': 'Help more phones connect?' },
@@ -568,7 +574,15 @@ function pairScreens(): PairScreens {
       forgetHost()
       if (paired.hostName || paired.platform) rememberHost(paired.hostName || null, paired.platform)
       pairing = paired.pairing
-      connectTo(pairing)
+      connect(pairing)
+      startAtHome()
+    },
+    onDemo: () => {
+      void platform.save(DEMO).catch(() => undefined)
+      forgetLibrary()
+      forgetHost()
+      pairing = DEMO
+      connect(pairing)
       startAtHome()
     },
     onCancel: pairing ? () => startAtHome() : undefined,
@@ -594,12 +608,14 @@ function forgetLibrary(): void {
   coverCache.clear()
   for (const url of coverUrls.values()) URL.revokeObjectURL(url)
   coverUrls.clear()
+  answersOf.clear()
+  forgetDemo()
   void platform.cache.clear()
 }
 
 async function unpair(): Promise<void> {
   // Tells the computer while it can. If it is away, it keeps this phone in its list until removed there.
-  if (connected() && pairing?.device) await Promise.race([rpc('unpair', {}).catch(() => undefined), new Promise(resolve => setTimeout(resolve, 2000))])
+  if (connected() && pairing !== DEMO && pairing?.device) await Promise.race([rpc('unpair', {}).catch(() => undefined), new Promise(resolve => setTimeout(resolve, 2000))])
   disconnect()
   pairing = null
   await platform.save(null).catch(() => toast("Couldn't remove the pairing from this phone. Try again."))
@@ -647,6 +663,7 @@ function renderSettings(): void {
     fill(unpairRow, 'Unpairing…', spinner())
     void unpair()
   }))
+  const demo = pairing === DEMO
   const permission = (what: Consent, text: string, note: string) => {
     const value = h('span', { class: 'settings-value' })
     const button = h('button', { class: 'settings-row settings-switch', role: 'switch', onclick: () => { allow(what, !allowed(what)); say() } }, h('span', {}, text), value)
@@ -657,9 +674,10 @@ function renderSettings(): void {
   show(header('Settings', () => (history.length > 1 ? goBack() : startAtHome())), h('main', { class: 'page settings' },
     status,
     h('section', {},
-      row('Pair with another computer', startPairing),
-      unpairRow),
-    h('section', {},
+      row(demo ? 'Pair with your computer' : 'Pair with another computer', startPairing),
+      demo ? row('Leave the demo', () => void unpair()) : unpairRow),
+    // The demo sends nothing to anyone.
+    !demo && h('section', {},
       ...permission('quiz', 'Quizzes', QUIZ_NOTE),
       ...permission('count', 'Share how connecting went', COUNT_NOTE)),
     h('section', { class: 'settings-about' },
@@ -1911,11 +1929,11 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
       }),
       chips<PlayerPreferences['subtitleSize']>('Subtitles', [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']], preferences.subtitleSize, size => setPreference({ subtitleSize: size })),
       // Questions while watching, for this instructional: off, or one of the two modes.
-      chips<'off' | WatchQuizMode>('Quiz', [['off', 'Off'], ['chapter', 'After chapters'], ['random', 'At random']], !quizSetting ? null as never : quizSetting.enabled && answered('quiz') !== false ? quizSetting.mode : 'off', setQuiz),
+      chips<'off' | WatchQuizMode>('Quiz', [['off', 'Off'], ['chapter', 'After chapters'], ['random', 'At random']], !quizSetting ? null as never : quizSetting.enabled && (quizAllowed() || answered('quiz') === null) ? quizSetting.mode : 'off', setQuiz),
       h('div', { class: 'sheet-row' }, h('span', { class: 'sheet-label' }),
         h('div', { class: 'sheet-note' },
           // Only when there will be no questions: otherwise they simply come.
-          quizSetting?.enabled && allowed('quiz') && quizAsked && quizNeedsAttention(quizVideo) && h('span', { class: 'quiz-stuck' }, quizStuckLabel(quizVideo)),
+          quizSetting?.enabled && quizAllowed() && quizAsked && quizNeedsAttention(quizVideo) && h('span', { class: 'quiz-stuck' }, quizStuckLabel(quizVideo)),
           h('button', { class: 'chip', onclick: (event: Event) => { event.stopPropagation(); showResults() } }, 'Quiz results'))),
     )
   }
@@ -1934,7 +1952,7 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
   const scheduler = new QuizScheduler()
   const loadQuiz = () => {
     if (!quizSetting?.enabled) return
-    if (!allowed('quiz')) { if (answered('quiz') === null) askForQuizzes(); return }
+    if (!quizAllowed()) { if (answered('quiz') === null) askForQuizzes(); return }
     quizAsked = true
     void rpc('quiz', { videoId: info.id }).then(result => { if (player === current) { quizVideo = result; drawPath(); settingsButton.classList.toggle('quiz-stuck', Boolean(quizSetting?.enabled) && quizNeedsAttention(quizVideo)); if (!sheet.hidden) drawSheet() } }, () => undefined)
   }
@@ -1948,7 +1966,7 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
   const loadAnswers = () => rpc('quizResults', { instructionalId: detail!.id }).then(saved => { if (player === current) { setSegments(saved.segments); drawPath() } }, () => undefined)
   changeListeners.add(event => { if (event.what === 'quiz' && (!event.instructionalId || event.instructionalId === detail!.id)) { void loadQuizSetting(); void loadAnswers() } })
   const setQuiz = (value: 'off' | WatchQuizMode) => {
-    if (value !== 'off' && !allowed('quiz')) { askForQuizzes(value); return }
+    if (value !== 'off' && !quizAllowed()) { askForQuizzes(value); return }
     const patch = value === 'off' ? { enabled: false } : { enabled: true, mode: value }
     const before = quizSetting
     if (quizSetting) quizSetting = { ...quizSetting, ...patch }
@@ -2315,9 +2333,10 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
 export function openLink(text: string): void { stageListeners.clear(); changeListeners.clear(); openPairingLink(platform, pairScreens(), text) }
 
 /** Starts Rolla, with this phone's pairing if it has one. linkOpened: a pairing link opened it. */
-export async function start(on: Platform, saved: PhonePairing | null, linkOpened: string | null = null): Promise<void> {
+export async function start(on: Platform, saved: Pairing | null, linkOpened: string | null = null): Promise<void> {
   platform = on
-  pairing = saved
+  // An app without the sample library can't show it.
+  pairing = saved === DEMO && !on.demo ? null : saved
   setUpConnection(platform)
   onConnected(() => { catalogueStale = true; void loadPreferences(); sendUnsent() })
   onEvent(changed)
@@ -2327,7 +2346,7 @@ export async function start(on: Platform, saved: PhonePairing | null, linkOpened
   screen = before.name === 'player' ? { ...before, startMs: null } : before
   history.replaceState(screen, '')
   if (pairing) {
-    connectTo(pairing)
+    connect(pairing)
     ;[library, catalogue, starredChapters] = await Promise.all([kept<PhoneInstructional[]>('library'), kept<PhoneCatalogue>('catalogue'), kept<PhoneFavouriteChapter[]>('starred')])
   }
   if (linkOpened) openLink(linkOpened)

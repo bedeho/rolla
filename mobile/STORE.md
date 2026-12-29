@@ -52,7 +52,7 @@ The simulator can't show these, so they are untested until someone does:
 - the iPhone's question about devices on the local network: play over Wi-Fi with it allowed, then refused
 - mobile data at one end, and a network that allows no direct connection
 - a long video with the screen left alone, a phone call in the middle, and coming back an hour later
-- Android at all: it is only compiled so far
+- Android at all: it has only run in an emulator, with the sample library
 - the iPhone app on an iPad, where Apple's reviewers may open it: pairing, and a video over the whole screen
 
 ## Builds
@@ -106,6 +106,12 @@ the Phone dialog and Get started in every Rolla that has them, without a new rel
 >
 > Rolla is free and open source. You need Rolla on a computer, from rolla.one.
 
+On Google Play, one more paragraph at the end, since only the Android app has
+[the sample library](README.md#the-sample-library). Keep it there: Google allows no hidden features.
+
+> Want to look around first? Tap "Type the code" and type DEMO-2026. A small sample library opens, no computer
+> needed.
+
 **Name on the App Store.** It can only change with a new version, under App Information, and whether a name is
 free shows only when it is saved. "Rolla" and "Rolla BJJ" are both held by other accounts (tried on 29 December
 2026), though a search of the store in five countries showed no app with either name. "Rolla Jiu-Jitsu" was accepted. Under the icon the app is
@@ -134,15 +140,30 @@ The iPhone's icon is in the build.
 ## The review
 
 The app shows nothing without a computer that runs Rolla, and reviewers can't approve what they can't see:
-it is the most common reason Apple gives for sending an app back. So give both stores:
+it is the most common reason Apple gives for sending an app back.
+
+**Google Play** turned version 1.0.0 down on 28 December 2026 for this, with the notes and the video below. It wants
+[a way in that works at any time and can be used again](https://support.google.com/googleplay/android-developer/answer/15748846),
+which a computer's code, good for ten minutes, is not. The Android app therefore has a sample library with a code
+of its own. Under Sign-in details, give:
+
+> No computer, account or password is needed.
+>
+> 1. Open Rolla. 2. Tap "Type the code". 3. Type DEMO-2026 and tap Pair.
+>
+> A sample library opens, with two short drawn lessons (no sound). It has every screen: search, stars, player,
+> chapters, subtitles, full screen, and a question after each chapter, the first after 20 seconds. Only pairing
+> needs a computer.
+>
+> The code always works, on any phone, any number of times, also offline. To start over: Settings > Leave the demo.
+
+**Apple** approved the iPhone app with these:
 
 - **A video** of a real phone being paired and playing a video from the computer. Apple takes it as an
-  attachment, Google Play at an address that stays up. Apple asks for a video filmed with a camera, "not a screen
-  recording", when an app needs hardware, and doesn't say whether a computer counts. Version 1.0.0 has a screen
-  recording of a real iPhone, and says so. A new version in App Store Connect keeps the notes but not the
-  attachment: attach the video again.
-- **These notes**, with the devices filled in. Apple's limit is 4000 bytes. For Google Play, give the video's
-  address instead of the attachment:
+  attachment. Apple asks for a video filmed with a camera, "not a screen recording", when an app needs hardware,
+  and doesn't say whether a computer counts. Version 1.0.0 has a screen recording of a real iPhone, and says so.
+  A new version in App Store Connect keeps the notes but not the attachment: attach the video again.
+- **These notes**, with the devices filled in. Apple's limit is 4000 bytes.
 
 > Rolla plays videos from the user's own computer, where the free, open-source Rolla desktop app runs. The
 > attached video shows version 1.0.0 on a real iPhone 15, beside Rolla on a Mac: pairing the two, the library, and
@@ -183,7 +204,7 @@ Apple also asks for a contact: name, email and phone number.
   is false and nothing is asked.
 - **Age rating:** nothing on the list is in the app. No unrestricted web access, no content from other
   users. Read the question about contests: it names trivia quizzes, and the watch quiz is one person's own check.
-- **Content rights:** the app shows the user's own videos and contains none.
+- **Content rights:** the app shows the user's own videos and contains none. (The sample library is only in the Android app.)
 - **Mac and Apple Vision Pro:** both are on until you turn them off, under Pricing and Availability. Turn them
   off: the app isn't tested there, and the Mac has its own Rolla. The iPad can't be turned off.
 - **Digital Services Act:** say whether you are a trader. A trader's address, phone and email are shown in the EU.
@@ -196,9 +217,9 @@ Under Monitor and improve > Policy and programs > App content:
 |---|---|
 | Privacy policy | https://rolla.one/privacy |
 | Ads | No |
-| Sign-in details | Parts are restricted: the app must be paired with a computer. Paste the notes above, with the video's address. A picture of a code is no use, since codes last 10 minutes |
+| Sign-in details | Parts are restricted: the app needs a code. Give DEMO-2026 and the notes for Google Play above |
 | Target audience | 18 and over only. Google says 13 to 17 may count as children in some countries. Leave "Restrict minor access" off |
-| Content rating | An app, not a game. It shows the user's own grappling videos, has none of its own, and has no chat, purchases, gambling or location |
+| Content rating | An app, not a game. It shows the user's own grappling videos and two drawn sample lessons, and has no chat, purchases, gambling or location |
 | Data safety | Below |
 | Health | No health features: it records what was watched, not training. The form is asked of every app |
 | Financial, government, news | None |
