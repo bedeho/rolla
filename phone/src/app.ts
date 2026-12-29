@@ -1663,8 +1663,7 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
     listProgress.draw(state())
   }
   const openList = () => {
-    clearTimeout(hideTimer)
-    overlay.classList.remove('shown')
+    hideControls()
     startPlate.classList.remove('shown')
     sideList.hidden = false
     drawList()
@@ -1678,14 +1677,22 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
     sideView.element)
   nextPlate.addEventListener('click', event => { event.stopPropagation(); openList() })
 
-  // ----- Showing and hiding the controls -----
+  // ----- Showing and hiding the controls: they slide in and out (app.css) -----
   let hideTimer: ReturnType<typeof setTimeout> | undefined
+  const hideControls = () => { clearTimeout(hideTimer); overlay.classList.remove('shown') }
+  /** Paused too, so a still picture can be looked at. Not before the video has played or once it has ended: the play button is then all there is. */
+  const mayHide = () => sheet.hidden && !dragging && (!video.paused || (video.played.length > 0 && !video.ended))
+  /** They go once the phone hasn't been touched for a moment. What keeps them doesn't tell when it is over, so it is looked at again. */
+  const hideSoon = () => {
+    clearTimeout(hideTimer)
+    hideTimer = setTimeout(() => { if (player !== current) return; if (mayHide()) hideControls(); else hideSoon() }, 3000)
+  }
   const showControls = () => {
     fullscreenButton.setAttribute('aria-label', fillsScreen() ? 'Leave full screen' : 'Full screen')
     overlay.classList.add('shown')
-    clearTimeout(hideTimer)
-    hideTimer = setTimeout(() => { if (!video.paused && sheet.hidden && !dragging) overlay.classList.remove('shown') }, 3000)
+    hideSoon()
   }
+  for (const name of ['pointerdown', 'pointermove', 'pointerup']) playerBox.addEventListener(name, () => { if (overlay.classList.contains('shown')) hideSoon() })
   let flashTimer: ReturnType<typeof setTimeout> | undefined
   const flash = (text: string) => {
     flashText.textContent = text
@@ -1788,7 +1795,7 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
     const side = event.clientX < overlay.clientWidth / 3 ? -1 : event.clientX > (overlay.clientWidth * 2) / 3 ? 1 : 0
     if (now - lastTap < 300 && side !== 0) { skip(side * 10); lastTap = 0; return }
     lastTap = now
-    if (overlay.classList.contains('shown') && !video.paused) { overlay.classList.remove('shown'); clearTimeout(hideTimer) } else showControls()
+    if (overlay.classList.contains('shown') && mayHide()) hideControls(); else showControls()
   })
 
   // ----- The timeline -----
@@ -2193,7 +2200,7 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
   void loadAnswers()
   void rpc('playback', { videoId: info.id }).then(result => { options = result; if (!sheet.hidden) drawSheet() }).catch(() => undefined)
   video.addEventListener('play', () => { platform.keepAwake(true); playButton.replaceChildren(icon('pause')); playButton.setAttribute('aria-label', 'Pause'); showControls(); if (!quizAsked) loadQuiz() })
-  video.addEventListener('pause', () => { platform.keepAwake(false); playButton.replaceChildren(icon('play')); playButton.setAttribute('aria-label', 'Play'); overlay.classList.add('shown'); clearTimeout(hideTimer) })
+  video.addEventListener('pause', () => { platform.keepAwake(false); playButton.replaceChildren(icon('play')); playButton.setAttribute('aria-label', 'Play'); showControls() })
   // A new stream after a seek or a quality switch resets the speed in some browsers.
   video.addEventListener('ratechange', () => { if (Math.abs(video.playbackRate - preferences.rate) > 0.001 && video.playbackRate === 1) applyRate() })
   drawTime()

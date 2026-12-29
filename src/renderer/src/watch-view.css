@@ -73,9 +73,11 @@
 .watch-stage { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 14px 16px 16px; }
 .watch-body.wide .watch-stage { padding: 12px 16px 14px; }
 
-/* The player: the video with its controls laid over it. They fade while the video plays and the
-   pointer rests, and the subtitles move down into the room they leave. */
+/* The player: the video with its controls laid over it. Each part slides out over its nearest edge
+   while the video plays and the pointer rests, and the subtitles move down into the room they leave. */
 .player { container: player / inline-size; position: relative; flex: 1; min-height: 0; display: grid; place-items: center; overflow: hidden; border-radius: 12px; background: #000; color: #f3f6f0; user-select: none; }
+.player, .clip-video { --slide: var(--motion) var(--ease-in); }
+.player.controls-shown, .clip-video:is(.controls-shown, :hover, :focus-within) { --slide: var(--motion-slow) var(--ease-out); }
 .player > * { grid-area: 1 / 1; }
 .player.fullscreen { border-radius: 0; }
 /* The video fades in over its placeholder once its first frame is ready. It sits on a layer of its
@@ -96,8 +98,10 @@
 .watch-downloading-slow button:hover { background: #263026; }
 @keyframes watch-pulse { 50% { opacity: .45; } }
 
-.player-top, .player-controls { position: absolute; left: 0; right: 0; z-index: 2; transition: opacity .22s ease; }
+.player-top, .player-controls { position: absolute; left: 0; right: 0; z-index: 2; transition: translate var(--slide), opacity var(--slide); }
 .player:not(.controls-shown) :is(.player-top, .player-controls) { opacity: 0; pointer-events: none; }
+.player:not(.controls-shown) .player-top { translate: 0 -100%; }
+.player:not(.controls-shown) .player-controls { translate: 0 100%; }
 .player-top { top: 0; display: flex; align-items: baseline; gap: 10px; min-width: 0; padding: 14px 18px 36px; background: linear-gradient(rgba(0, 0, 0, .72), transparent); pointer-events: none; }
 .player-top strong { overflow: hidden; font-size: 15px; white-space: nowrap; text-overflow: ellipsis; text-shadow: 0 1px 3px rgba(0, 0, 0, .6); }
 .player-top span { flex: none; color: #b7c2b4; font: 500 11px "DM Mono", monospace; }
@@ -182,7 +186,7 @@
 .player-menu-link kbd { margin-left: auto; padding: 1px 6px; border: 1px solid #3b4a39; border-radius: 4px; font: 500 11px "DM Mono", monospace; }
 
 /* Subtitles from the transcript, above the controls while they show. */
-.player-subtitle { position: absolute; left: 50%; bottom: 26px; z-index: 1; width: max-content; max-width: min(82%, 980px); transform: translateX(-50%); text-align: center; pointer-events: none; transition: bottom .22s ease; }
+.player-subtitle { position: absolute; left: 50%; bottom: 26px; z-index: 1; width: max-content; max-width: min(82%, 980px); transform: translateX(-50%); text-align: center; pointer-events: none; transition: bottom var(--slide); }
 .player.controls-shown .player-subtitle { bottom: 118px; }
 .player.fullscreen.controls-shown .player-subtitle { bottom: 150px; }
 .player-subtitle span { padding: 3px 10px; border-radius: 6px; background: rgba(0, 0, 0, .74); color: #fff; font-weight: 600; line-height: 1.55; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
@@ -389,14 +393,14 @@
 .player-frame video, .floating-video-frame video { position: relative; z-index: 1; opacity: 0; transition: opacity var(--motion) var(--ease-out); }
 .player-frame video.ready, .floating-video-frame video.ready { opacity: 1; }
 .player-frame > .error-notice, .floating-video-frame > .error-notice { position: relative; z-index: 1; max-width: min(440px, calc(100% - 32px)); }
-/* A chart's clip: the video itself, with the Watch player's controls in a smaller size. They fade
-   while it plays and the pointer is elsewhere. */
+/* A chart's clip: the video itself, with the Watch player's controls in a smaller size. They slide
+   out while it plays and the pointer is elsewhere. */
 .clip-video { position: relative; display: grid; align-self: stretch; justify-self: stretch; min-width: 0; min-height: 0; overflow: hidden; background: #000; }
 .clip-video:focus { outline: none; }
 .clip-video > * { grid-area: 1 / 1; min-width: 0; min-height: 0; }
 .clip-video > .error-notice { z-index: 3; align-self: center; justify-self: center; max-width: calc(100% - 32px); }
 .clip-video .player-controls { --control: 38px; --control-play: 44px; --control-icon: 22px; --control-play-icon: 26px; align-self: end; padding: 32px 8px 6px; z-index: 2; }
-.clip-video:not(.controls-shown, :hover, :focus-within) .player-controls { opacity: 0; pointer-events: none; }
+.clip-video:not(.controls-shown, :hover, :focus-within) .player-controls { translate: 0 100%; opacity: 0; pointer-events: none; }
 /* A small player has little room above its timeline: a smaller picture, with the time on it. */
 .clip-video { container: clip / inline-size; }
 .clip-video .player-tip.pictured { --preview: 132px; padding: 4px; }
