@@ -1,7 +1,6 @@
 import { type KeyboardEvent, type ReactElement, type Ref, useContext, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { LoaderCircle, Maximize, Pause, Play, Volume2, VolumeX } from "lucide-react";
 import type { Citation, VideoFileState } from "../../shared/types";
-import { playbackUrl } from "../../shared/media-url";
 import { reachedTopicEnd, topicAt } from "../../shared/topic";
 import { notifyError, useDelayedFlag, useResource } from "./feedback";
 import { ErrorNotice, LoadingRegion, Skeleton } from "./feedback-ui";
@@ -11,6 +10,7 @@ import { TimelineTip } from "./timeline-preview";
 import { useTimelinePreview } from "./use-timeline-preview";
 import { TopicEnd } from "./topic-end";
 import { time } from "./ui-helpers";
+import { useVideoFeed } from "./video-feed";
 import { recordWatched } from "./watch-progress";
 import { ClipSourceContext } from "./watch-opener";
 
@@ -47,8 +47,9 @@ export function ClipVideo({ citation, control }: { citation: Citation; control: 
   const track = useRef<HTMLDivElement>(null);
   const player = useRef<HTMLVideoElement>(null);
   const [file, setFile] = useState<VideoFileState | null>(null);
-  // Where the stream starts in the video. A place outside what has loaded starts a new stream there.
-  const [start, setStart] = useState(opensAt);
+  // Where the video is opened: at first, and again after it failed.
+  const [opening, setOpening] = useState({ atMs: opensAt });
+  const feed = useVideoFeed(player, file === "local" ? videoId : null, durationMs, opening);
   const [position, setPosition] = useState(opensAt);
   const [paused, setPaused] = useState(true);
   const [waiting, setWaiting] = useState(true);
@@ -102,7 +103,7 @@ export function ClipVideo({ citation, control }: { citation: Citation; control: 
   useImperativeHandle(control, () => ({ leave: () => { player.current?.pause(); return reached.current; } }), []);
 
   // play() is cut short whenever a pause or a new stream comes first, which is expected.
-  // Playing now overrules a seek made while paused whose stream is still loading.
+  // Playing now overrules a fresh start made while paused that is still loading.
   const play = () => { holdPaused.current = false; void player.current?.play().catch(() => undefined); };
   const toggle = () => {
     const element = player.current;
@@ -116,21 +117,17 @@ export function ClipVideo({ citation, control }: { citation: Citation; control: 
     setTopicOver(false);
     setPosition(at);
     reached.current = at;
-    if (!element) return;
-    const seconds = (at - start) / 1000;
-    for (let i = 0; i < element.buffered.length; i++) {
-      if (seconds >= element.buffered.start(i) && seconds <= element.buffered.end(i) - 0.05) { element.currentTime = seconds; return; }
-    }
+    if (!element || !feed.current) return;
     endStretch();
-    if (at === start) { element.currentTime = 0; return; }
+    if (!element.error) { if (!feed.current.jump(at)) setWaiting(true); return; }
+    // Playback failed: that takes a fresh start.
     holdPaused.current = element.paused;
-    setWaiting(true);
-    setStart(at);
+    retry(at);
   };
-  const retry = () => {
+  const retry = (atMs = position) => {
     setFailed(false);
     setWaiting(true);
-    if (start === Math.round(position)) player.current?.load(); else setStart(Math.round(position));
+    setOpening({ atMs });
   };
   const toggleFullScreen = () => {
     const change = document.fullscreenElement ? document.exitFullscreen() : box.current?.requestFullscreen();
@@ -150,7 +147,7 @@ export function ClipVideo({ citation, control }: { citation: Citation; control: 
   };
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.metaKey || event.ctrlKey || event.altKey) return;
-    if (event.key === "ArrowLeft" || event.key === "ArrowRight") seek(position + (event.key === "ArrowLeft" ? -5_000 : 5_000));
+    if (event.key === "ArrowLeft" || event.key === "ArrowRight") seek((feed.current?.atMs ?? position) + (event.key === "ArrowLeft" ? -5_000 : 5_000));
     else if (event.key === " " && !(event.target instanceof HTMLButtonElement)) toggle();
     else return;
     event.preventDefault();
@@ -170,7 +167,6 @@ export function ClipVideo({ citation, control }: { citation: Citation; control: 
         <video
           ref={player}
           className={ready ? "ready" : undefined}
-          src={playbackUrl(videoId, start)}
           autoPlay
           preload="auto"
           onClick={toggle}
@@ -191,10 +187,11 @@ export function ClipVideo({ citation, control }: { citation: Citation; control: 
           onWaiting={() => setWaiting(true)}
           onPlaying={() => setWaiting(false)}
           onCanPlay={() => setWaiting(false)}
+          onSeeked={() => setWaiting(false)}
           onError={() => { setWaiting(false); setFailed(true); }}
           onTimeUpdate={(event) => {
             const element = event.currentTarget;
-            const at = Math.round(start + element.currentTime * 1000);
+            const at = Math.round(element.currentTime * 1000);
             const before = reached.current;
             reached.current = at;
             setPosition(at);
@@ -206,7 +203,7 @@ export function ClipVideo({ citation, control }: { citation: Citation; control: 
         />
       )}
       {buffering && <div className="watch-loading"><LoaderCircle className="spin" size={26} /></div>}
-      {failed && <ErrorNotice compact title="Couldn’t play this clip" onRetry={retry} />}
+      {failed && <ErrorNotice compact title="Couldn’t play this clip" onRetry={() => retry()} />}
       {topicOver && topic && <TopicEnd topic={topic} onContinue={toggle} />}
       {playFlash && <PlayFlash key={playFlash.key} action={playFlash.action} onDone={() => setPlayFlash(null)} />}
       {ready && !failed && (

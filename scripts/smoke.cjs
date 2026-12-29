@@ -3,7 +3,8 @@
 //   npm run smoke                                   launch, render the UI, quit
 //   SMOKE_LIBRARY=local-data/demo-library npm run smoke
 //                                                   also import every instructional folder in that
-//                                                   library and wait until each video has a transcript
+//                                                   library and wait until each video has a transcript,
+//                                                   then play one and jump around in it
 //   SMOKE_SCREENSHOT=shot.png                       also save a PNG of the library view at the end
 //
 // It runs the real app (out/main/index.js) with a throwaway data folder, so it never
@@ -81,6 +82,12 @@ app.on('browser-window-created', (_event, window) => {
         }
       }
 
+      if (library) {
+        const wrong = await checkJumps(contents, evaluate)
+        if (wrong) return finish(1, `Jumping in a video: ${wrong}`)
+        console.log('[smoke] Jumps in a playing video land where they should')
+      }
+
       if (process.env.SMOKE_SCREENSHOT) {
         // Show the library, then save a PNG of the window (used for README screenshots).
         await evaluate("[...document.querySelectorAll('button.nav')].find(b => b.textContent.includes('Instructionals'))?.click()")
@@ -96,6 +103,48 @@ app.on('browser-window-created', (_event, window) => {
     }
   })
 })
+
+/**
+ * Opens an instructional and jumps in its first video with the keyboard, as a person would, to places that
+ * have loaded and to others. Returns what went wrong, or null. Where the video is comes from the player's
+ * timeline, in whole seconds.
+ */
+async function checkJumps(contents, evaluate) {
+  const wait = ms => new Promise(done => setTimeout(done, ms))
+  const state = () => evaluate(`(() => { const video = document.querySelector('.watch-stage video'), line = document.querySelector('.watch-stage .player-timeline'); return video && line ? { at: Number(line.getAttribute('aria-valuenow')), length: Number(line.getAttribute('aria-valuemax')), paused: video.paused, ready: video.readyState >= 2 && !video.seeking, error: Boolean(document.querySelector('.watch-error')) } : null })()`)
+  const until = async good => { let now; for (let i = 0; i < 150; i++) { now = await state(); if (now && good(now)) return now; await wait(100) } return now }
+  const press = keyCode => { for (const type of ['keyDown', 'keyUp']) contents.sendInputEvent({ type, keyCode }) }
+  /** Presses keys, gives the player a moment to go wrong, and says where it is if that isn't `at`. */
+  const jump = async (keys, at, paused) => {
+    for (const key of keys) { press(key); await wait(60) }
+    await wait(700)
+    const now = await until(({ ready, error }) => ready || error)
+    // Playing, it has played on since.
+    const early = now.at - at, late = paused ? 1 : 4
+    return now.error || !now.ready || now.paused !== paused || early < -1 || early > late ? `${keys.join(' ')} should have gone to ${at} s${paused ? ', paused' : ''}: ${JSON.stringify(now)}` : null
+  }
+
+  await evaluate("[...document.querySelectorAll('button.nav')].find(b => b.textContent.includes('Instructionals')).click()")
+  for (let i = 0; i < 50 && !(await evaluate("Boolean(document.querySelector('.instructional-name'))")); i++) await wait(100)
+  await evaluate("document.querySelector('.instructional-name').click()")
+  // Far enough for a jump back to end between where the video was opened and where it is.
+  const playing = await until(({ at, paused }) => !paused && at >= 9)
+  if (!playing || playing.paused || playing.at < 9) return `the video did not play: ${JSON.stringify(playing)}`
+  if (playing.length < 20) return `the first video has to be 20 seconds or longer, and is ${playing.length}`
+  press('Space')
+  await until(({ paused }) => paused)
+  // The page hears of the pause a moment after the video does.
+  await wait(300)
+  const { at } = await state()
+  return await jump(['Left'], at - 5, true)
+    ?? await jump(['.', '.', '.'], at - 5, true)
+    ?? await jump(['Right'], at, true)
+    ?? await jump(['Right', 'Right', 'Left'], at + 5, true)
+    ?? await jump(['End'], playing.length, true)
+    ?? await jump(['Home'], 0, true)
+    ?? await jump(['Space', 'Right'], 5, false)
+    ?? await jump(['Home'], 0, false)
+}
 
 try {
   require(join(root, 'out', 'main', 'index.js'))
