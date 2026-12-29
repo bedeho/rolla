@@ -14,7 +14,7 @@ import { displayTitle } from "../../shared/instructional-title";
 import { nameVideos, type VideoNames } from "../../shared/video-names";
 import { closeTab, openTab, type TabState } from "../../shared/watch-tabs";
 import { WatchConversation, type WatchChatSettings } from "./watch-conversation";
-import { chartKey } from "./agent-chart/remembered";
+import { chartKey } from "../../shared/agent-chart";
 import { useChartMaking } from "./chart-making";
 import { ChartTabContext } from "./chart-tab";
 import { WatchFlowcharts } from "./watch-flowcharts";

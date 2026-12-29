@@ -196,6 +196,8 @@ export interface RollaApi {
     stop(instructionalId: string): Promise<ChapterMaking>
     onMaking(listener: (making: ChapterMaking) => void): () => void
   }
+  /** The Flowcharts tab at the top of the app. */
+  myCharts: import('./my-chart').MyChartsApi
   labels: { library(): Promise<LabelLibrary>; set(instructionalId: string, labelId: string, applied: boolean): Promise<LabelLibrary>; create(input: LabelInput): Promise<LabelDefinition>; update(id: string, patch: { name?: string; description?: string }): Promise<LabelDefinition>; delete(id: string): Promise<boolean>; relabel(): Promise<LabelLibrary>; onChanged(listener: () => void): () => void }
   fanatics: FanaticsApi
   youtube: YouTubeApi

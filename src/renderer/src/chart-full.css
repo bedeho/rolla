@@ -12,6 +12,7 @@
 .inset-title-bar:not(.full-screen) .chart-full-bar { height: var(--topbar-height); }
 .window-buttons-left:not(.full-screen) .chart-full-bar { padding-left: 100px; }
 .window-buttons-right:not(.full-screen) .chart-full-bar { padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, calc(100vw - 138px)) + 16px); }
+.chart-full-unready { display: grid; height: 100%; place-content: center; grid-template-columns: min(560px, 80%); }
 .chart-full-help { position: absolute; bottom: 14px; left: 18px; margin: 0; color: var(--chart-quiet); font: 400 11.5px/1.4 "DM Mono", monospace; opacity: .75; pointer-events: none; }
 
 /* The card: a small picture of the chart, and what it is. */

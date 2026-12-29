@@ -12,7 +12,7 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
-import { AlertTriangle, ChevronsDownUp, ChevronsUpDown, Copy, FileDown, FoldVertical, Image as ImageIcon, ImageOff, LoaderCircle, Maximize2, X, Play, Route, UnfoldVertical } from "lucide-react";
+import { AlertTriangle, ChevronsDownUp, ChevronsUpDown, Copy, CopyPlus, FileDown, FoldVertical, Image as ImageIcon, ImageOff, LoaderCircle, Maximize2, X, Play, Route, UnfoldVertical } from "lucide-react";
 import type { ChartUpdate, ChatSession, Citation, Instructional } from "../../shared/types";
 import { CHART_FENCE } from "../../shared/agent-chart";
 import { diagramActorsInSource } from "../../shared/diagram-actors";
@@ -20,6 +20,7 @@ import { chartFromSource, changesIn, foldSystems, insideSystem, systemPath, syst
 import { DiagramSkeleton, DiagramWorkspace } from "./diagram-workspace";
 import { AgentChartView } from "./agent-chart/agent-chart";
 import { ChartAsk } from "./chart-ask";
+import { ChartCopyContext } from "./chart-copy";
 import { ChartFullBar } from "./chart-full-bar";
 import { ChartKey } from "./chart-key";
 import { type ChartLayout, hasLayouts, storeChartLayout, storedChartLayout } from "./chart-layout";
@@ -823,6 +824,13 @@ function MermaidDiagram({
     }
   };
 
+  const copyChart = useContext(ChartCopyContext);
+  const makeOwn = async () => {
+    try {
+      const shown = await window.rolla.myCharts.fromDrawing(source, [...citationsById.values()]);
+      if (shown && (await copyChart?.(shown))) closeDiagram();
+    } catch (caught) { notifyError("Couldn’t copy the flow chart", caught); }
+  };
   const copySource = async () => {
     await copyText(normalizedSource);
     setCopied(true);
@@ -1108,6 +1116,7 @@ function MermaidDiagram({
           >
             {inApp && (
               <ChartFullBar title={title} onClose={closeDiagram}>
+                {canChange && copyChart && <button type="button" onClick={() => void makeOwn()} title="Make your own copy of this chart, under a name you choose"><CopyPlus /> Make my own</button>}
                 {systemButtons}
                 {layoutButton}
                 {imagesButton}

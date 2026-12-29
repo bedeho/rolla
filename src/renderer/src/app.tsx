@@ -20,6 +20,7 @@ import {
   Sparkles,
   Trash2,
   Eraser,
+  Workflow,
 } from "lucide-react";
 import {
   ANALYSIS_MODELS,
@@ -62,6 +63,12 @@ import { payStep, type PayAction } from "../../shared/setup-pay";
 import { pairPhone, phoneStepPutOff, refreshPhoneApps, savePhoneStepPutOff, usePhoneStatus } from "./phone-status";
 import { inAnyStore } from "../../shared/phone-apps";
 import { type ChatBlocker, Quizzes } from "./quizzes";
+import { chartKey, type ShownChart } from "../../shared/agent-chart";
+import type { MyChart } from "../../shared/my-chart";
+import { storedMoves, storeMoves } from "./agent-chart/remembered";
+import { ChartCopyContext, type CopyChart } from "./chart-copy";
+import { ChartDetailsDialog } from "./chart-details-dialog";
+import { Flowcharts } from "./flowcharts";
 import type { WatchChatSettings } from "./watch-conversation";
 import { ChatMessages, Composer } from "./chat";
 import { useChat } from "./use-chat";
@@ -72,7 +79,7 @@ import { DiagramDrawer } from "./mermaid-diagram";
 import { VideoPlayerOverlay } from "./video-players";
 import { ClipSourceContext, WatchOpenerContext, type ClipSource, type WatchOpener } from "./watch-opener";
 import { ErrorBoundary, ErrorNotice, LoadingRegion, Skeleton, Toaster } from "./feedback-ui";
-import { notifyError, usePresence, useUnhandledRejectionToasts } from "./feedback";
+import { notifyError, useLastDefined, usePresence, useResource, useUnhandledRejectionToasts } from "./feedback";
 
 const SESSION_LIST_MIN_WIDTH = 200;
 const SESSION_LIST_MAX_WIDTH = 480;
@@ -104,7 +111,7 @@ function NavCount({ count }: { count: number }): ReactElement | null {
 
 export function App(): ReactElement {
   useUnhandledRejectionToasts();
-  const [view, setView] = useState<"analyses" | "quizzes" | "videos">("videos");
+  const [view, setView] = useState<"analyses" | "charts" | "quizzes" | "videos">("videos");
   // Whether the drawer at the bottom of the Instructionals page, with what Rolla is working on, is up.
   const [processingOpen, setProcessingOpen] = useState(false);
   const labels = useLabels();
@@ -146,6 +153,15 @@ export function App(): ReactElement {
   useEffect(() => {
     window.rolla.quizzes.list().then((list) => setQuizCount(list.length), (error) => console.warn("Couldn’t count quizzes", error));
   }, []);
+  // The charts people made their own. Any chart on show can become one: a name is asked for first, and
+  // the copy opens on the Flowcharts page.
+  const myCharts = useResource(() => window.rolla.myCharts.list(), []);
+  const [chartRequest, setChartRequest] = useState<string | null>(null);
+  const chartRequestHandled = useCallback(() => setChartRequest(null), []);
+  const [copying, setCopying] = useState<{ shown: ShownChart; moves: string; like?: Pick<MyChart, "cover" | "labelIds">; answer: (made: boolean) => void } | null>(null);
+  const copyDialog = usePresence(copying !== null);
+  const copied = useLastDefined(copying);
+  const copyChart = useCallback<CopyChart>((shown, moves = chartKey(shown.chart), like) => new Promise((answer) => setCopying({ shown, moves, like, answer })), []);
   const [instructionals, setInstructionals] = useState<Instructional[]>([]);
   const [videos, setVideos] = useState<Video[]>([]);
   const [sessions, setSessions] = useState<ChatSession[]>([]);
@@ -643,6 +659,7 @@ export function App(): ReactElement {
   // Each page fades up as it opens; staying on a page never replays it.
   const pageKey = setupOpen ? "setup" : view;
   return (
+    <ChartCopyContext.Provider value={copyChart}>
     <WatchOpenerContext.Provider value={watchOpener}>
     <ClipSourceContext.Provider value={clipSource}>
     <main
@@ -676,6 +693,14 @@ export function App(): ReactElement {
           >
             <MessageSquare /> <span className="nav-label">Conversations</span>
             <NavCount count={sessions.length} />
+          </button>
+          <button
+            className={!setupOpen && !watching && view === "charts" ? "nav selected" : "nav"}
+            onClick={() => showView("charts")}
+            title="Flowcharts"
+          >
+            <Workflow /> <span className="nav-label">Flowcharts</span>
+            <NavCount count={myCharts.data?.length ?? 0} />
           </button>
           <button
             className={!setupOpen && !watching && view === "quizzes" ? "nav selected" : "nav"}
@@ -1046,6 +1071,8 @@ export function App(): ReactElement {
               )}
             </section>
           </>
+        ) : view === "charts" ? (
+          <Flowcharts charts={myCharts} labels={labels} request={chartRequest} onRequestHandled={chartRequestHandled} onCopy={copyChart} />
         ) : view === "quizzes" ? (
           <Quizzes onOpenClip={setPlayingCitation} onWatchAt={watchOpener.open} blocker={quizBlocker} onCount={setQuizCount} />
         ) : (
@@ -1077,7 +1104,7 @@ export function App(): ReactElement {
           onSelect={openWatch}
           onClose={closeWatch}
           onBrowse={() => showView("videos")}
-          back={watchReturn ? { label: watchReturn === "analyses" ? "Back to chat" : watchReturn === "quizzes" ? "Back to quiz" : "Back to Instructionals", onBack: () => showView(watchReturn) } : undefined}
+          back={watchReturn ? { label: watchReturn === "analyses" ? "Back to chat" : watchReturn === "quizzes" ? "Back to quiz" : watchReturn === "charts" ? "Back to Flowcharts" : "Back to Instructionals", onBack: () => showView(watchReturn) } : undefined}
         />
         {watchTabs.tabs.map((id) => {
           const item = grouped.find((entry) => entry.id === id);
@@ -1110,6 +1137,27 @@ export function App(): ReactElement {
       {accessModal.mounted && (
         <AccessDialog presence={accessModal.state} keyStatus={keyStatus} creditStatus={creditStatus} onClose={closeKeyDialog} />
       )}
+      {copyDialog.mounted && copied && (
+        <ChartDetailsDialog
+          key={copied.moves}
+          heading="Make this chart your own"
+          about={`A copy of “${copied.shown.chart.title}”. The original stays as it is.`}
+          action="Make my chart"
+          start={{ name: "", cover: copied.like?.cover ?? null, labelIds: copied.like?.labelIds ?? [] }}
+          labels={labels}
+          presence={copyDialog.state}
+          onClose={() => { copied.answer(false); setCopying(null); }}
+          onSave={async (details) => {
+            const made = await window.rolla.myCharts.create(copied.shown, details);
+            storeMoves(made.id, storedMoves(copied.moves));
+            copied.answer(true);
+            setCopying(null);
+            await myCharts.reload();
+            setChartRequest(made.id);
+            showView("charts");
+          }}
+        />
+      )}
       <VideoPlayerOverlay
         citation={playingCitation}
         onClose={() => setPlayingCitation(null)}
@@ -1118,5 +1166,6 @@ export function App(): ReactElement {
     </main>
     </ClipSourceContext.Provider>
     </WatchOpenerContext.Provider>
+    </ChartCopyContext.Provider>
   );
 }

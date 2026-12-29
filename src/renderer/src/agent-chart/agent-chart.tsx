@@ -1,8 +1,9 @@
 // A flow chart made by the chart agent: a card, which opens it over the whole window.
 import { type ReactElement, type ReactNode, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, ArrowDown, ArrowLeft, ArrowRight, Copy, Eye, FileDown, FoldVertical, Image as ImageIcon, ImageOff, LoaderCircle, Repeat, Undo2, UnfoldVertical, Workflow } from "lucide-react";
-import { type ChartClip, readChart, type ShownChart } from "../../../shared/agent-chart";
+import { AlertTriangle, ArrowDown, ArrowLeft, ArrowRight, Copy, CopyPlus, Eye, FileDown, FoldVertical, Image as ImageIcon, ImageOff, LoaderCircle, Repeat, Undo2, UnfoldVertical, Workflow } from "lucide-react";
+import { type ChartClip, chartKey, readChart, type ShownChart } from "../../../shared/agent-chart";
 import type { Citation } from "../../../shared/types";
+import { ChartCopyContext } from "../chart-copy";
 import { ChartFullBar } from "../chart-full-bar";
 import { KeyBox } from "../chart-key";
 import { ChartTabContext } from "../chart-tab";
@@ -19,7 +20,7 @@ import { engine } from "./engine";
 import { type Graph, graphOf, groupsOf, isLoop, type Part } from "./graph";
 import { boxesOf, layOut, moved, type Moves, type Placed, type Point } from "./layout";
 import { usePictures } from "./pictures";
-import { chartKey, type Preferences, storedLook, storedMoves, storedSwitch, storeLook, storeMoves, storeSwitch } from "./remembered";
+import { type Preferences, storedLook, storedMoves, storedSwitch, storeLook, storeMoves, storeSwitch } from "./remembered";
 import { SceneCopy } from "./scene";
 import { fontsReady } from "./words";
 import "./agent-chart.css";
@@ -43,15 +44,21 @@ export function AgentChartView({ source }: { source: string }): ReactElement {
 
 interface Drawn { key: string; view: string; graph: Graph; contents: Contents; placed: Placed }
 
-export function ChartViewer({ shown, open: full, note, tools, onOpen, onClose }: {
+export function ChartViewer({ shown, open: full, card: asCard = true, remember, note, tools, actions, onOpen, onClose }: {
   shown: ShownChart;
   /** Whether it covers the window. */
   open: boolean;
+  /** False where something else opens it: then only the view over the window is drawn. */
+  card?: boolean;
+  /** The name its moved boxes are kept under. Without one, copies of a chart share them. */
+  remember?: string;
   /** Said on the card before how large the chart is. */
   note?: string;
   /** Buttons on the card. */
   tools?: ReactNode;
-  onOpen: () => void;
+  /** Buttons over the open chart, in place of the one that makes a copy. */
+  actions?: ReactNode;
+  onOpen?: () => void;
   onClose: () => void;
 }): ReactElement {
   const { chart, videos } = shown;
@@ -102,7 +109,7 @@ export function ChartViewer({ shown, open: full, note, tools, onOpen, onClose }:
   }, [key, attempt]); // `key` holds everything the drawing is made from
 
   // Boxes dragged somewhere else, for each way the chart is drawn.
-  const name = useMemo(() => chartKey(chart), [chart]);
+  const name = useMemo(() => remember ?? chartKey(chart), [chart, remember]);
   const [allMoves, setAllMoves] = useState(() => storedMoves(name));
   const undo = useRef<Array<{ key: string; id: string; from: Point }>>([]);
   const moves = (drawn && allMoves[drawn.key]) ?? NONE;
@@ -282,9 +289,12 @@ export function ChartViewer({ shown, open: full, note, tools, onOpen, onClose }:
 
   // ---------- The frame ----------
 
+  const copyChart = useContext(ChartCopyContext);
+  const makeOwn = async () => { if (await copyChart?.(shown, name)) close(); };
   const change = (patch: Partial<Preferences>) => { const next = { ...look, ...patch }; setLook(next); storeLook(next); };
   const allClosed = groups.every((group) => look.closed !== turned.has(group.id));
   const buttons = <>
+    {actions ?? (copyChart && <button type="button" onClick={() => void makeOwn()} title="Make your own copy of this chart, under a name you choose"><CopyPlus /> Make my own</button>)}
     {groups.length > 0 && part.of !== "around" && (
       <button type="button" onClick={() => { setTurned(new Set()); change({ closed: !allClosed }); }} title={allClosed ? "Show the positions in every group" : "Draw every group as one box"}>
         {allClosed ? <UnfoldVertical /> : <FoldVertical />} {allClosed ? "Open groups" : "Close groups"}
@@ -330,36 +340,31 @@ export function ChartViewer({ shown, open: full, note, tools, onOpen, onClose }:
     <ChartCanvas view={drawn!.view} parts={parts} moves={moves} faded={faded} playing={playing} chosen={chosen} wheelZooms={!card} still={card} aside={part.of === "around"} events={events} keys={card ? undefined : keys} />
   );
 
-  if (!parts) {
-    return (
-      <div className="diagram-shell">
-        {error ? (
-          <>
-            <div className="diagram diagram-error" role="status"><AlertTriangle /><div><p>This flow chart couldn’t be drawn.</p><small>{error}</small></div></div>
-            <div className="diagram-actions"><button type="button" onClick={() => { setError(null); setAttempt(attempt + 1); }}>Try again</button></div>
-          </>
-        ) : <DiagramSkeleton label="Drawing the flow chart" height={150} />}
-      </div>
-    );
-  }
+  const unready = !parts && (error ? (
+    <>
+      <div className="diagram diagram-error" role="status"><AlertTriangle /><div><p>This flow chart couldn’t be drawn.</p><small>{error}</small></div></div>
+      <div className="diagram-actions"><button type="button" onClick={() => { setError(null); setAttempt(attempt + 1); }}>Try again</button></div>
+    </>
+  ) : <DiagramSkeleton label="Drawing the flow chart" height={150} />);
+  if (unready && asCard) return <div className="diagram-shell">{unready}</div>;
   const size = `${chart.states.length} positions · ${chart.actions.length} actions`;
   return (
     <>
-      <div className="diagram-shell agent-chart chart-card">
+      {asCard && <div className="diagram-shell agent-chart chart-card">
         <div className="chart-card-picture agent-chart-stage" aria-hidden="true">{canvas(true)}</div>
         <div className="chart-card-words">
           <span><strong title={chart.title}>{chart.title}</strong><small>{note ? `${note} · ${size}` : size}</small></span>
           {tools}
         </div>
         <button type="button" className="chart-card-open" onClick={onOpen} aria-label={`Open the flow chart ${chart.title}`} />
-      </div>
+      </div>}
       {presence.mounted && (
         <div className="diagram-modal whole" data-presence={presence.state} role="presentation">
           <section className="diagram-modal-content agent-chart" ref={fullView} role="dialog" aria-modal="true" aria-label={chart.title} tabIndex={-1}>
             <ChartFullBar title={chart.title} onClose={close}>{buttons}</ChartFullBar>
             {top}
             <div className="diagram-modal-canvas agent-chart-stage">
-              {canvas(false)}
+              {unready ? <div className="chart-full-unready">{unready}</div> : canvas(false)}
               <p className="chart-full-help">Click a position to open it · {navigator.userAgent.includes("Mac") ? "⌘" : "Ctrl"}-click for a chart of its own · 0 fits all</p>
               {detail}
             </div>

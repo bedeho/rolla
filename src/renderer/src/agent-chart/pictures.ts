@@ -24,8 +24,8 @@ export function usePictures({ chart, videos }: ShownChart, on: boolean): { pictu
     const waiting = [...chart.states];
     const next = async (): Promise<void> => {
       for (let state = waiting.shift(); state && !stopped; state = waiting.shift()) {
-        const video = videos[state.picture.video];
-        const url = video ? await take(video.id, state.picture.at * 1000) : null;
+        const video = state.picture && videos[state.picture.video];
+        const url = video ? await take(video.id, state.picture!.at * 1000) : null;
         const { id } = state;
         if (!stopped) setPictures((known) => (known.get(id) === url ? known : new Map([...known, [id, url]])));
       }

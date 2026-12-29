@@ -12,8 +12,9 @@ export interface ChartState {
   id: string; name: string; description: string
   kind: 'initial' | 'middle' | 'terminal'
   you: string; they: string
-  introduced: ChartClip
-  picture: ChartMoment
+  /** The agent gives every position a clip and a picture, and every action its clips. In a chart someone made their own they can be missing. */
+  introduced?: ChartClip
+  picture?: ChartMoment
   /** Other ways to get here that the coach names without teaching them. */
   entries?: string[]
   outcome?: { winner: ChartPlayer | 'open'; type: 'submission' | 'points' | 'position' }
@@ -25,7 +26,7 @@ export interface ChartAction {
   id: string; name: string; actor: ChartPlayer
   from: string; to: string
   condition: { text: string; about: ChartPlayer | 'both' } | null
-  shown: ChartClip; preview: ChartClip
+  shown?: ChartClip; preview?: ChartClip
   description?: string
   notes: string[]
 }
@@ -60,6 +61,13 @@ export function readChart(source: string): ShownChart | null {
 
 /** The charts in an answer's text that can be shown. */
 export const chartsIn = (text: string): ShownChart[] => [...text.matchAll(BLOCK)].flatMap(([, source]) => readChart(source) ?? [])
+
+/** The same for two copies of one chart. A chart made again is another chart, even under the same name. */
+export function chartKey(chart: AgentChart): string {
+  let hash = 0
+  for (const letter of JSON.stringify([chart.title, chart.states, chart.actions])) hash = (Math.imul(hash, 31) + letter.charCodeAt(0)) | 0
+  return (hash >>> 0).toString(36)
+}
 
 /** A chart in an instructional's Flowcharts tab. */
 export interface KeptChart { id: string; instructionalId: string; createdAt: string; shown: ShownChart }

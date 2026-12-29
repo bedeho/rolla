@@ -86,7 +86,7 @@ function Node({ node, box, content, pictures, live }: { node: DrawnNode; box: Bo
         {content.foot && <Lines className="foot" lines={[content.foot]} font={FONTS.foot} x={x} y={ways + content.ways.length * FONTS.ways.line + 4} />}
       </g>
       {live && <FarName name={node.name} w={w} h={h} fonts={FAR} veil />}
-      {live && <PlayButton x={pictures ? 30 : 24} y={pictures ? PICTURE - 28 : h / 2} label={`Play ${node.name}`} />}
+      {live && node.plays && <PlayButton x={pictures ? 30 : 24} y={pictures ? PICTURE - 28 : h / 2} label={`Play ${node.name}`} />}
       {live && (
         <g className="press fade" data-do="fade" transform={`translate(${w - 26} 26)`} role="button" tabIndex={0} aria-label={`Fade ${node.name}, or bring it back`}>
           <circle r="16" /><path d="M-9 0s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6z" /><circle className="pupil" r="2.6" /><path className="slash" d="M-7-8 7 8" />
@@ -120,7 +120,7 @@ function Action({ action, box, content, live }: { action: DrawnAction; box: Box;
           </>}
           <Lines className={`who ${action.by}`} lines={[content.who]} font={FONTS.who} x={x} y={from + 5} />
           <Lines lines={content.does} font={FONTS.does} x={x} y={from + 5 + FONTS.who.line} />
-          {live && <PlayButton x={24} y={h / 2} label={`Play: ${action.does}`} />}
+          {live && action.plays && <PlayButton x={24} y={h / 2} label={`Play: ${action.does}`} />}
         </>}
       </g>
       {live && <g className="far"><rect className="pill" x={w / 2 - 24} y={h / 2 - 9} width="48" height="18" rx="9" /></g>}

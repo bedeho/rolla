@@ -1,7 +1,7 @@
 // The checks on the chart agent's work that need no model. Each gives what is wrong in words the agent
 // can act on. A mistake must be corrected; a question may be right as it is, and is asked once.
 import { z } from 'zod'
-import type { AgentChart } from '../../shared/agent-chart'
+import type { AgentChart, ChartAction } from '../../shared/agent-chart'
 import schema from './schema.json'
 import tools from './tools.json'
 
@@ -94,7 +94,9 @@ export function checkChart(chart: AgentChart, videos: AgentVideos): { mistakes: 
   const questions: string[] = []
   const bad = shapeMistakes(chartShape, chart, 'chart')
   if (bad.length) return { mistakes: bad, questions }
-  const { states, junctions, actions, groups } = chart
+  const { states, junctions, groups } = chart
+  // The shape, checked above, has them all.
+  const actions = chart.actions as Array<ChartAction & Required<Pick<ChartAction, 'shown' | 'preview'>>>
   const nodes = new Set([...states, ...junctions].map(node => node.id))
   const uses = new Map<string, number>()
   for (const { id } of [...states, ...junctions, ...actions, ...groups]) uses.set(id, (uses.get(id) ?? 0) + 1)

@@ -1,5 +1,4 @@
 // What the viewer remembers between launches: how charts are drawn, and where boxes were dragged to.
-import type { AgentChart } from "../../../shared/agent-chart";
 import type { Direction, Moves } from "./layout";
 
 function read<T>(key: string, otherwise: T): T {
@@ -26,12 +25,6 @@ export const storeSwitch = (key: string, on: boolean): void => {
 const MOVES = "rolla.chartMoves";
 const MOST_CHARTS = 40;
 type ByView = Record<string, Moves>;
-/** A chart made again is another chart, even under the same name. */
-export function chartKey(chart: AgentChart): string {
-  let hash = 0;
-  for (const letter of JSON.stringify([chart.title, chart.states, chart.actions])) hash = (Math.imul(hash, 31) + letter.charCodeAt(0)) | 0;
-  return (hash >>> 0).toString(36);
-}
 export const storedMoves = (chart: string): ByView => read<Array<[string, ByView]>>(MOVES, []).find(([key]) => key === chart)?.[1] ?? {};
 export function storeMoves(chart: string, moves: ByView): void {
   const others = read<Array<[string, ByView]>>(MOVES, []).filter(([key]) => key !== chart);

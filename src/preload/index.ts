@@ -33,6 +33,17 @@ const api: RollaApi = {
     stop: id => ipcRenderer.invoke('chapters:stop', id),
     onMaking: listener => { const handler = (_: Electron.IpcRendererEvent, making: Parameters<typeof listener>[0]) => listener(making); ipcRenderer.on('chapters:making', handler); return () => ipcRenderer.removeListener('chapters:making', handler) }
   },
+  myCharts: {
+    list: () => ipcRenderer.invoke('my-charts:list'),
+    get: id => ipcRenderer.invoke('my-charts:get', id),
+    create: (shown, details) => ipcRenderer.invoke('my-charts:create', shown, details),
+    update: (id, details) => ipcRenderer.invoke('my-charts:update', id, details),
+    remove: id => ipcRenderer.invoke('my-charts:remove', id),
+    pickCover: () => ipcRenderer.invoke('my-charts:pick-cover'),
+    rollas: () => ipcRenderer.invoke('my-charts:rollas'),
+    rollaChart: ref => ipcRenderer.invoke('my-charts:rolla-chart', ref),
+    fromDrawing: (source, citations) => ipcRenderer.invoke('my-charts:from-drawing', source, citations)
+  },
   labels: { library: () => ipcRenderer.invoke('labels:library'), set: (instructionalId, labelId, applied) => ipcRenderer.invoke('labels:set', instructionalId, labelId, applied), create: input => ipcRenderer.invoke('labels:create', input), update: (id, patch) => ipcRenderer.invoke('labels:update', id, patch), delete: id => ipcRenderer.invoke('labels:delete', id), relabel: () => ipcRenderer.invoke('labels:relabel'), onChanged: listener => { const handler = () => listener(); ipcRenderer.on('labels:changed', handler); return () => ipcRenderer.removeListener('labels:changed', handler) } },
   catalog: { products: keys => ipcRenderer.invoke('catalog:products', keys), open: key => ipcRenderer.invoke('catalog:open', key), status: () => ipcRenderer.invoke('catalog:status') },
   fanatics: { signIn: () => ipcRenderer.invoke('fanatics:sign-in'), signOut: () => ipcRenderer.invoke('fanatics:sign-out'), library: sync => ipcRenderer.invoke('fanatics:library', sync), resolveLink: link => ipcRenderer.invoke('fanatics:resolve-link', link), startImport: (productId, force) => ipcRenderer.invoke('fanatics:start-import', productId, force), link: (productId, instructionalId) => ipcRenderer.invoke('fanatics:link', productId, instructionalId), cancel: productId => ipcRenderer.invoke('fanatics:cancel', productId), downloads: () => ipcRenderer.invoke('fanatics:downloads'), reportBug: report => ipcRenderer.invoke('fanatics:report-bug', report), onDownload: listener => { const handler = (_: Electron.IpcRendererEvent, download: Parameters<typeof listener>[0]) => listener(download); ipcRenderer.on('fanatics:download', handler); return () => ipcRenderer.removeListener('fanatics:download', handler) } },
