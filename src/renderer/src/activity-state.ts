@@ -1,6 +1,7 @@
 // What Rolla is working on in the background, gathered for the whole window: the Processing drawer lists
 // it, and what comes to need you is announced whatever page is open.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { ChartMaking } from "../../shared/agent-chart";
 import type { FanaticsDownload } from "../../shared/bjjfanatics";
 import { justFinished, type ChapterMaking } from "../../shared/chapter-maker";
 import { displayTitle } from "../../shared/instructional-title";
@@ -34,7 +35,8 @@ export function useActivity(grouped: Library, reload: () => Promise<unknown>, on
   const folders = useLiveList<FolderImportJob>(() => window.rolla.library.imports(), (receive) => window.rolla.library.onImport(receive), (job) => job.id, "Couldn’t check for folder imports");
   const fanatics = useLiveList<FanaticsDownload>(() => window.rolla.fanatics.downloads(), (receive) => window.rolla.fanatics.onDownload(receive), (download) => download.productId, "Couldn’t check the BJJ Fanatics downloads");
   const chapters = useLiveList<ChapterMaking>(() => window.rolla.chapters.makingAll(), (receive) => window.rolla.chapters.onMaking(receive), (making) => making.instructionalId, "Couldn’t check which chapters are being made");
-  const activity = useMemo(() => buildActivity({ instructionals: grouped, youtube, folders, fanatics, chapters }), [grouped, youtube, folders, fanatics, chapters]);
+  const charts = useLiveList<ChartMaking>(() => window.rolla.chartMaker.makingAll(), (receive) => window.rolla.chartMaker.onMaking(receive), (making) => making.instructionalId, "Couldn’t check which flow charts are being made");
+  const activity = useMemo(() => buildActivity({ instructionals: grouped, youtube, folders, fanatics, chapters, charts }), [grouped, youtube, folders, fanatics, chapters, charts]);
   // Said wherever the person is by then: it can take a while, and a finished run leaves the list.
   const titles = useRef(grouped);
   titles.current = grouped;
@@ -48,6 +50,11 @@ export function useActivity(grouped: Library, reload: () => Promise<unknown>, on
       showToast("success", "Chapters are ready", { detail: title ? displayTitle(title).title : undefined });
     });
   }, []);
+  useEffect(() => window.rolla.chartMaker.onMaking((making) => {
+    if (!making.made) return;
+    const title = titles.current.find((item) => item.id === making.instructionalId)?.title;
+    showToast("success", "The flow chart is ready", { detail: title ? displayTitle(title).title : undefined });
+  }), []);
   // The library is for what can be watched: an instructional joins it with its first video.
   const library = useMemo(() => grouped.filter((item) => !isArriving(item, youtube, folders)), [grouped, youtube, folders]);
   return { activity, library, arriving: grouped.length - library.length };
@@ -62,6 +69,8 @@ const perform = (action: ActivityAction): Promise<unknown> => {
     case "retry-import": return window.rolla.library.resumeImports(action.id);
     case "resume-chapters": return window.rolla.chapters.resume(action.id);
     case "stop-chapters": return window.rolla.chapters.stop(action.id);
+    case "resume-chart": return window.rolla.chartMaker.resume(action.id);
+    case "stop-chart": return window.rolla.chartMaker.stop(action.id);
     case "delete-instructional": return window.rolla.library.deleteInstructional(action.id);
     case "retry-videos": return Promise.all(action.ids.map((id) => window.rolla.library.retry(id)));
     // It was already asked for once, so the check for a copy in the library isn't made again.

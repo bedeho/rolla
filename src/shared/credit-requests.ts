@@ -7,6 +7,9 @@
 // entry turns off free credit for everyone on that version. The server deploys from main, so a
 // new prompt or tool works on credit once it is listed here and merged into main.
 
+/** How the prompt of an instructional's flow chart begins (chart-agent/prompt.md): the server gives it a model of its own. */
+export const CREDIT_CHART_OPENING = 'You are an agent that turns Brazilian jiu-jitsu instructional videos into flowcharts.'
+
 /**
  * How each of the app's system prompts begins. Only the opening is checked, so a prompt can be
  * reworded freely below its first sentence; changing the first sentence needs a new entry here.
@@ -26,6 +29,8 @@ export const CREDIT_PROMPT_OPENINGS: readonly string[] = [
   'You check a quiz question about a still picture from a Brazilian jiu-jitsu instructional',
   // Flow charts (flow-chart-maker.ts and flow-chart-service.ts).
   'You turn Brazilian jiu-jitsu teaching into flow-chart data for Rolla.',
+  // The flow chart of an instructional.
+  CREDIT_CHART_OPENING,
   // Chapters for long videos (chapter-draft.ts).
   'You divide the transcript of a Brazilian jiu-jitsu instructional video into chapters',
   // Diagrams, as versions before flow charts asked for them.
@@ -35,15 +40,19 @@ export const CREDIT_PROMPT_OPENINGS: readonly string[] = [
 
 /**
  * Requests that carry a video's whole transcript, by how their prompts begin. The server keeps what
- * these cost and how they ended, but never their text or the answer.
+ * these cost and how they ended, but never their text, their pictures or the answer.
  */
-export const CREDIT_UNLOGGED_OPENINGS: readonly string[] = ['You divide the transcript of a Brazilian jiu-jitsu instructional video into chapters']
+export const CREDIT_UNLOGGED_OPENINGS: readonly string[] = [
+  'You divide the transcript of a Brazilian jiu-jitsu instructional video into chapters',
+  CREDIT_CHART_OPENING
+]
 
 /** The names of the function tools the app gives the model. */
 export const CREDIT_TOOL_NAMES: readonly string[] = [
   'list_instructionals', 'list_parts', 'search_transcript', 'read_transcript',
   'browse_storyboard', 'inspect_visual_range', 'annotate_still',
-  'save_instructional_map', 'draw_flow_chart', 'search_store', 'read_store_product'
+  'save_instructional_map', 'draw_flow_chart', 'search_store', 'read_store_product',
+  'view_sheets', 'view_frames', 'save_notes'
 ]
 
 /**

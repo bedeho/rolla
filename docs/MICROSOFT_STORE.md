@@ -91,7 +91,7 @@ Submitting is the owner's to do. In Partner Center, open **Rolla** and press **S
 >
 > Rolla never copies, uploads or changes your videos, and it makes the transcripts on your computer. It supplies no videos: it works with the ones you have.
 >
-> Uses generative AI. Answers, quizzes, flow charts and chapters are written by OpenAI's models and can be wrong. For those, Rolla sends OpenAI your question, the parts of the transcripts that matter, and sometimes a few still frames. You can report an answer with Feedback in the top bar. You start with some free credit; after that you need your own OpenAI key, which OpenAI bills you for.
+> Uses generative AI. Answers, quizzes, flow charts and chapters are written by OpenAI's models and can be wrong. For those, Rolla sends OpenAI your question, the transcripts or the parts of them that matter, and sometimes images from the instructional. You can report an answer with Feedback in the top bar. You start with some free credit; after that you need your own OpenAI key, which OpenAI bills you for.
 >
 > Rolla is free and open source.
 

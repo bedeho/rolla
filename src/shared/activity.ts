@@ -1,6 +1,7 @@
 // What the Processing drawer lists: everything Rolla is working on in the background (downloads, folders
 // being read, transcription), and what stopped and needs someone. One row per piece of work, built
 // here from what each part of the app reports, so they all look and read the same.
+import { chartNeedsAccess, chartTitle, CHART_PAUSE_ACTION, STEP_PROGRESS, type ChartMaking } from './agent-chart'
 import type { FanaticsDownload } from './bjjfanatics'
 import { chaptersDone, heldText, makingTitle, needsAccess, PAUSE_ACTION, type ChapterMaking } from './chapter-maker'
 import { displayTitle } from './instructional-title'
@@ -13,7 +14,7 @@ export type ActivityAction =
   | { do: 'retry-fanatics' | 'cancel-fanatics'; id: string }
   | { do: 'retry-import'; id: string }
   | { do: 'delete-instructional'; id: string }
-  | { do: 'resume-chapters' | 'stop-chapters'; id: string }
+  | { do: 'resume-chapters' | 'stop-chapters' | 'resume-chart' | 'stop-chart'; id: string }
   | { do: 'retry-videos'; ids: string[] }
 
 interface Row {
@@ -62,6 +63,7 @@ export interface ActivitySources {
   folders: FolderImportJob[]
   fanatics: FanaticsDownload[]
   chapters?: ChapterMaking[]
+  charts?: ChartMaking[]
 }
 
 const VERBS: Partial<Record<ProcessingStage, string>> = {
@@ -88,7 +90,7 @@ export function isArriving(instructional: { id: string; videos: unknown[] }, you
   return !instructional.videos.length && (youtube.some(item => item.instructionalId === instructional.id) || folders.some(job => job.instructionalId === instructional.id && job.status !== 'completed'))
 }
 
-export function buildActivity({ instructionals, youtube, folders, fanatics, chapters = [] }: ActivitySources): Activity {
+export function buildActivity({ instructionals, youtube, folders, fanatics, chapters = [], charts = [] }: ActivitySources): Activity {
   const problems: ActivityProblem[] = []
   const work: ActivityWork[] = []
 
@@ -113,6 +115,7 @@ export function buildActivity({ instructionals, youtube, folders, fanatics, chap
   const jobs = new Map<string, FolderImportJob[]>()
   for (const job of folders) if (job.status !== 'completed') jobs.set(job.instructionalId, [...(jobs.get(job.instructionalId) ?? []), job])
 
+  const chartOf = new Map(charts.map(item => [item.instructionalId, item]))
   const makings = new Map(chapters.map(item => [item.instructionalId, item]))
 
   for (const { id, title: fullTitle, coverThumbnailPath, videos } of instructionals) {
@@ -143,6 +146,23 @@ export function buildActivity({ instructionals, youtube, folders, fanatics, chap
           retryAt: making.retryAt, retry: making.state === 'waiting' ? resume : null, cancel: making.stopping ? null : stop,
         })
       }
+    }
+    const chart = chartOf.get(id)
+    if (chart && chart.state !== 'idle') {
+      const resume = { do: 'resume-chart', id } as const
+      const stop = { do: 'stop-chart', id } as const
+      const shared = { ...row, id: `chart:${id}`, retryAt: chart.retryAt }
+      if (chart.state === 'failed' || chart.state === 'paused') problems.push({
+        ...shared, summary: chartTitle(chart), reasons: chart.message ? [{ message: chart.message, videos: [] }] : [],
+        // Set up on the instructional's page, or agreed to there: a key's owner sees what it costs first.
+        ...(chart.pause && (chartNeedsAccess(chart) || chart.pause === 'own-key') ? { retry: null, open: CHART_PAUSE_ACTION[chart.pause] } : { retry: resume }),
+        dismiss: { label: chart.state === 'failed' ? 'Dismiss' : 'Stop', action: stop }, needsUpdate: false,
+      })
+      else work.push({
+        ...shared, active: chart.step !== null, status: chart.state === 'working' && !chart.step ? 'Waiting to make the flow chart' : chartTitle(chart) + (chart.state === 'waiting' && chart.message ? ` · ${chart.message}` : ''),
+        brief: 'Making a flow chart', current: null, progress: chart.step && STEP_PROGRESS[chart.step], bytesPerSecond: null,
+        retry: chart.state === 'waiting' ? resume : null, cancel: stop,
+      })
     }
     const download = downloads.get(id)
     const failed = download?.failed ?? []

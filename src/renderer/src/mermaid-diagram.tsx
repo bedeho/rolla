@@ -14,12 +14,16 @@ import {
 import { createPortal } from "react-dom";
 import { AlertTriangle, ChevronsDownUp, ChevronsUpDown, Copy, FileDown, FoldVertical, Image as ImageIcon, ImageOff, LoaderCircle, Maximize2, X, Play, Route, UnfoldVertical } from "lucide-react";
 import type { ChartUpdate, ChatSession, Citation, Instructional } from "../../shared/types";
+import { CHART_FENCE } from "../../shared/agent-chart";
 import { diagramActorsInSource } from "../../shared/diagram-actors";
 import { chartFromSource, changesIn, foldSystems, insideSystem, systemPath, systemsIn, systemOpenAtFirst, YOURS_MARK } from "../../shared/flow-chart";
 import { DiagramSkeleton, DiagramWorkspace } from "./diagram-workspace";
+import { AgentChartView } from "./agent-chart/agent-chart";
 import { ChartAsk } from "./chart-ask";
+import { ChartFullBar } from "./chart-full-bar";
 import { ChartKey } from "./chart-key";
 import { type ChartLayout, hasLayouts, storeChartLayout, storedChartLayout } from "./chart-layout";
+import { connectPlayer, placePlayer } from "./clip-placing";
 import { beforeFullScreen, type ChartView, lastSeen } from "./chart-views";
 import { ChartInAppContext } from "./chart-owner";
 import { ClipTabContext } from "./watch-opener";
@@ -121,8 +125,6 @@ const MAX_ZOOM = 8;
     A finger is never quite still. */
 const MOUSE_DRAG = 4;
 const FINGER_DRAG = 10;
-/** How wide a clip's player opens, in pixels. */
-const PLAYER_WIDTH = 420;
 const PREVIEW_PLACEHOLDER = `data:image/svg+xml,${encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 9" preserveAspectRatio="none"><rect width="16" height="9" fill="#1a201b"><animate attributeName="fill" values="#1a201b;#263027;#1a201b" dur="1.5s" repeatCount="indefinite"/></rect></svg>',
 )}`;
@@ -180,7 +182,9 @@ function MermaidDiagram({
   const [showImages, setShowImages] = useState(() => !inApp || storedShowImages());
   // On the website there is no choice: its chart is drawn one way for everyone.
   const [layout, setLayout] = useState<ChartLayout>(() => (inApp ? storedChartLayout() : "dagre"));
-  const [minimised, setMinimised] = useState(storedMinimised);
+  // In the app a chart is a card that opens over the whole window; the website shows it in its page.
+  const [stored, setMinimised] = useState(storedMinimised);
+  const minimised = inApp || stored;
   const toggleMinimised = () => {
     const next = !minimised;
     setMinimised(next);
@@ -315,9 +319,6 @@ function MermaidDiagram({
     updatePan({ x: 0, y: 0 });
   };
 
-  // A player opens beside the state it was started from, on the side with more room, so the
-  // line between them is short and the rest of the diagram stays in view. It stays inside the
-  // conversation (the whole window in the full-screen view), never over the list of analyses.
   const openClipTab = useContext(ClipTabContext);
   const openFloatingPlayer = (citation: Citation, node?: Element | null) => {
     // Beside a player, the clip opens there. The full-screen view covers it, so it keeps its own players.
@@ -328,12 +329,6 @@ function MermaidDiagram({
       node?.querySelector(".nodeLabel")?.textContent?.replace(/\s+/g, " ").trim() ||
       allReferences.find((reference) => reference.citation.id === citation.id)?.stateLabel;
     const pane = viewing ? null : diagramElement.current?.closest(".chat")?.getBoundingClientRect();
-    const bounds = {
-      left: (pane?.left ?? 0) + 16,
-      right: (pane?.right ?? window.innerWidth) - 16,
-      top: (pane?.top ?? 64) + 8,
-      bottom: window.innerHeight - 18,
-    };
     setFloatingPlayers((current) => {
       const duplicate = current.find(
         (item) =>
@@ -348,36 +343,9 @@ function MermaidDiagram({
           ...current.filter((item) => item.id !== duplicate.id),
           stateId ? { ...duplicate, citation, origin, stateId } : duplicate,
         ];
-      const width = Math.min(PLAYER_WIDTH, bounds.right - bounds.left);
-      // Roughly the player's height at that width: header, a 16:9 video and the footer.
-      const height = Math.round((width * 9) / 16) + 96;
-      const offset = current.length * 30;
-      const within = (value: number, low: number, high: number) => Math.max(low, Math.min(value, Math.max(low, high)));
-      let x = within(bounds.left + 64 + offset, bounds.left, bounds.right - width);
-      let y = within(bounds.top + 20 + offset, bounds.top, bounds.bottom - height);
-      if (card) {
-        const gap = 56;
-        const right = card.right + gap;
-        const left = card.left - gap - width;
-        const fitsRight = right + width <= bounds.right;
-        const fitsLeft = left >= bounds.left;
-        if (fitsRight || fitsLeft) {
-          const roomRight = bounds.right - card.right;
-          const roomLeft = card.left - bounds.left;
-          x = fitsRight && (!fitsLeft || roomRight >= roomLeft) ? right : left;
-          y = within(card.top + card.height / 2 - height / 2, bounds.top, bounds.bottom - height);
-        } else {
-          // No room on either side: under the state, or over it when there is more room there.
-          const below = card.bottom + gap;
-          x = within(card.left + card.width / 2 - width / 2, bounds.left, bounds.right - width);
-          y = below + height <= bounds.bottom || card.top - bounds.top < bounds.bottom - card.bottom
-            ? within(below, bounds.top, bounds.bottom - height)
-            : within(card.top - gap - height, bounds.top, bounds.bottom - height);
-        }
-      }
       return [
         ...current,
-        { id: crypto.randomUUID(), citation, x, y, width, maximized: false, origin, stateId },
+        { id: crypto.randomUUID(), citation, ...placePlayer(card, pane, current.length), maximized: false, origin, stateId },
       ];
     });
   };
@@ -412,47 +380,7 @@ function MermaidDiagram({
         `[data-floating-player-id="${item.id}"]`,
       );
       if (!state || !player) return [];
-      const stateBox = state.getBoundingClientRect();
-      const playerBox = player.getBoundingClientRect();
-      const stateCenter = {
-        x: stateBox.left + stateBox.width / 2,
-        y: stateBox.top + stateBox.height / 2,
-      };
-      const playerCenter = {
-        x: playerBox.left + playerBox.width / 2,
-        y: playerBox.top + playerBox.height / 2,
-      };
-      // A player over or under its state is joined top to bottom; beside it, side to side.
-      if (playerBox.left < stateBox.right && playerBox.right > stateBox.left) {
-        const above = playerCenter.y < stateCenter.y;
-        const x = Math.max(playerBox.left + 24, Math.min(stateCenter.x, playerBox.right - 24));
-        const from = { x, y: above ? playerBox.bottom : playerBox.top };
-        const to = { x: Math.max(stateBox.left + 12, Math.min(x, stateBox.right - 12)), y: above ? stateBox.top : stateBox.bottom };
-        const bend = Math.max(18, Math.abs(to.y - from.y) * 0.45) * (to.y > from.y ? 1 : -1);
-        return [{ id: item.id, path: `M ${from.x} ${from.y} C ${from.x} ${from.y + bend}, ${to.x} ${to.y - bend}, ${to.x} ${to.y}`, end: to }];
-      }
-      const from = {
-        x: playerCenter.x < stateCenter.x ? playerBox.right : playerBox.left,
-        y: Math.max(
-          playerBox.top + 28,
-          Math.min(playerCenter.y, playerBox.bottom - 18),
-        ),
-      };
-      const to = {
-        x: playerCenter.x < stateCenter.x ? stateBox.left : stateBox.right,
-        y: Math.max(
-          stateBox.top + 12,
-          Math.min(playerCenter.y, stateBox.bottom - 12),
-        ),
-      };
-      const bend = Math.max(36, Math.abs(to.x - from.x) * 0.45);
-      return [
-        {
-          id: item.id,
-          path: `M ${from.x} ${from.y} C ${from.x + (to.x > from.x ? bend : -bend)} ${from.y}, ${to.x + (to.x > from.x ? -bend : bend)} ${to.y}, ${to.x} ${to.y}`,
-          end: to,
-        },
-      ];
+      return [connectPlayer(item.id, state.getBoundingClientRect(), player.getBoundingClientRect())];
     });
     setConnectors(next);
   }, [floatingPlayers, viewing]);
@@ -1034,6 +962,8 @@ function MermaidDiagram({
   );
   const hasClips = inApp && stateReferences.length > 0;
   const states = allReferences.length;
+  const named = diagramTitle(normalizedSource);
+  const title = inApp && named === "Diagram" ? "Flow chart" : named;
 
   // While the answer streams the diagram is still being written; after that it takes a moment to
   // draw. Either way, a placeholder of its shape holds its place.
@@ -1081,19 +1011,19 @@ function MermaidDiagram({
 
   return (
     <>
-      <div className="diagram-shell">
-        <div className="diagram-bar">
+      <div className={`diagram-shell${inApp ? " chart-card" : ""}`}>
+        {!inApp && <div className="diagram-bar">
           <span className="diagram-hint">
             {minimised ? (
-              `${diagramTitle(normalizedSource)} · ${states} ${states === 1 ? "state" : "states"}`
+              `${title} · ${states} ${states === 1 ? "state" : "states"}`
             ) : systems.length > 0 && !here && !spread ? (
-              diagramTitle(normalizedSource)
+              title
             ) : hasClips && showImages ? (
               <>
                 <Play aria-hidden="true" /> Click a state to play its clip
               </>
             ) : (
-              diagramTitle(normalizedSource)
+              title
             )}
           </span>
           <div className="diagram-actions">
@@ -1121,8 +1051,8 @@ function MermaidDiagram({
               <Maximize2 /> Expand
             </button>
           </div>
-        </div>
-        <div className="diagram-view">
+        </div>}
+        <div className={inApp ? "chart-card-picture" : "diagram-view"} aria-hidden={inApp || undefined}>
         {!minimised && chartTop(false)}
         <div className="diagram-stage" ref={stage} data-depth={minimised ? 0 : path.length}>
           <div className="diagram-camera" ref={camera}>
@@ -1130,10 +1060,7 @@ function MermaidDiagram({
           key={drawing.count}
           className={`diagram${drawing.fades ? " diagram-drawn" : ""}${minimised ? " minimised" : ""}`}
           ref={diagramElement}
-          aria-label="Diagram. Click it to view it full screen."
-          role="button"
-          tabIndex={svg ? 0 : -1}
-          {...clickTip.props}
+          {...(inApp ? {} : { "aria-label": "Diagram. Click it to view it full screen.", role: "button", tabIndex: svg ? 0 : -1, ...clickTip.props })}
           onPointerOver={prepareSystem}
           onClick={(event) => {
             clickTip.hide();
@@ -1158,11 +1085,15 @@ function MermaidDiagram({
         </div>
         </div>
         {!minimised && canChange && <ChartAsk source={source} inside={path.at(-1)?.title ?? null} changes={changes} onChanged={showChange} />}
+        {inApp && <>
+          <div className="chart-card-words"><span><strong title={title}>{title}</strong>{states > 0 && <small>{states} {states === 1 ? "position" : "positions"}</small>}</span></div>
+          <button type="button" className="chart-card-open" onClick={openFullScreen} disabled={!svg} aria-label={`Open the flow chart ${title}`} />
+        </>}
         {!viewing && clickTip.node}
       </div>
       {fullScreen.mounted && (
         <div
-          className="diagram-modal"
+          className={`diagram-modal${inApp ? " whole" : ""}`}
           data-presence={fullScreen.state}
           role="presentation"
           onMouseDown={closeDiagram}
@@ -1172,8 +1103,18 @@ function MermaidDiagram({
             role="dialog"
             aria-modal="true"
             aria-label="Diagram full-screen view"
+            tabIndex={-1}
             onMouseDown={(event) => event.stopPropagation()}
           >
+            {inApp && (
+              <ChartFullBar title={title} onClose={closeDiagram}>
+                {systemButtons}
+                {layoutButton}
+                {imagesButton}
+                {copyButton}
+                {exportButton}
+              </ChartFullBar>
+            )}
             {chartTop(true)}
             <div
               className="diagram-modal-canvas"
@@ -1256,12 +1197,8 @@ function MermaidDiagram({
               {passageNote}
             </div>
             {canChange && <ChartAsk source={source} inside={path.at(-1)?.title ?? null} changes={changes} onChanged={showChange} />}
-            <div className="diagram-modal-actions">
-              {copyButton}
+            {!inApp && <div className="diagram-modal-actions">
               {systemButtons}
-              {layoutButton}
-              {imagesButton}
-              {exportButton}
               <button
                 type="button"
                 onClick={closeDiagram}
@@ -1272,7 +1209,7 @@ function MermaidDiagram({
               <span className="diagram-zoom-help">
                 Drag to pan · Pinch, scroll or +/− to zoom · 0 to reset
               </span>
-            </div>
+            </div>}
           </section>
         </div>
       )}
@@ -1334,5 +1271,7 @@ export function MarkdownPre({
       />
     );
   }
+  if (isValidElement<{ className?: string; children?: ReactNode }>(child) && child.props.className?.split(" ").includes(`language-${CHART_FENCE}`))
+    return <AgentChartView source={String(child.props.children ?? "")} />;
   return <pre>{children}</pre>;
 }

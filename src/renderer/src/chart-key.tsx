@@ -6,8 +6,10 @@ import type { DiagramActor } from "../../shared/diagram-actors";
 import lockup from "../../../resources/brand/rolla-lockup-dark.svg";
 import { lineKey } from "./mermaid-svg";
 
-export function ChartKey({ actors, yours }: { actors: DiagramActor[]; /** Something in the chart was added by the reader. */ yours: boolean }): ReactElement {
-  const lines = actors.length > 0 ? lineKey(actors, "screen", yours) : [];
+export const ChartKey = ({ actors, yours }: { actors: DiagramActor[]; /** Something in the chart was added by the reader. */ yours: boolean }): ReactElement =>
+  <KeyBox lines={actors.length > 0 ? lineKey(actors, "screen", yours) : []} />;
+
+export function KeyBox({ lines }: { lines: ReturnType<typeof lineKey> }): ReactElement {
   return (
     <div className="chart-key">
       <img src={lockup} alt="Rolla" draggable={false} />

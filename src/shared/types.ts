@@ -83,8 +83,6 @@ export type { ApiKeyCheck, ApiKeyStatus } from './api-key'
 export interface ChatMessage { id: string; sessionId: string; role: 'user' | 'assistant' | 'system'; text: string; citations: Citation[]; legacyUnverified?: boolean; createdAt: string }
 /** `instructionalId` is set for a conversation kept beside one instructional on the Watch page; null for one about the whole library. */
 export interface ChatSession { id: string; title: string; instructionalId: string | null; createdAt: string; updatedAt: string }
-/** An instructional's own conversation. `mapDue`: it has transcripts that its last map did not cover, or it has never been mapped. */
-export type InstructionalSession = ChatSession & { mapDue: boolean }
 /** Where the viewer is in an instructional when they ask about it. */
 export interface WatchContext { videoId: string; positionMs: number }
 export interface AnalysisEvent { sessionId: string; type: 'delta' | 'replace' | 'tool' | 'complete' | 'error'; text?: string; message?: ChatMessage }
@@ -164,7 +162,7 @@ export interface RollaApi {
   files: { path(file: File): string }
   /** Questions the main process asks, shown in Rolla's own dialog (src/renderer/src/question-host.tsx). */
   questions: { waiting(): Promise<PendingQuestion[]>; answer(id: string, yes: boolean): Promise<void>; onAsk(listener: (question: PendingQuestion) => void): () => void }
-  sessions: { list(): Promise<ChatSession[]>; anyAsked(): Promise<boolean>; create(title?: string): Promise<ChatSession>; start(firstPrompt: string): Promise<ChatSession>; forInstructional(instructionalId: string): Promise<InstructionalSession>; delete(id: string): Promise<boolean>; clear(id: string): Promise<void>; messages(sessionId: string): Promise<ChatMessage[]>; turns(sessionId: string): Promise<AnalysisTurn[]>; audit(turnId: string): Promise<AnalysisToolCall[]>; send(sessionId: string, text: string, model?: AnalysisModel, effort?: ReasoningEffort, retry?: boolean, context?: WatchContext | null): Promise<void>; onEvent(listener: (event: AnalysisEvent) => void): () => void }
+  sessions: { list(): Promise<ChatSession[]>; anyAsked(): Promise<boolean>; create(title?: string): Promise<ChatSession>; start(firstPrompt: string): Promise<ChatSession>; forInstructional(instructionalId: string): Promise<ChatSession>; delete(id: string): Promise<boolean>; clear(id: string): Promise<void>; messages(sessionId: string): Promise<ChatMessage[]>; turns(sessionId: string): Promise<AnalysisTurn[]>; audit(turnId: string): Promise<AnalysisToolCall[]>; send(sessionId: string, text: string, model?: AnalysisModel, effort?: ReasoningEffort, retry?: boolean, context?: WatchContext | null): Promise<void>; onEvent(listener: (event: AnalysisEvent) => void): () => void }
   quizzes: { list(): Promise<QuizSummary[]>; get(id: string): Promise<QuizDetail | null>; generate(input: QuizGenerationInput): Promise<QuizGenerationResult>; startAttempt(quizId: string): Promise<QuizAttempt>; submitAnswer(attemptId: string, questionId: string, optionId: string): Promise<QuizAnswerFeedback>; attempts(quizId: string): Promise<QuizAttempt[]>; getAttempt(id: string): Promise<QuizAttempt | null>; onGenerationEvent(listener: (event: QuizGenerationEvent) => void): () => void }
   /** Changing a chart that is already shown. `index` counts the drawings in its text from 0; `inside` is the system on show. */
   charts: { change(owner: ChartOwner, index: number, request: string, inside: string | null): Promise<ChartUpdate>; undo(owner: ChartOwner, index: number): Promise<ChartUpdate>; onStatus(listener: (event: { id: string; index: number; status: string }) => void): () => void; onUpdate(listener: (update: ChartUpdate) => void): () => void }
@@ -173,6 +171,19 @@ export interface RollaApi {
   legal: { status(): Promise<{ accepted: boolean; acceptedAt: string | null }>; accept(): Promise<void>; quit(): Promise<void>; onOpen(listener: () => void): () => void }
   community: { sendFeedback(message: string, email: string): Promise<void>; openDiscord(): Promise<void>; crashReports: { /** Reports were on when the window opened, so the page sends its errors too. */ active: boolean; status(): Promise<CrashReportsStatus>; setEnabled(enabled: boolean): Promise<CrashReportsStatus> }; sharing: { status(): Promise<SharingStatus>; answer(share: boolean): Promise<SharingStatus> } }
   settings: { hasApiKey(): Promise<boolean>; keyStatus(): Promise<ApiKeyStatus>; refreshKey(): Promise<ApiKeyStatus>; openBilling(): Promise<void>; creditStatus(): Promise<CreditStatus>; refreshCredit(): Promise<CreditStatus>; askForPlan(email: string): Promise<void>; requestSignInCode(email: string): Promise<void>; signIn(email: string, code: string): Promise<CreditStatus>; signOut(): Promise<CreditStatus>; onCreditStatus(listener: (status: CreditStatus) => void): () => void; onKeyStatus(listener: (status: ApiKeyStatus) => void): () => void; saveApiKey(value: string): Promise<ApiKeyCheck>; removeApiKey(): Promise<ApiKeyStatus>; checkApiKey(value?: string): Promise<ApiKeyCheck> }
+  /** Making an instructional's flow chart (src/shared/agent-chart.ts). A finished one is in its Flowcharts tab. */
+  chartMaker: {
+    making(instructionalId: string): Promise<import('./agent-chart').ChartMaking>
+    /** Every instructional whose chart is being made, or is stuck. */
+    makingAll(): Promise<import('./agent-chart').ChartMaking[]>
+    make(instructionalId: string): Promise<import('./agent-chart').ChartMaking>
+    resume(instructionalId: string): Promise<import('./agent-chart').ChartMaking>
+    stop(instructionalId: string): Promise<import('./agent-chart').ChartMaking>
+    /** The finished ones, the newest first. */
+    charts(instructionalId: string): Promise<import('./agent-chart').KeptChart[]>
+    remove(chartId: string): Promise<void>
+    onMaking(listener: (making: import('./agent-chart').ChartMaking) => void): () => void
+  }
   chapters: {
     forInstructional(instructionalId: string): Promise<VideoChapter[]>
     /** Where making an instructional's missing chapters stands (src/shared/chapter-maker.ts). */

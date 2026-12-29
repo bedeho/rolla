@@ -1,3 +1,4 @@
+import { withoutCharts } from '../shared/agent-chart'
 import { generateText, isStepCount, streamText } from 'ai'
 import type { AppDatabase } from './database'
 import type { Citation, ReasoningEffort, TranscriptSegment, WatchContext } from '../shared/types'
@@ -172,7 +173,7 @@ export class AnalysisService {
     const videoAliases = sourceAliases(this.database).videos
     const history = this.database.messages(sessionId).slice(-6).map(m => {
       // A chart is said in a line, not sent back whole with a clip for every position on it.
-      const words = m.text.replace(/```mermaid\s*\n([\s\S]*?)```/g, (_, source: string) => `[flow chart shown: ${source.match(/%% title: (.+)/)?.[1] ?? 'drawn by an earlier version'}${systemsIn(source).length ? `, with the systems ${systemsIn(source).map(system => system.title).join('; ')}` : ''}]`)
+      const words = withoutCharts(m.text).replace(/```mermaid\s*\n([\s\S]*?)```/g, (_, source: string) => `[flow chart shown: ${source.match(/%% title: (.+)/)?.[1] ?? 'drawn by an earlier version'}${systemsIn(source).length ? `, with the systems ${systemsIn(source).map(system => system.title).join('; ')}` : ''}]`)
       const clips = m.citations.filter(citation => words.includes(`citation:${citation.id}`) || !m.text.includes(`citation:${citation.id}`)).map(({ videoId, startMs, endMs, label }) => ({ videoId: videoAliases.get(videoId) ?? videoId, startMs, endMs, label }))
       const priorClips = clips.length ? `\nPrevious clip locations (retrieve fresh evidence IDs for this answer): ${JSON.stringify(clips)}` : ''
       return `${m.role}: ${words.slice(0, 1500)}${priorClips}`

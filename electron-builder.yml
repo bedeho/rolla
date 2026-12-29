@@ -20,6 +20,7 @@ files:
   # Already part of out/renderer, and 70 MB here. Their licences stay.
   - '!node_modules/@mermaid-js/layout-elk/dist/**'
   - '!node_modules/elkjs/lib/**'
+  - '!node_modules/@mermaid-js/layout-elk/node_modules/elkjs/lib/**'
 extraResources:
   # The Whisper speech model, which `npm run setup` downloaded and checked (scripts/dist.mjs stops if it
   # is missing). Every package carries it, so neither the app nor its installers download anything.

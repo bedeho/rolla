@@ -1,3 +1,4 @@
+import { ChartMaker } from './chart-maker'
 import { app, autoUpdater as nativeUpdater, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, Menu, nativeTheme, net, powerMonitor, protocol, safeStorage, shell } from 'electron'
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, statSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
@@ -86,6 +87,7 @@ let previews: PreviewMaker | undefined
 let watchState: WatchState
 let watchQuiz: WatchQuizService
 let chapterMaker: ChapterMaker | null = null
+let chartMaker: ChartMaker | null = null
 let db: AppDatabase; let processor: ProcessingJobManager; let folderImporter: FolderImportManager; let media: MediaProcessor; let analysis: AnalysisService; let flowCharts: FlowChartService; let quizzes: QuizGenerationService; let window: BrowserWindow | null = null
 const thumbnailJobs = new Set<string>()
 let thumbnailQueue = Promise.resolve()
@@ -142,6 +144,7 @@ function quizAccessChanged(): void {
   const usable = keyMonitor.current().state !== 'checking' && currentAvailability().usable
   watchQuiz.accessChanged(usable)
   chapterMaker?.accessChanged(usable)
+  chartMaker?.accessChanged(usable)
 }
 async function requireOpenAI(): Promise<ApiAvailability> {
   const status = keyMonitor.current()
@@ -444,6 +447,16 @@ async function bootstrap(): Promise<void> {
     // The phones show the new chapters, and the labels read them.
     saved: () => { watchState.changed({ what: 'library' }, 'window'); labels.schedule() },
   })
+  chartMaker = new ChartMaker({
+    db, log, fileState,
+    folder: join(dataRoot(), 'chart-runs'),
+    ask: (request, signal) => openai.request(request, signal),
+    availability: async () => { try { return await requireOpenAI() } catch { return currentAvailability() } },
+    failed: error => openai.failed(error),
+    description: title => storeCatalog.descriptionOf(title),
+    emit: making => sendToRenderer('chart-maker:making', making),
+    keep: (instructionalId, shown) => db.addChart(instructionalId, shown),
+  })
   // A video converted for playback from a position, for Rolla's player and for phones.
   // Phones pick a quality; Rolla's own player doesn't, and gets 720p.
   const qualities = new PlaybackQualities(runFfmpeg(ffmpegPath))
@@ -552,9 +565,9 @@ async function bootstrap(): Promise<void> {
     log,
     report: problem => youtubeReporter.report(problem),
   })
-  powerMonitor.on('resume', () => { downloads.connectionMayBeBack(); chapterMaker?.connectionMayBeBack() })
+  powerMonitor.on('resume', () => { downloads.connectionMayBeBack(); chapterMaker?.connectionMayBeBack(); chartMaker?.connectionMayBeBack() })
   // A moment after opening: a download that outlived a crash of Rolla ends by itself first.
-  setTimeout(() => { downloads.recover(); chapterMaker?.recover() }, 3000)
+  setTimeout(() => { downloads.recover(); chapterMaker?.recover(); chartMaker?.recover() }, 3000)
   const youtubeSource = (value: unknown): YouTubeSource => { if (value !== 'playlist' && value !== 'video') throw new Error('Unknown kind of YouTube link.'); return value }
   ipcMain.handle('youtube:preview', (_, source: unknown, link: unknown) => downloads.preview(youtubeSource(source), String(link)))
   ipcMain.handle('youtube:add', (_, source: unknown, id: unknown) => { if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{2,64}$/.test(id)) throw new Error('Not a YouTube id.'); return downloads.add(youtubeSource(source), id) })
@@ -623,7 +636,7 @@ async function bootstrap(): Promise<void> {
     db.updateInstructionalCoverThumbnail(instructionalId, thumbnailPath)
     return true
   })
-  ipcMain.handle('sessions:list', () => db.listSessions()); ipcMain.handle('sessions:any-asked', () => db.anyQuestionAsked()); ipcMain.handle('sessions:create', (_, title?: string) => db.createSession(title)); ipcMain.handle('sessions:start', async (_, firstPrompt: string) => db.createSession(await sessionTitle(firstPrompt))); ipcMain.handle('sessions:for-instructional', (_, instructionalId: string) => { const instructional = db.listInstructionals().find(item => item.id === instructionalId); if (!instructional) throw new Error('This instructional is no longer in your library.'); const session = db.sessionForInstructional(instructional.id, instructional.title); const transcripts = db.transcriptFingerprint(instructional.id); return { ...session, mapDue: transcripts !== '' && !flowCharts.saved(instructional.id) && db.instructionalMap(instructional.id)?.fingerprint !== transcripts } }); ipcMain.handle('sessions:delete', (_, id: string) => db.deleteSession(id)); ipcMain.handle('sessions:clear', (_, id: string) => db.clearSession(id)); ipcMain.handle('sessions:messages', (_, id: string) => db.messages(id)); ipcMain.handle('sessions:turns', (_, id: string) => db.turns(id)); ipcMain.handle('sessions:audit', (_, id: string) => db.audit(id))
+  ipcMain.handle('sessions:list', () => db.listSessions()); ipcMain.handle('sessions:any-asked', () => db.anyQuestionAsked()); ipcMain.handle('sessions:create', (_, title?: string) => db.createSession(title)); ipcMain.handle('sessions:start', async (_, firstPrompt: string) => db.createSession(await sessionTitle(firstPrompt))); ipcMain.handle('sessions:for-instructional', (_, instructionalId: string) => { const instructional = db.listInstructionals().find(item => item.id === instructionalId); if (!instructional) throw new Error('This instructional is no longer in your library.'); return db.sessionForInstructional(instructional.id, instructional.title) }); ipcMain.handle('sessions:delete', (_, id: string) => db.deleteSession(id)); ipcMain.handle('sessions:clear', (_, id: string) => db.clearSession(id)); ipcMain.handle('sessions:messages', (_, id: string) => db.messages(id)); ipcMain.handle('sessions:turns', (_, id: string) => db.turns(id)); ipcMain.handle('sessions:audit', (_, id: string) => db.audit(id))
   // retry: the question was sent before and got no answer, so it is saved only if it is not already the last message.
   handleAiRequest('sessions:send', async (_, sessionId: string, text: string, model: AnalysisModel = DEFAULT_ANALYSIS_MODEL, effort: ReasoningEffort = DEFAULT_REASONING_EFFORT, retry = false, context?: WatchContext | null) => { const send = (event: Omit<AnalysisEvent, 'sessionId'>) => sendAnalysisEvent({ ...event, sessionId }); if (!isAnalysisModel(model)) throw new Error('Unsupported analysis model.'); if (!isReasoningEffort(effort)) throw new Error('Unsupported reasoning effort.'); model = usableModel(model, await requireOpenAI()); const last = retry ? db.messages(sessionId).at(-1) : undefined; if (!(last?.role === 'user' && last.text === text)) db.addMessage(sessionId, 'user', text); try { const result = await analysis.answer(sessionId, text, value => send({ type: 'delta', text: value }), value => send({ type: 'tool', text: value }), value => send({ type: 'replace', text: value }), model, effort, watchContext(context)); const message = db.addMessage(sessionId, 'assistant', result.text, result.citations); send({ type: 'complete', message }) } catch (error) { send({ type: 'error', text: openai.failed(error) }) } })
   ipcMain.handle('quizzes:list', () => db.listQuizzes())
@@ -748,6 +761,14 @@ async function bootstrap(): Promise<void> {
   ipcMain.handle('chapters:make', (_, id: unknown) => maker().start(String(id)))
   ipcMain.handle('chapters:resume', (_, id: unknown) => maker().resume(String(id)))
   ipcMain.handle('chapters:stop', (_, id: unknown) => maker().stop(String(id)))
+  const charts = (): ChartMaker => { if (!chartMaker) throw new Error('Rolla is still starting. Try again in a moment.'); return chartMaker }
+  ipcMain.handle('chart-maker:making', (_, id: unknown) => charts().making(String(id)))
+  ipcMain.handle('chart-maker:making-all', () => charts().list())
+  ipcMain.handle('chart-maker:make', (_, id: unknown) => charts().start(String(id)))
+  ipcMain.handle('chart-maker:resume', (_, id: unknown) => charts().resume(String(id)))
+  ipcMain.handle('chart-maker:stop', (_, id: unknown) => charts().stop(String(id)))
+  ipcMain.handle('chart-maker:charts', (_, id: unknown) => db.charts(String(id)))
+  ipcMain.handle('chart-maker:remove', (_, id: unknown) => db.removeChart(String(id)))
   ipcMain.handle('labels:library', () => labels.library())
   // What Rolla's window changes here it shows itself; the phones are told.
   const labelsEdited = <T>(result: T): T => { watchState.changed({ what: 'labels' }, 'window'); return result }
@@ -817,6 +838,7 @@ function stopWork(): Promise<void> {
     fanatics?.shutdown()
     updater?.stop()
     chapterMaker?.shutdown()
+    chartMaker?.shutdown()
     const stopped = Promise.all([processor.shutdown(), folderImporter.shutdown(), youtube?.shutdown()]).then(() => true)
     // Something that never ends must not keep Rolla from quitting, or an update from installing.
     const finished = await Promise.race([stopped, new Promise<false>(resolve => setTimeout(() => resolve(false), STOP_WORK_TIMEOUT_MS))])

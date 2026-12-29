@@ -63,7 +63,7 @@ Windows will warn you the first time, because the Windows installer isn't signed
 
 **Free to use.** New installs get some free credit for answers, quizzes and flow charts. After that, add your own OpenAI key and pay OpenAI for what you use. Watching never costs anything.
 
-**Your videos stay yours.** Rolla never copies, uploads or changes them. Questions, quizzes and charts send transcript excerpts and a few still frames to OpenAI. [What is sent, and when](docs/PRIVACY.md).
+**Your videos stay yours.** Rolla never copies, uploads or changes them. Questions, quizzes and charts send transcripts to OpenAI, and may need to send images from the instructional. [What is sent, and when](docs/PRIVACY.md).
 
 ---
 

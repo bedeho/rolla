@@ -14,6 +14,16 @@ const api: RollaApi = {
   legal: { status: () => ipcRenderer.invoke('legal:status'), accept: () => ipcRenderer.invoke('legal:accept'), quit: () => ipcRenderer.invoke('legal:quit'), onOpen: listener => { const handler = () => listener(); ipcRenderer.on('legal:open', handler); return () => ipcRenderer.removeListener('legal:open', handler) } },
   community: { sendFeedback: (message, email) => ipcRenderer.invoke('feedback:send', message, email), openDiscord: () => ipcRenderer.invoke('community:open-discord'), crashReports: { active: process.argv.includes(CRASH_REPORTS_ARG), status: () => ipcRenderer.invoke('settings:crash-reports'), setEnabled: enabled => ipcRenderer.invoke('settings:set-crash-reports', enabled) }, sharing: { status: () => ipcRenderer.invoke('sharing:status'), answer: share => ipcRenderer.invoke('sharing:answer', share) } },
   settings: { hasApiKey: () => ipcRenderer.invoke('settings:has-key'), keyStatus: () => ipcRenderer.invoke('settings:key-status'), refreshKey: () => ipcRenderer.invoke('settings:refresh-key'), openBilling: () => ipcRenderer.invoke('settings:open-billing'), creditStatus: () => ipcRenderer.invoke('credit:status'), refreshCredit: () => ipcRenderer.invoke('credit:refresh'), askForPlan: email => ipcRenderer.invoke('credit:ask-plan', email), requestSignInCode: email => ipcRenderer.invoke('credit:sign-in-code', email), signIn: (email, code) => ipcRenderer.invoke('credit:sign-in', email, code), signOut: () => ipcRenderer.invoke('credit:sign-out'), onCreditStatus: listener => { const handler = (_: Electron.IpcRendererEvent, status: Parameters<typeof listener>[0]) => listener(status); ipcRenderer.on('credit:status', handler); return () => ipcRenderer.removeListener('credit:status', handler) }, onKeyStatus: listener => { const handler = (_: Electron.IpcRendererEvent, status: Parameters<typeof listener>[0]) => listener(status); ipcRenderer.on('settings:key-status', handler); return () => ipcRenderer.removeListener('settings:key-status', handler) }, saveApiKey: value => ipcRenderer.invoke('settings:save-key', value), removeApiKey: () => ipcRenderer.invoke('settings:remove-key'), checkApiKey: value => ipcRenderer.invoke('settings:check-key', value) },
+  chartMaker: {
+    making: id => ipcRenderer.invoke('chart-maker:making', id),
+    makingAll: () => ipcRenderer.invoke('chart-maker:making-all'),
+    make: id => ipcRenderer.invoke('chart-maker:make', id),
+    resume: id => ipcRenderer.invoke('chart-maker:resume', id),
+    stop: id => ipcRenderer.invoke('chart-maker:stop', id),
+    charts: id => ipcRenderer.invoke('chart-maker:charts', id),
+    remove: id => ipcRenderer.invoke('chart-maker:remove', id),
+    onMaking: listener => { const handler = (_: Electron.IpcRendererEvent, making: Parameters<typeof listener>[0]) => listener(making); ipcRenderer.on('chart-maker:making', handler); return () => ipcRenderer.removeListener('chart-maker:making', handler) }
+  },
   chapters: {
     forInstructional: id => ipcRenderer.invoke('chapters:instructional', id),
     making: id => ipcRenderer.invoke('chapters:making', id),

@@ -10,11 +10,10 @@
 import { generateText } from 'ai'
 import type { AppDatabase, ChapterJobRow } from './database'
 import type { OpenAIAccess } from './openai-access'
-import { SERVER_UNREACHABLE } from './openai-access'
+import { holdAfter, holdWithout, refusedForGood, type AiHold } from './ai-hold'
 import { providerOptions } from './provider-options'
 import { CHAPTER_EFFORT, CHAPTER_MODEL } from '../shared/models'
 import type { ApiAvailability } from '../shared/api-key'
-import { classifyOpenAIError, isRetryableFailure } from '../shared/openai-failure'
 import { displayTitle } from '../shared/instructional-title'
 import { nameVideos } from '../shared/video-names'
 import { draftChapters, requestsFor, UnreadableReply, type DraftChapter } from '../shared/chapter-draft'
@@ -258,7 +257,7 @@ export class ChapterMaker {
     const availability = await this.options.availability()
     // Stopped, or deleted, while that was found out: nothing has been paid for yet.
     if (this.closed || this.stopping.has(instructionalId) || !db.chapterJobs(instructionalId).some(item => item.videoId === videoId)) return
-    if (!availability.usable) { this.holdFor(instructionalId, availability); return }
+    if (!availability.usable) { this.hold(instructionalId, holdWithout(availability)); return }
     // Who pays was settled for the run, not for each video: one not begun yet counts too.
     const startedOnCredit = db.chapterJobs(instructionalId).some(item => item.paidBy === 'credit')
     if (startedOnCredit && availability.source === 'own-key') { this.pause(instructionalId, 'own-key'); return }
@@ -301,37 +300,19 @@ export class ChapterMaker {
   private failed({ videoId, instructionalId, attempts: before }: ChapterJobRow, attempts: number, error: unknown): void {
     const { db } = this.options
     if (!db.getVideo(videoId)) { db.removeChapterJobs([videoId]); return }
-    const again = () => db.updateChapterJob(videoId, { status: 'waiting', attempts: before })
     if (error instanceof UnreadableReply) {
       db.updateChapterJob(videoId, attempts >= MAX_ATTEMPTS ? { status: 'failed', detail: error.message } : { status: 'waiting' })
       return
     }
     const message = this.options.failed(error)
-    const failure = classifyOpenAIError(error)
+    const hold = holdAfter(error, message)
     // None of these is the video's fault, so none counts against it.
-    if (serverCode(error) === 'not_a_rolla_request') { again(); this.pause(instructionalId, 'refused') }
-    else if (failure.kind === 'credit-used-up') { again(); this.pause(instructionalId, 'credit') }
-    else if (failure.kind === 'no-credit') { again(); this.pause(instructionalId, 'own-credit') }
-    else if (failure.kind === 'key-rejected' || failure.kind === 'model-unavailable') { again(); this.pause(instructionalId, 'access', message) }
-    else if (isRetryableFailure(failure) || message === SERVER_UNREACHABLE) { again(); this.wait(instructionalId, message) }
-    // The request itself was refused: sending the same again would be too.
-    else if (failure.kind === 'other' && hasStatus(error)) db.updateChapterJob(videoId, { status: 'failed', detail: message })
-    else db.updateChapterJob(videoId, attempts >= MAX_ATTEMPTS ? { status: 'failed', detail: message } : { status: 'waiting' })
+    if (hold) { db.updateChapterJob(videoId, { status: 'waiting', attempts: before }); this.hold(instructionalId, hold) }
+    else db.updateChapterJob(videoId, attempts >= MAX_ATTEMPTS || refusedForGood(error) ? { status: 'failed', detail: message } : { status: 'waiting' })
   }
 
-  /** The same for access that is known to be missing before asking. */
-  private holdFor(instructionalId: string, { source, fix, message }: ApiAvailability): void {
-    if (fix === 'check-again') this.wait(instructionalId, message ?? 'The AI can’t be reached.')
-    else if (fix === 'add-credit') this.pause(instructionalId, 'own-credit')
-    else if (source === 'credit') this.pause(instructionalId, 'credit', message && !/used up/.test(message) ? message : undefined)
-    else this.pause(instructionalId, 'access', fix === 'replace-key' && message ? message : undefined)
+  private hold(instructionalId: string, { pause, message }: AiHold): void {
+    if (pause) this.pause(instructionalId, pause, message)
+    else this.wait(instructionalId, message)
   }
-}
-
-const hasStatus = (error: unknown): boolean => { const { status, statusCode } = (error ?? {}) as { status?: unknown; statusCode?: unknown }; return typeof (status ?? statusCode) === 'number' }
-/** The code in an error reply of the Rolla server, wherever the SDK puts it. */
-function serverCode(error: unknown): string | null {
-  const { data, error: body } = (error ?? {}) as { data?: { error?: { code?: unknown } }; error?: { code?: unknown } }
-  const code = body?.code ?? data?.error?.code
-  return typeof code === 'string' ? code : null
 }

@@ -229,6 +229,10 @@
 .watch-side-tabs > [role="tablist"] { display: flex; gap: 2px; }
 .watch-side-tabs { flex: none; display: flex; gap: 2px; padding: 8px 10px 0 12px; border-bottom: 1px solid #263027; }
 /* What can be done to the conversation, at the end of the tabs' row (watch-conversation.tsx). */
+/* Narrow, the names say enough. */
+.watch-side-tabs { container-type: inline-size; }
+@container (max-width: 400px) { .watch-side-tabs [role="tab"] { padding: 0 8px; } .watch-side-tabs [role="tab"] svg { display: none; } }
+@container (max-width: 310px) { .watch-side-tabs [role="tab"] { padding: 0 5px; font-size: 10px; letter-spacing: 0; } }
 .watch-side-tools { display: flex; align-items: center; margin-left: auto; padding-bottom: 6px; }
 .watch-side-tools .chat-clear { width: 26px; height: 26px; }
 .watch-side-tabs [role="tab"] { display: inline-flex; align-items: center; gap: 6px; height: 32px; margin-bottom: -1px; padding: 0 12px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: #8e9b8c; font: 600 11.5px "DM Mono", monospace; letter-spacing: .08em; text-transform: uppercase; transition: color 120ms ease, border-color 120ms ease; }
@@ -244,8 +248,6 @@
 .watch-chat .message.user { max-width: 92%; }
 .watch-chat .empty { max-width: 340px; margin: 8vh auto 0; }
 .watch-chat .empty h2 { font-size: 18px; }
-.watch-chat-map { display: inline-flex; align-items: center; gap: 6px; margin-top: 12px; padding: 8px 13px; border: 1px solid #475445; border-radius: 8px; background: #1b221c; color: #dce5d8; font: inherit; font-size: 13px; }
-.watch-chat-map:hover { border-color: #b6dd66; }
 .watch-outline { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: #171e17; }
 .watch-outline[hidden] { display: none; }
 .watch-outline ol { margin: 0; padding: 0; list-style: none; }

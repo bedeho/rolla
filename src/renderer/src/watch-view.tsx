@@ -4,6 +4,7 @@ import {
   Maximize, Minimize, MonitorPlay, PanelRightOpen, Pause, PictureInPicture2, Play, RectangleHorizontal, RotateCcw, RotateCw, Search, Settings, SkipBack, SkipForward,
   SquarePlus, Star, Volume1, Volume2, VolumeX, X,
   MessageSquare,
+  Workflow,
 } from "lucide-react";
 import type { ChapterMark, Instructional, Video, VideoChapter, VideoFileState, WatchContext, WatchPlace } from "../../shared/types";
 import { chapterEnds, rangeCoverage, VIEWED_SHARE, type WatchRange } from "../../shared/watch-ranges";
@@ -13,6 +14,10 @@ import { displayTitle } from "../../shared/instructional-title";
 import { nameVideos, type VideoNames } from "../../shared/video-names";
 import { closeTab, openTab, type TabState } from "../../shared/watch-tabs";
 import { WatchConversation, type WatchChatSettings } from "./watch-conversation";
+import { chartKey } from "./agent-chart/remembered";
+import { useChartMaking } from "./chart-making";
+import { ChartTabContext } from "./chart-tab";
+import { WatchFlowcharts } from "./watch-flowcharts";
 import { ChapterMakerPanel, type ChapterAccess } from "./chapter-maker-panel";
 import { useChapterMaking } from "./chapter-making";
 import { MADE_CHAPTERS, type ChapterMaking } from "../../shared/chapter-maker";
@@ -193,8 +198,8 @@ export function InstructionalTabStrip({ items, active, onSelect, onClose, onBrow
 
 /** What the outline can ask of the player in front. */
 type PlayerControl = { play: (videoId: string, positionMs: number) => void; pause: () => void };
-/** The panel beside the player shows the outline or the instructional's conversation. */
-type Side = "outline" | "conversation";
+/** What the panel beside the player shows. */
+type Side = "outline" | "flowcharts" | "conversation";
 
 // The outline's width: dragged on the line between it and the player, and kept between sessions.
 const OUTLINE_WIDTH = 440;
@@ -234,7 +239,27 @@ export function InstructionalWatch({ instructional, videos, active, request, cha
       // Reading and typing with the video running on beside it would lose the place.
       if (side !== "conversation") control.current?.pause();
     }
+    if (next === "flowcharts") setChartsOpened(true);
     setSide(next);
+  };
+  // Its flow charts, and the one covering the window.
+  const charts = useResource(() => window.rolla.chartMaker.charts(instructional.id), [instructional.id]);
+  const chartMaking = useChartMaking(instructional.id, videos.map((video) => `${video.id} ${video.stage} ${video.transcriptOrigin ?? ""}`).join());
+  const reloadCharts = charts.reload;
+  useEffect(() => { if (chartMaking?.made) void reloadCharts(); }, [chartMaking, reloadCharts]);
+  // Drawn the first time the tab is opened, and then kept behind the others.
+  const [chartsOpened, setChartsOpened] = useState(false);
+  const [openChart, setOpenChart] = useState<string | null>(null);
+  const showChart = (chartId: string) => {
+    control.current?.pause();
+    showSide("flowcharts");
+    setOpenChart(chartId);
+  };
+  // A chart's card in the conversation opens it here, unless it was deleted from the list.
+  const showChartOf = (key: string): boolean => {
+    const chart = charts.data?.find((item) => chartKey(item.shown.chart) === key);
+    if (chart) showChart(chart.id);
+    return chart !== undefined;
   };
 
   // Learn which volumes are still in cloud storage, so the outline can say so. A failure here only
@@ -439,6 +464,9 @@ export function InstructionalWatch({ instructional, videos, active, request, cha
               <button role="tab" aria-selected={side === "outline"} className={side === "outline" ? "selected" : ""} onClick={() => showSide("outline")}>
                 <ListVideo size={14} /> Outline
               </button>
+              <button role="tab" aria-selected={side === "flowcharts"} className={side === "flowcharts" ? "selected" : ""} onClick={() => showSide("flowcharts")}>
+                {chartMaking?.state === "working" ? <LoaderCircle className="spin" size={14} /> : <Workflow size={14} />} Flowcharts
+              </button>
               <button role="tab" aria-selected={side === "conversation"} className={side === "conversation" ? "selected" : ""} onClick={() => showSide("conversation")} title="Ask about this instructional. Pauses the video.">
                 <MessageSquare size={14} /> Conversation
               </button>
@@ -462,8 +490,19 @@ export function InstructionalWatch({ instructional, videos, active, request, cha
           onPlay={(videoId, positionMs) => control.current?.play(videoId, positionMs)}
           onOpenPart={openPart}
         />
+          {chartsOpened && (
+            <WatchFlowcharts
+              charts={charts}
+              hidden={wide || side !== "flowcharts"}
+              making={chartMaking}
+              access={chat.access}
+              open={openChart}
+              onOpen={showChart}
+              onClose={() => setOpenChart(null)}
+            />
+          )}
           {conversationOpened && (
-            <WatchConversation
+            <ChartTabContext.Provider value={showChartOf}><WatchConversation
               instructional={instructional}
               videos={videos}
               hidden={side !== "conversation"}
@@ -471,7 +510,7 @@ export function InstructionalWatch({ instructional, videos, active, request, cha
               settings={chat}
               place={watchPlace}
               onOpenClip={openClip}
-            />
+            /></ChartTabContext.Provider>
           )}
         </div>
       </div>
@@ -1465,8 +1504,8 @@ function WatchPlayer({ instructionalId, videos, byVideo, sections, initial, mome
   // The latest handler, so the window listener below never sees stale state.
   const onKey = useRef<(event: KeyboardEvent) => void>(() => undefined);
   onKey.current = (event) => {
-    // A question or the results are over the video: they take the keys.
-    if (event.defaultPrevented || asking || results || isTypingTarget(event.target)) return;
+    // A question, the results or a flow chart are over the video: they take the keys.
+    if (event.defaultPrevented || asking || results || isTypingTarget(event.target) || document.querySelector(".diagram-modal.whole")) return;
     if (event.key === "Escape" && (help || menu || quizMenu || listing)) { event.preventDefault(); setHelp(false); setMenu(false); setQuizMenu(false); setListing(false); return; }
     const command = playerCommand(event);
     // At the end of a volume its buttons take the keys.

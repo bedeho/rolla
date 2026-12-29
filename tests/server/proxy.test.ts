@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { chargedMicros, costMicros } from '../../server/src/money'
 import { StreamMeter } from '../../server/src/proxy'
+import CHART_PROMPT from '../../src/main/chart-agent/prompt.md?raw'
+import CHART_TOOLS from '../../src/main/chart-agent/tools.json'
 import { openaiReply, testServer } from './harness'
 
 // The app's requests open with one of its own system prompts: the server refuses others.
@@ -49,7 +51,7 @@ describe('the OpenAI proxy', () => {
     expect((forwarded.init.headers as Record<string, string>).Authorization).toBe('Bearer sk-server-key')
     expect(JSON.parse(String(forwarded.init.body))).toMatchObject({ ...ask, max_output_tokens: 32_000 })
     const account = server.account('ada')
-    expect(account.credit_micros).toBe(500_000 - COST)
+    expect(account.credit_micros).toBe(1_000_000 - COST)
     expect(server.ledger(account.id).at(-1)).toMatchObject({ kind: 'usage', delta: -COST })
     expect(server.raw.prepare('SELECT model, input_tokens, cached_tokens, output_tokens, cost_micros, charged_micros, response_id, estimated FROM usage').all())
       .toEqual([{ model: 'gpt-5.6-luna', input_tokens: 1000, cached_tokens: 200, output_tokens: 500, cost_micros: COST, charged_micros: COST, response_id: 'resp_1', estimated: 0 }])
@@ -61,7 +63,7 @@ describe('the OpenAI proxy', () => {
     const token = await server.startDevice('ada')
     server.respond(() => openaiReply(USAGE))
     await server.call('POST', '/v1/responses', { token, body: ask })
-    expect(server.account('ada').credit_micros).toBe(500_000 - 955)
+    expect(server.account('ada').credit_micros).toBe(1_000_000 - 955)
     expect(server.raw.prepare('SELECT cost_micros, charged_micros FROM usage').get()).toEqual({ cost_micros: COST, charged_micros: 955 })
   })
 
@@ -113,11 +115,11 @@ describe('the OpenAI proxy', () => {
     const account = server.account('ada')
     server.raw.prepare('INSERT INTO holds (id, account_id, expires_at, reserve_micros) VALUES (?, ?, ?, ?)').run('hold_stuck', account.id, server.now() + 60_000, 40_000)
     expect((await server.call('POST', '/v1/responses', { token, body: ask })).status).toBe(429)
-    expect(server.account('ada').credit_micros).toBe(500_000)
+    expect(server.account('ada').credit_micros).toBe(1_000_000)
     server.advance(61_000)
     server.respond(() => openaiReply(USAGE))
     expect((await server.call('POST', '/v1/responses', { token, body: ask })).status).toBe(200)
-    expect(server.account('ada').credit_micros).toBe(500_000 - 40_000 - COST)
+    expect(server.account('ada').credit_micros).toBe(1_000_000 - 40_000 - COST)
     expect(server.ledger(account.id)).toContainEqual({ kind: 'usage', delta: -40_000, ref: 'unsettled:hold_stuck' })
   })
 
@@ -132,7 +134,7 @@ describe('the OpenAI proxy', () => {
     server.respond(() => openaiReply(USAGE))
     expect((await server.call('POST', '/v1/responses', { token, body: ask })).status).toBe(200)
     const afterReserve = server.account('ada').credit_micros
-    expect(afterReserve).toBeLessThan(500_000 - COST)
+    expect(afterReserve).toBeLessThan(1_000_000 - COST)
     reply(openaiReply(USAGE))
     expect((await slow).status).toBe(200)
     expect(server.account('ada').credit_micros).toBe(afterReserve)
@@ -185,6 +187,27 @@ describe('the OpenAI proxy', () => {
     expect(JSON.parse(String(server.sent.at(-1)!.init.body))).toMatchObject({ model: 'gpt-5.6-luna', reasoning: { effort: 'low' } })
   })
 
+  it('draws flow charts on their own model, charging what it costs to write to the cache', async () => {
+    const server = testServer()
+    const token = await server.startDevice('ada')
+    server.respond(() => openaiReply({ input: 100_000, cached: 60_000, written: 30_000, output: 1000 }))
+    const input = [
+      { role: 'developer', content: [{ type: 'input_text', text: CHART_PROMPT, prompt_cache_breakpoint: { mode: 'explicit' } }] },
+      { role: 'user', content: [{ type: 'input_text', text: 'The transcripts' }] },
+      { type: 'function_call_output', call_id: 'c1', output: [{ type: 'input_image', image_url: `data:image/jpeg;base64,${'A'.repeat(9_000_000)}`, detail: 'high' }] }
+    ]
+    const response = await server.call('POST', '/v1/responses', { token, body: { model: 'gpt-5.6-luna', reasoning: { effort: 'low' }, tools: CHART_TOOLS, input } })
+    expect(response.status).toBe(200)
+    expect(JSON.parse(String(server.sent.at(-1)!.init.body))).toMatchObject({ model: 'gpt-6.2-sol', reasoning: { effort: 'medium' }, input })
+    await server.settle()
+    // 10,000 fresh, 30,000 written to the cache, 60,000 read from it, 1,000 out.
+    expect(server.raw.prepare('SELECT model, cost_micros FROM usage').all()).toEqual([{ model: 'gpt-6.2-sol', cost_micros: 20_000 + 75_000 + 6_000 + 10_000 }])
+    // A picture counts as a picture, not as its nine million bytes.
+    const [{ reserve_micros: reserve, request_text: kept }] = server.raw.prepare('SELECT reserve_micros, request_text FROM requests').all() as Array<{ reserve_micros: number; request_text: string | null }>
+    expect(reserve).toBeLessThan(400_000)
+    expect(kept).toBeNull()
+  })
+
   it('refuses features it cannot charge for', async () => {
     const server = testServer()
     const token = await server.startDevice('ada')
@@ -216,7 +239,7 @@ describe('the OpenAI proxy', () => {
       expect([response.status, await error(response)]).toEqual([400, 'not_a_rolla_request'])
     }
     expect(server.sent).toHaveLength(0)
-    expect(server.account('ada').credit_micros).toBe(500_000)
+    expect(server.account('ada').credit_micros).toBe(1_000_000)
     const refused = server.raw.prepare("SELECT error_message FROM requests WHERE outcome = 'rejected' ORDER BY created_at").all() as Array<{ error_message: string }>
     expect(refused.map(row => row.error_message)).toEqual([
       expect.stringMatching(/no system prompt/), expect.stringMatching(/not one of Rolla's/), expect.stringMatching(/run_shell/), expect.stringMatching(/configuration_update/)
@@ -253,7 +276,7 @@ describe('the OpenAI proxy', () => {
     server.respond(() => new Response(JSON.stringify({ error: { message: 'Slow down.', code: 'rate_limit_exceeded' } }), { status: 429, headers: { 'Retry-After': '12' } }))
     const limited = await server.call('POST', '/v1/responses', { token, body: ask })
     expect([limited.status, limited.headers.get('Retry-After')]).toEqual([429, '12'])
-    expect(server.account('ada').credit_micros).toBe(500_000)
+    expect(server.account('ada').credit_micros).toBe(1_000_000)
     expect(server.raw.prepare('SELECT COUNT(*) AS count FROM holds').get()).toEqual({ count: 0 })
   })
 
@@ -271,7 +294,7 @@ describe('the OpenAI proxy', () => {
     }
     server.respond(() => { throw new Error('connect ECONNREFUSED') })
     expect((await server.call('POST', '/v1/responses', { token, body: ask })).status).toBe(502)
-    expect(server.account('ada').credit_micros).toBe(500_000)
+    expect(server.account('ada').credit_micros).toBe(1_000_000)
     expect(server.raw.prepare('SELECT COUNT(*) AS count FROM holds').get()).toEqual({ count: 0 })
   })
 
@@ -301,7 +324,7 @@ describe('streamed replies', () => {
     expect(response.headers.get('Content-Type')).toBe('text/event-stream')
     expect(await response.text()).toBe(text)
     await server.settle()
-    expect(server.account('ada').credit_micros).toBe(500_000 - COST)
+    expect(server.account('ada').credit_micros).toBe(1_000_000 - COST)
     expect(server.raw.prepare('SELECT response_id, estimated FROM usage').get()).toEqual({ response_id: 'resp_stream', estimated: 0 })
     expect(server.raw.prepare('SELECT COUNT(*) AS count FROM holds').get()).toEqual({ count: 0 })
   })
@@ -324,7 +347,7 @@ describe('streamed replies', () => {
     finish()
     await server.settle()
     expect(server.raw.prepare('SELECT response_id, estimated, charged_micros FROM usage').get()).toEqual({ response_id: 'resp_stream', estimated: 0, charged_micros: COST })
-    expect(server.account('ada').credit_micros).toBe(500_000 - COST)
+    expect(server.account('ada').credit_micros).toBe(1_000_000 - COST)
     expect(server.raw.prepare('SELECT COUNT(*) AS count FROM holds').get()).toEqual({ count: 0 })
   })
 
@@ -347,7 +370,7 @@ describe('streamed replies', () => {
     expect(usage).toMatchObject({ output_tokens: 2000, estimated: 1 })
     // 2000 output tokens at $1.20 per million, and the request's own size as input.
     expect(usage.charged_micros).toBeGreaterThanOrEqual(2400)
-    expect(server.account('ada').credit_micros).toBe(500_000 - usage.charged_micros)
+    expect(server.account('ada').credit_micros).toBe(1_000_000 - usage.charged_micros)
     expect(server.raw.prepare('SELECT COUNT(*) AS count FROM holds').get()).toEqual({ count: 0 })
   })
 
@@ -360,7 +383,7 @@ describe('streamed replies', () => {
     await asked
     reply(openaiReply(USAGE))
     await server.settle()
-    expect(server.account('ada').credit_micros).toBe(500_000 - COST)
+    expect(server.account('ada').credit_micros).toBe(1_000_000 - COST)
   })
 
   it('reads usage from a reply that ended incomplete', () => {

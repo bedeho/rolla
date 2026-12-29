@@ -190,8 +190,11 @@ part of the API: a modified app cannot choose a dearer model or more thinking, a
 model or effort choice while credit pays. It ships with the cheapest model, Luna, at medium effort,
 so the credit covers the most questions.
 
-`MODEL_PRICES_USD_PER_MTOK` holds what that model costs; the model in `CREDIT_MODEL` needs a price
-there. Its prices are OpenAI's as published in December 2026. **Check them against OpenAI's pricing
+`CREDIT_CHART_MODEL` is the same for the flow chart of an instructional, which ships with Sol at
+medium effort: cheaper models miss much of what is taught. The server knows such a request by how its
+system prompt begins. One chart costs about $0.55 to $0.80, so most of the $1.00 of free credit.
+
+`MODEL_PRICES_USD_PER_MTOK` holds what those models cost; both need a price there. The prices are OpenAI's as published in December 2026. **Check them against OpenAI's pricing
 page before going live**, and update them whenever OpenAI changes a price.
 
 ## Set up
