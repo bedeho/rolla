@@ -168,7 +168,13 @@ The workflow builds and tests all four platforms, with the store catalogue that 
 Releases are signed with repository secrets, which the workflow's header lists. A Mac release that isn't signed and notarized stops before it is drafted, unless `ROLLA_ALLOW_UNSIGNED_MAC` is `true`; an unsigned Windows build does too, unless `ROLLA_ALLOW_UNSIGNED` is `true`. Pull request builds are never signed, so signing is only exercised by a release or a local signed build.
 
 - **macOS:** a Developer ID Application certificate (signs the app and the `.dmg`) and an App Store Connect API key (notarizes both), from the Apple Developer Program ($99 a year). Signed Mac builds open without a warning and install their own updates.
-- **Windows:** an Azure Artifact Signing account (about $10 a month). SmartScreen still warns about a signed installer until enough people have installed it, but that reputation carries over to later versions.
+- **Windows:** an [Azure Artifact Signing](https://learn.microsoft.com/en-us/azure/artifact-signing/quickstart) account ([$9.99 a month](https://azure.microsoft.com/en-us/pricing/details/artifact-signing/)).
+
+What signing changes on Windows:
+
+- **SmartScreen can recognise the publisher.** It stops warning once it knows the file or who signed it. An unsigned release starts again from nothing every time. Microsoft says a new publisher [can need weeks and hundreds of installs](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation), gives no exact number, and doesn't promise that trust carries over to the next release. Until then the warning names the publisher.
+- **Smart App Control**, which is on in some copies of Windows 11, blocks an unsigned Rolla with [no way past it](https://support.microsoft.com/en-us/windows/security/threat-malware-protection/smart-app-control-frequently-asked-questions). It judges each program and library, so a signed build signs all of them and stops if one is left out.
+- **There is no way back.** Once a signed Rolla is published, every later release has to be signed under the same name, because installed copies refuse any other.
 
 The run for a version's tag also keeps a package for the Microsoft Store, which is uploaded there by hand: [MICROSOFT_STORE.md](MICROSOFT_STORE.md).
 
