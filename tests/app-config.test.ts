@@ -6,7 +6,7 @@ import { APP, appSlug, githubRepository, readAppConfig, updateRepository } from 
 import { ROOT } from '../scripts/lib/common.mjs'
 import { packageFamily, packagingConfig } from '../scripts/lib/packaging.mjs'
 import { publishTarget } from '../scripts/previous-release.mjs'
-import { phoneServer } from '../mobile/phone-server.mjs'
+import { creditsServer, phoneServer } from '../mobile/phone-server.mjs'
 import { APP_NAME, APP_SLUG, REPOSITORY, WEBSITE_NAME, WEBSITE_URL } from '../src/shared/app-config'
 
 const valid = { name: 'Rolla', appId: 'com.example.rolla', repository: 'someone/their-rolla', website: 'https://example.com', discord: '' }
@@ -119,5 +119,10 @@ describe('the phone server a typed code is for', () => {
   it('goes by either name', () => {
     expect(phoneServer({ ROLLA_PHONE_URL: 'https://phone.example.com/' }, nowhere)).toBe('https://phone.example.com')
     expect(phoneServer({ MAIN_VITE_ROLLA_PHONE_URL: 'https://phone.example.com' }, nowhere)).toBe('https://phone.example.com')
+  })
+  it('is apart from the one that takes reports, which can be off', () => {
+    expect(creditsServer({ ROLLA_PHONE_URL: 'https://phone.example.com' }, nowhere)).toBeNull()
+    expect(creditsServer({ ROLLA_CREDITS_URL: 'off', MAIN_VITE_ROLLA_CREDITS_URL: 'https://credits.example.com' }, nowhere)).toBeNull()
+    expect(creditsServer({ MAIN_VITE_ROLLA_CREDITS_URL: 'https://credits.example.com/' }, nowhere)).toBe('https://credits.example.com')
   })
 })

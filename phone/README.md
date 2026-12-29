@@ -79,6 +79,7 @@ the server that introduces the two. **Prototype.**
 | The viewer's screens | `phone/src/app.ts`, `phone/src/pair.ts` |
 | The phone's side of the connection | `phone/src/connection.ts` |
 | The Android app's sample library, in place of a computer | `phone/src/demo.ts` ([mobile/README.md](../mobile/README.md#the-sample-library)) |
+| Reporting a quiz question to the Rolla team | `phone/src/report.ts`, sent by `mobile/src/main.ts` |
 | What the viewer needs from the app | `phone/src/platform.ts`, `mobile/src/main.ts` |
 | The protocol both sides share | `src/renderer/src/phone-link.ts` |
 | Codes, keys, links and the number to compare | `src/shared/phone-pairing.ts` |

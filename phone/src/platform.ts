@@ -22,6 +22,8 @@ export interface Platform {
   server: string | null
   /** Opens the sample library inside the app, for its code (demo.ts), or null where the app has none. */
   demo: ((changed: (event: PhoneEvent) => void) => LocalLibrary) | null
+  /** Sends a report to the Rolla team (report.ts), or null when the app was built without a server that takes them. Fails with a message for the person. */
+  report: ((text: string) => Promise<void>) | null
   /** Keeps the pairing where this phone keeps secrets, or forgets it. */
   save(pairing: Pairing | null): Promise<void>
   network(): Promise<PhoneNetwork>

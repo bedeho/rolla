@@ -4,7 +4,7 @@
 //
 // It answers what a computer would (PhoneRpc in src/renderer/src/phone-link.ts), so every screen works as
 // it does with one. The instructor and his instructionals are made up; their texts and pictures are in
-// mobile/demo/, and mobile/build-demo.mjs makes the videos. Nothing leaves the phone.
+// mobile/demo/, and mobile/build-demo.mjs makes the videos. Nothing leaves the phone, except a question someone reports (report.ts).
 import type { MediaRequest, PhoneCatalogue, PhoneEvent, PhoneInstructional, PhoneMark, PhonePlace, PhoneRpc, PhoneRpcMethod, PlayerPreferences } from '../../src/renderer/src/phone-link'
 import { OLDEST_PHONE_PROTOCOL, PHONE_PROTOCOL } from '../../src/shared/phone-pairing'
 import { resumePoint } from '../../src/shared/watch-next'

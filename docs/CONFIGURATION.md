@@ -269,6 +269,7 @@ Read when the app's interface is built (`npm run build` in [mobile/](../mobile/R
 | Variable | Valid values | Without it |
 | --- | --- | --- |
 | `ROLLA_PHONE_URL` | The address of the phone server your Rolla uses: where a typed code is looked up. A scanned code names its own. Also read from `.env`, where `MAIN_VITE_ROLLA_PHONE_URL` does as well | The app has no **Type the code** button, only scanning |
+| `ROLLA_CREDITS_URL` | The address of the credits server, which emails reported quiz questions to its owner, or `off`. Also read from `.env`, where `MAIN_VITE_ROLLA_CREDITS_URL` does as well | The app has no **Report question** button |
 | `ROLLA_FFMPEG` | An ffmpeg to draw the phone app's icon with | The one `npm ci` installs |
 | `ROLLA_SKIP_ICON` | `1` leaves the iPhone icon alone, where there is no display to draw it with | The icon is drawn if missing |
 
@@ -284,7 +285,7 @@ variables > Actions. A workflow that runs in the `server` environment reads both
 | `CLOUDFLARE_ACCOUNT_ID` | Secret | `server` environment | Server and phone deploys | Yes |
 | `OPENAI_API_KEY`, `IP_HASH_SECRET`, `RESEND_API_KEY`, `EMAIL_FROM`, `ALERT_EMAIL` | Secrets | `server` environment | Server deploy | Yes, all five (see [Secrets](#secrets)) |
 | `SENTRY_DSN` | Secret | Repository or `server` environment | Server and phone deploys: where both Workers send error reports | No. Without it, the Workers send none |
-| `ROLLA_CREDITS_URL` | Variable | Repository | Release: becomes `MAIN_VITE_ROLLA_CREDITS_URL` | No. Without it, released apps offer no Rolla credit |
+| `ROLLA_CREDITS_URL` | Variable | Repository | Release: becomes `MAIN_VITE_ROLLA_CREDITS_URL`. Mobile and Android store build: where reported quiz questions go | No. Without it, released apps offer no Rolla credit, and the phone app can't report a question |
 | `ROLLA_PHONE_URL` | Variable | Repository | Release: becomes `MAIN_VITE_ROLLA_PHONE_URL`. Mobile and Android store build: where typed codes are looked up | No. Without it, released apps have no Phone button, and the phone app only scans codes |
 | `ROLLA_SENTRY_DSN` | Variable | Repository | Release: becomes `MAIN_VITE_SENTRY_DSN`. The DSN of the Sentry project for the app (platform: Electron) | No. Without it, released apps send no crash reports |
 | `SENTRY_AUTH_TOKEN` | Secret | Repository | Release: uploads source maps, with `SENTRY_ORG` and `SENTRY_PROJECT` | No. Without it, stack traces in crash reports point into minified code |

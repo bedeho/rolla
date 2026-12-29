@@ -37,6 +37,7 @@ import { pastGap } from './buffer-gap'
 import { openPairingLink, pairScreen, stopPairing, type PairScreens } from './pair'
 import { blocksRow, countdownRing, finishPage, nextLabel, nextUp, progressLine, statusMark, still } from './path'
 import type { Pairing, Platform } from './platform'
+import { questionReport, type ReportReason } from './report'
 import { swipeable } from './swipe'
 
 let platform: Platform
@@ -2012,6 +2013,7 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
     // Asked as the part ended: then what comes next is part of the answer.
     const ending = isEnding(about, positionMs())
     let chosen: number | null = null
+    let reported = false
     const card = h('div', { class: 'quiz-card asked' })
     const blocks = blocksRow('card')
     const answer = (choice: number | null) => {
@@ -2050,7 +2052,8 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
             return h('button', { class: `quiz-choice${tone}`, disabled: answered, onclick: () => { if (chosen !== null) return; chosen = choice.index; answer(choice.index); draw() } },
               h('span', { class: 'quiz-key' }, mark), h('span', {}, choice.text))
           }).filter((choice): choice is HTMLButtonElement => choice !== false)),
-          answered && h('p', { class: `quiz-verdict ${correct ? 'correct' : 'wrong'}` }, h('strong', {}, correct ? 'That’s it. ' : 'Not quite. '), question.explanation)),
+          answered && h('p', { class: `quiz-verdict ${correct ? 'correct' : 'wrong'}` }, h('strong', {}, correct ? 'That’s it. ' : 'Not quite. '), question.explanation),
+          platform.report && h('button', { class: 'quiz-report', disabled: reported, onclick: askWhatIsWrong }, reported ? 'Reported' : 'Report question')),
         nextText,
         answered
           ? h('div', { class: 'quiz-actions' },
@@ -2061,6 +2064,21 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
       // Where playback is, unless that is already in the next volume.
       const now = currentPart()
       blocks.draw({ groups, now: groupOf(groups, now) === group ? now : about, done }, answered && correct ? about : null)
+    }
+    /** In the question's place, until a reason is picked, which sends it. */
+    const askWhatIsWrong = () => {
+      const reason = (label: string, value: ReportReason) => h('button', { class: 'quiet', onclick: () => {
+        for (const button of card.querySelectorAll('button')) button.disabled = true
+        void platform.report!(questionReport(question, value, pairing === DEMO)).then(
+          () => { reported = true; draw(); toast('Sent to the Rolla team. Thank you.') },
+          (error: Error) => { draw(); toast(error.message) })
+      } }, label)
+      card.classList.remove('with-next')
+      fill(card,
+        h('h3', {}, 'What is wrong with this question?'),
+        h('p', { class: 'consent-text' }, 'The question and its answers go to the Rolla team.'),
+        h('div', { class: 'consent-actions' }, reason('Offensive', 'offensive'), reason('Incorrect', 'wrong')),
+        h('div', { class: 'quiz-actions' }, h('button', { class: 'quiz-action', onclick: draw }, 'Cancel')))
     }
     draw()
     openModal(card)

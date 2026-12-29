@@ -38,6 +38,8 @@ jobs:
           ROLLA_SKIP_ICON: '1'
           # The phone server typed codes are looked up at. Unset, the app only scans codes.
           ROLLA_PHONE_URL: ${{ vars.ROLLA_PHONE_URL }}
+          # Where a reported quiz question goes. Unset, the app has no Report button, which Google Play asks for.
+          ROLLA_CREDITS_URL: ${{ vars.ROLLA_CREDITS_URL }}
         run: node build.mjs && npx cap sync android
 
       - name: Get the upload key

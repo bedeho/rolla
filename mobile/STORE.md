@@ -21,6 +21,11 @@ Nothing here is automated: accounts, agreements and submissions are the owner's 
 The app asks before it counts a connection (Apple's guideline 5.1.1(ii)) and before a transcript goes to
 OpenAI (5.1.2(i)), and both can be changed in its Settings. Keep it so: nothing new may be sent without asking.
 
+An AI writes the quiz questions, and Google wants [a way to report what an AI made](https://support.google.com/googleplay/android-developer/answer/13985936)
+without leaving the app. Its rule is about content made from a person's prompts, so it may not cover Rolla, but each
+question has **Report question** from version 1.1.2. It goes to the credits server, which emails it to the owner: read
+those emails. The build needs `ROLLA_CREDITS_URL`, or there is no button.
+
 The rules here were read on the stores' own pages on 25 December 2026. Check them when you start: they change.
 
 ## The Google Play account
@@ -145,20 +150,22 @@ it is the most common reason Apple gives for sending an app back.
 **Google Play** turned version 1.0.0 down on 28 December 2026 for this, with the notes and the video below. It wants
 [a way in that works at any time and can be used again](https://support.google.com/googleplay/android-developer/answer/15748846),
 which a computer's code, good for ten minutes, is not. The Android app therefore has a sample library with a code
-of its own, from version 1.1.1 (version code 2). Never send in an app without it, or change the code without changing
+of its own, from version 1.1.1 (version code 2, never sent in: 1.1.2, code 3, was). Never send in an app without it, or change the code without changing
 these texts. After a rejection, [Google asks](https://support.google.com/googleplay/android-developer/answer/2477981)
-to fix everything first, leave the rejected bundle out of the new release, and press Send for review, since nothing
-is sent by itself. Under Sign-in details, give:
+to fix everything first, leave the rejected bundle out of the new release on every track that had it (the internal test
+too), and press Send for review, since nothing is sent by itself. Under Sign-in details, give:
 
 > No computer, account or password is needed.
 >
 > 1. Open Rolla. 2. Tap "Type the code". 3. Type DEMO-2026 and tap Pair.
 >
-> A sample library opens, with two short drawn lessons (no sound). It has every screen: search, stars, player,
-> chapters, subtitles, full screen, and a question after each chapter, the first after 20 seconds. Only pairing
-> needs a computer.
+> A sample library opens: two short drawn lessons (no sound), with search, stars, player, chapters, subtitles, full screen and quiz questions, the first after 20 seconds, each with "Report question".
 >
-> The code always works, on any phone, any number of times, also offline. To start over: Settings > Leave the demo.
+> Only with a paired computer: pairing itself, and being asked before AI writes quizzes and before connections are counted.
+>
+> The code always works, any number of times, also offline.
+
+It may be 500 characters long. Say what the sample library leaves out: Google forbids misleading its reviewers.
 
 **Apple** approved the iPhone app with these:
 
@@ -203,6 +210,8 @@ Apple also asks for a contact: name, email and phone number.
 - **App privacy:** two types, both not linked to the user, not used for tracking, for Analytics.
   Diagnostics > Other Diagnostic Data is the daily count of how connections turn out. Usage Data > Product
   Interaction is the count of taps on "Tell me when this network works". `PrivacyInfo.xcprivacy` says the same.
+  **Before a version from 1.1.2 on goes in**, add what **Report question** sends to both, with the type on Apple's list that
+  fits, and tell Apple's reviewers of it.
 - **Encryption:** only the encryption in iOS itself (HTTPS and WebRTC), so `ITSAppUsesNonExemptEncryption`
   is false and nothing is asked.
 - **Age rating:** nothing on the list is in the app. No unrestricted web access, no content from other
@@ -222,7 +231,7 @@ Under Monitor and improve > Policy and programs > App content:
 | Ads | No |
 | Sign-in details | Parts are restricted: the app needs a code. Give DEMO-2026 and the notes for Google Play above |
 | Target audience | 18 and over only. Google says 13 to 17 may count as children in some countries. Leave "Restrict minor access" off |
-| Content rating | An app, not a game. It shows the user's own grappling videos and two drawn sample lessons, and has no chat, purchases, gambling or location |
+| Content rating | An app, not a game. **Yes** to rated content inside the app itself, for the two drawn sample lessons: mild sport grappling, no blood or injury. It also shows the user's own videos, and has no chat, purchases, gambling or location |
 | Data safety | Below |
 | Health | No health features: it records what was watched, not training. The form is asked of every app |
 | Financial, government, news | None |
@@ -234,17 +243,20 @@ Under Monitor and improve > Policy and programs > App content:
 | Data type | Collected | Shared | Required or optional | Purpose |
 |---|---|---|---|---|
 | App info and performance > Diagnostics | Yes | No | Required | Analytics |
-| Device or other IDs | Yes | No | Required | Analytics |
+| Device or other IDs | Yes | No | Required | Analytics; Fraud prevention, security, and compliance |
 | App activity > App interactions | Yes | No | Optional | Analytics |
+| App activity > Other actions | Yes | No | Optional | App functionality |
 
 - **Diagnostics** is Google's scanner (the phone's model, speed, errors) and Rolla's count of how connecting went.
   Rolla asks before its own, but nothing turns the scanner's off, so the answer is Required.
-- **Device or other IDs** is only [Google's scanner](https://developers.google.com/ml-kit/android-data-disclosure).
-  That page says the data isn't passed to third parties, hence "No" under Shared.
+- **Device or other IDs** is [Google's scanner](https://developers.google.com/ml-kit/android-data-disclosure).
+  That page says the data isn't passed to third parties, hence "No" under Shared. It is also the scrambled network
+  address kept with a reported question, which limits how many come from one place.
 - **App interactions** is the count of taps on "Tell me when this network works".
+- **Other actions** is a reported quiz question.
 - **Left out:** videos, the library and the phone's name, which go encrypted from end to end between the phone and the
-  person's own computer. Network addresses, which pass through to make the connection, are not kept and are not
-  used to tell where someone is.
+  person's own computer. Network addresses, which pass through to make the connection, are not kept then and are
+  never used to tell where someone is.
 
 Change these answers and [docs/PRIVACY.md](../docs/PRIVACY.md) together: Google wants them to agree.
 
