@@ -13,7 +13,11 @@
 //   .pkg
 //   .zip  The app inside is checked: it is what the auto-updater installs.
 //   .exe  Windows must find a valid Authenticode signature. An unsigned installer gets SmartScreen's
-//         "Windows protected your PC".
+//         "Windows protected your PC". SmartScreen can warn about a signed one too, until enough people
+//         have downloaded it, and names its publisher then (docs/DEVELOPMENT.md, Releasing).
+//   a folder, on Windows (dist/win-unpacked)
+//         Every program and library in it must have a valid signature: Smart App Control judges each
+//         file a program loads, not only the .exe.
 //
 // Linux has no such check: an AppImage or .deb opens the same signed or not, so there's nothing
 // to run there. Each file that fails is listed and the script exits 1. With --report it lists them
@@ -21,7 +25,7 @@
 // signed, and for releases when a repository variable is "true": ROLLA_ALLOW_UNSIGNED for Windows,
 // ROLLA_ALLOW_UNSIGNED_MAC for the Mac).
 import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, rmdirSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, rmdirSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -73,8 +77,26 @@ function windowsProblems(path) {
   return problem ? [problem] : []
 }
 
-/** The problems with one file; none means the system opens it without a warning. */
+/** The programs in a folder whose signature is not valid, as one problem. */
+function windowsFolderProblems(folder) {
+  // Every Windows program and library starts with MZ. By its name a .node file could be one for macOS.
+  const script = `Get-ChildItem -LiteralPath $env:ROLLA_SIGNED_FOLDER -Recurse -File | Where-Object {
+    $file = [IO.File]::OpenRead($_.FullName); $start = "$($file.ReadByte()) $($file.ReadByte())"; $file.Close(); $start -eq '77 90'
+  } | ForEach-Object { "$((Get-AuthenticodeSignature -LiteralPath $_.FullName).Status)|$($_.Name)" }`
+  const files = execFileSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', env: { ...process.env, ROLLA_SIGNED_FOLDER: folder } }).trim().split(/\r?\n/)
+  return folderProblems(files.map(line => { const [status, name] = line.split('|'); return { status, name } }))
+}
+
+/** What to say about a folder's programs, given each one's name and Get-AuthenticodeSignature status. */
+export function folderProblems(files) {
+  if (!files.some(file => file.name)) return ['it holds no programs']
+  const bad = files.filter(file => file.status !== 'Valid')
+  return bad.length ? [`${bad.length} of its ${files.length} programs have no valid signature, so Smart App Control can block them (${bad.slice(0, 5).map(file => file.name).join(', ')}${bad.length > 5 ? ', …' : ''})`] : []
+}
+
+/** The problems with one file or folder; none means the system opens it without a warning. */
 export function problemsWith(path) {
+  if (process.platform === 'win32' && statSync(path).isDirectory()) return windowsFolderProblems(path)
   if (path.endsWith('.pkg')) return macProblems(path, 'install')
   if (path.endsWith('.app')) return macProblems(path, 'execute')
   if (path.endsWith('.exe')) return windowsProblems(path)
@@ -126,7 +148,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href && process.arg
   let failed = false
   for (const file of files) {
     const problems = problemsWith(file)
-    if (!problems.length) { ok(`${basename(file)} opens without a warning`); continue }
+    if (!problems.length) { ok(process.platform === 'win32' ? `${basename(file)} is signed, and the signature is valid` : `${basename(file)} opens without a warning`); continue }
     failed = true
     for (const problem of problems) {
       const text = `${basename(file)}: ${problem}.`

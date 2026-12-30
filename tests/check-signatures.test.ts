@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { authenticodeProblem, gatekeeperProblem, unsignedNotes } from '../scripts/check-signatures.mjs'
+import { authenticodeProblem, folderProblems, gatekeeperProblem, unsignedNotes } from '../scripts/check-signatures.mjs'
 
 describe('reading Gatekeeper', () => {
   it('accepts a notarized file', () => {
@@ -26,6 +26,19 @@ describe('reading Authenticode', () => {
     expect(authenticodeProblem('NotSigned', '')).toMatch(/SmartScreen/)
     expect(authenticodeProblem('HashMismatch', 'CN=Someone')).toMatch(/HashMismatch, signed by CN=Someone/)
   })
+})
+
+describe("the programs in a folder", () => {
+  const files = (...statuses: string[]) => statuses.map((status, index) => ({ status, name: `file${index}.dll` }))
+
+  it('are fine when each has a valid signature', () => { expect(folderProblems(files('Valid', 'Valid'))).toEqual([]) })
+
+  it('are counted, and the first few named, when some have none', () => {
+    expect(folderProblems(files('Valid', 'NotSigned', 'HashMismatch'))).toEqual([expect.stringMatching(/^2 of its 3 programs .*\(file1\.dll, file2\.dll\)$/)])
+    expect(folderProblems(files(...Array(7).fill('NotSigned')))[0]).toMatch(/file4\.dll, …\)$/)
+  })
+
+  it('are a problem when there are none', () => { expect(folderProblems([{ status: '', name: undefined as unknown as string }])).toHaveLength(1) })
 })
 
 describe("the notes of a release with unsigned installers", () => {

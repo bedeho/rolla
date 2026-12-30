@@ -80,10 +80,13 @@ win:
   target: [nsis]
   icon: resources/icon.ico
   extraResources:
-    - from: resources/ffmpeg/ffmpeg.exe
-      to: ffmpeg/ffmpeg.exe
-    - from: resources/whisper/source/main.exe
-      to: whisper/source/main.exe
+    # Folders with a filter: electron-builder never signs a program that is named here by itself.
+    - from: resources/ffmpeg
+      to: ffmpeg
+      filter: [ffmpeg.exe]
+    - from: resources/whisper/source
+      to: whisper/source
+      filter: [main.exe]
 nsis:
   # One click, per user: no administrator prompt, and updates install silently. The one page it
   # shows is the licence, which updates skip: DISCLAIMER.md and LICENSE, as scripts/dist.mjs writes them.

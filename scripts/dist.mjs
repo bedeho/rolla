@@ -42,6 +42,7 @@ import { TARGET, WHISPER_MODEL, WHISPER_STAMP, fail, formatBytes, hint, info, ok
 import { readPin, ytdlpPaths, ytdlpReady } from './lib/ytdlp.mjs'
 import { debAfterInstall, INSTALLER_LICENSE, installerLicenseText } from './lib/installer.mjs'
 import { packagingConfig } from './lib/packaging.mjs'
+import { signExts, unsignedPrograms } from './lib/unsigned.mjs'
 
 function die(message, ...hints) { fail(message); for (const line of hints) hint(line); process.exit(1) }
 function run(command, args, options = {}) {
@@ -137,6 +138,8 @@ if (MAC) {
 // macOS only installs an update signed by the same Developer ID as the running app, so an
 // unsigned Mac build tells people about updates instead.
 const config = packagingConfig({ version, updates, canInstallUpdates: !MAC || signed, store })
+// Every program and library in a signed Windows build is signed, not only the .exe files.
+if (WINDOWS && signed) config.win.signExts = signExts(join(ROOT, 'node_modules'), join(ROOT, 'node_modules', 'electron', 'dist'), ytdlp.root)
 
 info('Packaging…')
 // The licence page of the Windows installer (electron-builder.yml).
@@ -159,6 +162,11 @@ const unpacked = join(out, MAC ? join(process.arch === 'arm64' ? 'mac-arm64' : '
 const packagedModel = join(unpacked, 'whisper', 'models', WHISPER_MODEL.file)
 if (!isModel(packagedModel)) die(`The app does not carry the speech model: no ${packagedModel} of ${WHISPER_MODEL.bytes} bytes.`, `electron-builder.yml (extraResources) must name resources/whisper/models/${WHISPER_MODEL.file}.`)
 ok('The app carries the speech model')
+if (WINDOWS && signed) {
+  const unsigned = unsignedPrograms(join(out, 'win-unpacked'))
+  if (unsigned.length) die(`${unsigned.length} programs in the signed app are not signed:`, ...unsigned.map(path => path.slice(out.length + 1)))
+  ok('Every program in the app is signed')
+}
 
 if (store) {
   const name = `${APP.files}-${version}-windows-${process.arch}-store.appx`
