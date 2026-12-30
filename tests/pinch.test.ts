@@ -2,7 +2,6 @@
 // (a wheel with Ctrl held), and as Safari on a Mac does (events of its own).
 import { describe, expect, it } from 'vitest'
 import { onPinch, type Pinch, wheelRatio } from '../src/renderer/src/pinch'
-import { zoomInPlaceLimits } from '../src/site/drawing/zoom-in-place'
 
 const setUp = () => {
   const element = new EventTarget()
@@ -80,13 +79,5 @@ describe('a pinch on a trackpad', () => {
     stop()
     expect(send('wheel', { ...wheel, deltaY: -10, ctrlKey: true }).defaultPrevented).toBe(false)
     expect(pinches).toEqual([])
-  })
-})
-
-describe('a chart zoomed on the page', () => {
-  it('gets no smaller than fits across, which on a phone is smaller than it starts', () => {
-    expect(zoomInPlaceLimits(1166, 1166, 8)).toEqual({ min: 1, max: 8 })
-    expect(zoomInPlaceLimits(500, 1166, 8).min).toBe(1)
-    expect(zoomInPlaceLimits(900, 315, 8).min).toBeCloseTo(0.35)
   })
 })

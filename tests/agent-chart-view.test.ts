@@ -11,7 +11,7 @@ import { LARGEST, spread } from '../src/renderer/src/agent-chart/spread'
 import { type Step, withoutTurns } from '../src/renderer/src/agent-chart/trail'
 import { wrap, wrapInto } from '../src/renderer/src/agent-chart/words'
 import type { AgentChart, ChartAction, ChartState } from '../src/shared/agent-chart'
-import { svgViewBox } from '../src/shared/diagram-pdf'
+import { svgViewBox } from '../src/shared/chart-picture'
 
 const clip = { video: 'v1', start: 10, duration: 5 }
 const state = (id: string, more: Partial<ChartState> = {}): ChartState => ({ id, name: `State ${id}`, description: '', kind: 'middle', you: '', they: '', introduced: clip, picture: { video: 'v1', at: 12 }, places: [], ...more })

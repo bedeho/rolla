@@ -82,7 +82,6 @@
     "eslint-plugin-react-refresh": "^0.4.18",
     "globals": "^15.14.0",
     "js-yaml": "^4.3.3",
-    "mermaid": "^11.17.1",
     "prettier": "^3.4.2",
     "typescript": "^5.7.2",
     "typescript-eslint": "^8.19.1",

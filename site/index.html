@@ -61,7 +61,7 @@
       <div class="wrap-wide hero-shot">
         <div class="glow" aria-hidden="true"></div>
         <figure class="frame">
-          <img src="assets/shots/watch.webp" width="1440" height="900" alt="Rolla's Watch view: The Double Guard Pull System playing with subtitles, its chapters listed beside it, and four more instructionals open in tabs" fetchpriority="high">
+          <img src="assets/shots/watch.webp" width="1440" height="900" alt="Rolla playing The Double Guard Pull System with subtitles, the instructional's flow chart open beside the video, and four more instructionals open in tabs" fetchpriority="high">
         </figure>
         <!-- The phone viewer beside the app, drawn in HTML so it shows the same video and chapter. -->
         <div class="hero-phone-slot" role="img" aria-label="Rolla on a phone, in front of the app window: the same instructional, The Double Guard Pull System, playing at the same chapter with its outline below">
@@ -112,7 +112,7 @@
         <div class="fact">
           <span class="eyebrow">Price</span>
           <strong>Free app, no account</strong>
-          <p>No subscription. AI answers use your own OpenAI key, billed by OpenAI per answer.</p>
+          <p>No subscription. New installs start with some free AI credit. After that, add your own OpenAI key and pay OpenAI for what you use.</p>
         </div>
         <div class="fact">
           <span class="eyebrow">Source</span>
@@ -132,7 +132,7 @@
       </div>
     </section>
 
-    <!-- What it does: three bands that draw what Rolla makes, in HTML rather than screenshots -->
+    <!-- What it does, in four bands -->
     <section class="section pattern pattern-routes" id="features">
       <div class="wrap-wide">
         <!-- Band 1: the app's own flow chart, live (src/site, built by "npm run site") -->
@@ -141,13 +141,13 @@
             <div class="band-copy reveal">
               <p class="eyebrow">01 · Map a system</p>
               <h3 class="band-title">See the whole system. Then go inside it.</h3>
-              <p class="band-text">Rolla reads an instructional and draws it as one chart: what they do, and what you do about it. Click a system to go inside it.</p>
+              <p class="band-text">Rolla reads an instructional and draws it as one chart: what they do, and what you do about it. Click a position to see what leads in and out of it.</p>
             </div>
             <div class="map-ask reveal">
               <div class="prompt-card">
-                <p class="eyebrow eyebrow-sm">You asked</p>
-                <p class="prompt-text">Map The Double Guard Pull System. Show me every reaction they have and where it leads.</p>
-                <p class="prompt-stats"><span>2 volumes</span><span>70 positions</span><span>5 systems</span></p>
+                <p class="eyebrow eyebrow-sm">You press</p>
+                <p class="prompt-text">Make the flow chart of “The Double Guard Pull System”</p>
+                <p class="prompt-stats"><span>2 volumes</span><span>34 positions</span><span>62 actions</span></p>
               </div>
             </div>
           </div>
@@ -155,7 +155,7 @@
           <div class="map-live">
             <div class="rolla-chart" data-chart>
               <div class="map-wait">
-                <img src="assets/double-guard/c33.webp" alt="Two grapplers sitting opposite each other in double guard, from The Double Guard Pull System" width="800" height="450" loading="lazy" decoding="async">
+                <img src="assets/double-guard/s-seated.webp" alt="Two grapplers sitting opposite each other in double guard, from The Double Guard Pull System" width="800" height="450" loading="lazy" decoding="async">
                 <p data-chart-status><noscript>Turn on JavaScript to open the chart.</noscript></p>
               </div>
             </div>
@@ -163,15 +163,29 @@
           <p class="map-made">The chart view is the one in the app, showing The Double Guard Pull System by Tommi Pulkkanen.</p>
         </div>
 
-        <!-- Band 2: one part of that chart on paper. Scrolling turns it from the screen into a sheet, folds
+        <!-- Band 2: the app's chart editor, on a part of that chart -->
+        <div class="band">
+          <header class="band-head reveal">
+            <div>
+              <p class="eyebrow">02 · Make it your own</p>
+              <h3 class="band-title">Keep what you use. Add what you do.</h3>
+            </div>
+            <p class="band-text">Edit a copy of any chart: write in your own positions and moves, choose the clip for each one, and put several charts together. Or begin with an empty one.</p>
+          </header>
+          <figure class="frame editor-shot reveal">
+            <img src="assets/shots/editor.webp" width="2160" height="1350" alt="A chart named My double guard game open for editing, with seven positions. The De la Riva hook position is picked, and its name, grips, notes and clip can be changed beside the chart." loading="lazy" decoding="async">
+          </figure>
+        </div>
+
+        <!-- Band 3: a page of that chart's printout. Scrolling turns it from the screen into a sheet, folds
              it and lays it on the mat (main.js); without that it lies there from the start. The two
-             pictures are drawn by the app's own chart and PDF code ("npm run site:sheet"). -->
+             pictures are drawn by the app's own chart and printing code ("npm run site:sheet"). -->
         <div class="band print" data-print>
           <div class="print-copy">
             <div class="band-copy reveal">
-              <p class="eyebrow">02 · Take it to the mat</p>
+              <p class="eyebrow">03 · Take it to the mat</p>
               <h3 class="band-title">Click it on screen. Drill it on paper.</h3>
-              <p class="band-text">Save a chart as a PDF and it prints on A4, pictures and all. Fold it up, put it in your gym bag and keep it beside you on the mat.</p>
+              <p class="band-text">Print it on A4 pages that each make sense on their own, with a green card for which page comes next, or as one big sheet for the wall. Fold a page up, put it in your gym bag and keep it beside you on the mat.</p>
             </div>
             <ul class="print-uses">
               <li class="print-use" style="--m: var(--m1, 1)">
@@ -190,7 +204,7 @@
           </div>
 
           <div class="print-track">
-            <div class="print-stage" role="img" aria-label="Part of the chart, Double guard to the back, turns from the app's dark screen into a printed A4 sheet. It is folded in four, then opened out on the mat, where a pen has counted reps beside one move, circled a position with a question mark and starred another.">
+            <div class="print-stage" role="img" aria-label="Part of the chart, from an open-guard sweep to the berimbolo, turns from the app's dark screen into page 3 of its printout, where green cards name the page to turn to next. The sheet is folded in four, then opened out on the mat, where a pen has counted reps beside one move, circled a question with a question mark and starred a position.">
               <div class="print-mat"></div>
               <div class="print-place">
                 <div class="sheet-shadow"></div>
@@ -208,23 +222,23 @@
                     <div class="sheet-creases"></div>
                     <svg class="sheet-marks" viewBox="0 0 1200 1696" aria-hidden="true">
                       <g style="--m: var(--m1, 1)">
-                        <path class="is-marker" style="--a: 0; --k: 5" pathLength="1" d="M738 704c50-3 100 1 152-2"/>
-                        <path class="is-marker" style="--a: .2; --k: 5" pathLength="1" d="M738 721c32-2 62 1 96-1"/>
-                        <path style="--a: .4; --k: 10" pathLength="1" d="M622 662c-3 24-4 48-2 74"/>
-                        <path style="--a: .5; --k: 10" pathLength="1" d="M644 660c-1 26-3 50-1 77"/>
-                        <path style="--a: .6; --k: 10" pathLength="1" d="M666 663c-3 24-2 47-2 72"/>
-                        <path style="--a: .7; --k: 10" pathLength="1" d="M689 659c0 26-3 52 0 78"/>
-                        <path style="--a: .84; --k: 6.5" pathLength="1" d="M604 722c34-13 68-29 104-47"/>
+                        <path class="is-marker" style="--a: 0; --k: 5" pathLength="1" d="M564 1067c60-3 122 1 186-2"/>
+                        <path class="is-marker" style="--a: .2; --k: 5" pathLength="1" d="M564 1088c26-2 52 1 80-1"/>
+                        <path style="--a: .4; --k: 10" pathLength="1" d="M446 1018c-3 24-4 48-2 74"/>
+                        <path style="--a: .5; --k: 10" pathLength="1" d="M468 1016c-1 26-3 50-1 77"/>
+                        <path style="--a: .6; --k: 10" pathLength="1" d="M490 1019c-3 24-2 47-2 72"/>
+                        <path style="--a: .7; --k: 10" pathLength="1" d="M513 1015c0 26-3 52 0 78"/>
+                        <path style="--a: .84; --k: 6.5" pathLength="1" d="M428 1078c34-13 68-29 104-47"/>
                       </g>
                       <g style="--m: var(--m2, 1)">
-                        <path style="--a: 0; --k: 2.2" pathLength="1" d="M742 1062c-92-16-172 34-176 118-3 80 66 124 150 122 88-2 142-52 138-126-4-78-78-122-172-106"/>
-                        <path style="--a: .46; --k: 4.5" pathLength="1" d="M890 1140c6-34 66-40 70 0 3 32-38 32-37 72"/>
-                        <path style="--a: .7; --k: 12" pathLength="1" d="M923 1240l1 3"/>
-                        <path class="is-marker" style="--a: .78; --k: 9" pathLength="1" d="M626 1337c46-3 92 1 142-2"/>
-                        <path class="is-marker" style="--a: .89; --k: 9" pathLength="1" d="M626 1354c24-2 50 1 76-1"/>
+                        <path style="--a: 0; --k: 2.2" pathLength="1" d="M690 1150c-82-10-150 12-153 50-3 37 58 57 131 56 76-1 126-24 124-59-2-36-66-55-142-47"/>
+                        <path style="--a: .46; --k: 4.5" pathLength="1" d="M446 1168c6-34 66-40 70 0 3 32-38 32-37 66"/>
+                        <path style="--a: .7; --k: 12" pathLength="1" d="M479 1262l1 3"/>
+                        <path class="is-marker" style="--a: .78; --k: 9" pathLength="1" d="M606 1496c60-3 122 1 186-2"/>
+                        <path class="is-marker" style="--a: .89; --k: 9" pathLength="1" d="M606 1517c10-1 20 1 30-1"/>
                       </g>
                       <g style="--m: var(--m3, 1)">
-                        <path style="--a: 0; --k: 1.2" pathLength="1" d="M322 1060c10-28 20-56 29-86 10 30 19 56 32 84-26-16-50-34-75-54 30-1 60-2 91-2-26 18-50 38-78 58"/>
+                        <path style="--a: 0; --k: 1.2" pathLength="1" d="M146 1052c10-28 20-56 29-86 10 30 19 56 32 84-26-16-50-34-75-54 30-1 60-2 91-2-26 18-50 38-78 58"/>
                       </g>
                     </svg>
                     <img class="sheet-screen" src="assets/sheet/screen.webp" alt="" width="1200" height="1696" loading="lazy" decoding="async">
@@ -233,8 +247,8 @@
                   </div>
                 </div>
                 <div class="print-bar">
-                  <span>Double guard to the back</span>
-                  <span class="print-pdf"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7zM14 2v4a2 2 0 0 0 2 2h4M12 18v-6m-3 3 3 3 3-3"/></svg>PDF</span>
+                  <span>Double Guard Pull System</span>
+                  <span class="print-press"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 9V3a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v6M7 14h10a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1z"/></svg>Print</span>
                 </div>
                 <svg class="print-pointer" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2.5v17.200l4.700-4.200 3 6.700 3.100-1.400-3-6.500 6.300-.5z"/></svg>
                 <svg class="print-belt" viewBox="0 0 1200 1696" aria-hidden="true"><path class="belt-shade" d="M1470-420C1430 200 1462 780 1412 1060C1372 1280 1226 1390 1182 1550C1158 1640 1150 1712 1146 1792"/><path d="M1470-420C1430 200 1462 780 1412 1060C1372 1280 1226 1390 1182 1550C1158 1640 1150 1712 1146 1792" stroke="#8f9484" stroke-width="154"/><path d="M1470-420C1430 200 1462 780 1412 1060C1372 1280 1226 1390 1182 1550C1158 1640 1150 1712 1146 1792" stroke="#dfe2d6" stroke-width="148"/><path d="M1470-420C1430 200 1462 780 1412 1060C1372 1280 1226 1390 1182 1550C1158 1640 1150 1712 1146 1792" stroke="#c3c8b8" stroke-width="122"/><path d="M1470-420C1430 200 1462 780 1412 1060C1372 1280 1226 1390 1182 1550C1158 1640 1150 1712 1146 1792" stroke="#e3e6da" stroke-width="118"/><path d="M1470-420C1430 200 1462 780 1412 1060C1372 1280 1226 1390 1182 1550C1158 1640 1150 1712 1146 1792" stroke="#c3c8b8" stroke-width="92"/><path d="M1470-420C1430 200 1462 780 1412 1060C1372 1280 1226 1390 1182 1550C1158 1640 1150 1712 1146 1792" stroke="#e5e8dd" stroke-width="88"/><path d="M1470-420C1430 200 1462 780 1412 1060C1372 1280 1226 1390 1182 1550C1158 1640 1150 1712 1146 1792" stroke="#c3c8b8" stroke-width="62"/><path d="M1470-420C1430 200 1462 780 1412 1060C1372 1280 1226 1390 1182 1550C1158 1640 1150 1712 1146 1792" stroke="#e6e9de" stroke-width="58"/><path d="M1470-420C1430 200 1462 780 1412 1060C1372 1280 1226 1390 1182 1550C1158 1640 1150 1712 1146 1792" stroke="#c3c8b8" stroke-width="32"/><path d="M1470-420C1430 200 1462 780 1412 1060C1372 1280 1226 1390 1182 1550C1158 1640 1150 1712 1146 1792" stroke="#e5e8dd" stroke-width="28"/><path d="M1470-420C1430 200 1462 780 1412 1060C1372 1280 1226 1390 1182 1550C1158 1640 1150 1712 1146 1792" stroke="#c3c8b8" stroke-width="3"/><path pathLength="100" d="M1470-420C1430 200 1462 780 1412 1060C1372 1280 1226 1390 1182 1550C1158 1640 1150 1712 1146 1792" stroke="#161a15" stroke-width="155" stroke-dasharray="0 88.6 7.9 100"/><path pathLength="100" d="M1470-420C1430 200 1462 780 1412 1060C1372 1280 1226 1390 1182 1550C1158 1640 1150 1712 1146 1792" stroke="#eef0e8" stroke-width="156" stroke-dasharray="0 90.1 .7 .8 .7 100"/><path pathLength="100" d="M1470-420C1430 200 1462 780 1412 1060C1372 1280 1226 1390 1182 1550C1158 1640 1150 1712 1146 1792" stroke="#b4baa8" stroke-width="146" stroke-dasharray="0 99.1 .25 100"/></svg>
@@ -244,10 +258,10 @@
           </div>
         </div>
 
-        <!-- Band 3: one question, answered from several instructionals side by side -->
+        <!-- Band 4: one question, answered from several instructionals side by side -->
         <div class="band ask">
           <div class="band-copy reveal">
-            <p class="eyebrow">03 · Ask across instructionals</p>
+            <p class="eyebrow">04 · Ask across instructionals</p>
             <h3 class="band-title">Ask the question no single instructional answers.</h3>
             <p class="band-text">Rolla reads every instructional you own, not just one. Ask how to react to a defence and it lines up what each instructor teaches, where they agree and where they don't, with the clip for each.</p>
             <ul class="checks">
@@ -373,7 +387,7 @@
             <p class="eyebrow">Quizzes</p>
             <h2 class="band-title">Then find out what stuck.</h2>
           </div>
-          <p class="band-text">Pick a topic and what you want to get better at. Rolla writes the questions from your own instructionals, and every answer comes with the clip where it's taught.</p>
+          <p class="band-text">Pick a topic and what you want to get better at. Rolla writes the questions from your own instructionals, and every answer comes with the clip where it's taught. Questions also come up while you watch, until you turn them off.</p>
         </header>
 
         <div class="quiz" data-quiz>
@@ -668,15 +682,16 @@
             </ul>
           </div>
           <div class="ledger-col">
-            <h3><span class="ledger-dot is-sent" aria-hidden="true"></span>Sent to OpenAI, only when you ask</h3>
+            <h3><span class="ledger-dot is-sent" aria-hidden="true"></span>Sent to OpenAI, only for AI features</h3>
             <ul>
               <li>Your question and the conversation so far</li>
-              <li>Transcripts, or the parts of them a question needs</li>
+              <li>Transcripts, or the parts of them a question, quiz or chart needs</li>
               <li>Images from the instructional, when Rolla needs to see the video</li>
+              <li>A video's transcript and chapter titles the first time you play it, to write its quiz. Each instructional's quiz is on until you turn it off in the player</li>
             </ul>
           </div>
         </div>
-        <p class="footnote reveal">Watching on your phone, video goes from your computer straight to the phone, encrypted: Rolla's server only introduces the two and never sees it. With your own key, requests go straight to the provider and they bill you at their API prices. The full breakdown, including crash reports, is in the <a href="/privacy">privacy policy</a>, and you can check every word of it in the code.</p>
+        <p class="footnote reveal">Watching on your phone, video goes from your computer straight to the phone, encrypted: Rolla's server only introduces the two and never sees it. On free credit, AI requests go through Rolla's server to OpenAI. With your own key they go straight to OpenAI, which bills you at its API prices. The full breakdown, including crash reports, is in the <a href="/privacy">privacy policy</a>, and you can check every word of it in the code.</p>
       </div>
     </section>
 

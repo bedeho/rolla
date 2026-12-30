@@ -20,16 +20,16 @@ Free and open source, for Mac, Windows and Linux.
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/screens/flowchart-still.webp">
-  <img src="docs/screens/flowchart.webp" alt="A flow chart of the De La Riva double guard attacks: each reaction from the opponent leads to a different attack. Clicking the crab ride plays its clip." width="100%">
+  <img src="docs/screens/flowchart.webp" alt="Part of a flow chart of The Double Guard Pull System: what leads in and out of the crab ride. Clicking the position plays its clip beside the chart." width="100%">
 </picture>
 
-<sub>From The Double Guard Pull System by Tommi Pulkkanen. Blue is your move, orange is your opponent's.</sub>
+<sub>From The Double Guard Pull System by Tommi Pulkkanen. Green is what you do, red is what they do.</sub>
 
 </div>
 
 ## Map any system
 
-Ask Rolla to chart a position, a game plan or a whole instructional. It draws where you are, how your opponent reacts and what you do next. Click a position to watch it taught, or save the chart as a PDF for training.
+Rolla draws a whole instructional as one chart: where you are, how your opponent reacts and what you do next. Click a position to watch it taught, and print the chart for training: on A4 pages that each make sense on their own, or as one big sheet.
 
 Make any chart your own: move and rename its boxes, add what you do yourself, put several charts together, or begin a new one.
 
@@ -43,7 +43,7 @@ Scan a code and your whole library plays on your iPhone or Android, streamed str
 
 ## Jump to any chapter
 
-<img src="docs/screens/watch.webp" alt="Rolla's player on the berimbolo, with every chapter of the instructional listed beside it" width="100%">
+<img src="docs/screens/watch.webp" alt="Rolla's player on the De La Riva double guard, with every chapter of the instructional listed beside it" width="100%">
 
 Chapters, subtitles and progress for everything you own. Add a folder of videos, your BJJ Fanatics purchases or a YouTube playlist.
 

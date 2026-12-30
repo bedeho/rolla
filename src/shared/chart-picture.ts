@@ -2,7 +2,6 @@
 // app, under a header with its title, the instructional it came from, and Rolla's logo and address.
 import lockupDark from "../../resources/brand/rolla-lockup-dark.svg?raw";
 import watermarkChart from "../../resources/brand/rolla-watermark-chart.svg?raw";
-import { cssImage, type DiagramBox, svgViewBox } from "./diagram-pdf";
 import { escapeHtml } from "./escape-html";
 import { WEBSITE_NAME } from "./app-config";
 
@@ -16,6 +15,19 @@ const HEADER_FITS = 1_400;
 /** Sharp on a high-density screen, unless the chart is so large that the picture would be refused where it is pasted. */
 const SHARPNESS = 2;
 const MAX_SIDE = 8_000;
+
+/** An SVG file's text as a CSS image. */
+const cssImage = (svg: string): string => `url("data:image/svg+xml,${encodeURIComponent(svg.trim())}")`;
+
+type DiagramBox = { x: number; y: number; width: number; height: number };
+
+export function svgViewBox(svg: string): DiagramBox | null {
+  const root = svg.match(/<svg\b[^>]*>/i)?.[0];
+  const values = root?.match(/\bviewBox\s*=\s*"([^"]+)"/i)?.[1].trim().split(/[\s,]+/).map(Number);
+  if (!values || values.length !== 4 || !values.every(Number.isFinite) || values[2] <= 0 || values[3] <= 0) return null;
+  const [x, y, width, height] = values;
+  return { x, y, width, height };
+}
 
 export type ChartPicture = { html: string; width: number; height: number; /** Picture pixels per CSS pixel. */ scale: number };
 

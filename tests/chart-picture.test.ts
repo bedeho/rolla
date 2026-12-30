@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { chartCredit, chartPicture } from "../src/shared/chart-picture";
+import { chartCredit, chartPicture, svgViewBox } from "../src/shared/chart-picture";
 import { WEBSITE_NAME } from "../src/shared/app-config";
 
 const chart = (width: number, height: number) => `<svg id="m" width="100%" style="max-width: 9px;" viewBox="0 0 ${width} ${height}"><g/></svg>`;
@@ -16,6 +16,10 @@ describe("the line that credits a chart's instructionals", () => {
 });
 
 describe("the picture of a chart", () => {
+  it("is as large as the drawing says", () => {
+    expect(svgViewBox(chart(900, 4000))).toEqual({ x: 0, y: 0, width: 900, height: 4000 });
+    expect(svgViewBox("<svg></svg>")).toBeNull();
+  });
   it("has the title, the credit, the logo and the address over the whole chart", () => {
     const { html, width, height } = chartPicture("Guard <passing>", chart(1000, 800), "From Half Guard by A");
     expect(html).toContain("Guard &#60;passing&#62;");
