@@ -1,6 +1,6 @@
 // A flow chart made by the chart agent: a card, which opens it over the whole window.
 import { type ReactElement, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, ArrowDown, ArrowLeft, ArrowRight, Eye, FoldVertical, Image as ImageIcon, ImageOff, Repeat, Undo2, UnfoldVertical, Waypoints, Workflow } from "lucide-react";
+import { AlertTriangle, ArrowDown, ArrowLeft, ArrowRight, Eye, FoldVertical, Image as ImageIcon, ImageOff, Milestone, Repeat, Undo2, UnfoldVertical, Waypoints, Workflow } from "lucide-react";
 import type { ChartClip, ShownChart } from "../../../shared/agent-chart";
 import type { Citation } from "../../../shared/types";
 import { ChartFullBar } from "../chart-full-bar";
@@ -16,11 +16,13 @@ import { layOutWithDagre } from "./dagre";
 import { Detail } from "./detail";
 import { engine } from "./engine";
 import { ExportButtons } from "./export";
-import { type Graph, graphOf, groupsOf, isLoop, type Part } from "./graph";
+import { firstOf, type Graph, graphOf, groupsOf, isLoop, type Part, startsOf } from "./graph";
 import { layOut, moved, type Moves, type Placed, type Point } from "./layout";
 import { usePictures } from "./pictures";
 import { chartKey, type Preferences, storedLook, storedMoves, storedSwitch, storeLook, storeMoves, storeSwitch } from "./remembered";
 import { type Room, roomIn, spread } from "./spread";
+import { Starts } from "./starts";
+import { type At, sameAt, type Step, withoutTurns } from "./trail";
 import { fontsReady } from "./words";
 import "./agent-chart.css";
 
@@ -46,9 +48,14 @@ export function ChartViewer({ shown, open: full, note, tools, onOpen, onClose }:
   const [images, setImages] = useState(() => storedSwitch(IMAGES_KEY, true));
   const [turned, setTurned] = useState<ReadonlySet<string>>(new Set());
   const [faded, setFaded] = useState<ReadonlySet<string>>(new Set());
-  // The views come through to get to this one: Escape undoes one at a time, and then closes the chart.
-  const [trail, setTrail] = useState<Part[]>([]);
-  const [part, setPart] = useState<Part>(ALL);
+  // With several positions to start from, the chart opens on the choice between them.
+  const several = useMemo(() => startsOf(chart).length > 1, [chart]);
+  const home: At = several ? { of: "starts" } : ALL;
+  // The way to what is on show: Escape undoes one step at a time, and then closes the chart.
+  const [trail, setTrail] = useState<Step[]>([]);
+  const [at, setAt] = useState<At>(home);
+  const choosing = at.of === "starts";
+  const part: Part = at.of === "starts" ? ALL : at;
   const presence = usePresence(full, 180);
   const [chosen, setChosen] = useState<string | null>(null);
   const fullView = useRef<HTMLElement>(null);
@@ -74,7 +81,7 @@ export function ChartViewer({ shown, open: full, note, tools, onOpen, onClose }:
         await fontsReady();
         const graph = graphOf(chart, { part, closed: look.closed, turned, loops });
         const contents = contentsOf(graph, images);
-        const first = new Set(part.of === "all" ? graph.nodes.filter((node) => node.mark === "start").map((node) => node.id) : [part.id]);
+        const first = firstOf(graph, part);
         const placed = look.engine === "dagre" ? layOutWithDagre(graph, contents, look.direction, first) : await layOut(engine(), graph, contents, look.direction, first);
         // Where boxes were dragged to is kept by view, and is only right for the layout they were dragged in.
         return { key, view: `${view} ${look.direction}${look.engine === "dagre" ? " dagre" : ""}`, graph, contents, placed };
@@ -95,19 +102,27 @@ export function ChartViewer({ shown, open: full, note, tools, onOpen, onClose }:
   const [allMoves, setAllMoves] = useState(() => storedMoves(name));
   const undo = useRef<Array<{ key: string; id: string; from: Point }>>([]);
   const moves = (drawn && allMoves[drawn.key]) ?? NONE;
-  // Over the whole window the chart takes the shape of the window.
+  // Over the whole window the chart takes the shape of the window. Once it is moved or zoomed it keeps the
+  // shape it has, whatever happens to the window, until all of it is fitted in again.
   const around = drawn?.view.startsWith("around:") ?? false;
   const stage = useRef<HTMLDivElement>(null);
-  const [room, setRoom] = useState<Room | null>(null);
+  const [rooms, setRooms] = useState<Readonly<Record<string, Room>>>({});
+  const showing = drawn?.view ?? "";
+  const room = rooms[showing] ?? null;
+  const measure = useRef(() => {});
+  measure.current = () => {
+    if (!stage.current || (room && keys.current && !keys.current.fitted(showing))) return;
+    const next = roomIn(stage.current, { aside: around });
+    setRooms((now) => (now[showing]?.w === next.w && now[showing].h === next.h ? now : { ...now, [showing]: next }));
+  };
   useLayoutEffect(() => {
     const element = stage.current;
     if (!element) return;
-    const measure = () => { const next = roomIn(element, { aside: around }); setRoom((now) => (now?.w === next.w && now.h === next.h ? now : next)); };
-    measure();
-    const watching = new ResizeObserver(measure);
+    measure.current();
+    const watching = new ResizeObserver(() => measure.current());
     watching.observe(element);
     return () => watching.disconnect();
-  }, [presence.mounted, around, drawn === null]);
+  }, [presence.mounted, showing]);
   const laid = useMemo(() => drawn && spread(drawn.placed, drawn.graph, presence.mounted ? room : null), [drawn, room, presence.mounted]);
   const placed = useMemo(() => drawn && laid && moved(laid, drawn.graph, moves), [drawn, laid, moves]);
   const { pictures, loading } = usePictures(shown, images);
@@ -192,23 +207,24 @@ export function ChartViewer({ shown, open: full, note, tools, onOpen, onClose }:
 
   // ---------- Going around ----------
 
+  const remember = () => setTrail([...trail, { at, turned, place: choosing ? null : keys.current?.place() ?? null }]);
   const go = (next: Part) => {
-    if (JSON.stringify(next) === JSON.stringify(part)) return;
-    setTrail([...trail, part]);
-    setPart(next);
+    if (sameAt(next, at)) return;
+    remember();
+    setAt(next);
     setChosen(null);
   };
-  const close = () => {
-    setPart(ALL);
-    setTrail([]);
-    setChosen(null);
-    setPlayers([]);
-    onClose();
-  };
+  /** The choice of where to start is the beginning: from there Escape closes the chart. */
+  const restart = () => { setAt(home); setTrail([]); setChosen(null); };
+  const close = () => { setChosen(null); setPlayers([]); onClose(); };
+  // It begins at the beginning the next time, but not before it is out of sight.
+  useEffect(() => { if (!presence.mounted) { setAt(home); setTrail([]); } }, [presence.mounted]); // `home` stays the same for a chart
   const back = () => {
     const last = trail.at(-1);
     if (!last) { close(); return; }
-    setPart(last);
+    setAt(last.at);
+    setTurned(last.turned);
+    if (last.place) keys.current?.returnTo(last.place);
     setTrail(trail.slice(0, -1));
     setChosen(null);
   };
@@ -218,7 +234,12 @@ export function ChartViewer({ shown, open: full, note, tools, onOpen, onClose }:
     else if (chosen) setChosen(null);
     else back();
   };
-  const turn = (group: string) => setTurned((now) => { const next = new Set(now); if (!next.delete(group)) next.add(group); return next; });
+  const turn = (group: string) => {
+    remember();
+    const next = new Set(turned);
+    if (!next.delete(group)) next.add(group);
+    setTurned(next);
+  };
   const fade = (id: string) => setFaded((now) => { const next = new Set(now); if (!next.delete(id)) next.add(id); return next; });
   const events: ChartEvents = {
     onOpen: (id, alone) => {
@@ -244,7 +265,9 @@ export function ChartViewer({ shown, open: full, note, tools, onOpen, onClose }:
       if (!full) return;
       const letter = event.key.toLowerCase();
       const command = event.metaKey || event.ctrlKey;
-      if (event.key === "Escape") escape();
+      // Held down, it would run all the way out.
+      if (event.key === "Escape") { if (!event.repeat) escape(); }
+      else if (choosing) return;
       else if (letter === "z" && command && !event.shiftKey) { if (!takeBack()) return; }
       else if (command || event.altKey) return;
       else if (letter === "h") { const id = keys.current?.pointed(); if (!id || !chart.states.some((state) => state.id === id)) return; fade(id); }
@@ -259,7 +282,7 @@ export function ChartViewer({ shown, open: full, note, tools, onOpen, onClose }:
   });
 
   const nameOf = (id: string) => [...chart.states, ...chart.junctions].find((item) => item.id === id)?.name ?? "";
-  const title = part.of === "all" ? chart.title : `${chart.title}, ${nameOf(part.id)}`;
+  const title = part.of === "all" ? chart.title : `${chart.title}, ${part.of === "after" ? "everything from" : "in and out of"} ${nameOf(part.id)}`;
 
   // ---------- The frame ----------
 
@@ -267,7 +290,7 @@ export function ChartViewer({ shown, open: full, note, tools, onOpen, onClose }:
   const allClosed = groups.every((group) => look.closed !== turned.has(group.id));
   const buttons = <>
     {groups.length > 0 && part.of !== "around" && (
-      <button type="button" onClick={() => { setTurned(new Set()); change({ closed: !allClosed }); }} title={allClosed ? "Show the positions in every group" : "Draw every group as one box"}>
+      <button type="button" onClick={() => { setTurned(new Set()); setTrail(withoutTurns(trail, at)); change({ closed: !allClosed }); }} title={allClosed ? "Show the positions in every group" : "Draw every group as one box"}>
         {allClosed ? <UnfoldVertical /> : <FoldVertical />} {allClosed ? "Open groups" : "Close groups"}
       </button>
     )}
@@ -285,16 +308,19 @@ export function ChartViewer({ shown, open: full, note, tools, onOpen, onClose }:
     </button>
     {faded.size > 0 && <button type="button" onClick={() => setFaded(new Set())} title="Bring back every faded position"><Eye /> Show all</button>}
     {Object.keys(moves).length > 0 && <button type="button" onClick={putBack} title="Put every box back where it was"><Undo2 /> Undo moves</button>}
-    <ExportButtons name={chart.title} title={title} shown={shown} parts={parts} loading={loading} />
+    <ExportButtons name={chart.title} onShow={{ part, loops: look.loops, images, title }} shown={shown} parts={parts} loading={loading} />
   </>;
-  const top = (
+  const top = !choosing && (
     <div className="chart-top">
-      {part.of !== "all" && (
+      {(part.of !== "all" || several || trail.length > 0) && (
         <nav className="system-trail" data-depth="1" aria-label="Where you are in the chart">
           <button type="button" className="trail-out" onClick={back}><ArrowLeft /> Back<kbd>Esc</kbd></button>
           <ol>
-            <li><button type="button" onClick={() => go(ALL)}><Workflow /> Whole chart</button></li>
-            <li><span className="trail-current" aria-current="location"><small>{part.of === "after" ? "Everything from" : "In"}</small>{nameOf(part.id)}</span></li>
+            {several && <li><button type="button" onClick={restart}><Milestone /> Starting points</button></li>}
+            {part.of === "all" ? <li><span className="trail-current" aria-current="location">Full chart</span></li> : <>
+              <li><button type="button" onClick={() => go(ALL)}><Workflow /> Full chart</button></li>
+              <li><span className="trail-current" aria-current="location"><small>{part.of === "after" ? "Everything from" : "In and out of"}</small>{nameOf(part.id)}</span></li>
+            </>}
             {part.of === "around" && <li><button type="button" onClick={() => go({ of: "after", id: part.id })}>Everything that follows</button></li>}
           </ol>
         </nav>
@@ -303,10 +329,12 @@ export function ChartViewer({ shown, open: full, note, tools, onOpen, onClose }:
     </div>
   );
   const where = (clip: ChartClip) => videos[clip.video]?.title ?? "";
-  const words = chosen ?? (part.of === "around" ? part.id : null);
+  const centre = part.of === "around" ? part.id : null;
+  const words = chosen ?? centre;
+  const reading = useMemo(() => new Set([chosen, centre].filter((id) => id !== null)), [chosen, centre]);
   const detail = words && <Detail key={words} chart={chart} id={words} where={where} onPlay={play} onClose={chosen ? () => setChosen(null) : undefined} />;
   const canvas = (card: boolean) => parts && (
-    <ChartCanvas view={drawn!.view} parts={card ? cardParts! : parts} laid={card ? drawn!.placed : laid!} moves={moves} faded={faded} playing={playing} chosen={chosen} wheelZooms={!card} still={card} aside={around} events={events} keys={card ? undefined : keys} />
+    <ChartCanvas view={drawn!.view} parts={card ? cardParts! : parts} laid={card ? drawn!.placed : laid!} moves={moves} faded={faded} playing={playing} open={reading} wheelZooms={!card} still={card} aside={around} events={events} keys={card ? undefined : keys} onFit={card ? undefined : () => measure.current()} />
   );
 
   if (!parts) {
@@ -335,11 +363,12 @@ export function ChartViewer({ shown, open: full, note, tools, onOpen, onClose }:
       {presence.mounted && (
         <div className="diagram-modal whole" data-presence={presence.state} role="presentation">
           <section className="diagram-modal-content agent-chart" ref={fullView} role="dialog" aria-modal="true" aria-label={chart.title} tabIndex={-1}>
-            <ChartFullBar title={chart.title} onClose={close}>{buttons}</ChartFullBar>
+            <ChartFullBar title={chart.title} onClose={close}>{!choosing && buttons}</ChartFullBar>
             {top}
             <div className="diagram-modal-canvas agent-chart-stage" ref={stage}>
-              {canvas(false)}
-              <p className="chart-full-help">Click a position to open it · {navigator.userAgent.includes("Mac") ? "⌘" : "Ctrl"}-click for a chart of its own · 0 fits all</p>
+              <div className="chart-behind" inert={choosing}>{canvas(false)}</div>
+              {choosing && <Starts shown={shown} whole={canvas(true)} onPick={go} />}
+              {!choosing && <p className="chart-full-help">Click a position for what leads in and out of it · {navigator.userAgent.includes("Mac") ? "⌘" : "Ctrl"}-click for everything that follows · 0 fits all</p>}
               {detail}
             </div>
           </section>

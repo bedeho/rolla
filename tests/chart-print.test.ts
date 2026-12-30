@@ -1,5 +1,6 @@
 import ELK from 'elkjs'
 import { beforeAll, describe, expect, it } from 'vitest'
+import type { Part } from '../src/renderer/src/agent-chart/graph'
 import { drawPages, layPages, pagesOf, type Printed, printable } from '../src/renderer/src/agent-chart/print/pages'
 import { SMALLEST } from '../src/renderer/src/agent-chart/print/linked'
 import { codeOf, fit, FONT, letter, overlines, roomOn, shorten } from '../src/renderer/src/agent-chart/print/paper'
@@ -15,10 +16,10 @@ const action = (from: string, to: string, more: Partial<ChartAction> = {}): Char
 const chartOf = (states: ChartState[], actions: ChartAction[], questions: string[] = []): AgentChart => ({ title: 'Test chart', summary: '', players: { you: '', they: '' }, left_out: [], doubts: [], groups: [], states, actions, junctions: questions.map(id => ({ id, name: `Question ${id}?`, decided_by: 'they', places: [] })) })
 
 const elk = new ELK()
-async function print(chart: AgentChart, { starts, pictures = true }: { starts?: string[]; pictures?: boolean } = {}): Promise<{ printed: Printed; walk: Walk; starts: string[] }> {
-  const { graph, walk } = printable({ version: 1, chart, videos: {} } as Parameters<typeof printable>[0])
-  const chosen = starts ?? walk.starts
-  return { walk, starts: chosen, printed: await layPages(elk, { graph, walk, starts: chosen, title: chart.title, credit: 'From Something by Someone', pictures: pictures ? new Map(chart.states.map(({ id }) => [id, 'data:image/gif;base64,R0lGODlhAQABAAAAACw='])) : null }) }
+async function print(chart: AgentChart, { starts, pictures = true, part, loops }: { starts?: string[]; pictures?: boolean; part?: Part; loops?: boolean } = {}): Promise<{ printed: Printed; walk: Walk; starts: readonly string[] }> {
+  const { graph, walk, starts: all, about } = printable({ version: 1, chart, videos: {} } as Parameters<typeof printable>[0], part, loops)
+  const chosen = starts ?? all
+  return { walk, starts: chosen, printed: await layPages(elk, { graph, walk, starts: chosen, about, title: chart.title, heading: part && 'id' in part ? `About ${part.id}` : null, credit: 'From Something by Someone', pictures: pictures ? new Map(chart.states.map(({ id }) => [id, 'data:image/gif;base64,R0lGODlhAQABAAAAACw='])) : null }) }
 }
 interface Area { x: number; y: number; w: number; h: number }
 const meet = (a: Area, b: Area) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
@@ -104,6 +105,36 @@ describe('what a chart is printed from', () => {
     expect(waysOf(chartOf(states, [action('a', 'q'), action('a', 'q', { id: 'other' }), action('q', 'x'), action('q', 'y')], ['q']))).toEqual([['a-q', 'q-x'], ['a-q', 'q-y'], ['other', 'q-x']])
     // Questions that only lead to each other.
     expect(waysOf(chartOf(states, [action('a', 'x'), action('a', 'q'), action('q', 'p'), action('p', 'q')], ['q', 'p']))).toEqual([['a-x'], ['a-q', 'q-p', 'p-q']])
+  })
+})
+
+describe('printing what is on show', { timeout: 30_000 }, () => {
+  const of = (part: Part, loops = true) => {
+    const { graph, starts, about } = printable({ version: 1, chart: { ...small, actions: [...small.actions, action('b', 'b')] }, videos: {} } as Parameters<typeof printable>[0], part, loops)
+    return { nodes: graph.nodes.map(({ id }) => id).sort().join(''), loops: graph.actions.some(({ id }) => id === 'b-b'), starts, about }
+  }
+  it('takes only the part that is on show, and loops only if they are', () => {
+    expect(of({ of: 'all' })).toEqual({ nodes: 'abcdeq', loops: true, starts: ['a', 'e'], about: null })
+    expect(of({ of: 'all' }, false).loops).toBe(false)
+    expect(of({ of: 'after', id: 'c' }, false)).toEqual({ nodes: 'abcdq', loops: false, starts: ['c'], about: null })
+    expect(of({ of: 'around', id: 'c' }, false)).toEqual({ nodes: 'abceq', loops: false, starts: ['a', 'e'], about: 'c' })
+    expect(of({ of: 'around', id: 'b' }, false).loops).toBe(true)
+  })
+  it('prints every position of any part, and marks the one it is about', async () => {
+    for (const { id } of small.states) for (const kind of ['after', 'around'] as const) {
+      const result = await print(small, { part: { of: kind, id } })
+      await check(result)
+      const [{ pages }, { pages: sheets }] = await drawPages(result.printed, ['linked', 'tiled'])
+      for (const printed of [pages, sheets]) {
+        const svg = printed.map(page => page.svg).join('')
+        expect(svg).toContain(`About ${id}`)
+        expect(svg.includes('This position')).toBe(kind === 'around')
+        expect(/Start( here|, or)/.test(svg)).toBe(kind === 'after')
+      }
+    }
+    // Reached from so many positions that it takes several pages, and nothing follows from it.
+    const many = Array.from({ length: 30 }, (_, index) => `m${index}`)
+    await check(await print(chartOf([...many, 'end'].map(id => state(id)), many.map(id => action(id, 'end'))), { part: { of: 'around', id: 'end' } }))
   })
 })
 

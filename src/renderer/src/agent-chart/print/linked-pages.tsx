@@ -7,12 +7,12 @@ import { Arrow, Drawing, PageFoot, PageHead, Sheet } from "./page-parts";
 import { A4, EDGE, FONT, HEAD, roomOn } from "./paper";
 
 /** A page with positions and their choices. */
-export function LinkedPage({ page: { pieces, boxes, actions, placed, room, turn, scale, name }, number, count, about: { title, over } }: { page: Fitted; number: number; count: number; about: LinkedLayout }): ReactElement {
+export function LinkedPage({ page: { pieces, boxes, actions, placed, room, turn, scale, name }, number, count, about: { title, over, across } }: { page: Fitted; number: number; count: number; about: LinkedLayout }): ReactElement {
   const paper = roomOn(turn);
   const [x, y] = [EDGE + (paper.w - room.w * scale) / 2, EDGE + HEAD + Math.min(24, (paper.h - room.h * scale) / 2)];
   const others = pieces.length - 1;
   // A chart on one page needs no name for the page.
-  const [above, main] = count > 1 ? [over, name] : over === title ? ["", title] : [over, title];
+  const [above, main] = count > 1 ? [across, name] : over === title ? ["", title] : [over, title];
   return (
     <Sheet turn={turn} name={`page-${number}`}>
       <PageHead turn={turn} number={number} over={above} title={main} note={count > 1 && others ? `and ${others} more position${others > 1 ? "s" : ""}` : undefined} />

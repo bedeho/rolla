@@ -57,10 +57,15 @@ export function Question({ w, h, name, notes }: { w: number; h: number; name: st
 }
 
 /** `split` is the height of what comes before the move, when there is anything. */
-export function Move({ w, h, split, who, about, cues, by, does }: { w: number; h: number; split: number; who: string; about: string | null; cues: string[]; by: DrawnAction["by"]; does: string[] }): ReactElement {
+export function Move({ w, h, split, who, about, usual, cues, by, does }: { w: number; h: number; split: number; who: string; about: string | null; /** What is done by default. */ usual: boolean; cues: string[]; by: DrawnAction["by"]; does: string[] }): ReactElement {
+  const color = by === "you" ? INK.you : INK.they;
   return <>
-    <rect width={w} height={h} rx="6" fill={INK.action} stroke={INK["action-edge"]} />
-    {split > 0 && <>
+    <rect width={w} height={h} rx="6" fill={INK.action} stroke={usual ? color : INK["action-edge"]} strokeWidth={usual ? 1.6 : 1} />
+    {usual && <>
+      <path d={`M0 ${split}V6a6 6 0 0 1 6-6H${w - 6}a6 6 0 0 1 6 6V${split}z`} fill={color} />
+      <Lines lines={[who]} font={FONT.tag} x={9} y={(split - FONT.tag.line) / 2} fill={INK["on-title"]} />
+    </>}
+    {!usual && split > 0 && <>
       <Lines lines={[who]} font={FONT.tag} x={9} y={5} fill={!about ? INK.soft : about === "you" ? INK.you : INK.they} />
       <Lines lines={cues} font={FONT.does} x={9} y={5 + FONT.tag.line} fill={INK.text} />
       <path d={`M9 ${split}H${w - 9}`} stroke={INK["action-edge"]} />

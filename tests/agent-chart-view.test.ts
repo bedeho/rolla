@@ -4,10 +4,11 @@ import ELK from 'elkjs'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { contentsOf } from '../src/renderer/src/agent-chart/boxes'
 import { layOutWithDagre } from '../src/renderer/src/agent-chart/dagre'
-import { drawableActions, type Graph, graphOf, groupsOf, isFaded, type Look, whatFollows } from '../src/renderer/src/agent-chart/graph'
+import { drawableActions, firstOf, type Graph, graphOf, groupsOf, isDefault, isFaded, type Look, whatFollows } from '../src/renderer/src/agent-chart/graph'
 import { extent, heads, layOut, moved, nearestLine, pathOf, type Placed, tabPlaces } from '../src/renderer/src/agent-chart/layout'
 import { SceneCopy } from '../src/renderer/src/agent-chart/scene'
 import { LARGEST, spread } from '../src/renderer/src/agent-chart/spread'
+import { type Step, withoutTurns } from '../src/renderer/src/agent-chart/trail'
 import { wrap, wrapInto } from '../src/renderer/src/agent-chart/words'
 import type { AgentChart, ChartAction, ChartState } from '../src/shared/agent-chart'
 import { svgViewBox } from '../src/shared/diagram-pdf'
@@ -42,6 +43,8 @@ describe('what of a chart is drawn', () => {
     expect(calm('cb')).toBe('Your choice')
     expect(calm('qd')).toBe('Otherwise')
     expect(calm('ac')).toBeNull()
+    // Only what is done when nothing else is called for is drawn as the default, not one choice of several.
+    expect(ids(graphOf(chart, look()).actions.filter(isDefault))).toEqual(['ab', 'bq', 'qd'])
   })
   it('closes a group into one box, with one arrow for several actions and none for those inside it', () => {
     const graph = graphOf(chart, look({ closed: true }))
@@ -53,10 +56,23 @@ describe('what of a chart is drawn', () => {
     expect(both.actions.find(item => item.by === 'many')).toMatchObject({ from: 'g', to: 'c', does: '2 actions', items: ['ac', 'bc'] })
     expect(graphOf(chart, look({ closed: true, turned: new Set(['g']) })).frames).toHaveLength(1)
   })
-  it('shows one position with its choices, through a question to its answers', () => {
-    const graph = graphOf(chart, look({ part: { of: 'around', id: 'b' } }))
-    expect(ids(graph.nodes)).toEqual(['b', 'c', 'd', 'q'])
-    expect(ids(graph.actions)).toEqual(['bq', 'qc', 'qd'])
+  it('shows one position with what leads to it and what it leads to, through questions both ways', () => {
+    const around = (id: string) => graphOf(chart, look({ part: { of: 'around', id } }))
+    expect(ids(around('b').nodes)).toEqual(['a', 'b', 'c', 'd', 'q'])
+    expect(ids(around('b').actions)).toEqual(['ab', 'bq', 'cb', 'qc', 'qd'])
+    // How the question is reached, but not its other answers.
+    expect(ids(around('d').nodes)).toEqual(['b', 'd', 'q'])
+    expect(ids(around('d').actions)).toEqual(['bq', 'qd'])
+    expect(ids(around('c').actions)).toEqual(['ac', 'bq', 'cb', 'cc', 'qc'])
+  })
+  it('begins with what only leads to the position, or with the position itself', () => {
+    const first = (part: Look['part']) => [...firstOf(graphOf(chart, look({ part })), part)]
+    expect(first({ of: 'all' })).toEqual(['a'])
+    expect(first({ of: 'around', id: 'b' })).toEqual(['a'])
+    expect(first({ of: 'around', id: 'a' })).toEqual(['a'])
+    expect(first({ of: 'after', id: 'b' })).toEqual(['b'])
+    const circle = { ...chart, actions: [action('ab', 'a', 'b'), action('ba', 'b', 'a')] }
+    expect([...firstOf(graphOf(circle, look({ part: { of: 'around', id: 'b' } })), { of: 'around', id: 'b' })]).toEqual(['b'])
   })
   it('shows everything that follows from a position, and nothing before it', () => {
     const graph = graphOf(chart, look({ part: { of: 'after', id: 'd' } }))
@@ -73,6 +89,14 @@ describe('what of a chart is drawn', () => {
     expect([...whatFollows(graph, 'a', none).next].sort()).toEqual(['ab', 'ac'])
     expect(isFaded(graph, new Set(['c']), 'qc')).toBe(true)
     expect(isFaded(graph, new Set(['c']), 'qd')).toBe(false)
+  })
+})
+
+describe('the way back', () => {
+  it('forgets steps that only opened a group once all groups are opened or closed', () => {
+    const step = (at: Step['at'], turned: string[] = []): Step => ({ at, turned: new Set(turned), place: null })
+    const trail = [step({ of: 'starts' }), step({ of: 'all' }), step({ of: 'all' }, ['g']), step({ of: 'after', id: 'a' }, ['g']), step({ of: 'after', id: 'b' }, ['g'])]
+    expect(withoutTurns(trail, { of: 'after', id: 'b' })).toEqual([step({ of: 'starts' }), step({ of: 'all' }), step({ of: 'after', id: 'a' })])
   })
 })
 

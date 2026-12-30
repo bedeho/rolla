@@ -4,7 +4,7 @@ import type { PageTurn } from "../../../../shared/chart-pages";
 import type { DrawnAction, DrawnGroup } from "../graph";
 import type { Box, Placed } from "../layout";
 import { widthOf } from "../words";
-import { askBox, cardBox, linkBox, pageBox, stepBox, type Strip } from "./boxes";
+import { askBox, cardBox, linkBox, pageBox, stepBox, type Strip, type Tag } from "./boxes";
 import { A4, codeOf, EDGE, type Engine, fit, FONT, letter, type Link, linksOf, pagesOf, type PaperBox, place, roomOf, roomOn, type Spot, TURNS } from "./paper";
 import { endsOf, type Walk } from "./walk";
 
@@ -20,6 +20,7 @@ const boxKey = ({ id, part }: Piece): string => (part > 1 ? `${id}~${part}` : id
 interface View {
   walk: Walk;
   starts: readonly string[];
+  tag: (id: string) => Tag | null;
   /** Null without pictures. */
   pictures: ReadonlyMap<string, string> | null;
   /** The positions that have a page to turn to, in the order they are met. */
@@ -39,6 +40,8 @@ export interface LinkedLayout {
   spots: ReadonlyMap<string, Spot>;
   title: string;
   over: string;
+  /** Over each page when there are several, which have names of their own. */
+  across: string;
 }
 export interface PageMap extends Drawn { /** Where to begin, in a sentence of its own in as many lines when it is long. */ begin: string; lines: string[] }
 
@@ -46,7 +49,7 @@ export interface PageMap extends Drawn { /** Where to begin, in a sentence of it
 const SOMEWHERE = { spot: { page: 10, letter: "A" }, from: [10], more: [10] };
 
 /** What stands on a page that holds these pieces. */
-function partsOf(pieces: Piece[], { walk, starts, pictures, homes, spots }: View): { boxes: Map<string, PaperBox>; actions: DrawnAction[] } {
+function partsOf(pieces: Piece[], { walk, starts, tag, pictures, homes, spots }: View): { boxes: Map<string, PaperBox>; actions: DrawnAction[] } {
   const boxes = new Map<string, PaperBox>();
   const actions = new Map<string, DrawnAction>();
   /** All of a position's choice is on this page. */
@@ -54,14 +57,14 @@ function partsOf(pieces: Piece[], { walk, starts, pictures, homes, spots }: View
   for (const piece of pieces) {
     const { id, part, of } = piece;
     const node = walk.nodes.get(id)!;
-    const start = starts.includes(id);
+    const start = tag(id);
     const at = spots?.get(id) ?? SOMEWHERE;
     const more = part === 1 && of > 1 ? at.more : [];
     // While the pages are not known: whether another page may lead here.
-    const named = spots ? at.spot.letter !== "" : start || of > 1 || homes.some((other) => !whole.has(other) && endsOf(walk, walk.choiceOf(other)).includes(id));
-    const strip: Strip | null = part > 1 ? { of: "more", spot: at.spot } : named ? { of: "place", spot: at.spot, from: at.from, start } : start ? { of: "start" } : null;
+    const named = spots ? at.spot.letter !== "" : starts.includes(id) || of > 1 || homes.some((other) => !whole.has(other) && endsOf(walk, walk.choiceOf(other)).includes(id));
+    const strip: Strip | null = part > 1 ? { of: "more", spot: at.spot } : named ? { of: "place", spot: at.spot, from: at.from, start } : start ? { of: "start", says: start } : null;
     boxes.set(boxKey(piece), node.kind === "junction"
-      ? askBox(node, part > 1 ? [`More from ${codeOf(at.spot)}`] : [...(start ? [`${named ? `${codeOf(at.spot)}: s` : "S"}tart here`] : []), ...(more.length ? [`More on ${pagesOf(more)}`] : [])])
+      ? askBox(node, part > 1 ? [`More from ${codeOf(at.spot)}`] : [...(start ? [named ? `${codeOf(at.spot)}: ${start.toLowerCase()}` : start] : []), ...(more.length ? [`More on ${pagesOf(more)}`] : [])])
       : cardBox(node, pictures?.get(id) ?? null, strip, more));
     for (const action of piece.actions) actions.set(action.id, action.from === id ? { ...action, from: boxKey(piece) } : action);
   }
@@ -161,9 +164,9 @@ async function split(elk: Engine, view: View, groups: readonly DrawnGroup[]): Pr
   return pages.map(sorted).sort((a, b) => at(a[0]) - at(b[0]));
 }
 
-export async function layLinked(elk: Engine, { walk, starts, pictures, groups, title, over }: { walk: Walk; starts: readonly string[]; pictures: View["pictures"]; groups: readonly DrawnGroup[]; title: string; over: string }): Promise<LinkedLayout> {
-  const homes = walk.reachable(starts).filter((id) => starts.includes(id) || walk.choiceOf(id).length > 0);
-  const view: View = { walk, starts, pictures, homes, spots: null };
+export async function layLinked(elk: Engine, { walk, starts, tag, pictures, groups, title, over, across }: { walk: Walk; starts: readonly string[]; tag: View["tag"]; pictures: View["pictures"]; groups: readonly DrawnGroup[]; title: string; over: string; across: string }): Promise<LinkedLayout> {
+  const homes = walk.reachable(starts).filter((id) => starts.includes(id) || tag(id) !== null || walk.choiceOf(id).length > 0);
+  const view: View = { walk, starts, tag, pictures, homes, spots: null };
   const shares = await split(elk, view, groups);
   // The map of the pages comes first, unless there is only one.
   const before = shares.length > 1 ? 2 : 1;
@@ -190,7 +193,7 @@ export async function layLinked(elk: Engine, { walk, starts, pictures, groups, t
     const [{ id, part }] = pieces;
     pages.push({ ...drawn, pieces, actions, name: `${walk.nodes.get(id)!.name}${part > 1 ? " (more)" : ""}` });
   }
-  return { map: before > 1 ? await layMap(elk, walk, starts, shares, places) : null, pages, spots: places, title, over };
+  return { map: before > 1 ? await layMap(elk, walk, homes.filter((id) => tag(id)), shares, places) : null, pages, spots: places, title, over, across };
 }
 
 /** Every page as a card, with arrows between the pages that lead to each other. */

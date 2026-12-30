@@ -1,8 +1,8 @@
-// Printing a chart, one question at a time: which starting positions, with or without pictures, and how
+// Printing a chart, one question at a time: what is on show or all of it, which starting positions, with or without pictures, and how
 // the pages belong together. The last step saves a PDF for each way that is ticked.
 import { type ReactElement, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Check, LoaderCircle, X } from "lucide-react";
+import { Check, LoaderCircle, Workflow, X } from "lucide-react";
 import type { ShownChart } from "../../../../shared/agent-chart";
 import type { PrintWay } from "../../../../shared/chart-pages";
 import { stillUrl } from "../../../../shared/media-url";
@@ -12,15 +12,19 @@ import { ErrorNotice } from "../../feedback-ui";
 import { reportPdfExport } from "../../pdf-export";
 import { useEscape } from "../../use-escape";
 import { engine } from "../engine";
+import type { Part } from "../graph";
 import { usePictures } from "../pictures";
 import { fontsReady } from "../words";
 import { ExampleFigure, LinkedFigure, SheetFigure } from "./figures";
 import { drawPages, layPages, pagesOf, printable, type Printed } from "./pages";
 import "./print.css";
 
-type Step = "starts" | "pictures" | "layout";
-const NAMES: Record<Step, string> = { starts: "Positions", pictures: "Pictures", layout: "Layout" };
-const QUESTIONS: Record<Step, string> = { starts: "Which starting positions do you want to print?", pictures: "Do you want pictures?", layout: "How do you want it printed?" };
+/** What of the chart is on show where it is printed from. */
+export interface OnShow { part: Part; loops: boolean; images: boolean; /** The chart's name with the part's. */ title: string }
+
+type Step = "scope" | "starts" | "pictures" | "layout";
+const NAMES: Record<Step, string> = { scope: "What", starts: "Positions", pictures: "Pictures", layout: "Layout" };
+const QUESTIONS: Record<Step, string> = { scope: "What do you want to print?", starts: "Which starting positions do you want to print?", pictures: "Do you want pictures?", layout: "How do you want it printed?" };
 
 interface Offer { name: string; words: string; figure: ReactElement }
 const LOOKS: Record<"pictures" | "names", Offer> = {
@@ -29,7 +33,7 @@ const LOOKS: Record<"pictures" | "names", Offer> = {
 };
 const WAYS: Record<PrintWay, Offer> = {
   linked: { name: "Linked pages", words: "Each page makes sense on its own. A green card tells you which page and position to turn to next.", figure: <LinkedFigure /> },
-  tiled: { name: "One big sheet", words: "The whole chart in one piece, for a wall or the floor. Trim the pages and tape them together in a grid.", figure: <SheetFigure /> },
+  tiled: { name: "One big sheet", words: "All of it in one piece, for a wall or the floor. Trim the pages and tape them together in a grid.", figure: <SheetFigure /> },
 };
 
 /** How far along you are. A step that is done can be pressed to go back to it. */
@@ -64,14 +68,23 @@ function Card({ kind, group, offer: { name, words, figure }, on, note, onChange 
   );
 }
 
-export function PrintDialog({ name, shown, presence, onClose }: { name: string; shown: ShownChart; presence: PresenceState; onClose: () => void }): ReactElement {
+export function PrintDialog({ name, shown, onShow, presence, onClose }: { name: string; shown: ShownChart; onShow: OnShow; presence: PresenceState; onClose: () => void }): ReactElement {
   useEscape(onClose, presence !== "exiting");
-  const { graph, walk } = useMemo(() => printable(shown), [shown]);
-  // A chart with one start has nothing to choose there.
-  const steps: Step[] = walk.starts.length > 1 ? ["starts", "pictures", "layout"] : ["pictures", "layout"];
+  const { part, loops } = onShow;
+  const whole = useMemo(() => printable(shown, { of: "all" }, loops), [shown, loops]);
+  const seen = useMemo(() => (part.of === "all" ? whole : printable(shown, part, loops)), [shown, part, loops, whole]);
+  // What is on show is what is printed, unless all of the chart is asked for.
+  const [full, setFull] = useState(part.of === "all");
+  const { graph, walk, about } = full ? whole : seen;
+  const steps: Step[] = [
+    ...(part.of === "all" ? [] : ["scope" as const]),
+    // A chart with one start has nothing to choose there.
+    ...(full && walk.starts.length > 1 ? ["starts" as const] : []),
+    "pictures", "layout",
+  ];
   const [step, setStep] = useState<Step>(steps[0]);
-  const [starts, setStarts] = useState<ReadonlySet<string>>(() => new Set(walk.starts));
-  const [pictured, setPictured] = useState(true);
+  const [starts, setStarts] = useState<ReadonlySet<string>>(() => new Set(whole.starts));
+  const [pictured, setPictured] = useState(onShow.images);
   const [ways, setWays] = useState<ReadonlySet<PrintWay>>(() => new Set<PrintWay>(["linked", "tiled"]));
   const [saving, setSaving] = useState(false);
 
@@ -84,8 +97,10 @@ export function PrintDialog({ name, shown, presence, onClose }: { name: string; 
 
   const { pictures, loading } = usePictures(shown, pictured);
   const waiting = pictured && loading;
-  const chosen = walk.starts.filter((id) => starts.has(id));
-  const key = JSON.stringify([chosen, pictured]);
+  const chosen = full ? whole.starts.filter((id) => starts.has(id)) : seen.starts;
+  const title = full ? name : onShow.title;
+  const seenName = part.of === "all" ? null : `${part.of === "after" ? "Everything from" : "In and out of"} ${seen.walk.nodes.get(part.id)!.name || "a position"}`;
+  const key = JSON.stringify([full, chosen, pictured]);
   // Kept, so that going back and forth costs nothing.
   const laid = useRef(new Map<string, Promise<Printed>>());
   const lay = (): Promise<Printed> => {
@@ -95,7 +110,7 @@ export function PrintDialog({ name, shown, presence, onClose }: { name: string; 
       const [credit] = await Promise.all([window.rolla.diagrams.credit(Object.values(shown.videos).map((video) => video.id)), fontsReady()]);
       // A picture that couldn’t be made leaves its position without one.
       const stills = pictured ? new Map([...pictures].filter((entry): entry is [string, string] => entry[1] !== null)) : null;
-      return layPages(engine(), { graph, walk, starts: chosen, title: name, credit, pictures: stills });
+      return layPages(engine(), { graph, walk, starts: chosen, about, title: name, heading: full ? null : seenName, credit, pictures: stills });
     };
     const pages = make();
     laid.current.set(key, pages);
@@ -120,7 +135,7 @@ export function PrintDialog({ name, shown, presence, onClose }: { name: string; 
   const save = async () => {
     const wanted = (["linked", "tiled"] as const).filter((way) => ways.has(way));
     setSaving(true);
-    const saved = await reportPdfExport(name, async () => window.rolla.diagrams.exportChartPages(name, await drawPages(await lay(), wanted)), () => void save(), wanted.length);
+    const saved = await reportPdfExport(title, async () => window.rolla.diagrams.exportChartPages(title, await drawPages(await lay(), wanted)), () => void save(), wanted.length);
     setSaving(false);
     if (saved) onClose();
   };
@@ -128,7 +143,7 @@ export function PrintDialog({ name, shown, presence, onClose }: { name: string; 
   // ---------- The steps ----------
 
   const at = steps.indexOf(step);
-  const on = step === "starts" ? starts.size > 0 : ways.size > 0;
+  const on = step === "starts" ? starts.size > 0 : step !== "layout" || ways.size > 0;
   const next = () => { if (step === "layout") void save(); else setStep(steps[at + 1]); };
   const working = step === "layout" && error === null && !pages;
   const action = step !== "layout" ? "Next" : !ways.size ? "Pick at least one" : saving ? "Saving…" : ways.size > 1 ? `Save ${ways.size} PDFs` : "Save PDF";
@@ -142,6 +157,22 @@ export function PrintDialog({ name, shown, presence, onClose }: { name: string; 
           <button type="button" className="label-icon-button" aria-label="Close" onClick={onClose}><X size={16} /></button>
         </header>
         <h2 ref={heading} tabIndex={-1}>{QUESTIONS[step]}</h2>
+        {step === "scope" && part.of !== "all" && (
+          <div className="print-starts">
+            {[false, true].map((all) => {
+              const still = all ? null : stateOf(part.id)?.picture;
+              const video = still && shown.videos[still.video];
+              const positions = (all ? whole : seen).graph.nodes.filter((node) => node.kind === "state").length;
+              return (
+                <label key={String(all)}>
+                  <input type="radio" name="scope" checked={full === all} onChange={() => setFull(all)} />
+                  <span className="print-still">{all ? <Workflow aria-hidden="true" /> : video && <img src={stillUrl(video.id, still.at * 1000, true)} alt="" onError={(event) => { event.currentTarget.hidden = true; }} />}</span>
+                  <span><strong>{all ? "Full chart" : seenName}</strong><small>{all ? count(positions, "position") : `What you’re looking at · ${count(positions, "position")}`}</small></span>
+                </label>
+              );
+            })}
+          </div>
+        )}
         {step === "starts" && (
           <div className="print-starts">
             {walk.starts.map((id) => {

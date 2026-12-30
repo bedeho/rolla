@@ -4,7 +4,7 @@
 import type { PageTurn } from "../../../../shared/chart-pages";
 import type { DrawnAction } from "../graph";
 import type { Box, Placed, Point } from "../layout";
-import { askBox, cardBox, stepBox } from "./boxes";
+import { askBox, cardBox, stepBox, type Tag } from "./boxes";
 import { A4, type Engine, letter, type Link, linksOf, MM, type PaperBox, place, TURNS } from "./paper";
 import type { Walk } from "./walk";
 
@@ -92,11 +92,14 @@ interface Cut { placed: Placed; turn: PageTurn; /** Where it is cut, with both e
 export interface Mark { /** Between two sheets side by side, rather than one above the other. */ down: boolean; x: number; y: number }
 export interface TiledLayout extends Cut { boxes: Map<string, PaperBox>; actions: DrawnAction[]; links: Link[]; marks: Mark[]; over: string[] }
 
-export async function layTiled(elk: Engine, { walk, starts, pictures, over }: { walk: Walk; starts: readonly string[]; pictures: ReadonlyMap<string, string> | null; over: string[] }): Promise<TiledLayout> {
+export async function layTiled(elk: Engine, { walk, starts, tag, pictures, over }: { walk: Walk; starts: readonly string[]; tag: (id: string) => Tag | null; pictures: ReadonlyMap<string, string> | null; over: string[] }): Promise<TiledLayout> {
   const met = walk.reachable(starts);
   const actions = [...new Set(met.flatMap(walk.choiceOf))];
   const boxes = new Map<string, PaperBox>();
-  for (const id of met) boxes.set(id, walk.isQuestion(id) ? askBox(walk.nodes.get(id)!, ["Start here"]) : cardBox(walk.nodes.get(id)!, pictures?.get(id) ?? null, starts.includes(id) ? { of: "start" } : null));
+  for (const id of met) {
+    const says = tag(id);
+    boxes.set(id, walk.isQuestion(id) ? askBox(walk.nodes.get(id)!, says ? [says] : []) : cardBox(walk.nodes.get(id)!, pictures?.get(id) ?? null, says && { of: "start", says }));
+  }
   for (const { to } of actions) if (!boxes.has(to)) boxes.set(to, askBox(walk.nodes.get(to)!));
   for (const action of actions) boxes.set(action.id, stepBox(action));
   const links = linksOf(actions);

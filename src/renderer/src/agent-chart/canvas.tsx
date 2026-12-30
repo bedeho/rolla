@@ -18,9 +18,21 @@ export interface ChartEvents {
   onFade: (id: string) => void;
   onMove: (id: string, by: Point, from: Point | null) => void;
 }
-/** What the keys of the full-screen view do. */
-export interface CanvasKeys { fit: () => void; zoom: (factor: number) => void; /** The position under the pointer. */ pointed: () => string | null }
 interface Camera { z: number; x: number; y: number }
+/** Where a view is looked at from. */
+export interface Place { view: string; camera: Camera; fitted: boolean }
+/** What the keys of the full-screen view do. */
+export interface CanvasKeys {
+  fit: () => void;
+  zoom: (factor: number) => void;
+  /** The position under the pointer. */
+  pointed: () => string | null;
+  place: () => Place | null;
+  /** Whether a view shows all of itself, rather than having been moved or zoomed. */
+  fitted: (view: string) => boolean;
+  /** Goes back to a place, now or once its view is on show. */
+  returnTo: (place: Place) => void;
+}
 
 const [NEAREST, FARTHEST] = [2, 0.04];
 /** Below this only names can be read, and those are drawn larger. */
@@ -30,7 +42,7 @@ const DRAG = { mouse: 4, other: 10 };
 const STYLE = sceneStyle("screen");
 const between = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
 
-export function ChartCanvas({ view, parts, laid, moves, faded, playing, chosen, wheelZooms, still, aside, events, keys }: {
+export function ChartCanvas({ view, parts, laid, moves, faded, playing, open, wheelZooms, still, aside, events, keys, onFit }: {
   /** Which part of the chart is shown. Each is come back to as it was left. */
   view: string;
   parts: SceneParts;
@@ -40,8 +52,8 @@ export function ChartCanvas({ view, parts, laid, moves, faded, playing, chosen, 
   faded: ReadonlySet<string>;
   /** What has its clip open. */
   playing: ReadonlySet<string>;
-  /** The action whose words are open beside the chart. */
-  chosen: string | null;
+  /** What has its words open beside the chart. */
+  open: ReadonlySet<string>;
   /** In the conversation the wheel belongs to the page. */
   wheelZooms: boolean;
   /** Too small to do anything with: only a picture of the chart. */
@@ -50,6 +62,8 @@ export function ChartCanvas({ view, parts, laid, moves, faded, playing, chosen, 
   aside?: boolean;
   events: ChartEvents;
   keys?: Ref<CanvasKeys>;
+  /** All of it is fitted in, so it can take the shape the window has now. */
+  onFit?: () => void;
 }): ReactElement {
   const root = useRef<HTMLDivElement>(null);
   const drawing = useRef<SVGSVGElement>(null);
@@ -81,7 +95,9 @@ export function ChartCanvas({ view, parts, laid, moves, faded, playing, chosen, 
   }, [put, still, aside]);
   const everything = useRef<Box>({ x: 0, y: 0, w: 1, h: 1 });
   everything.current = extent(placed);
-  const fit = useCallback(() => { stop(); fitted.current = true; frame(everything.current, still ? 1 : LARGEST); }, [frame, still]);
+  const reshape = useRef(onFit);
+  reshape.current = onFit;
+  const fit = useCallback(() => { stop(); fitted.current = true; frame(everything.current, still ? 1 : LARGEST); reshape.current?.(); }, [frame, still]);
 
   // Each view is where it was left, or shows all of itself the first time.
   const shown = useRef<string | null>(null);
@@ -127,7 +143,19 @@ export function ChartCanvas({ view, parts, laid, moves, faded, playing, chosen, 
   // ---------- What is lit ----------
 
   const over = useRef<{ box: string | null; line: string | null }>({ box: null, line: null });
-  useImperativeHandle(keys, () => ({ fit, zoom: (factor) => zoom(factor), pointed: () => over.current.box }), [fit, zoom]);
+  useImperativeHandle(keys, () => ({
+    fit,
+    zoom: (factor) => zoom(factor),
+    pointed: () => over.current.box,
+    place: () => (shown.current === null ? null : { view: shown.current, camera: camera.current, fitted: fitted.current }),
+    fitted: (view) => (view === shown.current ? fitted.current : left.current.get(view)?.fitted ?? true),
+    returnTo: (place) => {
+      if (place.view !== shown.current) { left.current.set(place.view, place); return; }
+      stop();
+      fitted.current = place.fitted;
+      if (place.fitted) fit(); else put(place.camera);
+    },
+  }), [fit, zoom, put]);
   const paint = useCallback(() => {
     const svg = drawing.current;
     if (!svg) return;
@@ -143,7 +171,8 @@ export function ChartCanvas({ view, parts, laid, moves, faded, playing, chosen, 
       else hot.add(action.to);
       if (!line) { hot.add(action.id); hot.add(action.from); }
       lines = (name, of) => (line ? name === line : of === action.id);
-    } else if (id && graph.nodes.some((node) => node.id === id)) {
+    } else if (id && !open.has(id) && graph.nodes.some((node) => node.id === id)) {
+      // The position the view is about lights nothing: that would only dim what leads to it.
       const after = whatFollows(graph, id, faded);
       [...after.nodes, ...after.actions].forEach((item) => hot.add(item));
       later = new Set([...after.actions].filter((item) => !after.next.has(item)));
@@ -158,9 +187,9 @@ export function ChartCanvas({ view, parts, laid, moves, faded, playing, chosen, 
       element.classList.toggle("later", later.has(key));
       element.classList.toggle("faded", !hot.has(key) && key !== id && isFaded(graph, faded, key));
       element.classList.toggle("off", faded.has(key));
-      if (!name) element.classList.toggle("on", playing.has(key) || key === chosen);
+      if (!name) element.classList.toggle("on", playing.has(key) || open.has(key));
     }
-  }, [graph, faded, playing, chosen]);
+  }, [graph, faded, playing, open]);
   // After every render: React writes the classes it knows of.
   useLayoutEffect(paint);
   const light = (box: string | null, line: string | null) => {
