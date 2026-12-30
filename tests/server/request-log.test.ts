@@ -3,7 +3,7 @@ import { dailyReport, runDaily } from '../../server/src/report'
 import { CHAPTER_INSTRUCTIONS } from '../../src/shared/chapter-draft'
 import { openaiReply, testServer } from './harness'
 
-const SYSTEM = 'You are Rolla, an analyst of BJJ instructionals. Answer from the transcript.'
+const SYSTEM = 'You are the BJJ Quiz Architect. Answer from the transcript.'
 const ask = { model: 'gpt-5.6-luna', instructions: SYSTEM, input: [{ role: 'user', content: 'How do I finish the kimura?' }] }
 // On Luna: 800 fresh input tokens at $0.20, 200 cached at $0.02 and 500 output at $1.20, per million.
 const USAGE = { input: 1000, cached: 200, output: 500 }
@@ -37,7 +37,7 @@ describe('the request log', () => {
     expect(JSON.parse(String(row.params_json))).toEqual({ model: 'gpt-5.6-luna', reasoning: { effort: 'medium' }, max_output_tokens: 32_000, safety_identifier: server.account('ada').id })
     // The system prompt is kept once, by hash; the request's own text holds only the question.
     expect(String(row.request_text)).toContain('kimura')
-    expect(String(row.request_text)).not.toContain('analyst')
+    expect(String(row.request_text)).not.toContain('Architect')
     expect(String(row.response_text)).toContain('Grip the wrist.')
     expect(row.reserve_micros).toBeGreaterThan(COST)
     expect(server.raw.prepare('SELECT kind, uses, chars, text FROM prompts WHERE hash = ?').get(row.prompt_hash)).toEqual({ kind: 'prompt', uses: 1, chars: SYSTEM.length, text: SYSTEM })
@@ -237,7 +237,7 @@ describe('the daily job', () => {
     expect(text).toContain('completed: 2 ($0.0015)')
     expect(text).toContain('upstream_error / invalid_prompt: 1')
     expect(text).toContain(`${server.account('ada').id}: $0.0015 over 3 requests`)
-    expect(text).toContain('Free credit given to new computers: $0.5000 to 1')
+    expect(text).toContain('Free credit given to new computers: $1.0000 to 1')
   })
 
   it('sends nothing on a day without requests', async () => {

@@ -1,7 +1,7 @@
 // Whether the OpenAI integration works, and what the app may offer because of them.
 // The main process checks the saved key at startup, after it is saved and after a request fails
 // in a way a bad key would explain; the renderer turns features on and off from the result.
-import { ANALYSIS_MODELS, CREDIT_MODEL, type AnalysisModel } from './models'
+import { ANALYSIS_MODELS, CREDIT_CHAT_MODEL, CREDIT_MODEL, type AnalysisModel } from './models'
 import { creditWait, creditWaitText, type CreditStatus } from './credit'
 import { classifyOpenAIError } from './openai-failure'
 
@@ -51,7 +51,7 @@ export interface ApiAvailability {
 }
 
 const NO_ACCESS = 'Questions, quizzes and diagrams need AI access.'
-const ALL_MODELS: AnalysisModel[] = ANALYSIS_MODELS.map(model => model.id)
+const ALL_MODELS: AnalysisModel[] = [...ANALYSIS_MODELS]
 
 /**
  * What the app may offer. A saved key always pays for answers; without one, free Rolla credit does
@@ -80,18 +80,18 @@ export function apiAvailability(status: ApiKeyStatus, credit: CreditStatus = { s
   }
 }
 
-/** What free credit allows: the one model it pays for, or why it cannot be used. */
+/** What free credit allows: the models it pays for, or why it cannot be used. */
 function creditAvailability(credit: CreditStatus): ApiAvailability {
-  const model = CREDIT_MODEL
+  // The first is what usableModel gives everything but chat.
+  const models = [CREDIT_MODEL, CREDIT_CHAT_MODEL]
   switch (credit.state) {
     case 'off': return { source: null, usable: false, models: [], message: NO_ACCESS, fix: 'set-up-access' }
-    // Free credit runs on the one model the server sets; choosing another needs the user's own key.
     // Assume the credit is there while the server is first asked: a request sent meanwhile reports its own error.
-    case 'starting': return { source: 'credit', usable: true, models: [model], message: null, fix: null }
+    case 'starting': return { source: 'credit', usable: true, models, message: null, fix: null }
     case 'unreachable': return { source: 'credit', usable: false, models: [], message: `${credit.message} Or use your own API key.`, fix: 'check-again' }
     case 'sign-in-required': return { source: 'credit', usable: false, models: [], message: `${credit.message} Or choose another way to ask questions.`, fix: 'set-up-access' }
     case 'ready':
-      if (credit.account.usable) return { source: 'credit', usable: true, models: [model], message: null, fix: null }
+      if (credit.account.usable) return { source: 'credit', usable: true, models, message: null, fix: null }
       if (creditWait(credit.account)) return { source: 'credit', usable: false, models: [], message: creditWaitText(creditWait(credit.account)!), fix: 'wait-for-credit' }
       return credit.account.grantedMicros > 0
         ? { source: 'credit', usable: false, models: [], message: 'Your free credit is used up. Choose how to keep asking questions.', fix: 'set-up-access' }

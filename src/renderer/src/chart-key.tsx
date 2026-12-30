@@ -2,12 +2,9 @@
 // moves or zooms under it, so nobody has to remember the colours. Rolla's logo is in the same box: a
 // screenshot is cropped to what is needed to read the chart, and the key is.
 import type { ReactElement } from "react";
-import type { DiagramActor } from "../../shared/diagram-actors";
 import lockup from "../../../resources/brand/rolla-lockup-dark.svg";
-import { lineKey } from "./mermaid-svg";
 
-export function ChartKey({ actors, yours }: { actors: DiagramActor[]; /** Something in the chart was added by the reader. */ yours: boolean }): ReactElement {
-  const lines = actors.length > 0 ? lineKey(actors, "screen", yours) : [];
+export function KeyBox({ lines }: { lines: Array<{ words: string; color: string; dashes: string | null }> }): ReactElement {
   return (
     <div className="chart-key">
       <img src={lockup} alt="Rolla" draggable={false} />

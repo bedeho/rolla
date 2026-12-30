@@ -159,6 +159,7 @@ export function Composer({
   onSend,
   placeholder,
   disabled,
+  tall,
   inputRef,
   children,
 }: {
@@ -167,8 +168,10 @@ export function Composer({
   onSend: () => void;
   placeholder: string;
   disabled: boolean;
+  /** Room for a few lines from the start, as in the middle of an empty conversation. */
+  tall?: boolean;
   inputRef?: React.RefObject<HTMLTextAreaElement | null>;
-  /** The model and effort settings, where they are offered. */
+  /** What pays for answers, where that is shown. */
   children?: ReactNode;
 }): ReactElement {
   const own = useRef<HTMLTextAreaElement>(null);
@@ -179,10 +182,10 @@ export function Composer({
     if (!textarea) return;
     textarea.style.height = "auto";
     textarea.style.height = `${textarea.scrollHeight}px`;
-  }, [field, value]);
+  }, [field, value, tall]);
   return (
     <form
-      className="composer"
+      className={`composer${tall ? " tall" : ""}`}
       onSubmit={(event) => {
         event.preventDefault();
         onSend();

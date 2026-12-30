@@ -24,7 +24,7 @@ interface Env extends ConfigEnv {
   RESEND_API_KEY?: string
   /** Where error reports go: a Sentry project's DSN. Unset or empty: none are sent. */
   SENTRY_DSN?: string
-  /** This deploy's version (wrangler.toml), which names the release in Sentry. */
+  /** This deploy's version (wrangler.toml), which names the release in Sentry and is in what /health answers. */
   CF_VERSION_METADATA?: { id: string }
 }
 
@@ -80,6 +80,7 @@ const worker = {
       fetch: (url, init) => fetch(url, init),
       waitUntil: work => context.waitUntil(work),
       now: () => Date.now(),
+      version: env.CF_VERSION_METADATA?.id,
       log: line => console.log(line)
     })
   },

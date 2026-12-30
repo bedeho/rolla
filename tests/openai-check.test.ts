@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { checkApiKey, fallbackSessionTitle } from '../src/main/openai-check'
-import { REQUIRED_MODELS, TITLE_MODEL } from '../src/shared/models'
+import { apiAvailability, usableModel } from '../src/shared/api-key'
+import { DEFAULT_ANALYSIS_MODEL, REQUIRED_MODELS, TITLE_MODEL } from '../src/shared/models'
 
 const respond = (status: number, body: unknown = {}) => async () => ({ ok: status >= 200 && status < 300, status, json: async () => body })
 
@@ -15,6 +16,16 @@ describe('checkApiKey', () => {
     expect(result.ok).toBe(false)
     expect(result.missingModels).toEqual(REQUIRED_MODELS.slice(1))
     expect(result.problem).toBe('models')
+  })
+
+  it('says what chat uses instead when only the chat model is missing', async () => {
+    const result = await checkApiKey('sk-test', respond(200, { data: REQUIRED_MODELS.filter(id => id !== DEFAULT_ANALYSIS_MODEL).map(id => ({ id })) }))
+    expect(result).toMatchObject({ problem: 'models', missingModels: [DEFAULT_ANALYSIS_MODEL], message: expect.stringContaining('so chat uses gpt-5.6-terra until') })
+    expect(result.message).not.toMatch(/fail/)
+    // Chat still works, on the best model the account has.
+    const availability = apiAvailability({ state: 'checked', check: result, checkedAt: '' })
+    expect(availability).toMatchObject({ usable: true, message: null })
+    expect(usableModel(DEFAULT_ANALYSIS_MODEL, availability)).toBe('gpt-5.6-terra')
   })
 
   it('explains a rejected key and network failures', async () => {

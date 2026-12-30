@@ -1,4 +1,4 @@
-import { REQUIRED_MODELS, TITLE_MODEL } from '../shared/models'
+import { ANALYSIS_MODELS, DEFAULT_ANALYSIS_MODEL, REQUIRED_MODELS, TITLE_MODEL } from '../shared/models'
 import type { ApiKeyCheck } from '../shared/api-key'
 import { classifyOpenAIError } from '../shared/openai-failure'
 
@@ -37,6 +37,9 @@ export async function checkApiKey(key: string, fetcher: Fetch = fetch as unknown
     const problem = await probeCredit(probeModel, headers, fetcher, timeoutMs)
     if (problem) return problem
   }
+  // Chat runs on the next model the account has (usableModel), so nothing fails: say that instead.
+  const standIn = ANALYSIS_MODELS.find(id => available.has(id))
+  if (standIn && missingModels.length === 1 && missingModels[0] === DEFAULT_ANALYSIS_MODEL) return { ok: false, problem: 'models', message: `The key works. This account cannot use ${DEFAULT_ANALYSIS_MODEL}, so chat uses ${standIn} until that model is enabled for your project.`, missingModels }
   if (missingModels.length) return { ok: false, problem: 'models', message: `The key works, but this account cannot use: ${missingModels.join(', ')}. Those features will fail until the models are enabled for your project.`, missingModels }
   return { ok: true, problem: null, message: 'The key works and every model the app uses is available.', missingModels: [] }
 }

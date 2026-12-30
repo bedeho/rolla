@@ -22,7 +22,7 @@ What Rolla says about itself, written for a BJJ learner. Use it for the website,
 1. Stop scrubbing through 8-hour instructionals. Ask "how do I finish the kimura if they straighten their arm?" and get the answer with clips that jump straight to the moment.
 2. Every answer comes from the instructors you chose to learn from, not from random videos online.
 3. Quiz yourself after you watch. A wrong answer takes you back to the clip that teaches it, so the technique sticks before you roll.
-4. See how your game fits together: Rolla draws how sweeps, submissions and transitions connect, and each step links to its video.
+4. See how your game fits together: Rolla draws an instructional as one flow chart of positions, what they do and what you do about it, and each step plays its clip. Edit a copy to make it your own game, and print it for the mats.
 5. Your whole library is sorted by instructor, academy and technique, and the videos never leave your computer.
 
 ## The features behind the claims
@@ -32,8 +32,8 @@ Check new copy against these, so nothing promises more than the app does.
 | Claim | What the app does |
 | --- | --- |
 | Ask anything | Chat searches the transcripts of every instructional you own, looks at still frames when it needs to, and answers with playable clips. Follow-ups keep context; conversations are saved. |
-| Quizzes | Pick a topic and a learning goal; each answer has an explanation and the clip where it's taught. |
-| Diagrams | Draws how techniques connect; each step links to the video. |
+| Quizzes | Pick a topic and a learning goal; each answer has an explanation and the clip where it's taught. The player also asks questions while you watch, on for each instructional until turned off. |
+| Flow charts | Draws a whole instructional as positions and the actions between them; each one plays its clip. A chart always covers one instructional. Edit a copy, put several together or begin an empty one. Print it on linked A4 pages or as one big sheet. |
 | Library and labels | Labels every instructional by instructor, academy or platform, and technique (about 150 instructors, 30 academies and platforms, 200 techniques). Browse, filter, add your own labels. |
 | Watching | Built-in player with tabs and chapters; tracks how much of each video you've watched. |
 | Privacy | Videos are never copied, uploaded or changed; Rolla reads them where they are (local, external or network drive, or a cloud folder). Transcripts are made locally (subtitles or whisper.cpp). |
@@ -41,7 +41,7 @@ Check new copy against these, so nothing promises more than the app does.
 
 ## Watch out for
 
-- **"Videos never leave your computer" is true, "nothing leaves your computer" is not.** For chat, quizzes and diagrams Rolla sends the question, relevant transcript excerpts and a few still frames to OpenAI. When space allows, use "Rolla never copies, uploads or changes your videos" and link to [PRIVACY.md](PRIVACY.md).
+- **"Videos never leave your computer" is true, "nothing leaves your computer" is not.** For chat, quizzes and flow charts Rolla sends the question and transcripts, or the relevant parts of them, to OpenAI, and may need to send images from the instructional. When space allows, use "Rolla never copies, uploads or changes your videos" and link to [PRIVACY.md](PRIVACY.md).
 - **Platforms.** Rolla runs on Mac, Windows and Linux, so say "your computer", not "your Mac", unless the copy is only for Mac users.
 - **Cost.** New installs get some free credit when connected to the Rolla credits server; after that it's your own OpenAI key. Rolla uses OpenAI only; don't mention Claude or Anthropic. A paid Rolla plan is "coming soon" only, so don't promise one.
 - **Instructionals you own.** Rolla doesn't supply videos. Copy should always make clear it works on the user's own library.

@@ -1,0 +1,423 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Chart",
+  "type": "object",
+  "properties": {
+    "title": {
+      "type": "string",
+      "minLength": 1
+    },
+    "summary": {
+      "type": "string",
+      "minLength": 1
+    },
+    "players": {
+      "type": "object",
+      "properties": {
+        "you": {
+          "type": "string",
+          "minLength": 1
+        },
+        "they": {
+          "type": "string",
+          "minLength": 1
+        },
+        "note": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "you",
+        "they"
+      ],
+      "additionalProperties": false
+    },
+    "states": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/State"
+      },
+      "minItems": 2
+    },
+    "junctions": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Junction"
+      }
+    },
+    "actions": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Action"
+      },
+      "minItems": 1
+    },
+    "groups": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Group"
+      }
+    },
+    "left_out": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/LeftOut"
+      }
+    },
+    "doubts": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Doubt"
+      }
+    }
+  },
+  "required": [
+    "title",
+    "summary",
+    "players",
+    "states",
+    "junctions",
+    "actions",
+    "groups",
+    "left_out",
+    "doubts"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "Clip": {
+      "type": "object",
+      "properties": {
+        "video": {
+          "type": "string",
+          "minLength": 1
+        },
+        "start": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "duration": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "video",
+        "start",
+        "duration"
+      ],
+      "additionalProperties": false
+    },
+    "Moment": {
+      "type": "object",
+      "properties": {
+        "video": {
+          "type": "string",
+          "minLength": 1
+        },
+        "at": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "video",
+        "at"
+      ],
+      "additionalProperties": false
+    },
+    "State": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^s-[a-z0-9-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "initial",
+            "middle",
+            "terminal"
+          ]
+        },
+        "you": {
+          "type": "string",
+          "minLength": 1
+        },
+        "they": {
+          "type": "string",
+          "minLength": 1
+        },
+        "introduced": {
+          "$ref": "#/$defs/Clip"
+        },
+        "picture": {
+          "$ref": "#/$defs/Moment"
+        },
+        "entries": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "outcome": {
+          "type": "object",
+          "properties": {
+            "winner": {
+              "type": "string",
+              "enum": [
+                "you",
+                "they",
+                "open"
+              ]
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "submission",
+                "points",
+                "position"
+              ]
+            }
+          },
+          "required": [
+            "winner",
+            "type"
+          ],
+          "additionalProperties": false
+        },
+        "places": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "pattern": "^p-[a-z0-9-]+$"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "description",
+        "kind",
+        "you",
+        "they",
+        "introduced",
+        "picture",
+        "places"
+      ],
+      "additionalProperties": false
+    },
+    "Junction": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^j-[a-z0-9-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "decided_by": {
+          "type": "string",
+          "enum": [
+            "you",
+            "they",
+            "both"
+          ]
+        },
+        "picture": {
+          "$ref": "#/$defs/Moment"
+        },
+        "places": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "pattern": "^p-[a-z0-9-]+$"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "decided_by",
+        "places"
+      ],
+      "additionalProperties": false
+    },
+    "Action": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^a-[a-z0-9-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "actor": {
+          "type": "string",
+          "enum": [
+            "you",
+            "they"
+          ]
+        },
+        "from": {
+          "type": "string",
+          "pattern": "^[sj]-[a-z0-9-]+$"
+        },
+        "to": {
+          "type": "string",
+          "pattern": "^[sj]-[a-z0-9-]+$"
+        },
+        "condition": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "text": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "about": {
+                  "type": "string",
+                  "enum": [
+                    "you",
+                    "they",
+                    "both"
+                  ]
+                }
+              },
+              "required": [
+                "text",
+                "about"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "shown": {
+          "$ref": "#/$defs/Clip"
+        },
+        "preview": {
+          "$ref": "#/$defs/Clip"
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1
+        },
+        "notes": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "pattern": "^n[0-9a-z-]+$"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "actor",
+        "from",
+        "to",
+        "condition",
+        "shown",
+        "preview",
+        "notes"
+      ],
+      "additionalProperties": false
+    },
+    "Group": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^g-[a-z0-9-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "members": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[sg]-[a-z0-9-]+$"
+          },
+          "minItems": 2
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "members"
+      ],
+      "additionalProperties": false
+    },
+    "LeftOut": {
+      "type": "object",
+      "properties": {
+        "what": {
+          "type": "string",
+          "minLength": 1
+        },
+        "why": {
+          "type": "string",
+          "enum": [
+            "commentary",
+            "overview",
+            "sparring",
+            "drill",
+            "entry",
+            "detail",
+            "unclear"
+          ]
+        },
+        "where": {
+          "$ref": "#/$defs/Clip"
+        }
+      },
+      "required": [
+        "what",
+        "why",
+        "where"
+      ],
+      "additionalProperties": false
+    },
+    "Doubt": {
+      "type": "object",
+      "properties": {
+        "about": {
+          "type": "string",
+          "minLength": 1
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "about",
+        "text"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

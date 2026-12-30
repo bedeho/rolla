@@ -1,8 +1,9 @@
 name: Server
 
 # Deploys the credits server (server/) to Cloudflare when a change to it reaches main: runs the
-# server's tests, applies any new database migrations, then deploys the Worker. Nothing else
-# deploys it; to deploy by hand, see server/README.md.
+# server's tests, applies any new database migrations, deploys the Worker, then checks that the live
+# server works (scripts/check-server.mjs). Nothing else deploys it; to deploy by hand, see
+# server/README.md.
 #
 # Every secret is kept in one place, GitHub, and each deploy sets the Worker's secrets from there.
 # Never set one with `wrangler secret put`: the next deploy would put GitHub's value back.
@@ -33,6 +34,7 @@ on:
       - src/shared/app-config.ts
       - app.config.json
       - tests/credit-requests.test.ts
+      - scripts/check-server.mjs
       - .github/workflows/server.yml
   workflow_dispatch:
 
@@ -123,8 +125,18 @@ jobs:
       # The secrets go up with the code, as one version. The file is outside the checkout and is
       # removed whether or not the deploy worked.
       - name: Deploy the Worker with its secrets
+        env:
+          # Names the version deployed, for the check below.
+          WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/wrangler-deploy.ndjson
         run: |
           file="$RUNNER_TEMP/worker-secrets.json"
           trap 'rm -f "$file"' EXIT
           ( umask 077; node -e 'const names = [...process.env.WORKER_SECRETS.split(" "), ...process.env.OPTIONAL_WORKER_SECRETS.split(" ").filter(name => process.env[name])]; process.stdout.write(JSON.stringify(Object.fromEntries(names.map(name => [name, process.env[name]]))))' > "$file" )
           npx --yes "$WRANGLER" deploy --secrets-file "$file"
+
+      # Free credit, a sign-in email and an answer from each model, from the server that is live now. It
+      # costs about a twentieth of a cent of the check's own free credit. A failure here leaves the new
+      # version live: put the problem right on main, or revert the change.
+      - name: Check the live server
+        working-directory: .
+        run: npm run server:check -- --deployed "$RUNNER_TEMP/wrangler-deploy.ndjson"

@@ -1,8 +1,7 @@
 // One conversation with the analyst: its messages, the answer on its way, and asking a question.
 // The Conversations page and an instructional's Conversation tab both hold theirs with this.
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { AnalysisModel } from "../../shared/models";
-import type { ChatMessage, ReasoningEffort, WatchContext } from "../../shared/types";
+import type { ChatMessage, WatchContext } from "../../shared/types";
 import { ipcErrorMessage } from "./ui-helpers";
 import { notifyError } from "./feedback";
 import { askPerson } from "./question";
@@ -65,7 +64,7 @@ export type Chat = {
  */
 export function useChat(
   sessionId: string | null,
-  { model, effort, onAnswered }: { model: AnalysisModel; effort: ReasoningEffort; onAnswered?: () => void },
+  { onAnswered }: { onAnswered?: () => void } = {},
 ): Chat {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [loading, setLoading] = useState(false);
@@ -152,15 +151,6 @@ export function useChat(
     [finish, status],
   );
 
-  // A chart in an answer was changed, here or in another view of the conversation.
-  useEffect(
-    () =>
-      window.rolla.charts.onUpdate(({ owner, text, citations }) => {
-        if (owner.kind === "message") setMessages((current) => current.some((message) => message.id === owner.id) ? current.map((message) => (message.id === owner.id ? { ...message, text, citations } : message)) : current);
-      }),
-    [],
-  );
-
   const ask = useCallback(
     async (to: string, text: string, options: AskOptions = {}) => {
       askingRef.current = to;
@@ -172,7 +162,7 @@ export function useChat(
       if (!options.retry) setMessages((current) => [...current, note(to, "user", text)]);
       setAskCount((count) => count + 1);
       try {
-        await window.rolla.sessions.send(to, text, model, effort, options.retry ?? false, options.context ?? null);
+        await window.rolla.sessions.send(to, text, options.retry ?? false, options.context ?? null);
       } catch (reason) {
         // The reason goes under the question, which stays there to ask again.
         if (shown.current === to) setMessages((current) => [...current, note(to, "system", ipcErrorMessage(reason))]);
@@ -180,7 +170,7 @@ export function useChat(
       // The answer or the failure has normally arrived as an event by now.
       if (askingRef.current === to) finish();
     },
-    [effort, finish, model, status],
+    [finish, status],
   );
   useEffect(() => {
     const cleared = (event: Event) => {

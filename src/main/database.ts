@@ -7,15 +7,14 @@ import { dirname, sep } from 'node:path'
 import { RE2 } from 're2-wasm'
 import type { AnalysisToolCall, AnalysisTurn, ChapterMark, ChatMessage, ChatSession, Citation, FolderImportItem, FolderImportItemKind, FolderImportJob, FolderImportStage, FolderImportStatus, Instructional, JobStatus, ProcessingEvent, ProcessingEventType, ProcessingJob, ProcessingStage, QuizAnswerFeedback, QuizAttempt, QuizDetail, QuizQuestion, QuizSummary, TranscriptCatalogueItem, TranscriptOrigin, TranscriptReadPage, TranscriptSearchPage, TranscriptSegment, Video, VideoChapter, VideoInspection, VisualFrame, WatchPlace } from '../shared/types'
 import type { YouTubeFailure, YouTubeSource } from '../shared/youtube'
-import type { Diagram, DiagramAnnotation, DiagramGraph, DiagramStatus, TerminologyReviewItem } from '../shared/types'
-import { validateDiagramGraph } from '../shared/diagram'
+import type { TerminologyReviewItem } from '../shared/types'
 import { BJJ_TERMS, findTermMatches, TERMINOLOGY_VERSION, expandBjjQuery } from '../shared/terminology'
 import { VIDEO_CHAPTERS_SQL } from './chapters'
 import { MADE_CHAPTERS, type ChapterVideoStatus } from '../shared/chapter-maker'
-import type { InstructionalMap } from '../shared/instructional-map'
-import type { FlowChartResult } from '../shared/flow-chart-answer'
+import { removeOldCharts } from './old-charts'
 import type { LabelAssignment, LabelDefinition, LabelInput, LabelKind } from '../shared/labels'
 import { SHORT_REF } from './source-ids'
+import { CHART_FENCE, chartBlock, chartsIn, readChart, withoutCharts, type KeptChart, type ShownChart } from '../shared/agent-chart'
 import { EARLY_MS, PASSED_MS } from '../shared/watch-path'
 import { addWatchRange, parseWatchRanges, watchedTotal, type WatchRange } from '../shared/watch-ranges'
 
@@ -28,6 +27,12 @@ export type YouTubeItemStatus = 'queued' | 'done' | 'failed' | 'skipped'
 export interface YouTubeItemRow { importId: string; youtubeId: string; position: number; title: string; durationMs: number | null; status: YouTubeItemStatus; problem: YouTubeFailure | null; downloader: string | null; videoId: string | null }
 /** One video whose chapters are being made. attempts counts requests sent for it; paidBy is null until the first. */
 export interface ChapterJobRow { videoId: string; instructionalId: string; status: ChapterVideoStatus; attempts: number; detail: string | null; paidBy: 'own-key' | 'credit' | null }
+/** A flow chart being made, or that could not be. Its run is kept in a file beside (src/main/chart-maker.ts). */
+export interface ChartJobRow { instructionalId: string; status: 'waiting' | 'working' | 'failed'; attempts: number; detail: string | null; paidBy: 'own-key' | 'credit' | null }
+/** A chart someone made their own. `cover` names a file (src/main/my-charts.ts), and `chart` is a ShownChart as JSON. */
+export interface MyChartRow { id: string; name: string; chart: string; cover: string | null; origin: string | null; labelIds: string[]; createdAt: string; updatedAt: string }
+/** An answer with charts in its text; `from` is its conversation's title. */
+export interface ChartAnswer { id: string; text: string; from: string; createdAt: string }
 export interface FanaticsLinkRow { productId: string; instructionalId: string | null; title: string; status: string; error: string | null; updatedAt: string }
 // Per-transcript totals, stored on the transcripts row so the source catalogue
 // does not rescan every segment in the library each time a tool runs.
@@ -107,10 +112,6 @@ export class AppDatabase {
       CREATE INDEX IF NOT EXISTS folder_import_jobs_status_idx ON folder_import_jobs(status, created_at);
       CREATE TABLE IF NOT EXISTS folder_import_items (id TEXT PRIMARY KEY, import_id TEXT NOT NULL, path TEXT NOT NULL, size INTEGER NOT NULL, mtime_ms INTEGER NOT NULL, kind TEXT NOT NULL DEFAULT 'pending', width INTEGER, height INTEGER, video_id TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(import_id, path));
       CREATE INDEX IF NOT EXISTS folder_import_items_import_idx ON folder_import_items(import_id, kind);
-      CREATE TABLE IF NOT EXISTS diagrams (id TEXT PRIMARY KEY, session_id TEXT, title TEXT NOT NULL, kind TEXT NOT NULL, instructional_ids TEXT NOT NULL, prompt TEXT NOT NULL, graph TEXT, status TEXT NOT NULL, error TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
-      CREATE INDEX IF NOT EXISTS diagrams_updated_idx ON diagrams(updated_at DESC);
-      CREATE TABLE IF NOT EXISTS diagram_annotations (id TEXT PRIMARY KEY, diagram_id TEXT NOT NULL, node_id TEXT NOT NULL, text TEXT NOT NULL DEFAULT '', pinned INTEGER NOT NULL DEFAULT 0, label TEXT, parent_id TEXT, needs_review INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
-      CREATE INDEX IF NOT EXISTS diagram_annotations_diagram_idx ON diagram_annotations(diagram_id, needs_review);
       CREATE TABLE IF NOT EXISTS quizzes (id TEXT PRIMARY KEY, title TEXT NOT NULL, topic TEXT NOT NULL, learning_goal TEXT NOT NULL, question_count INTEGER NOT NULL, model TEXT NOT NULL, prompt_version TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS quizzes_updated_idx ON quizzes(updated_at DESC);
       CREATE TABLE IF NOT EXISTS quiz_questions (id TEXT PRIMARY KEY, quiz_id TEXT NOT NULL, ordinal INTEGER NOT NULL, prompt TEXT NOT NULL, explanation TEXT NOT NULL, video_id TEXT NOT NULL, start_ms INTEGER NOT NULL, end_ms INTEGER NOT NULL, excerpt TEXT NOT NULL, clip_label TEXT NOT NULL, UNIQUE(quiz_id, ordinal));
@@ -173,16 +174,31 @@ export class AppDatabase {
     try { this.db.exec('ALTER TABLE instructionals ADD COLUMN cover_path TEXT') } catch { /* existing database already has the column */ }
     try { this.db.exec('ALTER TABLE instructionals ADD COLUMN cover_thumbnail_path TEXT') } catch { /* existing database already has the column */ }
     try { this.db.exec('ALTER TABLE sessions ADD COLUMN conversation_id TEXT') } catch { /* existing database already has the column */ }
-    // An instructional's map: its areas with their anchors, entries and options (src/shared/instructional-map.ts).
-    this.db.exec('CREATE TABLE IF NOT EXISTS flow_charts (key TEXT PRIMARY KEY, result TEXT NOT NULL, fingerprint TEXT NOT NULL, created_at TEXT NOT NULL)')
-    this.db.exec('CREATE TABLE IF NOT EXISTS chart_versions (id INTEGER PRIMARY KEY, owner TEXT NOT NULL, chart INTEGER NOT NULL, source TEXT NOT NULL, created_at TEXT NOT NULL)')
-    // Kept only for as long as the answer or diagram they belong to.
-    this.db.exec('DELETE FROM chart_versions WHERE owner NOT IN (SELECT id FROM messages) AND owner NOT IN (SELECT id FROM diagrams)')
-    this.db.exec('CREATE TABLE IF NOT EXISTS instructional_maps (instructional_id TEXT PRIMARY KEY, map TEXT NOT NULL, fingerprint TEXT NOT NULL, created_at TEXT NOT NULL)')
+    this.db.exec('CREATE TABLE IF NOT EXISTS chart_jobs (instructional_id TEXT PRIMARY KEY, status TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, detail TEXT, paid_by TEXT, created_at INTEGER NOT NULL)')
+    // The flow charts in an instructional's Flowcharts tab. The first ones were messages of their own in its
+    // conversation, which nobody had asked there: those are moved here.
+    this.db.transaction(() => {
+      const listed = Boolean(this.db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='made_charts'").get())
+      this.db.exec('CREATE TABLE IF NOT EXISTS made_charts (id TEXT PRIMARY KEY, instructional_id TEXT NOT NULL, chart TEXT NOT NULL, created_at TEXT NOT NULL)')
+      const answers = this.db.prepare("SELECT m.id, m.text, m.created_at as createdAt, s.instructional_ids as ids FROM messages m JOIN sessions s ON s.id=m.session_id WHERE m.role='assistant' AND instr(m.text, ?) > 0").all(CHART_FENCE) as Array<{ id: string; text: string; createdAt: string; ids: string }>
+      for (const { id, text, createdAt, ids } of answers) {
+        const about = JSON.parse(ids) as string[]
+        const [shown, ...more] = chartsIn(text)
+        if (about.length !== 1 || !shown || more.length || withoutCharts(text) !== withoutCharts(chartBlock(shown))) continue
+        // Once there was a list, one of these that is not in it was deleted from it.
+        if (!listed) this.addChart(about[0], shown, createdAt)
+        this.db.prepare('DELETE FROM messages WHERE id=?').run(id)
+      }
+    })()
+    // The charts people made their own (src/main/my-charts.ts). Each is a copy, so nothing here depends on
+    // the conversation or instructional it came from.
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS my_charts (id TEXT PRIMARY KEY, name TEXT NOT NULL, chart TEXT NOT NULL, cover TEXT, origin TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS my_chart_labels (chart_id TEXT NOT NULL, label_id TEXT NOT NULL, PRIMARY KEY (chart_id, label_id));
+    `)
+    removeOldCharts(this.db)
     try { this.db.exec('ALTER TABLE sessions ADD COLUMN response_id TEXT') } catch { /* existing database already has the column */ }
     try { this.db.exec('ALTER TABLE messages ADD COLUMN legacy_unverified INTEGER NOT NULL DEFAULT 0') } catch { /* existing database already has the column */ }
-    try { this.db.exec('ALTER TABLE diagrams ADD COLUMN answer TEXT') } catch { /* existing database already has the column */ }
-    try { this.db.exec('ALTER TABLE diagrams ADD COLUMN session_id TEXT') } catch { /* existing database already has the column */ }
     try { this.db.exec('ALTER TABLE transcripts ADD COLUMN terminology_version TEXT') } catch { /* existing database already has the column */ }
     try { this.db.exec('ALTER TABLE transcripts ADD COLUMN prompt_fingerprint TEXT') } catch { /* existing database already has the column */ }
     for (const column of ['segment_count', 'word_count', 'span_ms']) try { this.db.exec(`ALTER TABLE transcripts ADD COLUMN ${column} INTEGER`) } catch { /* existing database already has the column */ }
@@ -223,23 +239,6 @@ export class AppDatabase {
     const columns: Array<[string, string]> = [['instructionals', 'cover_path'], ['instructionals', 'cover_thumbnail_path'], ['videos', 'source_path'], ['videos', 'poster_path'], ['derivatives', 'path'], ['visual_frames', 'path'], ['processing_jobs', 'log_path'], ['folder_import_items', 'path']]
     return this.db.transaction(() => columns.reduce((changed, [table, column]) => changed + this.db.prepare(`UPDATE ${table} SET ${column} = @to || substr(${column}, length(@from) + 1) WHERE substr(${column}, 1, length(@from)) = @from`).run({ from, to }).changes, 0))()
   }
-  private diagram(row: Record<string, unknown>): Diagram { return { id: String(row.id), sessionId: row.session_id ? String(row.session_id) : null, title: String(row.title), kind: row.kind as Diagram['kind'], instructionalIds: JSON.parse(String(row.instructional_ids)), prompt: String(row.prompt), graph: row.graph ? validateDiagramGraph(JSON.parse(String(row.graph))) : null, answer: row.answer ? JSON.parse(String(row.answer)) as Diagram['answer'] : null, status: row.status as DiagramStatus, error: row.error as string | null, createdAt: String(row.created_at), updatedAt: String(row.updated_at) } }
-  listDiagrams(sessionId?: string): Diagram[] { const statement = sessionId ? this.db.prepare('SELECT * FROM diagrams WHERE session_id=? ORDER BY updated_at DESC') : this.db.prepare('SELECT * FROM diagrams ORDER BY updated_at DESC'); return (statement.all(...(sessionId ? [sessionId] : [])) as Array<Record<string, unknown>>).map(row => this.diagram(row)) }
-  getDiagram(id: string): Diagram | undefined { const row = this.db.prepare('SELECT * FROM diagrams WHERE id=?').get(id) as Record<string, unknown> | undefined; return row && this.diagram(row) }
-  createDiagram(input: { sessionId: string; title: string; instructionalIds: string[]; prompt: string }): Diagram { const item = { id: randomUUID(), sessionId: input.sessionId, title: input.title.trim() || 'Untitled diagram', kind: 'flow_chart', instructionalIds: JSON.stringify(input.instructionalIds), prompt: input.prompt.trim(), graph: null, status: 'generating' as DiagramStatus, error: null, createdAt: now(), updatedAt: now() }; this.db.prepare('INSERT INTO diagrams (id,session_id,title,kind,instructional_ids,prompt,graph,status,error,created_at,updated_at) VALUES (@id,@sessionId,@title,@kind,@instructionalIds,@prompt,@graph,@status,@error,@createdAt,@updatedAt)').run(item); return this.diagram({ ...item, session_id: item.sessionId, instructional_ids: item.instructionalIds, created_at: item.createdAt, updated_at: item.updatedAt }) }
-  updateDiagram(id: string, patch: { title?: string; prompt?: string; graph?: DiagramGraph | null; answer?: Diagram['answer']; status?: DiagramStatus; error?: string | null }): Diagram {
-    const current = this.getDiagram(id); if (!current) throw new Error('Diagram not found')
-    const graph = patch.graph === undefined ? current.graph : patch.graph
-    if (graph) validateDiagramGraph(graph)
-    const answer = patch.answer === undefined ? current.answer : patch.answer
-    const updatedAt = now(); this.db.prepare('UPDATE diagrams SET kind=?,title=?,prompt=?,graph=?,answer=?,status=?,error=?,updated_at=? WHERE id=?').run(answer ? 'flow_chart' : current.kind, patch.title?.trim() || current.title, patch.prompt?.trim() || current.prompt, graph ? JSON.stringify(graph) : null, answer ? JSON.stringify(answer) : null, patch.status ?? current.status, patch.error === undefined ? current.error : patch.error, updatedAt, id)
-    return this.getDiagram(id)!
-  }
-  deleteDiagram(id: string): boolean { const tx = this.db.transaction(() => { this.db.prepare('DELETE FROM diagram_annotations WHERE diagram_id=?').run(id); return this.db.prepare('DELETE FROM diagrams WHERE id=?').run(id).changes > 0 }); return tx() }
-  annotations(diagramId: string): DiagramAnnotation[] { return (this.db.prepare('SELECT id,diagram_id as diagramId,node_id as nodeId,text,pinned,label,parent_id as parentId,needs_review as needsReview,created_at as createdAt,updated_at as updatedAt FROM diagram_annotations WHERE diagram_id=? ORDER BY pinned DESC, updated_at DESC').all(diagramId) as Array<Omit<DiagramAnnotation, 'pinned'|'needsReview'> & { pinned: number; needsReview: number }>).map(row => ({ ...row, pinned: Boolean(row.pinned), needsReview: Boolean(row.needsReview) })) }
-  saveDiagramAnnotation(input: Omit<DiagramAnnotation, 'id'|'createdAt'|'updatedAt'> & { id?: string }): DiagramAnnotation { const existing = input.id ? this.db.prepare('SELECT * FROM diagram_annotations WHERE id=?').get(input.id) as Record<string, unknown> | undefined : undefined; const item = { id: input.id ?? randomUUID(), diagramId: input.diagramId, nodeId: input.nodeId, text: input.text, pinned: Number(input.pinned), label: input.label, parentId: input.parentId, needsReview: Number(input.needsReview), createdAt: String(existing?.created_at ?? now()), updatedAt: now() }; this.db.prepare('INSERT INTO diagram_annotations (id,diagram_id,node_id,text,pinned,label,parent_id,needs_review,created_at,updated_at) VALUES (@id,@diagramId,@nodeId,@text,@pinned,@label,@parentId,@needsReview,@createdAt,@updatedAt) ON CONFLICT(id) DO UPDATE SET node_id=excluded.node_id,text=excluded.text,pinned=excluded.pinned,label=excluded.label,parent_id=excluded.parent_id,needs_review=excluded.needs_review,updated_at=excluded.updated_at').run(item); return { ...item, pinned: Boolean(item.pinned), needsReview: Boolean(item.needsReview) } }
-  deleteDiagramAnnotation(id: string): boolean { return this.db.prepare('DELETE FROM diagram_annotations WHERE id=?').run(id).changes > 0 }
-  reconcileDiagramAnnotations(diagramId: string, graph: DiagramGraph): void { const ids = new Set(graph.nodes.map(node => node.id)); this.db.prepare('UPDATE diagram_annotations SET needs_review=CASE WHEN node_id IN (' + (ids.size ? [...ids].map(() => '?').join(',') : "''") + ') THEN 0 ELSE 1 END,updated_at=? WHERE diagram_id=?').run(...ids, now(), diagramId) }
   createInstructional(title: string, coverPath: string | null = null): Instructional { const row = { id: randomUUID(), title: title.trim() || 'Untitled instructional', coverPath, coverThumbnailPath: null, createdAt: now() }; this.db.prepare('INSERT INTO instructionals (id,title,cover_path,cover_thumbnail_path,created_at) VALUES (@id,@title,@coverPath,@coverThumbnailPath,@createdAt)').run(row); return row }
   /** Whether a path is one of the library's files: a video's original, or an instructional's cover or its thumbnail. */
   isLibraryFile(path: string): boolean {
@@ -251,6 +250,8 @@ export class AppDatabase {
     const tx = this.db.transaction(() => {
       for (const videoId of videoIds) { this.db.prepare('DELETE FROM chapter_marks WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM chapter_places WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM video_chapters WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM transcript_fts WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM transcript_segments WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM transcripts WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM derivatives WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM visual_frames WHERE video_id=?').run(videoId); this.deleteWatchQuiz(videoId) }
       this.db.prepare('DELETE FROM chapter_jobs WHERE instructional_id=?').run(id)
+      this.db.prepare('DELETE FROM chart_jobs WHERE instructional_id=?').run(id)
+      this.db.prepare('DELETE FROM made_charts WHERE instructional_id=?').run(id)
       this.db.prepare('DELETE FROM videos WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM folder_import_items WHERE import_id IN (SELECT id FROM folder_import_jobs WHERE instructional_id=?)').run(id); this.db.prepare('DELETE FROM folder_import_jobs WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM instructional_labels WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM label_runs WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM instructional_favourites WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM watch_places WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM watch_quiz_settings WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM youtube_items WHERE import_id IN (SELECT id FROM youtube_imports WHERE instructional_id=?)').run(id); this.db.prepare('DELETE FROM youtube_imports WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM instructionals WHERE id=?').run(id)
     }); tx(); this.labelChanges += 1; return videoIds
   }
@@ -274,7 +275,7 @@ export class AppDatabase {
   }
   deleteLabel(id: string): boolean {
     this.labelChanges += 1
-    return this.db.transaction(() => { this.db.prepare('DELETE FROM instructional_labels WHERE label_id=?').run(id); return this.db.prepare('DELETE FROM labels WHERE id=?').run(id).changes > 0 })()
+    return this.db.transaction(() => { this.db.prepare('DELETE FROM instructional_labels WHERE label_id=?').run(id); this.db.prepare('DELETE FROM my_chart_labels WHERE label_id=?').run(id); return this.db.prepare('DELETE FROM labels WHERE id=?').run(id).changes > 0 })()
   }
   /** Every label on every instructional, including automatic ones someone removed ('rejected'). */
   labelAssignments(): LabelAssignment[] {
@@ -367,6 +368,57 @@ export class AppDatabase {
     const remove = this.db.prepare('DELETE FROM chapter_jobs WHERE video_id=?')
     this.db.transaction(() => videoIds.forEach(videoId => remove.run(videoId)))()
   }
+  /** The flow charts being made, those asked for first at the front. */
+  /** An instructional's flow charts, the newest first. One from a newer Rolla is left out. */
+  charts(instructionalId: string): KeptChart[] {
+    return (this.db.prepare('SELECT id, instructional_id as instructionalId, chart, created_at as createdAt FROM made_charts WHERE instructional_id=? ORDER BY created_at DESC, rowid DESC').all(instructionalId) as Array<Omit<KeptChart, 'shown'> & { chart: string }>)
+      .flatMap(({ chart, ...row }) => { const shown = readChart(chart); return shown ? [{ ...row, shown }] : [] })
+  }
+  addChart(instructionalId: string, shown: ShownChart, createdAt = now()): void { this.db.prepare('INSERT INTO made_charts (id,instructional_id,chart,created_at) VALUES (?,?,?,?)').run(randomUUID(), instructionalId, JSON.stringify(shown), createdAt) }
+  removeChart(id: string): void { this.db.prepare('DELETE FROM made_charts WHERE id=?').run(id) }
+  /** Every instructional's flow charts, each with the instructional's title. */
+  allCharts(): Array<KeptChart & { from: string }> {
+    return this.listInstructionals().flatMap(({ id, title }) => this.charts(id).map(chart => ({ ...chart, from: title })))
+  }
+  /** The answers that have a whole chart in their text. */
+  answersWithCharts(): ChartAnswer[] {
+    return this.db.prepare(`SELECT m.id, m.text, m.created_at as createdAt, s.title as "from" FROM messages m JOIN sessions s ON s.id=m.session_id WHERE m.role='assistant' AND instr(m.text, ?) > 0`).all(`\`\`\`${CHART_FENCE}`) as ChartAnswer[]
+  }
+  /** The charts people made their own, the one last changed first. */
+  myCharts(): MyChartRow[] {
+    const labels = new Map<string, string[]>()
+    for (const { chartId, labelId } of this.db.prepare('SELECT chart_id as chartId, label_id as labelId FROM my_chart_labels ORDER BY rowid').all() as Array<{ chartId: string; labelId: string }>) labels.set(chartId, [...(labels.get(chartId) ?? []), labelId])
+    return (this.db.prepare('SELECT id, name, chart, cover, origin, created_at as createdAt, updated_at as updatedAt FROM my_charts ORDER BY updated_at DESC, rowid DESC').all() as Array<Omit<MyChartRow, 'labelIds'>>).map(row => ({ ...row, labelIds: labels.get(row.id) ?? [] }))
+  }
+  addMyChart(input: Pick<MyChartRow, 'name' | 'chart' | 'cover' | 'origin' | 'labelIds'>): string {
+    const id = randomUUID(); const at = now()
+    this.db.transaction(() => {
+      this.db.prepare('INSERT INTO my_charts (id,name,chart,cover,origin,created_at,updated_at) VALUES (?,?,?,?,?,?,?)').run(id, input.name, input.chart, input.cover, input.origin, at, at)
+      this.labelMyChart(id, input.labelIds)
+    })()
+    return id
+  }
+  /** False when the chart is no longer there. */
+  updateMyChart(id: string, { name, cover, labelIds }: Pick<MyChartRow, 'name' | 'cover' | 'labelIds'>): boolean {
+    return this.db.transaction(() => {
+      if (!this.db.prepare('UPDATE my_charts SET name=?, cover=?, updated_at=? WHERE id=?').run(name, cover, now(), id).changes) return false
+      this.labelMyChart(id, labelIds)
+      return true
+    })()
+  }
+  /** False when the chart is no longer there. */
+  saveMyChart(id: string, chart: string): boolean { return this.db.prepare('UPDATE my_charts SET chart=?, updated_at=? WHERE id=?').run(chart, now(), id).changes > 0 }
+  removeMyChart(id: string): void {
+    this.db.transaction(() => { this.db.prepare('DELETE FROM my_chart_labels WHERE chart_id=?').run(id); this.db.prepare('DELETE FROM my_charts WHERE id=?').run(id) })()
+  }
+  private labelMyChart(id: string, labelIds: string[]): void {
+    this.db.prepare('DELETE FROM my_chart_labels WHERE chart_id=?').run(id)
+    const add = this.db.prepare('INSERT OR IGNORE INTO my_chart_labels (chart_id,label_id) VALUES (?,?)')
+    for (const labelId of labelIds) add.run(id, labelId)
+  }
+  chartJobs(): ChartJobRow[] { return this.db.prepare('SELECT instructional_id as instructionalId, status, attempts, detail, paid_by as paidBy FROM chart_jobs ORDER BY created_at').all() as ChartJobRow[] }
+  saveChartJob({ instructionalId, status, attempts, detail, paidBy }: ChartJobRow): void { this.db.prepare('INSERT INTO chart_jobs (instructional_id,status,attempts,detail,paid_by,created_at) VALUES (?,?,?,?,?,?) ON CONFLICT(instructional_id) DO UPDATE SET status=excluded.status, attempts=excluded.attempts, detail=excluded.detail, paid_by=excluded.paid_by').run(instructionalId, status, attempts, detail, paidBy, Date.now()) }
+  removeChartJob(instructionalId: string): void { this.db.prepare('DELETE FROM chart_jobs WHERE instructional_id=?').run(instructionalId) }
   /** BJJ Fanatics products and the instructional each became. Links to deleted instructionals are left out. */
   fanaticsLinks(): FanaticsLinkRow[] { return this.db.prepare('SELECT f.product_id as productId,f.instructional_id as instructionalId,f.title,f.status,f.error,f.updated_at as updatedAt FROM fanatics_links f WHERE f.instructional_id IS NULL OR f.instructional_id IN (SELECT id FROM instructionals)').all() as FanaticsLinkRow[] }
   saveFanaticsLink(row: Omit<FanaticsLinkRow, 'updatedAt'>): void { const at = now(); this.db.prepare('INSERT INTO fanatics_links (product_id,instructional_id,title,status,error,created_at,updated_at) VALUES (?,?,?,?,?,?,?) ON CONFLICT(product_id) DO UPDATE SET instructional_id=excluded.instructional_id,title=excluded.title,status=excluded.status,error=excluded.error,updated_at=excluded.updated_at').run(row.productId, row.instructionalId, row.title, row.status, row.error, at, at) }
@@ -965,31 +1017,9 @@ export class AppDatabase {
   createSession(title = 'New analysis', instructionalId: string | null = null): ChatSession { const item = { id: randomUUID(), title, instructionalId, createdAt: now(), updatedAt: now() }; this.db.prepare('INSERT INTO sessions (id,title,instructional_ids,created_at,updated_at) VALUES (@id,@title,@scope,@createdAt,@updatedAt)').run({ ...item, scope: JSON.stringify(instructionalId ? [instructionalId] : []) }); return item }
   /** Which transcripts an instructional has: changes when one is added, removed or made again. Empty when it has none. */
   transcriptFingerprint(instructionalId: string): string { return (this.db.prepare('SELECT t.video_id as videoId, t.created_at as createdAt FROM transcripts t JOIN videos v ON v.id=t.video_id WHERE v.instructional_id=? ORDER BY t.video_id').all(instructionalId) as Array<{ videoId: string; createdAt: string }>).map(row => `${row.videoId}@${row.createdAt}`).join('|') }
-  /** The charts made for `key` (the instructionals and the topic), if made from what `fingerprint` describes. */
-  /** The charts shown in answers and diagrams as they were before each change, so that changes can be taken back. */
-  keepChart(owner: string, index: number, source: string): void { this.db.prepare('INSERT INTO chart_versions (owner, chart, source, created_at) VALUES (?,?,?,?)').run(owner, index, source, now()) }
-  takeKeptChart(owner: string, index: number): string | null {
-    const row = this.db.prepare('SELECT id, source FROM chart_versions WHERE owner=? AND chart=? ORDER BY id DESC LIMIT 1').get(owner, index) as { id: number; source: string } | undefined
-    if (row) this.db.prepare('DELETE FROM chart_versions WHERE id=?').run(row.id)
-    return row?.source ?? null
-  }
-  message(id: string): Pick<ChatMessage, 'text' | 'citations'> | null { const row = this.db.prepare('SELECT text,citations FROM messages WHERE id=?').get(id) as { text: string; citations: string } | undefined; return row ? { text: row.text, citations: JSON.parse(row.citations) } : null }
-  rewriteMessage(id: string, text: string, citations: Citation[]): void { this.db.prepare('UPDATE messages SET text=?, citations=? WHERE id=?').run(text, JSON.stringify(citations), id) }
-  flowCharts(key: string, fingerprint: string): FlowChartResult | null {
-    const row = this.db.prepare('SELECT result FROM flow_charts WHERE key=? AND fingerprint=?').get(key, fingerprint) as { result: string } | undefined
-    try { return row ? JSON.parse(row.result) as FlowChartResult : null } catch { return null }
-  }
-  saveFlowCharts(key: string, fingerprint: string, result: FlowChartResult): void { this.db.prepare('INSERT INTO flow_charts (key, result, fingerprint, created_at) VALUES (?,?,?,?) ON CONFLICT(key) DO UPDATE SET result=excluded.result, fingerprint=excluded.fingerprint, created_at=excluded.created_at').run(key, JSON.stringify(result), fingerprint, now()) }
-  /** The recorded map of an instructional, with the transcripts it was made from (as transcriptFingerprint gave them). */
-  instructionalMap(instructionalId: string): { map: InstructionalMap; fingerprint: string } | null {
-    const row = this.db.prepare('SELECT map, fingerprint FROM instructional_maps WHERE instructional_id=?').get(instructionalId) as { map: string; fingerprint: string } | undefined
-    if (!row) return null
-    try { return { map: JSON.parse(row.map) as InstructionalMap, fingerprint: row.fingerprint } } catch { return null }
-  }
-  saveInstructionalMap(instructionalId: string, map: InstructionalMap, fingerprint: string): void { this.db.prepare('INSERT INTO instructional_maps (instructional_id, map, fingerprint, created_at) VALUES (?,?,?,?) ON CONFLICT(instructional_id) DO UPDATE SET map=excluded.map, fingerprint=excluded.fingerprint, created_at=excluded.created_at').run(instructionalId, JSON.stringify(map), fingerprint, now()) }
   /** The conversation kept beside an instructional on the Watch page: the one it already has, or a new one. */
   sessionForInstructional(instructionalId: string, title: string): ChatSession { const row = this.db.prepare('SELECT id FROM sessions WHERE instructional_ids=? ORDER BY updated_at DESC LIMIT 1').get(JSON.stringify([instructionalId])) as { id: string } | undefined; return (row && this.listSessions().find(session => session.id === row.id)) || this.createSession(title, instructionalId) }
-  deleteSession(id: string): boolean { const tx = this.db.transaction(() => { const ids = this.db.prepare('SELECT id FROM analysis_turns WHERE session_id=?').all(id) as Array<{ id: string }>; for (const turn of ids) this.db.prepare('DELETE FROM analysis_tool_calls WHERE turn_id=?').run(turn.id); this.db.prepare('DELETE FROM analysis_turns WHERE session_id=?').run(id); this.db.prepare('DELETE FROM messages WHERE session_id=?').run(id); const diagramIds = this.db.prepare('SELECT id FROM diagrams WHERE session_id=?').all(id) as Array<{ id: string }>; for (const diagram of diagramIds) this.db.prepare('DELETE FROM diagram_annotations WHERE diagram_id=?').run(diagram.id); this.db.prepare('DELETE FROM diagrams WHERE session_id=?').run(id); return this.db.prepare('DELETE FROM sessions WHERE id=?').run(id).changes > 0 }); return tx() }
+  deleteSession(id: string): boolean { const tx = this.db.transaction(() => { const ids = this.db.prepare('SELECT id FROM analysis_turns WHERE session_id=?').all(id) as Array<{ id: string }>; for (const turn of ids) this.db.prepare('DELETE FROM analysis_tool_calls WHERE turn_id=?').run(turn.id); this.db.prepare('DELETE FROM analysis_turns WHERE session_id=?').run(id); this.db.prepare('DELETE FROM messages WHERE session_id=?').run(id); return this.db.prepare('DELETE FROM sessions WHERE id=?').run(id).changes > 0 }); return tx() }
   /** Empties a conversation and keeps it: its messages and audit trail go, and the analyst starts from nothing next time. */
   clearSession(id: string): void { this.db.transaction(() => { this.db.prepare('DELETE FROM analysis_tool_calls WHERE turn_id IN (SELECT id FROM analysis_turns WHERE session_id=?)').run(id); this.db.prepare('DELETE FROM analysis_turns WHERE session_id=?').run(id); this.db.prepare('DELETE FROM messages WHERE session_id=?').run(id); this.db.prepare('UPDATE sessions SET response_id=NULL, conversation_id=NULL WHERE id=?').run(id) })() }
   listSessions(): ChatSession[] { return (this.db.prepare('SELECT id,title,instructional_ids as scope,created_at as createdAt,updated_at as updatedAt FROM sessions ORDER BY updated_at DESC').all() as Array<Omit<ChatSession, 'instructionalId'> & { scope: string }>).map(({ scope, ...session }) => ({ ...session, instructionalId: (JSON.parse(scope) as string[])[0] ?? null })) }

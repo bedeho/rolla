@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { chartCredit, chartPicture } from "../src/shared/chart-picture";
+import { chartCredit, chartPicture, svgViewBox } from "../src/shared/chart-picture";
 import { WEBSITE_NAME } from "../src/shared/app-config";
 
 const chart = (width: number, height: number) => `<svg id="m" width="100%" style="max-width: 9px;" viewBox="0 0 ${width} ${height}"><g/></svg>`;
@@ -16,6 +16,10 @@ describe("the line that credits a chart's instructionals", () => {
 });
 
 describe("the picture of a chart", () => {
+  it("is as large as the drawing says", () => {
+    expect(svgViewBox(chart(900, 4000))).toEqual({ x: 0, y: 0, width: 900, height: 4000 });
+    expect(svgViewBox("<svg></svg>")).toBeNull();
+  });
   it("has the title, the credit, the logo and the address over the whole chart", () => {
     const { html, width, height } = chartPicture("Guard <passing>", chart(1000, 800), "From Half Guard by A");
     expect(html).toContain("Guard &#60;passing&#62;");
@@ -50,7 +54,7 @@ describe("the watermark behind a chart", () => {
   const away = (a: string, b: string) => Math.max(...channels(a).map((value, index) => Math.abs(value - channels(b)[index])));
   const colors = (ground: string) => new Set(readFileSync(`resources/brand/rolla-watermark-${ground}.svg`, "utf8").match(/#[\da-f]{6}/gi));
 
-  it.each([["dark", "#212a23"], ["light", "#ffffff"]])("is one colour, there but hardly, on the %s ground", (name, ground) => {
+  it.each([["dark", "#212a23"], ["chart", "#435246"], ["light", "#ffffff"]])("is one colour, there but hardly, on the %s ground", (name, ground) => {
     const [color, ...others] = colors(name);
     expect(others).toEqual([]);
     expect(away(color, ground)).toBeGreaterThanOrEqual(5);

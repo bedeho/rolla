@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
+import { Children, isValidElement, useMemo, useState, type ReactElement, type ReactNode } from "react";
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { MoreHorizontal } from "lucide-react";
@@ -8,8 +8,8 @@ import { Skeleton } from "./feedback-ui";
 import { LibraryInstructionalCard, StoreCard } from "./entity-cards";
 import { useStoreProducts } from "./store-products";
 import { askLink, entityLink, storeKeysIn } from "../../shared/entity-links";
-import { ChartOwnerContext } from "./chart-owner";
-import { MarkdownPre } from "./mermaid-diagram";
+import { CHART_PLACE_FENCE } from "../../shared/agent-chart";
+import { InstructionalChart } from "./instructional-chart";
 import { CitationChip } from "./video-players";
 
 function AssistantMessageMenu({
@@ -119,7 +119,6 @@ export function Message({
   instructionals,
   onOpenInstructional,
   onAsk,
-  chartsOf = "message",
 }: {
   message: ChatMessage;
   streaming?: boolean;
@@ -133,8 +132,6 @@ export function Message({
   onOpenInstructional: (instructionalId: string) => void;
   /** Ask a follow-up question the answer offers as a button. Without it the buttons are shown but can't be used. */
   onAsk?: (question: string) => void;
-  /** What the text is kept as, for changing the charts in it. */
-  chartsOf?: "message" | "diagram";
 }): ReactElement {
   const hasInlineCitations = /\]\(citation:[^)]+\)/.test(message.text);
   const consolidated = useMemo(
@@ -163,17 +160,14 @@ export function Message({
     () => new Map(instructionals.map((item) => [item.id, item])),
     [instructionals],
   );
-  // Kept as it is while the clips change, so that a chart that was changed stays the same chart on
-  // screen: open where it was, full screen or not.
-  const clips = useRef(citationsById);
-  clips.current = citationsById;
   const pre = useMemo(
-    () => (props: { children?: ReactNode }) => <MarkdownPre {...props} streaming={streaming} citationsById={clips.current} />,
-    [streaming],
-  );
-  const charts = useMemo(
-    () => (streaming || message.role !== "assistant" ? null : { owner: { kind: chartsOf, id: message.id }, sources: [...text.matchAll(/```mermaid[^\S\n]*\n([\s\S]*?)\n?```/g)].map((found) => found[1]) }),
-    [chartsOf, message.id, message.role, streaming, text],
+    () => ({ children }: { children?: ReactNode }) => {
+      const [child] = Children.toArray(children);
+      if (!isValidElement<{ className?: string; children?: ReactNode }>(child) || child.props.className !== `language-${CHART_PLACE_FENCE}`) return <pre>{children}</pre>;
+      const id = nodeText(child.props.children).trim();
+      return <InstructionalChart id={id} instructional={instructionalsById.get(id)} />;
+    },
+    [instructionalsById],
   );
   const markdownComponents = useMemo(
     () => ({
@@ -248,7 +242,6 @@ export function Message({
       <div className="bubble">
         {message.role === "assistant" ? (
           <div className="markdown">
-            <ChartOwnerContext.Provider value={charts}>
             <ReactMarkdown
               components={markdownComponents}
               remarkPlugins={[remarkGfm]}
@@ -264,7 +257,6 @@ export function Message({
             >
               {text}
             </ReactMarkdown>
-            </ChartOwnerContext.Provider>
           </div>
         ) : (
           <p>{text}</p>

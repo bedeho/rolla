@@ -17,7 +17,7 @@ import { OpenAIAccess, SERVER_UNREACHABLE, type CreditSource } from '../src/main
 import { RollaCredit } from '../src/main/rolla-credit'
 import { apiAvailability } from '../src/shared/api-key'
 import type { CreditStatus } from '../src/shared/credit'
-import { CREDIT_MODEL } from '../src/shared/models'
+import { CREDIT_CHAT_MODEL, CREDIT_MODEL } from '../src/shared/models'
 import { responsesStream } from './fake-responses'
 import { removeTemp } from './helpers/temp'
 import { openaiReply, testServer } from './server/harness'
@@ -35,7 +35,7 @@ const USAGE = { input_tokens: 1000, input_tokens_details: { cached_tokens: 0 }, 
 const toolCall = { id: 'fc_1', type: 'function_call', status: 'completed', call_id: 'call_1', name: 'list_instructionals', arguments: '{}' }
 const answer = (text: string) => ({ id: 'msg_1', type: 'message', status: 'completed', role: 'assistant', content: [{ type: 'output_text', text, annotations: [] }] })
 /** What the server sent on to OpenAI, one request after another. */
-const forwarded = (server: ReturnType<typeof testServer>) => server.sent.map(request => JSON.parse(String(request.init.body)) as { input: Array<{ type?: string }>; safety_identifier: string })
+const forwarded = (server: ReturnType<typeof testServer>) => server.sent.map(request => JSON.parse(String(request.init.body)) as { input: Array<{ type?: string }>; safety_identifier: string; model: string })
 
 interface Sent { url: string; headers: Headers; body: Record<string, unknown> }
 
@@ -83,7 +83,7 @@ describe('Rolla credit', () => {
     const forwarded = server.sent.at(-1)!
     expect(forwarded.url).toBe('https://api.openai.com/v1/responses')
     expect((forwarded.init.headers as Record<string, string>).Authorization).toBe('Bearer sk-server-key')
-    expect(server.account('ada').credit_micros).toBeLessThan(500_000)
+    expect(server.account('ada').credit_micros).toBeLessThan(1_000_000)
     expect(notes).toEqual(['request'])
   })
 
@@ -123,6 +123,7 @@ describe('Rolla credit', () => {
     expect(sent).toHaveLength(2)
     expect(sent[1].input.map(item => item.type)).toEqual(expect.arrayContaining(['function_call', 'function_call_output']))
     expect(sent[1].safety_identifier).toBe(server.account('ada').id)
+    expect(sent.map(request => request.model)).toEqual([CREDIT_CHAT_MODEL, CREDIT_CHAT_MODEL])
   })
 
   it('carries a quiz\'s research on the Agents SDK past the same check', async () => {
@@ -201,6 +202,6 @@ describe('without the Rolla server', () => {
 
   it('offers only the credit model on credit', () => {
     const ready: CreditStatus = { state: 'ready', checkedAt: '2026-12-18T00:00:00.000Z', account: { remainingMicros: 400_000, grantedMicros: 500_000, usable: true, low: false, email: null } }
-    expect(apiAvailability({ state: 'missing' }, ready)).toMatchObject({ usable: true, source: 'credit', models: [CREDIT_MODEL] })
+    expect(apiAvailability({ state: 'missing' }, ready)).toMatchObject({ usable: true, source: 'credit', models: [CREDIT_MODEL, CREDIT_CHAT_MODEL] })
   })
 })

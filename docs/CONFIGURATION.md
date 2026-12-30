@@ -127,6 +127,7 @@ All are optional.
 | `SMOKE_LIBRARY` | `npm run smoke` | A folder to import, relative to the repository root | None: the app is only launched |
 | `SMOKE_TIMEOUT_MS` | `npm run smoke` | Milliseconds | `60000`, or `600000` with `SMOKE_LIBRARY` |
 | `SMOKE_SCREENSHOT` | `npm run smoke` | The path of a PNG file to write | No screenshot |
+| `CHECK_SERVER_URL` | `npm run server:check` | The address of a credits server, such as one that `wrangler dev` runs | `SERVER_URL` in `server/wrangler.toml`: the live server |
 | `SCREENSHOT_WAIT_MS` | `scripts/screenshot-window.mjs` | Milliseconds to wait before the screenshot | `15000` |
 | `ROLLA_BENCH_DIR` | `npm run bench` | A folder for benchmark data and results | `~/Work/Data/rolla/benchmarks` |
 | `ROLLA_DISCORD_ICON_OUT` | `npm run brand` | The path of a PNG file to write the Discord icon to | The icon is not written |
@@ -232,8 +233,10 @@ The model:
 
 | Setting | Valid values |
 | --- | --- |
-| `MODEL_PRICES_USD_PER_MTOK` | JSON naming at least one model: `{"<model id>": {"input": 0.20, "cachedInput": 0.02, "output": 1.20}}`. Each price is US dollars per million tokens, 0 or more, and all three are required. A model may also have `"longPrompt": {"aboveTokens": <whole number, 1 or more>, "input": …, "cachedInput": …, "output": …}`, a second set of prices for prompts longer than that |
+| `MODEL_PRICES_USD_PER_MTOK` | JSON naming at least one model: `{"<model id>": {"input": 0.20, "cachedInput": 0.02, "output": 1.20}}`. Each price is US dollars per million tokens, 0 or more, and all three are required. A model may also have `"cacheWrite"`, the price of input OpenAI charges extra to keep in its cache, and `"longPrompt": {"aboveTokens": <whole number, 1 or more>, "input": …, "cachedInput": …, "output": …}`, a second set of prices for prompts longer than that |
 | `CREDIT_MODEL` | JSON: `{"model": "<model id>", "effort": "<effort>"}`. The model must have a price in `MODEL_PRICES_USD_PER_MTOK`. The effort is one of `none`, `minimal`, `low`, `medium`, `high`, `xhigh` |
+| `CREDIT_CHAT_MODEL` | The same, for the chat |
+| `CREDIT_CHART_MODEL` | The same, for the flow chart of an instructional. `CREDIT_MODEL` is for everything else |
 | `ONLY_APP_REQUESTS` | `true` or `false`. `true`: credit pays only for requests the app makes (see `src/shared/credit-requests.ts`). `false` turns the check off, only for when a released app is refused by mistake |
 | `OPENAI_BASE_URL` | The address OpenAI is reached at, without a path: `https://api.openai.com` |
 

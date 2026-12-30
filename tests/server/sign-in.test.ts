@@ -15,7 +15,7 @@ describe('signing in with an email code', () => {
     const server = testServer()
     const token = await server.startDevice('ada')
     const result = await signIn(server, token, ' Ada@Example.com ')
-    expect(result).toMatchObject({ status: 200, account: { email: 'ada@example.com', remainingMicros: 500_000 } })
+    expect(result).toMatchObject({ status: 200, account: { email: 'ada@example.com', remainingMicros: 1_000_000 } })
     expect(server.emails).toHaveLength(1)
     expect(server.emails[0]).toMatchObject({ to: 'ada@example.com', subject: expect.stringMatching(/^Your Rolla sign-in code: \d{6}$/) })
     expect(server.emails[0].text).toContain('15 minutes')
@@ -31,7 +31,7 @@ describe('signing in with an email code', () => {
     const desktop = await signIn(server, await server.startDevice('ada-desktop'), 'ada@example.com')
     expect(desktop.account).toMatchObject({ email: 'ada@example.com', remainingMicros: 123 })
     // The second Mac's own account keeps its credit, unlinked, for if it signs out.
-    expect(server.account('ada-desktop')).toMatchObject({ credit_micros: 500_000, email: null })
+    expect(server.account('ada-desktop')).toMatchObject({ credit_micros: 1_000_000, email: null })
   })
 
   it('keeps an account linked to an email from being opened with the device hash alone', async () => {
@@ -50,7 +50,7 @@ describe('signing in with an email code', () => {
     expect((await server.call('POST', '/sign-out', { token: desktop.token })).status).toBe(200)
     expect((await server.call('GET', '/account', { token: desktop.token })).status).toBe(401)
     const again = await read(await server.call('POST', '/start', { body: { device: device('desk') } }))
-    expect(again).toMatchObject({ status: 200, account: { email: null, remainingMicros: 500_000 } })
+    expect(again).toMatchObject({ status: 200, account: { email: null, remainingMicros: 1_000_000 } })
   })
 
   it('refuses a wrong code, then stops the code after too many tries', async () => {

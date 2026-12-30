@@ -12,17 +12,6 @@
 //   npm run bench -- html [run...]            one HTML page comparing runs side by side; with no
 //                                             runs, the latest live run of each model and effort
 //
-// Flow charts, on the instructionals in bench/charts.json, mapped and charted as on the Watch page:
-//   npm run bench -- charts snapshot          copy those instructionals from your library
-//   npm run bench -- charts import            add the charts already saved in Rolla's chats, or with
-//                                             --from FOLDER --note NAME in another copy of Rolla
-//   npm run bench -- charts run [--live]      chart each one; takes the options below, and
-//                                             --note "what changed", shown on the review page,
-//                                             --fresh to ask everything again. Without it, requests
-//                                             that are the same as in an earlier round are answered
-//                                             from that round and cost nothing
-//   npm run bench -- charts page              draw every chart so far into a review page
-//
 // Chapters, made on this computer without a paid model (options: npm run bench -- chapters):
 //   npm run bench -- chapters snapshot        copy transcripts and store chapters from your library
 //   npm run bench -- chapters ask [--live]    make them with the paid model as the app does, and score them
@@ -30,8 +19,12 @@
 //
 // Options for run:
 //   --budget USD     stop once this much is spent (default 2). The run stops before a request
-//                    that the question's previous request shows would go over it.
+//                    that the question's previous request shows would go over it. Counts for
+//                    each run; with several models, give one for each: 2,0.5
 //   --only a,b       ask only these question ids
+//   --questions FILE ask the questions in this file (default bench/questions.json)
+//   --repeat N       make each model's run N times: a model does not answer the same way twice
+//   --parallel       make all the runs at the same time
 //   --model ID[,ID]  default: the app's default analysis model. Several models run one after
 //                    the other, each with its own budget, then an HTML page compares them.
 //   --effort LEVEL   default: the app's default reasoning effort
@@ -51,7 +44,7 @@
 // with uncommitted changes to src or bench also keeps them, as changes.patch.
 // Comparison pages go to comparisons/.
 import { spawn, spawnSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { ROOT, electronBinary } from './lib/common.mjs'
@@ -61,10 +54,9 @@ import { ROOT, electronBinary } from './lib/common.mjs'
 const ASK_CHAPTERS = process.argv[2] === 'chapters' && process.argv[3] === 'ask'
 if (process.argv[2] === 'chapters' && !ASK_CHAPTERS) { await import('./bench-chapters.mjs'); process.exit() }
 
-const CHARTS = process.argv[2] === 'charts'
-const argv = process.argv.slice(CHARTS || ASK_CHAPTERS ? 3 : 2)
-const DATA_DIR = join(resolve(process.env.ROLLA_BENCH_DIR || join(homedir(), 'Work', 'Data', 'rolla', 'benchmarks')), CHARTS ? 'charts' : ASK_CHAPTERS ? 'chapters' : '')
-const LIBRARY = join(ROOT, 'bench', CHARTS ? 'charts.json' : 'library.json')
+const argv = process.argv.slice(ASK_CHAPTERS ? 3 : 2)
+const DATA_DIR = join(resolve(process.env.ROLLA_BENCH_DIR || join(homedir(), 'Work', 'Data', 'rolla', 'benchmarks')), ASK_CHAPTERS ? 'chapters' : '')
+const LIBRARY = join(ROOT, 'bench', 'library.json')
 const command = argv[0]
 const option = (name, fallback) => { const index = argv.indexOf(`--${name}`); return index >= 0 ? argv[index + 1] : fallback }
 const flag = name => argv.includes(`--${name}`)
@@ -88,26 +80,6 @@ async function buildHarness() {
   }
   await build({ entryPoints: [join(ROOT, 'bench', 'harness.ts')], outfile, bundle: true, platform: 'node', format: 'cjs', target: 'node22', packages: 'external', logLevel: 'warning', plugins: [raw] })
   return outfile
-}
-
-/** Bundles the page that draws charts, with the app's own renderer and fonts, into out/bench. */
-async function buildDrawPage() {
-  const { build } = await import('esbuild')
-  const outdir = join(ROOT, 'out', 'bench', 'draw')
-  await build({ entryPoints: [join(ROOT, 'bench', 'chart-page', 'draw.ts')], outdir, bundle: true, format: 'iife', target: 'chrome130', logLevel: 'warning', loader: { '.woff': 'dataurl', '.woff2': 'dataurl' } })
-  const file = join(outdir, 'draw.html')
-  writeFileSync(file, '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="draw.css"><body><script src="draw.js"></script></body>')
-  return file
-}
-
-/** The app's own first request for each instructional in bench/charts.json, as benchmark questions. */
-async function chartQuestions() {
-  const { INSTRUCTIONAL_MAP_PROMPT } = await import('../src/shared/instructional-map.ts')
-  const { instructionals } = JSON.parse(readFileSync(LIBRARY, 'utf8'))
-  const questions = instructionals.map(item => ({ id: item.key, kind: 'chart', instructionalId: item.id, question: INSTRUCTIONAL_MAP_PROMPT, key: item.noChart ? { noDiagram: true } : { diagram: true }, basis: item.why }))
-  const file = join(DATA_DIR, 'questions.json')
-  writeFileSync(file, JSON.stringify(questions, null, 2))
-  return file
 }
 
 /**
@@ -166,13 +138,16 @@ if (ASK_CHAPTERS) {
 if (command === 'snapshot') {
   process.exit(await runElectron({ BENCH_MODE: 'snapshot', BENCH_LIBRARY: LIBRARY }))
 } else if (command === 'run') {
-  if (!existsSync(join(DATA_DIR, 'library-snapshot.sqlite'))) { console.error(`No library snapshot in ${DATA_DIR}. Run \`npm run bench --${CHARTS ? ' charts' : ''} snapshot\` first.`); process.exit(1) }
+  if (!existsSync(join(DATA_DIR, 'library-snapshot.sqlite'))) { console.error(`No library snapshot in ${DATA_DIR}. Run \`npm run bench -- snapshot\` first.`); process.exit(1) }
   const models = await import('../src/shared/models.ts')
   const chosen = option('model', models.DEFAULT_ANALYSIS_MODEL).split(',').filter(Boolean)
   const effort = option('effort', models.DEFAULT_REASONING_EFFORT)
   const live = flag('live')
-  const budget = Number(option('budget', '2'))
-  if (!Number.isFinite(budget) || budget <= 0) { console.error('--budget must be a positive number of US dollars.'); process.exit(1) }
+  const budgets = option('budget', '2').split(',').map(Number)
+  if (budgets.some(budget => !Number.isFinite(budget) || budget <= 0)) { console.error('--budget must be a positive number of US dollars.'); process.exit(1) }
+  if (budgets.length !== 1 && budgets.length !== chosen.length) { console.error('--budget takes one amount, or one for each model.'); process.exit(1) }
+  const repeat = Number(option('repeat', '1'))
+  if (!Number.isInteger(repeat) || repeat < 1) { console.error('--repeat must be a whole number above 0.'); process.exit(1) }
   const commit = spawnSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: ROOT, encoding: 'utf8' }).stdout.trim() || 'unknown'
   // Taken before the run starts, as the files may be edited while it goes on.
   const changes = uncommittedChanges()
@@ -180,23 +155,20 @@ if (command === 'snapshot') {
   // One Electron process runs every model, so the keychain is asked for the saved key once, not
   // once per model. The folders share the time the command started.
   const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
-  const runs = chosen.map(model => ({ model, runDir: join(RUNS_DIR, `${stamp}-${model}-${effort}${live ? '' : '-dry'}`) }))
-  console.log(`${live ? 'LIVE' : 'Dry'} run of ${chosen.join(', ')} at ${effort} effort, budget $${budget.toFixed(2)} each${live ? '' : ' (nothing is spent)'}.`)
+  const runs = chosen.flatMap((model, index) => Array.from({ length: repeat }, (_, round) => ({
+    model, budgetUsd: budgets[index] ?? budgets[0],
+    runDir: join(RUNS_DIR, `${stamp}-${model}-${effort}${repeat > 1 ? `-round${round + 1}` : ''}${live ? '' : '-dry'}`),
+  })))
+  console.log(`${live ? 'LIVE' : 'Dry'} run of ${chosen.join(', ')} at ${effort} effort, at most $${runs.reduce((sum, run) => sum + run.budgetUsd, 0).toFixed(2)} in all${live ? '' : ' (nothing is spent)'}.`)
   const code = await runElectron({
-    BENCH_MODE: 'run', BENCH_RUNS: JSON.stringify(runs), BENCH_DRY: live ? '0' : '1', BENCH_BUDGET_USD: String(budget),
+    BENCH_MODE: 'run', BENCH_RUNS: JSON.stringify(runs), BENCH_DRY: live ? '0' : '1', BENCH_PARALLEL: flag('parallel') ? '1' : '0',
     BENCH_EFFORT: effort, BENCH_ONLY: option('only', ''), BENCH_COMMIT: commit + dirty,
-    BENCH_QUESTIONS: CHARTS ? await chartQuestions() : join(ROOT, 'bench', 'questions.json'), BENCH_CHARTS: CHARTS ? '1' : '0', BENCH_FRESH: flag('fresh') ? '1' : '0', BENCH_KEY_FROM: option('key-from', '') && resolve(option('key-from', '')), BENCH_NOTE: option('note', ''), BENCH_KEYCHAIN_NAME: option('keychain-name', 'Rolla'),
+    BENCH_QUESTIONS: resolve(option('questions', join(ROOT, 'bench', 'questions.json'))), BENCH_KEY_FROM: option('key-from', '') && resolve(option('key-from', '')), BENCH_KEYCHAIN_NAME: option('keychain-name', 'Rolla'),
   })
   // Kept with the run, so an experiment that was never committed can be brought back.
   if (changes) for (const { runDir } of runs) if (existsSync(runDir)) writeFileSync(join(runDir, 'changes.patch'), changes)
   if (code !== 0) process.exit(code)
   if (runs.length > 1) console.log(`[bench] Comparison: ${await writeComparison(runs.map(run => run.runDir))}`)
-} else if (CHARTS && command === 'import') {
-  process.exit(await runElectron({ BENCH_MODE: 'import', BENCH_IMPORT_FROM: option('from', '') && resolve(option('from', '')), BENCH_NOTE: option('note', '') }))
-} else if (CHARTS && command === 'page') {
-  const code = await runElectron({ BENCH_MODE: 'page', BENCH_LIBRARY: LIBRARY, BENCH_DRAW_PAGE: await buildDrawPage() })
-  if (code === 0) for (const name of ['index.html', 'review.js', 'review.css']) copyFileSync(join(ROOT, 'bench', 'chart-page', name), join(DATA_DIR, 'review', name))
-  process.exit(code)
 } else if (command === 'compare') {
   const [before, after] = argv.slice(1, 3)
   if (!before || !after) usage(1)

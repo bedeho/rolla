@@ -1,0 +1,41 @@
+/* A chart over all of Rolla's window (chart-full-bar.tsx), and the card that opens it. */
+.diagram-modal.whole { display: block; padding: 0; background: #435246; }
+.whole > .diagram-modal-content { width: 100%; border: 0; border-radius: 0; box-shadow: none; outline: none; container-type: inline-size; }
+.chart-full-bar { display: flex; flex: none; align-items: center; gap: 20px; box-sizing: border-box; min-height: 60px; padding: 0 16px 0 24px; border-bottom: 1px solid var(--chart-rule); background: var(--chart-bar); }
+.chart-full-bar > strong { flex: 1; min-width: 60px; overflow: hidden; color: var(--chart-text); font-size: 15px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.chart-full-bar .diagram-modal-actions { flex: none; flex-wrap: nowrap; padding: 0; border: 0; background: none; }
+.chart-full-bar .chart-full-close { margin-left: 6px; background: var(--chart-hover); color: var(--chart-text); }
+/* Larger where all of them fit with their words. */
+@container (min-width: 1481px) {
+  .chart-full-bar .diagram-modal-actions { gap: 6px; }
+  .chart-full-bar .diagram-modal-actions button { gap: 9px; padding: 11px 13px; border-radius: 10px; font-size: 15px; }
+  .chart-full-bar .diagram-modal-actions button svg { width: 19px; height: 19px; }
+  .chart-full-bar > strong { font-size: 17px; }
+}
+@container (max-width: 1240px) { .chart-full-bar .diagram-modal-actions button:not(.chart-full-close) { gap: 0; padding: 10px; font-size: 0; } .chart-full-bar .diagram-modal-actions button:not(.chart-full-close) svg { width: 18px; height: 18px; } }
+.inset-title-bar .chart-full-bar { -webkit-app-region: drag; user-select: none; }
+.inset-title-bar .chart-full-bar button { -webkit-app-region: no-drag; }
+/* As tall as the top bar it covers, whose middle the window's buttons are in. */
+.inset-title-bar:not(.full-screen) .chart-full-bar { height: var(--topbar-height); }
+.window-buttons-left:not(.full-screen) .chart-full-bar { padding-left: 100px; }
+.window-buttons-right:not(.full-screen) .chart-full-bar { padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, calc(100vw - 138px)) + 16px); }
+.chart-full-unready { display: grid; height: 100%; place-content: center; grid-template-columns: min(560px, 80%); }
+.chart-full-help { position: absolute; bottom: 14px; left: 18px; margin: 0; color: var(--chart-quiet); font: 400 11.5px/1.4 "DM Mono", monospace; opacity: .75; pointer-events: none; }
+
+/* The card: a small picture of the chart, and what it is. */
+.chart-card { position: relative; width: 100%; max-width: 520px; overflow: hidden; container-type: normal; transition: border-color 140ms ease; }
+.chart-card:hover { border-color: #8fae45; }
+.chart-card:focus-within:has(:focus-visible) { border-color: #d6ff62; }
+.chart-card .chart-card-picture { position: relative; height: 150px; overflow: hidden; pointer-events: none; }
+.chart-card-words { display: flex; align-items: center; gap: 12px; padding: 11px 12px 12px 15px; border-top: 1px solid var(--chart-rule); background: var(--chart-bar); }
+.chart-card-words > span { display: grid; flex: 1; min-width: 0; gap: 2px; }
+.chart-card-words strong { overflow: hidden; color: var(--chart-text); font-size: 14.5px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.chart-card-words small { color: var(--chart-quiet); font-size: 12.5px; line-height: 1.4; }
+/* The whole card opens the chart; what else is on it lies over that. */
+.chart-card-open { position: absolute; inset: 0; z-index: 1; width: 100%; padding: 0; border: 0; background: transparent; outline: none; }
+.chart-card-words button { position: relative; z-index: 2; display: grid; flex: none; width: 30px; height: 30px; padding: 0; place-items: center; border: 0; border-radius: 8px; background: transparent; color: var(--chart-quiet); }
+.chart-card-words button:is(:hover, :focus-visible) { background: var(--chart-hover); color: var(--chart-text); }
+.chart-card-words button svg { width: 15px; height: 15px; }
+.chart-gone { color: #98a596; }
+/* The button that makes one, in an answer. */
+.chart-to-make { max-width: 680px; margin: 18px 0 22px; }

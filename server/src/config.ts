@@ -30,6 +30,8 @@ export interface Config {
   disconnectWaitMs: number
   /** Request bytes counted as one input token when the provider's own count never arrives. */
   estimateBytesPerToken: number
+  /** Input tokens counted for each picture in the request then. */
+  estimateTokensPerImage: number
   /** Times one network address may start a session, per hour. */
   startsPerIpPerHour: number
   /** Accounts from one network address that may ask for the paid plan, per day. */
@@ -72,11 +74,15 @@ export interface Config {
   /** What the provider charges for each model the server may call. */
   prices: ModelPrice[]
   /**
-   * The model and effort every credit request runs with. The server sets both itself and ignores
-   * what the app asks for, so a modified app cannot pick a dearer model or more thinking. The model
-   * has a price in `prices`.
+   * The model and effort credit requests run with, except the chat's and flow charts'. The server
+   * sets both itself and ignores what the app asks for, so a modified app cannot pick a dearer model
+   * or more thinking. The model has a price in `prices`.
    */
   creditModel: CreditModel
+  /** The same for the chat. */
+  creditChatModel: CreditModel
+  /** The same for the flow chart of an instructional. */
+  creditChartModel: CreditModel
 }
 
 export interface CreditModel { model: string; effort: string }
@@ -88,10 +94,10 @@ export const EFFORTS: readonly string[] = ['none', 'minimal', 'low', 'medium', '
 export const CONFIG_VARIABLES = [
   'FREE_CREDIT_USD', 'FREE_CREDIT_PER_IP_PER_DAY', 'FREE_CREDIT_DAILY_BUDGET_USD', 'LOW_CREDIT_PERCENT', 'MARKUP_PERCENT',
   'MIN_BALANCE_USD', 'MAX_CONCURRENT_REQUESTS', 'MAX_OUTPUT_TOKENS', 'MAX_REQUEST_BYTES', 'REQUEST_HOLD_SECONDS', 'DISCONNECT_WAIT_SECONDS',
-  'ESTIMATE_BYTES_PER_TOKEN', 'STARTS_PER_IP_PER_HOUR', 'PLAN_INTEREST_PER_IP_PER_DAY', 'FEEDBACK_PER_IP_PER_DAY', 'FEEDBACK_MAX_CHARS',
+  'ESTIMATE_BYTES_PER_TOKEN', 'ESTIMATE_TOKENS_PER_IMAGE', 'STARTS_PER_IP_PER_HOUR', 'PLAN_INTEREST_PER_IP_PER_DAY', 'FEEDBACK_PER_IP_PER_DAY', 'FEEDBACK_MAX_CHARS',
   'EMAIL_CODE_MINUTES', 'EMAIL_CODE_ATTEMPTS', 'EMAIL_CODES_PER_ADDRESS_PER_HOUR', 'EMAIL_CODES_PER_IP_PER_HOUR', 'SESSION_TOUCH_SECONDS',
   'MAX_FORM_BYTES', 'FEEDBACK_PER_DAY', 'EMAIL_CODES_PER_DAY', 'SESSION_IDLE_DAYS', 'MODEL_PRICES_USD_PER_MTOK',
-  'CREDIT_MODEL', 'REQUEST_CONTENT_DAYS', 'REQUEST_CONTENT_MAX_CHARS', 'ONLY_APP_REQUESTS',
+  'CREDIT_MODEL', 'CREDIT_CHAT_MODEL', 'CREDIT_CHART_MODEL', 'REQUEST_CONTENT_DAYS', 'REQUEST_CONTENT_MAX_CHARS', 'ONLY_APP_REQUESTS',
   'SERVER_URL', 'SHARED_USE_PER_DAY', 'SHARED_USE_KEPT_DAYS'
 ] as const
 
@@ -139,6 +145,7 @@ export function loadConfig(env: ConfigEnv): Config {
     requestHoldMs: number('REQUEST_HOLD_SECONDS', { min: 1 }) * 1000,
     disconnectWaitMs: number('DISCONNECT_WAIT_SECONDS', { min: 0 }) * 1000,
     estimateBytesPerToken: number('ESTIMATE_BYTES_PER_TOKEN', { min: 1 }),
+    estimateTokensPerImage: number('ESTIMATE_TOKENS_PER_IMAGE', { min: 1, whole: true }),
     startsPerIpPerHour: number('STARTS_PER_IP_PER_HOUR', { min: 1, whole: true }),
     planInterestPerIpPerDay: number('PLAN_INTEREST_PER_IP_PER_DAY', { min: 1, whole: true }),
     feedbackPerIpPerDay: number('FEEDBACK_PER_IP_PER_DAY', { min: 1, whole: true }),
@@ -159,7 +166,9 @@ export function loadConfig(env: ConfigEnv): Config {
     sharedUsePerDay: number('SHARED_USE_PER_DAY', { min: 1, whole: true }),
     sharedUseKeptDays: number('SHARED_USE_KEPT_DAYS', { min: 1, whole: true }),
     prices: priced,
-    creditModel: creditModel(env.CREDIT_MODEL, priced, problems)
+    creditModel: creditModel('CREDIT_MODEL', env.CREDIT_MODEL, priced, problems),
+    creditChatModel: creditModel('CREDIT_CHAT_MODEL', env.CREDIT_CHAT_MODEL, priced, problems),
+    creditChartModel: creditModel('CREDIT_CHART_MODEL', env.CREDIT_CHART_MODEL, priced, problems)
   }
   if (problems.length) throw new Error(`The server's settings are not valid: ${problems.join('; ')}.`)
   return config
@@ -167,8 +176,8 @@ export function loadConfig(env: ConfigEnv): Config {
 
 /**
  * Reads {"model": {"input": 2, "cachedInput": 0.2, "output": 12}}: US dollars per million tokens.
- * One more field is optional: "longPrompt", a second rate card with its own "aboveTokens", for
- * prompts longer than that.
+ * Two more fields are optional: "cacheWrite", for input written to the provider's cache, and
+ * "longPrompt", a second rate card with its own "aboveTokens", for prompts longer than that.
  */
 function prices(raw: unknown, problems: string[]): ModelPrice[] {
   let parsed: unknown = raw
@@ -183,7 +192,7 @@ function prices(raw: unknown, problems: string[]): ModelPrice[] {
       if (typeof price[field] !== 'number' || !Number.isFinite(amount) || amount < 0) problems.push(`MODEL_PRICES_USD_PER_MTOK: ${name}.${field} must be a number of dollars`)
       return Math.round(amount * MICROS_PER_USD)
     }
-    return { input_micros_per_mtok: micros('input'), cached_input_micros_per_mtok: micros('cachedInput'), output_micros_per_mtok: micros('output') }
+    return { input_micros_per_mtok: micros('input'), cached_input_micros_per_mtok: micros('cachedInput'), output_micros_per_mtok: micros('output'), ...(price.cacheWrite === undefined ? {} : { cache_write_micros_per_mtok: micros('cacheWrite') }) }
   }
   return Object.entries(parsed as Record<string, unknown>).map(([model, value]): ModelPrice => {
     const price: ModelPrice = { model, ...rates(model, value) }
@@ -198,17 +207,17 @@ function prices(raw: unknown, problems: string[]): ModelPrice[] {
 }
 
 /** Reads {"model": "gpt-5.6-luna", "effort": "low"}. The model must have a price. */
-function creditModel(raw: unknown, priced: ModelPrice[], problems: string[]): CreditModel {
+function creditModel(name: 'CREDIT_MODEL' | 'CREDIT_CHAT_MODEL' | 'CREDIT_CHART_MODEL', raw: unknown, priced: ModelPrice[], problems: string[]): CreditModel {
   let parsed: unknown = raw
   if (typeof raw === 'string') {
-    try { parsed = JSON.parse(raw) } catch { problems.push('CREDIT_MODEL is not valid JSON'); return { model: '', effort: '' } }
+    try { parsed = JSON.parse(raw) } catch { problems.push(`${name} is not valid JSON`); return { model: '', effort: '' } }
   }
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) { problems.push('CREDIT_MODEL is missing or not an object'); return { model: '', effort: '' } }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) { problems.push(`${name} is missing or not an object`); return { model: '', effort: '' } }
   const entry = parsed as Record<string, unknown>
   const model = typeof entry.model === 'string' ? entry.model : ''
   const effort = typeof entry.effort === 'string' ? entry.effort : ''
-  if (!model) problems.push('CREDIT_MODEL: model is missing')
-  else if (!priced.some(price => price.model === model)) problems.push(`CREDIT_MODEL: ${model} has no price in MODEL_PRICES_USD_PER_MTOK`)
-  if (!EFFORTS.includes(effort)) problems.push(`CREDIT_MODEL: effort must be one of ${EFFORTS.join(', ')}`)
+  if (!model) problems.push(`${name}: model is missing`)
+  else if (!priced.some(price => price.model === model)) problems.push(`${name}: ${model} has no price in MODEL_PRICES_USD_PER_MTOK`)
+  if (!EFFORTS.includes(effort)) problems.push(`${name}: effort must be one of ${EFFORTS.join(', ')}`)
   return { model, effort }
 }

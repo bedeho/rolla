@@ -1,6 +1,7 @@
-// Draws the website's printed sheet with the app's own chart and PDF code (npm run site:sheet), into
-// site/assets/sheet: print.webp is the page as it comes out of the printer, screen.webp the same page
-// in the app's colours. Run it again when the chart, its colours or the PDF layout change.
+// Draws the website's printed sheet with the app's own chart and printing code (npm run site:sheet), into
+// site/assets/sheet: print.webp is a page of the chart's printout as it comes out of the printer,
+// screen.webp the same moves as the app draws them. Run it again when the chart, its colours or the pages'
+// layout change. It says where .sheet-pick goes in site/styles.css.
 import { app, BrowserWindow } from 'electron'
 import { build } from 'esbuild'
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -45,15 +46,15 @@ const raw = {
 }
 
 app.whenReady().then(async () => {
-  await build({ entryPoints: [join(ROOT, 'src', 'site', 'sheet.ts')], outdir: work, bundle: true, format: 'iife', target: 'chrome130', logLevel: 'warning', plugins: [raw], loader: { '.woff': 'dataurl', '.woff2': 'dataurl' } })
+  await build({ entryPoints: [join(ROOT, 'src', 'site', 'sheet.tsx')], outdir: work, bundle: true, format: 'iife', target: 'chrome130', jsx: 'automatic', define: { 'process.env.NODE_ENV': '"production"' }, logLevel: 'warning', plugins: [raw], loader: { '.woff': 'dataurl', '.woff2': 'dataurl' } })
   writeFileSync(join(work, 'draw.html'), '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="sheet.css"><body><script src="sheet.js"></script></body>')
   const stills = Object.fromEntries(readdirSync(join(ROOT, 'site', 'assets', 'double-guard')).map(file => [`assets/double-guard/${file}`, `data:image/webp;base64,${readFileSync(join(ROOT, 'site', 'assets', 'double-guard', file), 'base64')}`]))
   const page = new BrowserWindow({ show: false, width: 1400, height: 1000, webPreferences: { offscreen: true } })
   await page.loadFile(join(work, 'draw.html'))
-  const [, ground] = readFileSync(join(ROOT, 'src', 'renderer', 'src', 'answers.css'), 'utf8').match(/--chart-canvas:\s*(#\w+)/)
-  const pages = await page.webContents.executeJavaScript(`drawSheet(${JSON.stringify(stills)}, ${JSON.stringify(ground)})`)
+  const { pick, ...pages } = await page.webContents.executeJavaScript(`drawSheet(${JSON.stringify(stills)})`)
   mkdirSync(OUT, { recursive: true })
   const fonts = readFileSync(join(work, 'sheet.css'), 'utf8')
   await Promise.all(Object.entries(pages).map(([name, html]) => capture(name, html, fonts)))
+  console.log(`.sheet-pick  ${pick}`)
   done(0)
 }).catch(fail)

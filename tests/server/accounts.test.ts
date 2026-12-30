@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { loadConfig } from '../../server/src/config'
+import { CHART_AGENT_EFFORT, CHART_AGENT_MODEL, CREDIT_CHAT_MODEL, CREDIT_MODEL, DEFAULT_REASONING_EFFORT } from '../../src/shared/models'
 import { networkOf, type Database, type Statement } from '../../server/src/db'
 import { device, shippedEnv, testServer } from './harness'
 
@@ -12,11 +13,19 @@ const startAs = async (server: ReturnType<typeof testServer>, name: string, ip?:
 describe('settings', () => {
   it('reads every number from the environment, as shipped in wrangler.toml', () => {
     const config = loadConfig(shippedEnv())
-    expect(config).toMatchObject({ freeCreditMicros: 500_000, freeCreditDailyBudgetMicros: 10_000_000, lowCreditPercent: 20, markupPercent: 0, minBalanceMicros: 1000, requestHoldMs: 900_000 })
+    expect(config).toMatchObject({ freeCreditMicros: 1_000_000, freeCreditDailyBudgetMicros: 10_000_000, lowCreditPercent: 20, markupPercent: 0, minBalanceMicros: 1000, requestHoldMs: 900_000 })
     expect(config.prices).toEqual([
-      { model: 'gpt-5.6-luna', input_micros_per_mtok: 200_000, cached_input_micros_per_mtok: 20_000, output_micros_per_mtok: 1_200_000 }
+      { model: 'gpt-5.6-luna', input_micros_per_mtok: 200_000, cached_input_micros_per_mtok: 20_000, output_micros_per_mtok: 1_200_000 },
+      {
+        model: 'gpt-6.1-terra', input_micros_per_mtok: 1_000_000, cached_input_micros_per_mtok: 50_000, cache_write_micros_per_mtok: 1_250_000, output_micros_per_mtok: 5_000_000,
+        long_prompt: { above_tokens: 272_000, input_micros_per_mtok: 2_000_000, cached_input_micros_per_mtok: 100_000, cache_write_micros_per_mtok: 2_500_000, output_micros_per_mtok: 7_500_000 }
+      },
+      { model: 'gpt-6.2-sol', input_micros_per_mtok: 2_000_000, cached_input_micros_per_mtok: 100_000, cache_write_micros_per_mtok: 2_500_000, output_micros_per_mtok: 10_000_000 }
     ])
-    expect(config.creditModel).toEqual({ model: 'gpt-5.6-luna', effort: 'medium' })
+    // The app names the same models in what it asks for.
+    expect(config.creditModel).toEqual({ model: CREDIT_MODEL, effort: DEFAULT_REASONING_EFFORT })
+    expect(config.creditChatModel).toEqual({ model: CREDIT_CHAT_MODEL, effort: DEFAULT_REASONING_EFFORT })
+    expect(config.creditChartModel).toEqual({ model: CHART_AGENT_MODEL, effort: CHART_AGENT_EFFORT })
   })
 
   it('refuses to start with a setting missing or malformed, naming each one', () => {
@@ -37,6 +46,8 @@ describe('settings', () => {
     const rest = { ...shippedEnv() }
     delete rest.CREDIT_MODEL
     expect(() => loadConfig(rest)).toThrow(/CREDIT_MODEL is missing/)
+    expect(() => loadConfig({ ...shippedEnv(), CREDIT_CHART_MODEL: '{"model": "gpt-x", "effort": "medium"}' })).toThrow(/CREDIT_CHART_MODEL: gpt-x has no price/)
+    expect(() => loadConfig({ ...shippedEnv(), CREDIT_CHAT_MODEL: '{"model": "gpt-5.6-terra", "effort": "low"}' })).toThrow(/CREDIT_CHAT_MODEL: gpt-5.6-terra has no price/)
   })
 
   it('ships with credit paying only for the app\'s own requests, and takes only true or false', () => {
@@ -50,10 +61,10 @@ describe('starting on a device', () => {
   it('creates an account the first time, with free credit and a session', async () => {
     const server = testServer()
     const result = await startAs(server, 'ada')
-    expect(result).toMatchObject({ freeCredit: 'granted', account: { remainingMicros: 500_000, grantedMicros: 500_000, usable: true, low: false } })
+    expect(result).toMatchObject({ freeCredit: 'granted', account: { remainingMicros: 1_000_000, grantedMicros: 1_000_000, usable: true, low: false } })
     expect(result.token).toMatch(/^rolla_[0-9a-f]{64}$/)
     const account = server.account('ada')
-    expect(server.ledger(account.id)).toEqual([{ kind: 'signup_grant', delta: 500_000, ref: `signup:${account.id}` }])
+    expect(server.ledger(account.id)).toEqual([{ kind: 'signup_grant', delta: 1_000_000, ref: `signup:${account.id}` }])
     expect(JSON.stringify(server.raw.prepare('SELECT * FROM sessions').all())).not.toContain(result.token)
   })
 
@@ -61,7 +72,7 @@ describe('starting on a device', () => {
     const server = testServer()
     const first = await startAs(server, 'ada')
     const second = await startAs(server, 'ada')
-    expect(second).toMatchObject({ freeCredit: 'already-given', account: { remainingMicros: 500_000 } })
+    expect(second).toMatchObject({ freeCredit: 'already-given', account: { remainingMicros: 1_000_000 } })
     expect(server.ledger(server.account('ada').id)).toHaveLength(1)
     expect((await server.call('GET', '/account', { token: first.token })).status).toBe(401)
     expect((await server.call('GET', '/account', { token: second.token })).status).toBe(200)
@@ -80,11 +91,11 @@ describe('starting on a device', () => {
     expect((await startAs(server, 'e', '198.51.100.7')).freeCredit).toBe('granted')
     // The fourth device gets its credit when it starts again the next day.
     server.advance(25 * 3_600_000)
-    expect(await startAs(server, 'd')).toMatchObject({ freeCredit: 'granted', account: { remainingMicros: 500_000 } })
+    expect(await startAs(server, 'd')).toMatchObject({ freeCredit: 'granted', account: { remainingMicros: 1_000_000 } })
   })
 
   it('stops giving free credit when the day\'s budget is reached, and tells the owner once', async () => {
-    const server = testServer({}, { FREE_CREDIT_DAILY_BUDGET_USD: '1', FREE_CREDIT_PER_IP_PER_DAY: '100' })
+    const server = testServer({}, { FREE_CREDIT_DAILY_BUDGET_USD: '2', FREE_CREDIT_PER_IP_PER_DAY: '100' })
     const results: string[] = []
     for (const name of ['a', 'b', 'c', 'd']) results.push((await startAs(server, name)).freeCredit)
     await server.settle()
@@ -94,7 +105,7 @@ describe('starting on a device', () => {
 
   it('says when a device that missed the day\'s budget gets its credit, and gives it when the app asks then', async () => {
     const HOUR = 3_600_000
-    const server = testServer({}, { FREE_CREDIT_DAILY_BUDGET_USD: '1', FREE_CREDIT_PER_IP_PER_DAY: '100' })
+    const server = testServer({}, { FREE_CREDIT_DAILY_BUDGET_USD: '2', FREE_CREDIT_PER_IP_PER_DAY: '100' })
     const firstGrant = server.now()
     await startAs(server, 'a')
     server.advance(2 * HOUR)
@@ -107,7 +118,7 @@ describe('starting on a device', () => {
     server.advance(20 * HOUR)
     expect(await account()).toMatchObject({ grantedMicros: 0, freeCreditWait: { reason: 'daily-budget', at: firstGrant + 24 * HOUR } })
     server.advance(1 * HOUR)
-    expect(await account()).toMatchObject({ remainingMicros: 500_000, grantedMicros: 500_000, usable: true, freeCreditWait: null, freeCreditGiven: true })
+    expect(await account()).toMatchObject({ remainingMicros: 1_000_000, grantedMicros: 1_000_000, usable: true, freeCreditWait: null, freeCreditGiven: true })
     // Said once: the next answer is an ordinary one.
     expect(await account()).not.toHaveProperty('freeCreditGiven')
     expect(server.ledger(server.account('c').id)).toHaveLength(1)
@@ -163,9 +174,9 @@ describe('the account', () => {
     const server = testServer()
     const token = await server.startDevice('ada')
     const view = async () => (await server.call('GET', '/account', { token })).json()
-    server.raw.prepare('UPDATE accounts SET credit_micros = 100001').run()
-    expect(await view()).toMatchObject({ remainingMicros: 100_001, low: false, usable: true })
-    server.raw.prepare('UPDATE accounts SET credit_micros = 100000').run()
+    server.raw.prepare('UPDATE accounts SET credit_micros = 200001').run()
+    expect(await view()).toMatchObject({ remainingMicros: 200_001, low: false, usable: true })
+    server.raw.prepare('UPDATE accounts SET credit_micros = 200000').run()
     expect(await view()).toMatchObject({ low: true, usable: true })
     server.raw.prepare('UPDATE accounts SET credit_micros = -50').run()
     expect(await view()).toMatchObject({ remainingMicros: 0, low: true, usable: false })
@@ -186,7 +197,7 @@ describe('asking for the paid plan', () => {
     expect(server.alerts).toHaveLength(1)
     expect(server.alerts[0].subject).toBe('Someone asked for the Rolla plan')
     expect(server.alerts[0].text).toContain('Email: not given')
-    expect(server.alerts[0].text).toContain('Free credit used: $0.38 of $0.50')
+    expect(server.alerts[0].text).toContain('Free credit used: $0.88 of $1.00')
   })
 
   it('sends one more alert when the person adds an email address later', async () => {
@@ -248,7 +259,7 @@ describe('limits under a burst', () => {
     const server = testServer()
     server.deps.db = takingTurns(server.deps.db)
     const replies = await Promise.all(Array.from({ length: 60 }, (_, index) => startAs(server, `b${index.toString(16)}`, `198.51.100.${index}`)))
-    expect(replies.filter(reply => reply.freeCredit === 'granted')).toHaveLength(20)
+    expect(replies.filter(reply => reply.freeCredit === 'granted')).toHaveLength(10)
     expect(server.raw.prepare("SELECT SUM(delta_micros) AS total FROM ledger WHERE kind = 'signup_grant'").get()).toEqual({ total: 10_000_000 })
     expect(server.raw.prepare('SELECT SUM(credit_micros) AS total FROM accounts').get()).toEqual({ total: 10_000_000 })
   })
@@ -316,8 +327,8 @@ describe('telling the owner about new accounts', () => {
     expect(server.newAccountAlerts).toHaveLength(1)
     expect(server.newAccountAlerts[0].subject).toBe('Rolla: a new computer started on free credit')
     expect(server.newAccountAlerts[0].text).toContain(`Account: ${server.account('ada').id}`)
-    expect(server.newAccountAlerts[0].text).toContain('Credit given: $0.50')
-    expect(server.newAccountAlerts[0].text).toContain('In the last 24 hours: 1 new, $0.50 of the $10.00 budget')
+    expect(server.newAccountAlerts[0].text).toContain('Credit given: $1.00')
+    expect(server.newAccountAlerts[0].text).toContain('In the last 24 hours: 1 new, $1.00 of the $10.00 budget')
     expect(server.newAccountAlerts[0].text).toContain('Computers given free credit so far: 1')
     // Starting again, as after a reinstall, gives no new credit and sends nothing.
     await server.startDevice('ada')
