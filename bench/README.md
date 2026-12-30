@@ -22,7 +22,8 @@ in Rolla, and macOS asks for your password each time.
 
 `--model gpt-5.6-terra,gpt-5.6-luna` runs each model in turn, each with its own budget, then
 writes an HTML page comparing them to `comparisons/`. `npm run bench -- html [run...]` builds that
-page for any runs, or for the latest live run of each model when none are named.
+page for any runs, or for the latest live run of each model when none are named. `--questions FILE`
+asks other questions, `--repeat N` asks them N times over, and `--parallel` makes the runs at once.
 
 The keys name parts by their id in the library snapshot (`npm run bench -- snapshot`, kept in
 `~/Work/Data/rolla/benchmarks`). A new snapshot keeps those ids as long as the parts are still in

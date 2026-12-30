@@ -30,8 +30,12 @@
 //
 // Options for run:
 //   --budget USD     stop once this much is spent (default 2). The run stops before a request
-//                    that the question's previous request shows would go over it.
+//                    that the question's previous request shows would go over it. Counts for
+//                    each run; with several models, give one for each: 2,0.5
 //   --only a,b       ask only these question ids
+//   --questions FILE ask the questions in this file (default bench/questions.json)
+//   --repeat N       make each model's run N times: a model does not answer the same way twice
+//   --parallel       make all the runs at the same time
 //   --model ID[,ID]  default: the app's default analysis model. Several models run one after
 //                    the other, each with its own budget, then an HTML page compares them.
 //   --effort LEVEL   default: the app's default reasoning effort
@@ -171,8 +175,11 @@ if (command === 'snapshot') {
   const chosen = option('model', models.DEFAULT_ANALYSIS_MODEL).split(',').filter(Boolean)
   const effort = option('effort', models.DEFAULT_REASONING_EFFORT)
   const live = flag('live')
-  const budget = Number(option('budget', '2'))
-  if (!Number.isFinite(budget) || budget <= 0) { console.error('--budget must be a positive number of US dollars.'); process.exit(1) }
+  const budgets = option('budget', '2').split(',').map(Number)
+  if (budgets.some(budget => !Number.isFinite(budget) || budget <= 0)) { console.error('--budget must be a positive number of US dollars.'); process.exit(1) }
+  if (budgets.length !== 1 && budgets.length !== chosen.length) { console.error('--budget takes one amount, or one for each model.'); process.exit(1) }
+  const repeat = Number(option('repeat', '1'))
+  if (!Number.isInteger(repeat) || repeat < 1) { console.error('--repeat must be a whole number above 0.'); process.exit(1) }
   const commit = spawnSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: ROOT, encoding: 'utf8' }).stdout.trim() || 'unknown'
   // Taken before the run starts, as the files may be edited while it goes on.
   const changes = uncommittedChanges()
@@ -180,12 +187,15 @@ if (command === 'snapshot') {
   // One Electron process runs every model, so the keychain is asked for the saved key once, not
   // once per model. The folders share the time the command started.
   const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
-  const runs = chosen.map(model => ({ model, runDir: join(RUNS_DIR, `${stamp}-${model}-${effort}${live ? '' : '-dry'}`) }))
-  console.log(`${live ? 'LIVE' : 'Dry'} run of ${chosen.join(', ')} at ${effort} effort, budget $${budget.toFixed(2)} each${live ? '' : ' (nothing is spent)'}.`)
+  const runs = chosen.flatMap((model, index) => Array.from({ length: repeat }, (_, round) => ({
+    model, budgetUsd: budgets[index] ?? budgets[0],
+    runDir: join(RUNS_DIR, `${stamp}-${model}-${effort}${repeat > 1 ? `-round${round + 1}` : ''}${live ? '' : '-dry'}`),
+  })))
+  console.log(`${live ? 'LIVE' : 'Dry'} run of ${chosen.join(', ')} at ${effort} effort, at most $${runs.reduce((sum, run) => sum + run.budgetUsd, 0).toFixed(2)} in all${live ? '' : ' (nothing is spent)'}.`)
   const code = await runElectron({
-    BENCH_MODE: 'run', BENCH_RUNS: JSON.stringify(runs), BENCH_DRY: live ? '0' : '1', BENCH_BUDGET_USD: String(budget),
+    BENCH_MODE: 'run', BENCH_RUNS: JSON.stringify(runs), BENCH_DRY: live ? '0' : '1', BENCH_PARALLEL: flag('parallel') ? '1' : '0',
     BENCH_EFFORT: effort, BENCH_ONLY: option('only', ''), BENCH_COMMIT: commit + dirty,
-    BENCH_QUESTIONS: CHARTS ? await chartQuestions() : join(ROOT, 'bench', 'questions.json'), BENCH_CHARTS: CHARTS ? '1' : '0', BENCH_FRESH: flag('fresh') ? '1' : '0', BENCH_KEY_FROM: option('key-from', '') && resolve(option('key-from', '')), BENCH_NOTE: option('note', ''), BENCH_KEYCHAIN_NAME: option('keychain-name', 'Rolla'),
+    BENCH_QUESTIONS: CHARTS ? await chartQuestions() : resolve(option('questions', join(ROOT, 'bench', 'questions.json'))), BENCH_CHARTS: CHARTS ? '1' : '0', BENCH_FRESH: flag('fresh') ? '1' : '0', BENCH_KEY_FROM: option('key-from', '') && resolve(option('key-from', '')), BENCH_NOTE: option('note', ''), BENCH_KEYCHAIN_NAME: option('keychain-name', 'Rolla'),
   })
   // Kept with the run, so an experiment that was never committed can be brought back.
   if (changes) for (const { runDir } of runs) if (existsSync(runDir)) writeFileSync(join(runDir, 'changes.patch'), changes)
