@@ -19,23 +19,15 @@ import {
   Trash2,
   Eraser,
 } from "lucide-react";
-import {
-  ANALYSIS_MODELS,
-  DEFAULT_ANALYSIS_MODEL,
-  DEFAULT_REASONING_EFFORT,
-  type AnalysisModel,
-} from "../../shared/models";
 import type {
   ChatSession,
   Citation,
   Instructional,
   LibraryStatus,
   Video,
-  ReasoningEffort,
 } from "../../shared/types";
 import {
   apiAvailability,
-  usableModel,
   type ApiAvailability,
   type ApiKeyFix,
   type ApiKeyStatus,
@@ -149,10 +141,6 @@ export function App(): ReactElement {
   const [sessions, setSessions] = useState<ChatSession[]>([]);
   const [active, setActive] = useState<string | null>(null);
   const [prompt, setPrompt] = useState("");
-  const [model, setModel] = useState<AnalysisModel>(DEFAULT_ANALYSIS_MODEL);
-  const [effort, setEffort] = useState<ReasoningEffort>(
-    DEFAULT_REASONING_EFFORT,
-  );
   const [keyOpen, setKeyOpen] = useState(false);
   // What the main process knows about the saved OpenAI key; null until it has answered.
   const [keyStatus, setKeyStatus] = useState<ApiKeyStatus | null>(null);
@@ -169,13 +157,6 @@ export function App(): ReactElement {
   // The credit account while free credit pays for answers: for the meter and the low-credit notice.
   const creditAccount =
     availability?.source === "credit" && creditStatus?.state === "ready" ? creditStatus.account : null;
-  // Free Rolla credit runs on the model and effort the Rolla server sets, whatever the app sends, so
-  // the composer offers a choice only when the user's own key pays.
-  const settingsPickable = availability?.source === "own-key";
-  // Offer only models the account can use: move off one it cannot.
-  useEffect(() => {
-    if (availability?.usable && !availability.models.includes(model)) setModel(usableModel(model, availability));
-  }, [availability, model]);
   const [libraryLoaded, setLibraryLoaded] = useState(false);
   const [importRequested, setImportRequested] = useState(false);
   // Without these two answers the app can't tell whether AI features work, so a failure says so
@@ -285,7 +266,7 @@ export function App(): ReactElement {
     sessionsDueRef.current = true;
     await feedRef.current?.refresh();
   };
-  const chat = useChat(active, { model, effort, onAnswered: () => void loadOrReport() });
+  const chat = useChat(active, { onAnswered: () => void loadOrReport() });
   const busy = chat.busy;
   const retryLibrary = async () => {
     setRetryingLibrary(true);
@@ -480,7 +461,7 @@ export function App(): ReactElement {
   // What each instructional's own conversation on the Watch page shares with this one.
   const watchChat = useMemo(
     (): WatchChatSettings => ({
-      model, effort, blocker: chatBlocker, instructionals, onOpenInstructional: openWatch,
+      blocker: chatBlocker, instructionals, onOpenInstructional: openWatch,
       access: {
         // Not being able to ask right now passes by itself, so it is no reason to explain or set up anything.
         ready: !availability || availability.usable || availability.fix === "check-again",
@@ -488,7 +469,7 @@ export function App(): ReactElement {
         onSetUp: openKeyDialog,
       },
     }),
-    [availability, creditAccount, model, effort, chatBlocker?.message, chatBlocker?.action, chatBlocker?.quiet, chatBlocker?.tone, chatBlocker?.hint, instructionals],
+    [availability, creditAccount, chatBlocker?.message, chatBlocker?.action, chatBlocker?.quiet, chatBlocker?.tone, chatBlocker?.hint, instructionals],
   );
   // A question with no answer after it: the request failed, or the app closed while it ran.
   // Error notes are shown as system messages and are not answers.
@@ -905,64 +886,9 @@ export function App(): ReactElement {
                 tall={welcome}
                 inputRef={promptRef}
               >
-                <div
-                  className="composer-settings"
-                  aria-label="Analysis settings"
-                >
-                  {settingsPickable ? (
-                    <label className="composer-setting">
-                      <span>Model</span>
-                      <select
-                        value={model}
-                        onChange={(event) =>
-                          setModel(event.target.value as AnalysisModel)
-                        }
-                        disabled={busy}
-                      >
-                        {ANALYSIS_MODELS.map((option) => {
-                          const unavailable = availability?.models.includes(option.id) !== true;
-                          return (
-                            <option
-                              key={option.id}
-                              value={option.id}
-                              disabled={unavailable}
-                            >
-                              {option.label}
-                              {unavailable ? " (not on your account)" : ""}
-                            </option>
-                          );
-                        })}
-                      </select>
-                    </label>
-                  ) : (
-                    <div
-                      className="composer-setting composer-setting-fixed"
-                      title="Free Rolla credit runs on the model and effort Rolla chooses. Add your own API key to choose them yourself."
-                    >
-                      <span>Model</span>
-                      <strong>Set by Rolla</strong>
-                    </div>
-                  )}
-                  {settingsPickable && (
-                    <label className="composer-setting">
-                      <span>Effort</span>
-                      <select
-                        value={effort}
-                        onChange={(event) =>
-                          setEffort(event.target.value as ReasoningEffort)
-                        }
-                        disabled={busy}
-                      >
-                        <option value="low">Low</option>
-                        <option value="medium">Medium</option>
-                        <option value="high">High</option>
-                        <option value="xhigh">Extra high</option>
-                        <option value="max">Max</option>
-                      </select>
-                    </label>
-                  )}
-                  {/* What pays for answers, and the way into AI access once setup is done. */}
-                  {availability?.usable && (
+                {/* What pays for answers, and the way into AI access once setup is done. */}
+                {availability?.usable && (
+                  <div className="composer-settings">
                     <button
                       type="button"
                       className="composer-setting composer-access"
@@ -974,8 +900,8 @@ export function App(): ReactElement {
                         {availability.source === "credit" ? <><Sparkles /> Free credit</> : "Your key"}
                       </strong>
                     </button>
-                  )}
-                </div>
+                  </div>
+                )}
               </Composer>
               {!active && !startingAnalysis && !chatBlocker && setup.known && (
                 <div

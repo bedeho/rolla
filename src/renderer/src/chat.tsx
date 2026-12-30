@@ -171,7 +171,7 @@ export function Composer({
   /** Room for a few lines from the start, as in the middle of an empty conversation. */
   tall?: boolean;
   inputRef?: React.RefObject<HTMLTextAreaElement | null>;
-  /** The model and effort settings, where they are offered. */
+  /** What pays for answers, where that is shown. */
   children?: ReactNode;
 }): ReactElement {
   const own = useRef<HTMLTextAreaElement>(null);

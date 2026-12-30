@@ -51,7 +51,7 @@ export interface ApiAvailability {
 }
 
 const NO_ACCESS = 'Questions, quizzes and diagrams need AI access.'
-const ALL_MODELS: AnalysisModel[] = ANALYSIS_MODELS.map(model => model.id)
+const ALL_MODELS: AnalysisModel[] = [...ANALYSIS_MODELS]
 
 /**
  * What the app may offer. A saved key always pays for answers; without one, free Rolla credit does
@@ -85,7 +85,7 @@ function creditAvailability(credit: CreditStatus): ApiAvailability {
   const model = CREDIT_MODEL
   switch (credit.state) {
     case 'off': return { source: null, usable: false, models: [], message: NO_ACCESS, fix: 'set-up-access' }
-    // Free credit runs on the one model the server sets; choosing another needs the user's own key.
+    // Free credit runs on the one model the server sets.
     // Assume the credit is there while the server is first asked: a request sent meanwhile reports its own error.
     case 'starting': return { source: 'credit', usable: true, models: [model], message: null, fix: null }
     case 'unreachable': return { source: 'credit', usable: false, models: [], message: `${credit.message} Or use your own API key.`, fix: 'check-again' }
