@@ -141,6 +141,8 @@ body:not([data-screen="player"]) .page { padding-bottom: 88px; }
 /* A swipe always comes to rest on a card. The covers can be flicked past several at a time; the wide cards go one by one. */
 .shelf-row { display: grid; grid-auto-flow: column; grid-auto-columns: 116px; gap: 12px; margin: 0 -16px; padding: 0 16px; overflow-x: auto; scroll-snap-type: x mandatory; scroll-padding: 0 16px; scrollbar-width: none; }
 .shelf-row > * { scroll-snap-align: start; }
+.shelf-row.big { grid-auto-columns: 164px; }
+.shelf-row.big .title { font-size: 14px; }
 .shelf-row.wide { grid-auto-columns: min(88%, 380px); }
 .shelf-row.wide > * { scroll-snap-stop: always; }
 .continue { display: flex; gap: 12px; min-width: 0; padding: 10px; border: 1px solid var(--line); border-radius: 14px; background: var(--mat); }

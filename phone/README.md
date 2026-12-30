@@ -59,7 +59,9 @@ the server that introduces the two. **Prototype.**
    as in Rolla's own player (`src/shared/timeline-preview.ts`). They are not kept on the phone. Rolla
    0.3.16 and older send none: the chapter and the time show without one.
 8. The library has three pages. **Home** has what to carry on with (the chapter it was left at, and
-   how far into that video), favourites, what was watched and added lately, and the technique areas.
+   how far into that video), favourites, what was watched lately, what to watch next judging by that,
+   what was added lately, and the technique areas. The phone works the suggestions out itself, from the
+   labels of what was watched (`src/shared/recommend.ts`).
    **Library** has the structure of Rolla's Instructionals page: instructors, techniques, academies
    and people's own labels, each opening to a list that can be narrowed, filtered by progress and
    sorted, and a search across all of it. **Favourites** has the starred instructionals and chapters.
