@@ -127,6 +127,7 @@ All are optional.
 | `SMOKE_LIBRARY` | `npm run smoke` | A folder to import, relative to the repository root | None: the app is only launched |
 | `SMOKE_TIMEOUT_MS` | `npm run smoke` | Milliseconds | `60000`, or `600000` with `SMOKE_LIBRARY` |
 | `SMOKE_SCREENSHOT` | `npm run smoke` | The path of a PNG file to write | No screenshot |
+| `CHECK_SERVER_URL` | `npm run server:check` | The address of a credits server, such as one that `wrangler dev` runs | `SERVER_URL` in `server/wrangler.toml`: the live server |
 | `SCREENSHOT_WAIT_MS` | `scripts/screenshot-window.mjs` | Milliseconds to wait before the screenshot | `15000` |
 | `ROLLA_BENCH_DIR` | `npm run bench` | A folder for benchmark data and results | `~/Work/Data/rolla/benchmarks` |
 | `ROLLA_DISCORD_ICON_OUT` | `npm run brand` | The path of a PNG file to write the Discord icon to | The icon is not written |

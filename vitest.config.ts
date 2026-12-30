@@ -5,6 +5,7 @@ export default defineConfig({
   esbuild: { jsx: 'automatic' },
   test: {
     include: ['tests/**/*.test.ts'],
-    exclude: ['resources/**', 'out/**']
+    // tests/window clicks through the built app: npm run smoke:setup (vitest.window.config.ts).
+    exclude: ['resources/**', 'out/**', 'tests/window/**']
   }
 })

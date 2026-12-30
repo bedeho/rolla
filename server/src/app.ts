@@ -24,6 +24,8 @@ export interface Deps {
   fetch: (url: string, init: RequestInit) => Promise<Response>
   waitUntil: (work: Promise<unknown>) => void
   now: () => number
+  /** This deploy's version, which /health gives so that the check after a deploy knows it is asking the new one. */
+  version?: string
   /** Receives one line of JSON per finished model request, for the server's own log. */
   log?: (line: string) => void
 }
@@ -118,7 +120,7 @@ async function route(request: Request, deps: Deps): Promise<Response> {
   const at = `${request.method} ${path}`
   const now = deps.now()
 
-  if (at === 'GET /health') return json({ ok: true })
+  if (at === 'GET /health') return json({ ok: true, version: deps.version })
   if (request.method === 'GET' && path.startsWith('/download/')) return download(request, path.slice('/download/'.length), deps, now)
   if (at === 'GET /computer' || at === 'POST /computer') return oursPage(request, db, deps.ipHashSecret)
 

@@ -11,6 +11,8 @@
 export const CREDIT_CHAT_OPENING = 'You are Rolla, an analyst of BJJ instructionals.'
 /** How the prompt of an instructional's flow chart begins (chart-agent/prompt.md): the server gives it a model of its own. */
 export const CREDIT_CHART_OPENING = 'You are an agent that turns Brazilian jiu-jitsu instructional videos into flowcharts.'
+/** How the prompt for a chat's title begins (analysis.ts). Titles, quizzes and chapters share the server's cheapest model. */
+export const CREDIT_TITLE_OPENING = 'Return only a short 2-7 word BJJ analysis title.'
 
 /**
  * How each of the app's system prompts begins. Only the opening is checked, so a prompt can be
@@ -19,8 +21,8 @@ export const CREDIT_CHART_OPENING = 'You are an agent that turns Brazilian jiu-j
 export const CREDIT_PROMPT_OPENINGS: readonly string[] = [
   // The chat (analysis.ts), alone or followed by an instructional's scope.
   CREDIT_CHAT_OPENING,
-  // A chat's title (analysis.ts).
-  'Return only a short 2-7 word BJJ analysis title.',
+  // A chat's title.
+  CREDIT_TITLE_OPENING,
   // Quizzes (quiz-service.ts).
   'You are the BJJ Quiz Architect.',
   // Questions while watching (watch-quiz-service.ts).
