@@ -38,7 +38,8 @@ export function normalizeUsage(usage: Record<string, unknown> | undefined): Requ
   if (!usage) return null
   const n = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : 0)
   const details = (usage.input_tokens_details ?? {}) as Record<string, unknown>
-  return { inputTokens: n(usage.input_tokens), cachedTokens: n(details.cached_tokens), outputTokens: n(usage.output_tokens) }
+  const cacheWriteTokens = n(details.cache_write_tokens)
+  return { inputTokens: n(usage.input_tokens), cachedTokens: n(details.cached_tokens), ...(cacheWriteTokens ? { cacheWriteTokens } : {}), outputTokens: n(usage.output_tokens) }
 }
 
 /** The usage in an OpenAI reply: a JSON body, or a server-sent event stream (`response.completed`). */

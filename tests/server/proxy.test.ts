@@ -6,7 +6,9 @@ import CHART_TOOLS from '../../src/main/chart-agent/tools.json'
 import { openaiReply, testServer } from './harness'
 
 // The app's requests open with one of its own system prompts: the server refuses others.
-const ask = { model: 'gpt-5.6-luna', instructions: 'You are Rolla, an analyst of BJJ instructionals.', input: 'How do I finish the kimura?' }
+// Most tests ask for a quiz, which runs on the model credit uses for everything but the chat.
+const ask = { model: 'gpt-5.6-luna', instructions: 'You are the BJJ Quiz Architect.', input: 'How do I finish the kimura?' }
+const chat = { ...ask, instructions: 'You are Rolla, an analyst of BJJ instructionals.' }
 const error = async (response: Response) => (await response.json() as { error: { code: string } }).error.code
 // On Luna: 800 fresh input tokens at $0.20, 200 cached at $0.02 and 500 output at $1.20, per million.
 const USAGE = { input: 1000, cached: 200, output: 500 }
@@ -28,6 +30,13 @@ describe('what a request costs', () => {
     expect(costMicros({ inputTokens: 272_001, cachedTokens: 0, outputTokens: 0 }, long)).toBe(1_088_004)
     // 300,000 tokens, 200,000 of them read from the cache: 100,000 at $4.00 and 200,000 at $0.40.
     expect(costMicros({ inputTokens: 300_000, cachedTokens: 200_000, outputTokens: 0 }, long)).toBe(480_000)
+  })
+
+  it('charges input written to the cache at its own price, or as other input without one', () => {
+    const usage = { inputTokens: 1000, cachedTokens: 200, cacheWriteTokens: 300, outputTokens: 500 }
+    expect(costMicros(usage, terra)).toBe(7640)
+    // 500 fresh tokens at $2.00, 300 written at $2.50, 200 read at $0.20 and 500 output at $12.00.
+    expect(costMicros(usage, { ...terra, cache_write_micros_per_mtok: 2_500_000 })).toBe(7790)
   })
 
   it('adds the markup set on the server, rounding up', () => {
@@ -208,6 +217,36 @@ describe('the OpenAI proxy', () => {
     expect(kept).toBeNull()
   })
 
+  it('gives charts, the chat and everything else each their own model, whatever the app asks for', async () => {
+    const server = testServer()
+    const token = await server.startDevice('ada')
+    server.respond(() => openaiReply(USAGE))
+    const wanted = [[CHART_PROMPT, 'gpt-6.2-sol'], [chat.instructions, 'gpt-6.1-terra'], [ask.instructions, 'gpt-5.6-luna']]
+    for (const [prompt, model] of wanted) for (const asked of ['gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-5.6-luna']) {
+      expect((await server.call('POST', '/v1/responses', { token, body: { model: asked, instructions: prompt, input: 'Hi' } })).status).toBe(200)
+      expect(JSON.parse(String(server.sent.at(-1)!.init.body))).toMatchObject({ model, reasoning: { effort: 'medium' } })
+    }
+  })
+
+  it('runs the chat, and only the chat, on its own model, at that model\'s price', async () => {
+    const server = testServer()
+    const token = await server.startDevice('ada')
+    server.respond(() => new Response(JSON.stringify({ id: 'resp_1', status: 'completed', output: [], usage: { input_tokens: 1000, input_tokens_details: { cached_tokens: 200, cache_write_tokens: 300 }, output_tokens: 500 } }), { headers: { 'Content-Type': 'application/json' } }))
+    const modelFor = async (body: object) => {
+      expect((await server.call('POST', '/v1/responses', { token, body })).status).toBe(200)
+      return (JSON.parse(String(server.sent.at(-1)!.init.body)) as { model: string }).model
+    }
+    // The prompt comes as instructions or as a message, alone or followed by an instructional's scope.
+    // An app from before the switch names Luna, and gets the same model.
+    expect(await modelFor(chat)).toBe('gpt-6.1-terra')
+    expect(await modelFor({ model: 'gpt-5.6-luna', input: [{ role: 'developer', content: `${chat.instructions} This conversation is about one instructional.` }, { role: 'user', content: 'Hi' }] })).toBe('gpt-6.1-terra')
+    // 500 fresh tokens at $1.00, 300 written to the cache at $1.25, 200 read from it at $0.05 and 500 output at $5.00.
+    expect(server.raw.prepare('SELECT model, cost_micros FROM usage').all()).toEqual(Array(2).fill({ model: 'gpt-6.1-terra', cost_micros: 3385 }))
+    // Asking for the chat's model does not give it to anything else.
+    expect(await modelFor({ ...ask, model: 'gpt-6.1-terra' })).toBe('gpt-5.6-luna')
+    expect(await modelFor({ ...chat, input: [{ role: 'system', content: ask.instructions }] })).toBe('gpt-5.6-luna')
+  })
+
   it('refuses features it cannot charge for', async () => {
     const server = testServer()
     const token = await server.startDevice('ada')
@@ -298,11 +337,11 @@ describe('the OpenAI proxy', () => {
     expect(server.raw.prepare('SELECT COUNT(*) AS count FROM holds').get()).toEqual({ count: 0 })
   })
 
-  it('lists the model Rolla credit uses', async () => {
+  it('lists the models Rolla credit uses', async () => {
     const server = testServer()
     const token = await server.startDevice('ada')
     const list = await (await server.call('GET', '/v1/models', { token })).json() as { data: Array<{ id: string }> }
-    expect(list.data.map(model => model.id)).toEqual(['gpt-5.6-luna'])
+    expect(list.data.map(model => model.id)).toEqual(['gpt-6.1-terra', 'gpt-5.6-luna', 'gpt-6.2-sol'])
   })
 })
 

@@ -7,9 +7,11 @@
 //                      same questions of the same library.
 // BENCH_MODE=run       asks the analyst the benchmark questions on a copy of that snapshot, through
 //                      the app's own AnalysisService, metering every model request. BENCH_RUNS lists
-//                      the models to run one after the other, each into its own folder, all in this
-//                      one process so the keychain is asked for each saved key at most once.
+//                      the runs, each with its model, budget and folder: one after the other, or at
+//                      the same time with BENCH_PARALLEL=1. All are in this one process so the
+//                      keychain is asked for each saved key at most once.
 // BENCH_MODE=chapters  makes chapters for some of the chapter benchmark's test videos as the app does.
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { createHash } from 'node:crypto'
 import { app, safeStorage } from 'electron'
 import Database from 'better-sqlite3'
@@ -145,6 +147,9 @@ async function savedKey(): Promise<string> {
 /** The fetch of a real request, saved before any run's meter replaces the global one. */
 const realFetch = globalThis.fetch.bind(globalThis)
 
+/** The meter of the run that is asking. Runs made at the same time share this process, so each request has to find its own. */
+const current = new AsyncLocalStorage<SpendMeter>()
+
 /** The replies of earlier rounds, one file each. */
 function keptReplies(dir: string): { get(key: string): string | undefined; set(key: string, reply: string): void } {
   const file = (key: string) => join(dir, `${key}.json`)
@@ -154,13 +159,12 @@ function keptReplies(dir: string): { get(key: string): string | undefined; set(k
   }
 }
 
-async function run(model: AnalysisModel, runDir: string): Promise<void> {
+async function run(model: AnalysisModel, runDir: string, budgetUsd: number): Promise<void> {
   const dataDir = env('BENCH_DATA_DIR')
   const dry = env('BENCH_DRY', '0') === '1'
-  const budgetUsd = Number(env('BENCH_BUDGET_USD'))
   const effort = env('BENCH_EFFORT') as ReasoningEffort
   const only = new Set(env('BENCH_ONLY', '').split(',').filter(Boolean))
-  if (!Number.isFinite(budgetUsd) || budgetUsd <= 0) throw new Error('BENCH_BUDGET_USD must be a positive number.')
+  if (!Number.isFinite(budgetUsd) || budgetUsd <= 0) throw new Error('Each run needs a budget above 0.')
   const meta = JSON.parse(readFileSync(join(dataDir, SNAPSHOT_META), 'utf8')) as SnapshotMeta
   const questions = (JSON.parse(readFileSync(env('BENCH_QUESTIONS'), 'utf8')) as Question[]).filter(question => !only.size || only.has(question.id))
   if (!questions.length) throw new Error('No questions match BENCH_ONLY.')
@@ -170,7 +174,11 @@ async function run(model: AnalysisModel, runDir: string): Promise<void> {
   copyFileSync(join(dataDir, SNAPSHOT_DB), dbPath)
   const key = dry ? 'dry-run-key' : await savedKey()
   const meter = new SpendMeter({ budgetUsd, dry, fetch: realFetch })
-  globalThis.fetch = meter.fetch
+  globalThis.fetch = (input, init) => {
+    const asking = current.getStore()
+    if (!asking) throw new Error('A request was made outside any run, so nothing would count what it costs.')
+    return asking.fetch(input, init)
+  }
 
   const db = new AppDatabase(dbPath)
   const access = new OpenAIAccess(() => key)
@@ -190,10 +198,10 @@ async function run(model: AnalysisModel, runDir: string): Promise<void> {
     let status: QuestionResult['status'] = 'answered'; let error: string | undefined
     let answer: Awaited<ReturnType<AnalysisService['answer']>> | null = null
     try {
-      answer = await service.answer(session.id, question.question,
+      answer = await current.run(meter, () => service.answer(session.id, question.question,
         () => { firstText ??= Date.now() },
         tool => console.log(`[bench]   · ${tool}`),
-        () => undefined, model, effort)
+        () => undefined, model, effort))
     } catch (caught) {
       const reached = caught instanceof BudgetReached || (caught instanceof Error && caught.cause instanceof BudgetReached) || String(caught).includes('Benchmark budget')
       status = reached ? 'budget' : 'failed'; error = caught instanceof Error ? caught.message : String(caught)
@@ -292,11 +300,15 @@ app.whenReady().then(async () => {
     if (mode === 'snapshot') await snapshot()
     else if (mode === 'chapters') await makeChapters()
     else {
-      const runs = JSON.parse(env('BENCH_RUNS')) as Array<{ model: AnalysisModel; runDir: string }>
-      for (const [index, { model, runDir }] of runs.entries()) {
-        console.log(`[bench] Run ${index + 1} of ${runs.length}: ${model}`)
-        await run(model, runDir)
-      }
+      const runs = JSON.parse(env('BENCH_RUNS')) as Array<{ model: AnalysisModel; runDir: string; budgetUsd: number }>
+      const start = ({ model, runDir, budgetUsd }: (typeof runs)[number], index: number) => { console.log(`[bench] Run ${index + 1} of ${runs.length}: ${model}`); return run(model, runDir, budgetUsd) }
+      if (env('BENCH_PARALLEL', '0') === '1') {
+        // Asked for once, before every run asks the keychain for it at the same time.
+        if (env('BENCH_DRY', '0') !== '1') await savedKey()
+        // One that fails must not end the others: what they have asked is paid for.
+        const failed = (await Promise.allSettled(runs.map(start))).filter(result => result.status === 'rejected')
+        if (failed.length) throw new Error(failed.map(result => String(result.reason)).join('; '))
+      } else for (const [index, item] of runs.entries()) await start(item, index)
     }
     app.exit(0)
   } catch (error) {

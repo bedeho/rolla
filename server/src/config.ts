@@ -74,11 +74,13 @@ export interface Config {
   /** What the provider charges for each model the server may call. */
   prices: ModelPrice[]
   /**
-   * The model and effort credit requests run with. The server sets both itself and ignores
-   * what the app asks for, so a modified app cannot pick a dearer model or more thinking. The model
-   * has a price in `prices`.
+   * The model and effort credit requests run with, except the chat's and flow charts'. The server
+   * sets both itself and ignores what the app asks for, so a modified app cannot pick a dearer model
+   * or more thinking. The model has a price in `prices`.
    */
   creditModel: CreditModel
+  /** The same for the chat. */
+  creditChatModel: CreditModel
   /** The same for the flow chart of an instructional. */
   creditChartModel: CreditModel
 }
@@ -95,7 +97,7 @@ export const CONFIG_VARIABLES = [
   'ESTIMATE_BYTES_PER_TOKEN', 'ESTIMATE_TOKENS_PER_IMAGE', 'STARTS_PER_IP_PER_HOUR', 'PLAN_INTEREST_PER_IP_PER_DAY', 'FEEDBACK_PER_IP_PER_DAY', 'FEEDBACK_MAX_CHARS',
   'EMAIL_CODE_MINUTES', 'EMAIL_CODE_ATTEMPTS', 'EMAIL_CODES_PER_ADDRESS_PER_HOUR', 'EMAIL_CODES_PER_IP_PER_HOUR', 'SESSION_TOUCH_SECONDS',
   'MAX_FORM_BYTES', 'FEEDBACK_PER_DAY', 'EMAIL_CODES_PER_DAY', 'SESSION_IDLE_DAYS', 'MODEL_PRICES_USD_PER_MTOK',
-  'CREDIT_MODEL', 'CREDIT_CHART_MODEL', 'REQUEST_CONTENT_DAYS', 'REQUEST_CONTENT_MAX_CHARS', 'ONLY_APP_REQUESTS',
+  'CREDIT_MODEL', 'CREDIT_CHAT_MODEL', 'CREDIT_CHART_MODEL', 'REQUEST_CONTENT_DAYS', 'REQUEST_CONTENT_MAX_CHARS', 'ONLY_APP_REQUESTS',
   'SERVER_URL', 'SHARED_USE_PER_DAY', 'SHARED_USE_KEPT_DAYS'
 ] as const
 
@@ -165,6 +167,7 @@ export function loadConfig(env: ConfigEnv): Config {
     sharedUseKeptDays: number('SHARED_USE_KEPT_DAYS', { min: 1, whole: true }),
     prices: priced,
     creditModel: creditModel('CREDIT_MODEL', env.CREDIT_MODEL, priced, problems),
+    creditChatModel: creditModel('CREDIT_CHAT_MODEL', env.CREDIT_CHAT_MODEL, priced, problems),
     creditChartModel: creditModel('CREDIT_CHART_MODEL', env.CREDIT_CHART_MODEL, priced, problems)
   }
   if (problems.length) throw new Error(`The server's settings are not valid: ${problems.join('; ')}.`)
@@ -204,7 +207,7 @@ function prices(raw: unknown, problems: string[]): ModelPrice[] {
 }
 
 /** Reads {"model": "gpt-5.6-luna", "effort": "low"}. The model must have a price. */
-function creditModel(name: 'CREDIT_MODEL' | 'CREDIT_CHART_MODEL', raw: unknown, priced: ModelPrice[], problems: string[]): CreditModel {
+function creditModel(name: 'CREDIT_MODEL' | 'CREDIT_CHAT_MODEL' | 'CREDIT_CHART_MODEL', raw: unknown, priced: ModelPrice[], problems: string[]): CreditModel {
   let parsed: unknown = raw
   if (typeof raw === 'string') {
     try { parsed = JSON.parse(raw) } catch { problems.push(`${name} is not valid JSON`); return { model: '', effort: '' } }

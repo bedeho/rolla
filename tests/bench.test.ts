@@ -16,6 +16,8 @@ describe('benchmark prices', () => {
     const terra = PRICES['gpt-5.6-terra']
     expect(requestCost({ inputTokens: 250_000, cachedTokens: 200_000, outputTokens: 1_000 }, terra)).toBeCloseTo(0.1 + 0.04 + 0.012, 6)
     expect(requestCost({ inputTokens: 300_000, cachedTokens: 0, outputTokens: 0 }, terra)).toBeCloseTo(1.2, 6)
+    // 50k fresh at $2.00, 100k written to the cache at $2.50 and 50k read from it at $0.20.
+    expect(requestCost({ inputTokens: 200_000, cachedTokens: 50_000, cacheWriteTokens: 100_000, outputTokens: 0 }, terra)).toBeCloseTo(0.1 + 0.25 + 0.01, 6)
   })
 })
 
@@ -23,6 +25,7 @@ describe('benchmark usage parsing', () => {
   it('reads OpenAI usage from the completed event of a stream', () => {
     const body = sse([{ type: 'response.completed', response: { usage: { input_tokens: 10, input_tokens_details: { cached_tokens: 4 }, output_tokens: 3 } } }])
     expect(usageFromReply(body)).toEqual({ inputTokens: 10, cachedTokens: 4, outputTokens: 3 })
+    expect(usageFromReply(JSON.stringify({ usage: { input_tokens: 10, input_tokens_details: { cached_tokens: 4, cache_write_tokens: 5 }, output_tokens: 3 } }))).toEqual({ inputTokens: 10, cachedTokens: 4, cacheWriteTokens: 5, outputTokens: 3 })
   })
 })
 

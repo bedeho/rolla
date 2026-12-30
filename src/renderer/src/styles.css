@@ -253,8 +253,22 @@ body,
   width: var(--session-list-width);
   background: #171c18;
   border-right: 1px solid #293129;
-  padding: 18px 12px;
-  overflow: auto;
+  padding: 18px 12px 0;
+  display: flex;
+  flex-direction: column;
+}
+/* Only the conversations scroll, so the scrollbar never runs beside the button above them. It sits
+   in the column's right padding, and the rows are as wide as the button with or without it. */
+.session-list-rows {
+  flex: 1;
+  min-height: 0;
+  margin: 0 -12px;
+  padding: 0 0 18px 12px;
+  overflow: hidden auto;
+  scrollbar-width: thin;
+}
+.session-list-rows > * {
+  width: calc(var(--session-list-width) - 25px); /* The column less its padding and border. */
 }
 .session-list-resizer {
   position: relative;
@@ -301,6 +315,7 @@ body,
   width: 17px;
 }
 .session-list .new {
+  flex: none;
   width: 100%;
   justify-content: center;
 }

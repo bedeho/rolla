@@ -87,16 +87,21 @@ SHARED_USE_PER_DAY = "20000"
 SHARED_USE_KEPT_DAYS = "395"
 # What each model free credit may use costs, at OpenAI's standard prices in US dollars per million
 # tokens, as published in December 2026. Check them against https://developers.openai.com/api/docs/pricing
-# before going live. Only the models in CREDIT_MODEL and CREDIT_CHART_MODEL below are ever called.
+# before going live. Only the models in CREDIT_CHAT_MODEL, CREDIT_MODEL and
+# CREDIT_CHART_MODEL below are ever called.
 # Optional fields: "cacheWrite", for input that OpenAI charges extra to keep in its cache, and
-# "longPrompt", a second rate card for prompts longer than "aboveTokens". To switch credit to
-# Terra, add its price and name it in CREDIT_MODEL:
-#   "gpt-5.6-terra": {"input": 2.00, "cachedInput": 0.20, "output": 12.00}
-MODEL_PRICES_USD_PER_MTOK = '{"gpt-5.6-luna": {"input": 0.20, "cachedInput": 0.02, "output": 1.20}, "gpt-6.2-sol": {"input": 2.00, "cachedInput": 0.10, "cacheWrite": 2.50, "output": 10.00}}'
-# The model and effort every credit request runs with. The server sets both and ignores what the
-# app asks for, so a modified app cannot choose a dearer model or more thinking. The model needs a
-# price above. Effort is OpenAI's reasoning.effort (none, minimal, low, medium, high, xhigh). Higher
-# effort means more output tokens, so each answer costs more and the credit covers fewer questions.
+# "longPrompt", a second rate card for prompts longer than "aboveTokens".
+MODEL_PRICES_USD_PER_MTOK = '{"gpt-5.6-luna": {"input": 0.20, "cachedInput": 0.02, "output": 1.20}, "gpt-6.1-terra": {"input": 1.00, "cachedInput": 0.05, "cacheWrite": 1.25, "output": 5.00, "longPrompt": {"aboveTokens": 272000, "input": 2.00, "cachedInput": 0.10, "cacheWrite": 2.50, "output": 7.50}}, "gpt-6.2-sol": {"input": 2.00, "cachedInput": 0.10, "cacheWrite": 2.50, "output": 10.00}}'
+# The model and effort chat runs with on credit, recognised by how its prompt begins
+# (CREDIT_CHAT_OPENING in src/shared/credit-requests.ts). Of four models compared on 40 questions in
+# December 2026, this one got 79 of 80 answers right and Luna 53. A question costs about $0.015 to
+# $0.018, so $1.00 covers about 60. Keep it the model in CREDIT_CHAT_MODEL (src/shared/models.ts).
+CREDIT_CHAT_MODEL = '{"model": "gpt-6.1-terra", "effort": "medium"}'
+# The same for every other credit request: titles, quizzes and chapters. The server sets
+# model and effort and ignores what the app asks for, so a modified app cannot choose a dearer model
+# or more thinking. Each model needs a price above. Effort is OpenAI's reasoning.effort (none,
+# minimal, low, medium, high, xhigh). Higher effort means more output tokens, so each answer costs
+# more and the credit covers fewer questions.
 CREDIT_MODEL = '{"model": "gpt-5.6-luna", "effort": "medium"}'
 # The same for the flow chart of an instructional, recognised by how its prompt begins
 # (CREDIT_CHART_OPENING in src/shared/credit-requests.ts). Cheaper models miss much of what is taught.

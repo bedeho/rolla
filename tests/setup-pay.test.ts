@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { apiAvailability, type ApiKeyCheck, type ApiKeyStatus } from '../src/shared/api-key'
 import type { CreditAccount, CreditStatus } from '../src/shared/credit'
+import { ANALYSIS_MODELS } from '../src/shared/models'
 import { payStep } from '../src/shared/setup-pay'
 
 const now = new Date(2026, 11, 29, 15, 0).getTime()
@@ -40,7 +41,7 @@ describe('the step where answers get paid for', () => {
     expect(step(key({ problem: 'rejected' }), offline)).toEqual({ state: 'choose', credit: null, key: { name: 'Your OpenAI key', state: 'Rejected by OpenAI', action: 'replace-key' }, main: 'key' })
     expect(step(key({ problem: 'no-credit' }), offline)).toMatchObject({ key: { state: 'No credit left', action: 'add-credit' } })
     expect(step(key({ problem: 'unreachable' }), offline)).toMatchObject({ key: { state: 'Can’t reach OpenAI', action: 'try-again' } })
-    expect(step(key({ problem: 'models', missingModels: ['gpt-5.6-luna', 'gpt-5.6-terra', 'gpt-5.6-sol'] }), offline)).toMatchObject({ key: { state: 'Can’t use the models Rolla needs', action: 'replace-key' } })
+    expect(step(key({ problem: 'models', missingModels: [...ANALYSIS_MODELS] }), offline)).toMatchObject({ key: { state: 'Can’t use the models Rolla needs', action: 'replace-key' } })
   })
 
   it('offers only a key where the build has no free credit', () => {
