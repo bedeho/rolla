@@ -731,16 +731,6 @@ body,
   letter-spacing: 0.7px;
   text-transform: uppercase;
 }
-.composer-settings select {
-  width: 100%;
-  appearance: auto;
-  border: 0;
-  outline: 0;
-  background: transparent;
-  color: #eff1ed;
-  padding: 0 14px 0 0;
-  font: 700 12px Manrope, sans-serif;
-}
 /* What pays for answers; opens AI access. */
 .composer button.composer-access {
   width: auto;
@@ -765,22 +755,6 @@ body,
   white-space: nowrap;
 }
 .composer-access strong svg { width: 13px; height: 13px; }
-.composer-setting-fixed {
-  cursor: default;
-}
-.composer-setting-fixed:hover {
-  border-color: transparent;
-  background: transparent;
-}
-.composer-setting-fixed strong {
-  display: block;
-  color: #eff1ed;
-  font: 700 12px Manrope, sans-serif;
-  white-space: nowrap;
-}
-.composer-settings select:disabled {
-  opacity: 0.5;
-}
 .context {
   width: 245px;
   background: #171c18;

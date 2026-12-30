@@ -4,7 +4,7 @@ import { ApiKeyMonitor } from '../src/main/api-key-monitor'
 import { ANALYSIS_MODELS, DEFAULT_ANALYSIS_MODEL } from '../src/shared/models'
 
 const checked = (check: Partial<ApiKeyCheck>): ApiKeyStatus => ({ state: 'checked', checkedAt: '2026-12-18T00:00:00.000Z', check: { ok: false, problem: null, message: 'Failed.', missingModels: [], ...check } })
-const allModels = ANALYSIS_MODELS.map(model => model.id)
+const allModels = [...ANALYSIS_MODELS]
 
 describe('apiAvailability', () => {
   it('turns features off without a key', () => {

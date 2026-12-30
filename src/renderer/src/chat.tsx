@@ -168,7 +168,7 @@ export function Composer({
   placeholder: string;
   disabled: boolean;
   inputRef?: React.RefObject<HTMLTextAreaElement | null>;
-  /** The model and effort settings, where they are offered. */
+  /** What pays for answers, where that is shown. */
   children?: ReactNode;
 }): ReactElement {
   const own = useRef<HTMLTextAreaElement>(null);

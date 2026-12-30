@@ -4,8 +4,7 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { createPortal } from "react-dom";
 import { Bot, Eraser, Map as MapIcon } from "lucide-react";
-import type { AnalysisModel } from "../../shared/models";
-import type { Citation, Instructional, ReasoningEffort, Video, WatchContext } from "../../shared/types";
+import type { Citation, Instructional, Video, WatchContext } from "../../shared/types";
 import { ChatMessages, Composer } from "./chat";
 import { useChat } from "./use-chat";
 import type { ChapterAccess } from "./chapter-maker-panel";
@@ -17,8 +16,6 @@ import { ClipTabContext, WatchOpenerContext, type WatchOpener } from "./watch-op
 
 /** What the app shell hands every instructional's conversation. */
 export type WatchChatSettings = {
-  model: AnalysisModel;
-  effort: ReasoningEffort;
   /** Why questions can't be asked now, if they can't. */
   blocker: ChatBlocker | null;
   instructionals: Instructional[];
@@ -46,13 +43,13 @@ export function WatchConversation({ instructional, videos, hidden, tools, settin
   /** `momentMs` is the moment of a chart the clip shows: it pauses where that moment's topic ends. */
   onOpenClip: (videoId: string, positionMs: number, momentMs?: number) => void;
 }): ReactElement {
-  const { model, effort, blocker, instructionals, onOpenInstructional } = settings;
+  const { blocker, instructionals, onOpenInstructional } = settings;
   // The conversation this instructional already has, or a new one: the history carries on from last time.
   // Read again when its transcripts change, to learn whether its map is out of date.
   const transcribed = videos.filter((video) => video.transcriptOrigin).map((video) => video.id).join(",");
   const session = useResource(() => window.rolla.sessions.forInstructional(instructional.id), [instructional.id, transcribed]);
   const sessionId = session.data?.id ?? null;
-  const chat = useChat(sessionId, { model, effort });
+  const chat = useChat(sessionId);
   const [prompt, setPrompt] = useState("");
   const field = useRef<HTMLTextAreaElement>(null);
   const locked = blocker !== null || !sessionId;
