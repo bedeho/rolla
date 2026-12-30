@@ -1,13 +1,12 @@
 // The window a chart is looked at through: moving and zooming it, what the pointer lights, dragging a
 // box, and what a click means. The conversation and the full-screen view each have one of their own, so
 // each stays where it was left.
-import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, type ReactElement, type Ref } from "react";
-import { onPinch } from "../pinch";
+import { useCallback, useImperativeHandle, useLayoutEffect, useRef, type ReactElement, type Ref } from "react";
+import { type Camera, useCamera } from "./camera";
 import { sceneStyle } from "./colours";
 import { isFaded, whatFollows } from "./graph";
-import { type Box, extent, nearestLine, type Placed, type Point } from "./layout";
+import { extent, nearestLine, type Placed, type Point } from "./layout";
 import { Scene, type SceneParts } from "./scene";
-import { EDGES, LARGEST, roomIn, STILL_EDGES } from "./spread";
 
 export interface ChartEvents {
   /** A position: to look at with its choices, or for a chart of its own. */
@@ -16,9 +15,9 @@ export interface ChartEvents {
   onPlay: (id: string, card: Element) => void;
   onTurn: (group: string) => void;
   onFade: (id: string) => void;
-  onMove: (id: string, by: Point, from: Point | null) => void;
+  /** Without it boxes stay where they are. */
+  onMove?: (id: string, by: Point, from: Point | null) => void;
 }
-interface Camera { z: number; x: number; y: number }
 /** Where a view is looked at from. */
 export interface Place { view: string; camera: Camera; fitted: boolean }
 /** What the keys of the full-screen view do. */
@@ -34,13 +33,9 @@ export interface CanvasKeys {
   returnTo: (place: Place) => void;
 }
 
-const [NEAREST, FARTHEST] = [2, 0.04];
-/** Below this only names can be read, and those are drawn larger. */
-const FAR = 0.42;
 /** How far a press moves before it is a drag: a finger is never quite still. */
 const DRAG = { mouse: 4, other: 10 };
 const STYLE = sceneStyle("screen");
-const between = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
 
 export function ChartCanvas({ view, parts, laid, moves, faded, playing, open, wheelZooms, still, aside, events, keys, onFit }: {
   /** Which part of the chart is shown. Each is come back to as it was left. */
@@ -67,37 +62,9 @@ export function ChartCanvas({ view, parts, laid, moves, faded, playing, open, wh
 }): ReactElement {
   const root = useRef<HTMLDivElement>(null);
   const drawing = useRef<SVGSVGElement>(null);
-  const camera = useRef<Camera>({ z: 1, x: 0, y: 0 });
-  /** Nothing was moved since all of it was fitted in, so it is fitted again when the window changes size. */
-  const fitted = useRef(true);
   const left = useRef(new Map<string, { camera: Camera; fitted: boolean }>());
-  const flight = useRef(0);
   const { graph, placed } = parts;
-
-  const put = useCallback((next: Camera) => {
-    camera.current = next;
-    const svg = drawing.current;
-    if (!svg) return;
-    svg.style.transform = `translate(${next.x}px, ${next.y}px) scale(${next.z})`;
-    // Lines keep a width that can be seen, however far away the chart is.
-    svg.style.setProperty("--thick", String(Math.max(1, 0.55 / next.z)));
-    svg.classList.toggle("from-far", next.z < FAR);
-    root.current?.dispatchEvent(new CustomEvent("chart-moved", { bubbles: true }));
-  }, []);
-  const stop = () => cancelAnimationFrame(flight.current);
-  const frame = useCallback((box: Box, largest = 1) => {
-    const element = root.current;
-    if (!element?.clientWidth) return;
-    const { top, side } = still ? STILL_EDGES : EDGES;
-    const { w, h } = roomIn(element, { still, aside });
-    const z = Math.min(largest, w / box.w, h / box.h);
-    put({ z, x: side + (w - box.w * z) / 2 - box.x * z, y: top + (h - box.h * z) / 2 - box.y * z });
-  }, [put, still, aside]);
-  const everything = useRef<Box>({ x: 0, y: 0, w: 1, h: 1 });
-  everything.current = extent(placed);
-  const reshape = useRef(onFit);
-  reshape.current = onFit;
-  const fit = useCallback(() => { stop(); fitted.current = true; frame(everything.current, still ? 1 : LARGEST); reshape.current?.(); }, [frame, still]);
+  const { camera, fitted, put, stop, fit, zoom, glideTo } = useCamera(root, drawing, extent(placed), { still, aside, wheelZooms, onFit });
 
   // Each view is where it was left, or shows all of itself the first time.
   const shown = useRef<string | null>(null);
@@ -112,33 +79,6 @@ export function ChartCanvas({ view, parts, laid, moves, faded, playing, open, wh
   useLayoutEffect(() => { if (fitted.current && !Object.keys(moves).length) fit(); }, [placed, fit, moves]);
   // Spread out to another shape, with boxes dragged in it or not.
   useLayoutEffect(() => { if (fitted.current) fit(); }, [laid, fit]);
-  useEffect(() => {
-    const watching = new ResizeObserver(() => { if (fitted.current) fit(); });
-    watching.observe(root.current!);
-    return () => { watching.disconnect(); stop(); };
-  }, [fit]);
-
-  const zoom = useCallback((factor: number, x?: number, y?: number) => {
-    stop();
-    fitted.current = false;
-    const bounds = root.current!.getBoundingClientRect();
-    const [cx, cy] = [(x ?? bounds.left + bounds.width / 2) - bounds.left, (y ?? bounds.top + bounds.height / 2) - bounds.top];
-    const now = camera.current;
-    const z = between(now.z * factor, FARTHEST, NEAREST);
-    put({ z, x: cx - ((cx - now.x) * z) / now.z, y: cy - ((cy - now.y) * z) / now.z });
-  }, [put]);
-  useEffect(() => {
-    const element = root.current;
-    if (still || !element) return;
-    const stopPinching = onPinch(element, ({ ratio, x, y }) => zoom(ratio, x, y));
-    const wheel = (event: WheelEvent) => {
-      if (event.ctrlKey) return;
-      event.preventDefault();
-      if (event.deltaY) zoom(Math.exp(-between(event.deltaY * (event.deltaMode ? 16 : 1), -120, 120) * 0.0022), event.clientX, event.clientY);
-    };
-    if (wheelZooms) element.addEventListener("wheel", wheel, { passive: false });
-    return () => { stopPinching(); element.removeEventListener("wheel", wheel); };
-  }, [zoom, still, wheelZooms]);
 
   // ---------- What is lit ----------
 
@@ -199,28 +139,6 @@ export function ChartCanvas({ view, parts, laid, moves, faded, playing, open, wh
     paint();
   };
 
-  /** Goes only as far out as it takes to see the whole of an arrow and where it leads. */
-  const glideTo = (box: Box) => {
-    const element = root.current!;
-    const now = camera.current;
-    const [w, h, margin] = [element.clientWidth, element.clientHeight, 60];
-    if (box.x * now.z + now.x >= 20 && box.y * now.z + now.y >= 20 && (box.x + box.w) * now.z + now.x <= w - 20 && (box.y + box.h) * now.z + now.y <= h - 20) return;
-    stop();
-    fitted.current = false;
-    const z = between(Math.min(now.z, (w - 2 * margin) / box.w, (h - 2 * margin) / box.h), FARTHEST, NEAREST);
-    const to = { z, x: (w - box.w * z) / 2 - box.x * z, y: (h - box.h * z) / 2 - box.y * z };
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) { put(to); return; }
-    let began: number | null = null;
-    const step = (at: number) => {
-      began ??= at;
-      const part = Math.min(1, (at - began) / 450);
-      const eased = part < 0.5 ? 4 * part ** 3 : 1 - (2 - 2 * part) ** 3 / 2;
-      put({ z: now.z + (to.z - now.z) * eased, x: now.x + (to.x - now.x) * eased, y: now.y + (to.y - now.y) * eased });
-      if (part < 1) flight.current = requestAnimationFrame(step);
-    };
-    flight.current = requestAnimationFrame(step);
-  };
-
   // ---------- Presses ----------
 
   const press = useRef<{ x: number; y: number; camera: Camera; held: { id: string; was: Point | null } | null; dragged: boolean; pointer: number } | null>(null);
@@ -264,7 +182,7 @@ export function ChartCanvas({ view, parts, laid, moves, faded, playing, open, wh
         if (!event.isPrimary) { press.current = null; return; }
         if (event.button !== 0) return;
         const target = event.target as Element;
-        const id = event.pointerType === "mouse" && !target.closest("[data-do]") ? target.closest<SVGGElement>("[data-box]")?.dataset.k : undefined;
+        const id = events.onMove && event.pointerType === "mouse" && !target.closest("[data-do]") ? target.closest<SVGGElement>("[data-box]")?.dataset.k : undefined;
         press.current = { x: event.clientX, y: event.clientY, camera: camera.current, held: id ? { id, was: moves[id] ?? null } : null, dragged: false, pointer: event.pointerId };
       }}
       onPointerMove={still ? undefined : (event) => {
@@ -283,7 +201,7 @@ export function ChartCanvas({ view, parts, laid, moves, faded, playing, open, wh
             fitted.current = false;
             const [x, y] = now.held.was ?? [0, 0];
             const { z } = camera.current;
-            events.onMove(now.held.id, [Math.round(x + dx / z), Math.round(y + dy / z)], null);
+            events.onMove?.(now.held.id, [Math.round(x + dx / z), Math.round(y + dy / z)], null);
           } else { fitted.current = false; put({ z: now.camera.z, x: now.camera.x + dx, y: now.camera.y + dy }); }
           return;
         }
@@ -298,7 +216,7 @@ export function ChartCanvas({ view, parts, laid, moves, faded, playing, open, wh
         const now = press.current;
         press.current = null;
         event.currentTarget.classList.remove("dragging");
-        if (now?.dragged && now.held) events.onMove(now.held.id, moves[now.held.id] ?? [0, 0], now.held.was ?? [0, 0]);
+        if (now?.dragged && now.held) events.onMove?.(now.held.id, moves[now.held.id] ?? [0, 0], now.held.was ?? [0, 0]);
       }}
       onPointerCancel={(event) => { press.current = null; event.currentTarget.classList.remove("dragging"); }}
       onPointerLeave={() => light(null, null)}

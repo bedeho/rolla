@@ -12,6 +12,10 @@ export interface DrawnNode {
   ways: string[];
   /** The positions a closed group stands for. */
   members: string[];
+  /** Has a clip. */
+  plays: boolean;
+  /** Has a moment of video to show. */
+  pictured: boolean;
 }
 export interface DrawnAction {
   id: string;
@@ -25,6 +29,8 @@ export interface DrawnAction {
   calm: string | null;
   /** The actions of the chart it stands for. */
   items: string[];
+  /** Has a clip. */
+  plays: boolean;
 }
 /** What is done unless something else calls for another action, and so drawn apart from those. */
 export const isDefault = ({ calm }: Pick<DrawnAction, "calm">): boolean => calm === "By default" || calm === "Otherwise";
@@ -126,9 +132,9 @@ export function graphOf(chart: AgentChart, look: Look): Graph {
     state.kind === "initial" ? "start" : state.kind === "middle" ? null : state.outcome?.winner === "they" ? "lost" : state.outcome?.winner === "open" ? "open" : "won";
   const marks = new Map(chart.states.map((state) => [state.id, markOf(state)]));
   const nodes: DrawnNode[] = [
-    ...closed.map((group): DrawnNode => ({ ...group, kind: "group", mark: group.members.some((member) => marks.get(member) === "start") ? "start" : null, ways: [] })),
-    ...chart.states.filter((state) => ids.has(state.id) && !stands.has(state.id)).map((state): DrawnNode => ({ id: state.id, kind: "state", name: state.name, mark: marks.get(state.id)!, ways: state.entries ?? [], members: [] })),
-    ...chart.junctions.filter((junction) => ids.has(junction.id)).map((junction): DrawnNode => ({ id: junction.id, kind: "junction", name: junction.name, mark: null, ways: [], members: [] })),
+    ...closed.map((group): DrawnNode => ({ ...group, kind: "group", mark: group.members.some((member) => marks.get(member) === "start") ? "start" : null, ways: [], plays: false, pictured: false })),
+    ...chart.states.filter((state) => ids.has(state.id) && !stands.has(state.id)).map((state): DrawnNode => ({ id: state.id, kind: "state", name: state.name, mark: marks.get(state.id)!, ways: state.entries ?? [], members: [], plays: !!state.introduced, pictured: !!state.picture })),
+    ...chart.junctions.filter((junction) => ids.has(junction.id)).map((junction): DrawnNode => ({ id: junction.id, kind: "junction", name: junction.name, mark: null, ways: [], members: [], plays: false, pictured: false })),
   ];
 
   const drawn: DrawnAction[] = [];
@@ -137,14 +143,14 @@ export function graphOf(chart: AgentChart, look: Look): Graph {
     const [from, to] = [action.from, action.to].map((id) => stands.get(id) ?? id);
     // Inside a closed group, so out of sight with it.
     if (from !== action.from && from === to) { stands.set(action.id, from); continue; }
-    const one: DrawnAction = { id: action.id, from, to, by: action.actor, when: action.condition, does: action.name, calm: calm(action), items: [action.id] };
+    const one: DrawnAction = { id: action.id, from, to, by: action.actor, when: action.condition, does: action.name, calm: calm(action), items: [action.id], plays: !!action.preview };
     if (from === action.from) { drawn.push(one); continue; }
     const key = `${from}~${to}`;
     several.set(key, [...(several.get(key) ?? []), one]);
   }
   for (const [id, list] of several) {
     if (list.length === 1) { drawn.push(list[0]); continue; }
-    drawn.push({ id, from: list[0].from, to: list[0].to, by: "many", when: null, does: `${list.length} actions`, calm: null, items: list.map((action) => action.id) });
+    drawn.push({ id, from: list[0].from, to: list[0].to, by: "many", when: null, does: `${list.length} actions`, calm: null, items: list.map((action) => action.id), plays: false });
     for (const action of list) stands.set(action.id, id);
   }
   return { nodes, actions: drawn, frames: groups.filter((group) => !closed.includes(group)), stands };

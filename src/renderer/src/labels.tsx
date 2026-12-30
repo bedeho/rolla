@@ -117,8 +117,15 @@ function KindPicker({ value, onChange }: { value: LabelKind; onChange: (kind: La
   );
 }
 
-/** Add and remove the labels on one instructional. */
-export function LabelEditor({ instructionalId, title, state, onClose }: { instructionalId: string; title: string; state: LabelState; onClose: () => void }): ReactElement {
+/** Finds, makes, adds and removes labels: on an instructional, or on a chart someone made their own. */
+export function LabelFields({ state, applied, removed = [], autoFocus, onSet }: {
+  state: LabelState;
+  applied: LabelAssignment[];
+  /** Automatic labels someone removed. */
+  removed?: LabelAssignment[];
+  autoFocus?: boolean;
+  onSet: (labelId: string, on: boolean) => void;
+}): ReactElement {
   const [query, setQuery] = useState("");
   const [kind, setKind] = useState<LabelKind>("technique");
   const [creating, setCreating] = useState(false);
@@ -126,24 +133,7 @@ export function LabelEditor({ instructionalId, title, state, onClose }: { instru
   // Chips added while the editor is open pop in; chips being removed animate out first.
   const [fresh, setFresh] = useState<Set<string>>(() => new Set());
   const [leaving, setLeaving] = useState<Set<string>>(() => new Set());
-  // The editor animates out before the parent closes it.
-  const [closing, setClosing] = useState(false);
-  const closingRef = useRef(false);
-  const presence = usePresence(!closing);
-  const close = useCallback(() => {
-    if (closingRef.current) return;
-    closingRef.current = true;
-    setClosing(true);
-    window.setTimeout(onClose, EXIT_MS);
-  }, [onClose]);
-  const applied = state.applied.get(instructionalId) ?? [];
-  const removed = state.removed.get(instructionalId) ?? [];
   const appliedIds = new Set(applied.map((item) => item.labelId));
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") close(); };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [close]);
   const results = useMemo(() => {
     if (!query.trim()) return [];
     return (state.library?.labels ?? [])
@@ -152,18 +142,17 @@ export function LabelEditor({ instructionalId, title, state, onClose }: { instru
       .slice(0, 30);
   }, [query, state.library, applied]);
   const exact = (state.library?.labels ?? []).some((label) => normalizeLabelText(label.name) === normalizeLabelText(query));
-  // Adding shows at once; state.set undoes it and says so if saving fails.
   const add = (labelId: string) => {
     setFresh((current) => new Set(current).add(labelId));
     setQuery("");
-    void state.set(instructionalId, labelId, true);
+    onSet(labelId, true);
   };
   const take = (labelId: string) => {
     setLeaving((current) => new Set(current).add(labelId));
     window.setTimeout(() => {
       setLeaving((current) => { const next = new Set(current); next.delete(labelId); return next; });
       setFresh((current) => { const next = new Set(current); next.delete(labelId); return next; });
-      void state.set(instructionalId, labelId, false);
+      onSet(labelId, false);
     }, EXIT_MS);
   };
   const create = async () => {
@@ -180,20 +169,12 @@ export function LabelEditor({ instructionalId, title, state, onClose }: { instru
   };
   const groups = groupLabels(applied.map((item) => state.byId.get(item.labelId)).filter((label): label is LabelDefinition => Boolean(label)), state.library);
   const byLabel = new Map(applied.map((item) => [item.labelId, item]));
-  return createPortal(
-    <div className="modal-backdrop label-editor-backdrop" data-presence={presence.state} onMouseDown={close}>
-      <div className="modal label-editor" role="dialog" aria-label={`Labels for ${title}`} onMouseDown={(event) => event.stopPropagation()}>
-        <header className="label-editor-header">
-          <div>
-            <h2>Labels</h2>
-            <p>{title}</p>
-          </div>
-          <button type="button" className="label-icon-button" aria-label="Close" onClick={close}><X size={16} /></button>
-        </header>
+  return (
+    <>
         <div className="label-editor-add">
           <label className="label-search">
             <Search size={15} />
-            <input autoFocus value={query} onChange={(event) => { setQuery(event.target.value); setCreateError(null); }} placeholder="Add an instructor, academy, technique or your own label" aria-label="Add a label" />
+            <input autoFocus={autoFocus} value={query} onChange={(event) => { setQuery(event.target.value); setCreateError(null); }} placeholder="Add an instructor, academy, technique or your own label" aria-label="Add a label" />
           </label>
           {query.trim() && (
             <div className="label-editor-results">
@@ -260,6 +241,39 @@ export function LabelEditor({ instructionalId, title, state, onClose }: { instru
             </div>
           </details>
         )}
+    </>
+  );
+}
+
+/** Add and remove the labels on one instructional. */
+export function LabelEditor({ instructionalId, title, state, onClose }: { instructionalId: string; title: string; state: LabelState; onClose: () => void }): ReactElement {
+  // The editor animates out before the parent closes it.
+  const [closing, setClosing] = useState(false);
+  const closingRef = useRef(false);
+  const presence = usePresence(!closing);
+  const close = useCallback(() => {
+    if (closingRef.current) return;
+    closingRef.current = true;
+    setClosing(true);
+    window.setTimeout(onClose, EXIT_MS);
+  }, [onClose]);
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") close(); };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [close]);
+  return createPortal(
+    <div className="modal-backdrop label-editor-backdrop" data-presence={presence.state} onMouseDown={close}>
+      <div className="modal label-editor" role="dialog" aria-label={`Labels for ${title}`} onMouseDown={(event) => event.stopPropagation()}>
+        <header className="label-editor-header">
+          <div>
+            <h2>Labels</h2>
+            <p>{title}</p>
+          </div>
+          <button type="button" className="label-icon-button" aria-label="Close" onClick={close}><X size={16} /></button>
+        </header>
+        {/* A change shows at once; state.set undoes it and says so if saving fails. */}
+        <LabelFields state={state} applied={state.applied.get(instructionalId) ?? []} removed={state.removed.get(instructionalId) ?? []} autoFocus onSet={(labelId, on) => void state.set(instructionalId, labelId, on)} />
         <p className="label-editor-footnote"><Sparkles size={13} /> marks labels Rolla applied from the title, folder, video and chapter titles, or transcripts. Hover one to see why. Labels you remove stay removed.</p>
       </div>
     </div>,

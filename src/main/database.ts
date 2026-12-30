@@ -29,6 +29,10 @@ export interface YouTubeItemRow { importId: string; youtubeId: string; position:
 export interface ChapterJobRow { videoId: string; instructionalId: string; status: ChapterVideoStatus; attempts: number; detail: string | null; paidBy: 'own-key' | 'credit' | null }
 /** A flow chart being made, or that could not be. Its run is kept in a file beside (src/main/chart-maker.ts). */
 export interface ChartJobRow { instructionalId: string; status: 'waiting' | 'working' | 'failed'; attempts: number; detail: string | null; paidBy: 'own-key' | 'credit' | null }
+/** A chart someone made their own. `cover` names a file (src/main/my-charts.ts), and `chart` is a ShownChart as JSON. */
+export interface MyChartRow { id: string; name: string; chart: string; cover: string | null; origin: string | null; labelIds: string[]; createdAt: string; updatedAt: string }
+/** An answer with charts in its text; `from` is its conversation's title. */
+export interface ChartAnswer { id: string; text: string; from: string; createdAt: string }
 export interface FanaticsLinkRow { productId: string; instructionalId: string | null; title: string; status: string; error: string | null; updatedAt: string }
 // Per-transcript totals, stored on the transcripts row so the source catalogue
 // does not rescan every segment in the library each time a tool runs.
@@ -186,6 +190,12 @@ export class AppDatabase {
         this.db.prepare('DELETE FROM messages WHERE id=?').run(id)
       }
     })()
+    // The charts people made their own (src/main/my-charts.ts). Each is a copy, so nothing here depends on
+    // the conversation or instructional it came from.
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS my_charts (id TEXT PRIMARY KEY, name TEXT NOT NULL, chart TEXT NOT NULL, cover TEXT, origin TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS my_chart_labels (chart_id TEXT NOT NULL, label_id TEXT NOT NULL, PRIMARY KEY (chart_id, label_id));
+    `)
     removeOldCharts(this.db)
     try { this.db.exec('ALTER TABLE sessions ADD COLUMN response_id TEXT') } catch { /* existing database already has the column */ }
     try { this.db.exec('ALTER TABLE messages ADD COLUMN legacy_unverified INTEGER NOT NULL DEFAULT 0') } catch { /* existing database already has the column */ }
@@ -265,7 +275,7 @@ export class AppDatabase {
   }
   deleteLabel(id: string): boolean {
     this.labelChanges += 1
-    return this.db.transaction(() => { this.db.prepare('DELETE FROM instructional_labels WHERE label_id=?').run(id); return this.db.prepare('DELETE FROM labels WHERE id=?').run(id).changes > 0 })()
+    return this.db.transaction(() => { this.db.prepare('DELETE FROM instructional_labels WHERE label_id=?').run(id); this.db.prepare('DELETE FROM my_chart_labels WHERE label_id=?').run(id); return this.db.prepare('DELETE FROM labels WHERE id=?').run(id).changes > 0 })()
   }
   /** Every label on every instructional, including automatic ones someone removed ('rejected'). */
   labelAssignments(): LabelAssignment[] {
@@ -366,6 +376,46 @@ export class AppDatabase {
   }
   addChart(instructionalId: string, shown: ShownChart, createdAt = now()): void { this.db.prepare('INSERT INTO made_charts (id,instructional_id,chart,created_at) VALUES (?,?,?,?)').run(randomUUID(), instructionalId, JSON.stringify(shown), createdAt) }
   removeChart(id: string): void { this.db.prepare('DELETE FROM made_charts WHERE id=?').run(id) }
+  /** Every instructional's flow charts, each with the instructional's title. */
+  allCharts(): Array<KeptChart & { from: string }> {
+    return this.listInstructionals().flatMap(({ id, title }) => this.charts(id).map(chart => ({ ...chart, from: title })))
+  }
+  /** The answers that have a whole chart in their text. */
+  answersWithCharts(): ChartAnswer[] {
+    return this.db.prepare(`SELECT m.id, m.text, m.created_at as createdAt, s.title as "from" FROM messages m JOIN sessions s ON s.id=m.session_id WHERE m.role='assistant' AND instr(m.text, ?) > 0`).all(`\`\`\`${CHART_FENCE}`) as ChartAnswer[]
+  }
+  /** The charts people made their own, the one last changed first. */
+  myCharts(): MyChartRow[] {
+    const labels = new Map<string, string[]>()
+    for (const { chartId, labelId } of this.db.prepare('SELECT chart_id as chartId, label_id as labelId FROM my_chart_labels ORDER BY rowid').all() as Array<{ chartId: string; labelId: string }>) labels.set(chartId, [...(labels.get(chartId) ?? []), labelId])
+    return (this.db.prepare('SELECT id, name, chart, cover, origin, created_at as createdAt, updated_at as updatedAt FROM my_charts ORDER BY updated_at DESC, rowid DESC').all() as Array<Omit<MyChartRow, 'labelIds'>>).map(row => ({ ...row, labelIds: labels.get(row.id) ?? [] }))
+  }
+  addMyChart(input: Pick<MyChartRow, 'name' | 'chart' | 'cover' | 'origin' | 'labelIds'>): string {
+    const id = randomUUID(); const at = now()
+    this.db.transaction(() => {
+      this.db.prepare('INSERT INTO my_charts (id,name,chart,cover,origin,created_at,updated_at) VALUES (?,?,?,?,?,?,?)').run(id, input.name, input.chart, input.cover, input.origin, at, at)
+      this.labelMyChart(id, input.labelIds)
+    })()
+    return id
+  }
+  /** False when the chart is no longer there. */
+  updateMyChart(id: string, { name, cover, labelIds }: Pick<MyChartRow, 'name' | 'cover' | 'labelIds'>): boolean {
+    return this.db.transaction(() => {
+      if (!this.db.prepare('UPDATE my_charts SET name=?, cover=?, updated_at=? WHERE id=?').run(name, cover, now(), id).changes) return false
+      this.labelMyChart(id, labelIds)
+      return true
+    })()
+  }
+  /** False when the chart is no longer there. */
+  saveMyChart(id: string, chart: string): boolean { return this.db.prepare('UPDATE my_charts SET chart=?, updated_at=? WHERE id=?').run(chart, now(), id).changes > 0 }
+  removeMyChart(id: string): void {
+    this.db.transaction(() => { this.db.prepare('DELETE FROM my_chart_labels WHERE chart_id=?').run(id); this.db.prepare('DELETE FROM my_charts WHERE id=?').run(id) })()
+  }
+  private labelMyChart(id: string, labelIds: string[]): void {
+    this.db.prepare('DELETE FROM my_chart_labels WHERE chart_id=?').run(id)
+    const add = this.db.prepare('INSERT OR IGNORE INTO my_chart_labels (chart_id,label_id) VALUES (?,?)')
+    for (const labelId of labelIds) add.run(id, labelId)
+  }
   chartJobs(): ChartJobRow[] { return this.db.prepare('SELECT instructional_id as instructionalId, status, attempts, detail, paid_by as paidBy FROM chart_jobs ORDER BY created_at').all() as ChartJobRow[] }
   saveChartJob({ instructionalId, status, attempts, detail, paidBy }: ChartJobRow): void { this.db.prepare('INSERT INTO chart_jobs (instructional_id,status,attempts,detail,paid_by,created_at) VALUES (?,?,?,?,?,?) ON CONFLICT(instructional_id) DO UPDATE SET status=excluded.status, attempts=excluded.attempts, detail=excluded.detail, paid_by=excluded.paid_by').run(instructionalId, status, attempts, detail, paidBy, Date.now()) }
   removeChartJob(instructionalId: string): void { this.db.prepare('DELETE FROM chart_jobs WHERE instructional_id=?').run(instructionalId) }

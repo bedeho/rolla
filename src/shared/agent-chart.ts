@@ -12,8 +12,9 @@ export interface ChartState {
   id: string; name: string; description: string
   kind: 'initial' | 'middle' | 'terminal'
   you: string; they: string
-  introduced: ChartClip
-  picture: ChartMoment
+  /** The agent gives every position a clip and a picture, and every action its clips. In a chart someone made their own they can be missing. */
+  introduced?: ChartClip
+  picture?: ChartMoment
   /** Other ways to get here that the coach names without teaching them. */
   entries?: string[]
   outcome?: { winner: ChartPlayer | 'open'; type: 'submission' | 'points' | 'position' }
@@ -25,7 +26,7 @@ export interface ChartAction {
   id: string; name: string; actor: ChartPlayer
   from: string; to: string
   condition: { text: string; about: ChartPlayer | 'both' } | null
-  shown: ChartClip; preview: ChartClip
+  shown?: ChartClip; preview?: ChartClip
   description?: string
   notes: string[]
 }
@@ -39,8 +40,11 @@ export interface AgentChart {
   doubts: Array<{ about: string; text: string }>
 }
 
-/** A chart as it is kept and shown: with the videos its short names (v1, v2) stand for. */
-export interface ShownChart { version: 1; chart: AgentChart; videos: Record<string, { id: string; title: string }> }
+/** Where someone put the boxes of their own chart, by their top left corners, and the arrows between them ("a-1:in", "a-1:out"). */
+export interface ChartDrawing { direction: 'DOWN' | 'RIGHT'; boxes: Record<string, [x: number, y: number]>; lines: Record<string, Array<[x: number, y: number]>> }
+
+/** A chart as it is kept and shown: with the videos its short names (v1, v2) stand for. Without a drawing it is laid out when it is shown. */
+export interface ShownChart { version: 1; chart: AgentChart; videos: Record<string, { id: string; title: string }>; drawing?: ChartDrawing }
 
 /**
  * The language of the code block that holds an instructional's id where an answer shows its flow chart
@@ -76,6 +80,13 @@ export function readChart(source: string): ShownChart | null {
 
 /** The charts in an answer's text that can be shown. */
 export const chartsIn = (text: string): ShownChart[] => [...text.matchAll(BLOCK)].flatMap(([, source]) => readChart(source) ?? [])
+
+/** The same for two copies of one chart. A chart made again is another chart, even under the same name. */
+export function chartKey(chart: AgentChart): string {
+  let hash = 0
+  for (const letter of JSON.stringify([chart.title, chart.states, chart.actions])) hash = (Math.imul(hash, 31) + letter.charCodeAt(0)) | 0
+  return (hash >>> 0).toString(36)
+}
 
 /** A chart in an instructional's Flowcharts tab. */
 export interface KeptChart { id: string; instructionalId: string; createdAt: string; shown: ShownChart }

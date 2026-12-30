@@ -1,4 +1,5 @@
 import { ChartMaker } from './chart-maker'
+import { MyCharts } from './my-charts'
 import { app, autoUpdater as nativeUpdater, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, Menu, nativeTheme, net, powerMonitor, protocol, safeStorage, shell } from 'electron'
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, statSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
@@ -68,6 +69,8 @@ import { PersonalLibraryReader } from './personal-library'
 import { createMainWindow, showMainWindow } from './main-window'
 import { addTray } from './tray'
 import type { LabelInput } from '../shared/labels'
+import type { ShownChart } from '../shared/agent-chart'
+import type { ChartDetails } from '../shared/my-chart'
 import type { DownloadedVolume } from './fanatics-download'
 
 let fanatics: FanaticsService
@@ -84,6 +87,7 @@ let watchState: WatchState
 let watchQuiz: WatchQuizService
 let chapterMaker: ChapterMaker | null = null
 let chartMaker: ChartMaker | null = null
+let myCharts: MyCharts
 let db: AppDatabase; let processor: ProcessingJobManager; let folderImporter: FolderImportManager; let media: MediaProcessor; let analysis: AnalysisService; let quizzes: QuizGenerationService; let window: BrowserWindow | null = null
 const thumbnailJobs = new Set<string>()
 let thumbnailQueue = Promise.resolve()
@@ -441,6 +445,7 @@ async function bootstrap(): Promise<void> {
     // The phones show the new chapters, and the labels read them.
     saved: () => { watchState.changed({ what: 'library' }, 'window'); labels.schedule() },
   })
+  myCharts = new MyCharts(db, join(dataRoot(), 'assets', 'chart-covers'), createCoverThumbnail)
   chartMaker = new ChartMaker({
     db, log, fileState,
     folder: join(dataRoot(), 'chart-runs'),
@@ -736,6 +741,18 @@ async function bootstrap(): Promise<void> {
   ipcMain.handle('chart-maker:stop', (_, id: unknown) => charts().stop(String(id)))
   ipcMain.handle('chart-maker:charts', (_, id: unknown) => db.charts(String(id)))
   ipcMain.handle('chart-maker:remove', (_, id: unknown) => db.removeChart(String(id)))
+  ipcMain.handle('my-charts:list', () => myCharts.list())
+  ipcMain.handle('my-charts:get', (_, id: unknown) => myCharts.get(String(id)))
+  ipcMain.handle('my-charts:create', (_, shown: ShownChart, details: ChartDetails) => myCharts.create(shown, details))
+  ipcMain.handle('my-charts:update', (_, id: unknown, details: ChartDetails) => myCharts.update(String(id), details))
+  ipcMain.handle('my-charts:save', (_, id: unknown, shown: ShownChart) => myCharts.save(String(id), shown))
+  ipcMain.handle('my-charts:remove', (_, id: unknown) => myCharts.remove(String(id)))
+  ipcMain.handle('my-charts:pick-cover', async () => {
+    const result = await dialog.showOpenDialog(window!, { title: 'Choose a cover', properties: ['openFile'], filters: [{ name: 'Images', extensions: ['jpg', 'jpeg', 'png', 'webp'] }] })
+    return result.canceled || !result.filePaths[0] ? null : myCharts.addCover(result.filePaths[0])
+  })
+  ipcMain.handle('my-charts:rollas', () => myCharts.rollas())
+  ipcMain.handle('my-charts:rolla-chart', (_, ref: unknown) => myCharts.rollaChart(String(ref)))
   ipcMain.handle('labels:library', () => labels.library())
   // What Rolla's window changes here it shows itself; the phones are told.
   const labelsEdited = <T>(result: T): T => { watchState.changed({ what: 'labels' }, 'window'); return result }

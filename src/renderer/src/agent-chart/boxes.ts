@@ -27,7 +27,11 @@ const JUNCTION_WIDTH = 250;
 export const FOOT = { start: "Starting position", won: "You win", lost: "They win", open: "The coach stops here" };
 
 export interface NodeBox extends Size { name: string[]; foot: string | null; ways: string[] }
-export function nodeBox({ kind, name, mark, ways, members }: DrawnNode, pictures: boolean): NodeBox {
+/** Where a position's words begin: clear of its play button, when that is beside them. */
+export const wordsAt = ({ plays, pictured }: Pick<DrawnNode, "plays" | "pictured">, pictures: boolean): number => (plays && !(pictures && pictured) ? PLAY : 16);
+
+export function nodeBox(node: DrawnNode, pictures: boolean): NodeBox {
+  const { kind, name, mark, ways, members, pictured } = node;
   if (kind === "junction") {
     const lines = wrap(name, JUNCTION_WIDTH - 40, FONTS.junction);
     return { w: JUNCTION_WIDTH, h: Math.max(80, 44 + lines.length * FONTS.junction.line), name: lines, foot: null, ways: [] };
@@ -36,11 +40,11 @@ export function nodeBox({ kind, name, mark, ways, members }: DrawnNode, pictures
     const lines = wrap(name, GROUP_WIDTH - 66, FONTS.group);
     return { w: GROUP_WIDTH, h: (pictures ? GROUP_PICTURE.h + 10 : 0) + 32 + lines.length * FONTS.group.line + FONTS.groupNote.line, name: lines, foot: `${members.length} positions${mark === "start" ? ", one of them a start" : ""}`, ways: [] };
   }
-  const width = STATE_WIDTH - 32 - (pictures ? 0 : PLAY);
+  const width = STATE_WIDTH - 16 - wordsAt(node, pictures);
   const lines = wrap(name, width, FONTS.state);
   const others = ways.length ? wrap(`You also get here: ${ways.join(" · ")}`, width, FONTS.ways) : [];
   const foot = mark ? FOOT[mark] : null;
-  return { w: STATE_WIDTH, h: (pictures ? PICTURE : 0) + 26 + lines.length * FONTS.state.line + (others.length ? 6 + others.length * FONTS.ways.line : 0) + (foot ? 4 + FONTS.foot.line : 0), name: lines, foot, ways: others };
+  return { w: STATE_WIDTH, h: (pictures && pictured ? PICTURE : 0) + 26 + lines.length * FONTS.state.line + (others.length ? 6 + others.length * FONTS.ways.line : 0) + (foot ? 4 + FONTS.foot.line : 0), name: lines, foot, ways: others };
 }
 
 export interface ActionBox extends Size {
@@ -52,9 +56,12 @@ export interface ActionBox extends Size {
 const upper = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 export const cue = (text: string): [who: string, what: string] => /^they /i.test(text) ? ["They", upper(text.slice(5))] : ["If", upper(text.replace(/^if /i, ""))];
 
-export function actionBox({ by, when, does, calm }: DrawnAction): ActionBox {
+/** An action's words begin after its play button, when it has one. */
+export const actionWordsAt = ({ plays }: Pick<DrawnAction, "plays">): number => (plays ? PLAY : 16);
+
+export function actionBox({ by, when, does, calm, plays }: DrawnAction): ActionBox {
   if (by === "many") return { w: 120, h: 36, top: null, who: "", does: [does] };
-  const width = ACTION_WIDTH - PLAY - 20;
+  const width = ACTION_WIDTH - actionWordsAt({ plays }) - 20;
   const lines = wrap(does, width, FONTS.does);
   const [who, what] = when ? cue(when.text) : [calm ?? "", ""];
   const top = when || calm ? { who, lines: what ? wrap(what, width, FONTS.does) : [], they: when !== null && when.about !== "you" } : null;
