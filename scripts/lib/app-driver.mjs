@@ -1,5 +1,5 @@
-// Starts a packaged Rolla and drives its window through the Chrome DevTools Protocol, for
-// scripts/smoke-app.mjs and scripts/update-test.mjs.
+// Starts Rolla and drives its window through the Chrome DevTools Protocol: a packaged one for
+// scripts/smoke-app.mjs and scripts/update-test.mjs, the build in out/ for tests/window.
 import { spawn } from 'node:child_process'
 import { closeSync, existsSync, openSync, readSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
@@ -14,13 +14,14 @@ export function appExecutable(app) {
 
 /**
  * Starts `executable` with `env` and connects to its window. `onExit` is called if the app exits,
- * whenever that is. Resolves to { child, evaluate, rendererErrors, output }; throws, after
- * stopping the app, if the window never opens.
+ * whenever that is; `args` go before the driver's own. Resolves to { child, send, evaluate, rendererErrors,
+ * output }, where `send` is any command of the protocol; throws, after stopping the app, if the window
+ * never opens.
  */
-export async function launchApp(executable, env, { onExit } = {}) {
+export async function launchApp(executable, env, { onExit, args = [] } = {}) {
   // Chromium's sandbox needs a setuid helper that an unpacked folder (and CI) does not have.
-  const args = ['--remote-debugging-port=0', ...(process.platform === 'linux' ? ['--no-sandbox'] : [])]
-  const child = spawn(executable, args, { env, stdio: ['ignore', 'pipe', 'pipe'] })
+  const all = [...args, '--remote-debugging-port=0', ...(process.platform === 'linux' ? ['--no-sandbox'] : [])]
+  const child = spawn(executable, all, { env, stdio: ['ignore', 'pipe', 'pipe'] })
   if (onExit) child.on('exit', onExit)
   let output = ''
   const port = await new Promise((resolvePort, reject) => {
@@ -62,7 +63,7 @@ export async function launchApp(executable, env, { onExit } = {}) {
   let rendered = 0
   for (let i = 0; i < 50 && !rendered; i++) { await new Promise(r => setTimeout(r, 200)); rendered = await evaluate("document.getElementById('root')?.childElementCount ?? 0") }
   if (!rendered) { child.kill(); throw new Error('The window opened but the UI did not render.') }
-  return { child, evaluate, rendererErrors, output: () => output }
+  return { child, send, evaluate, rendererErrors, output: () => output }
 }
 
 /** The file at `parts` inside the app.asar archive at `path`, or null; read from its JSON header. */

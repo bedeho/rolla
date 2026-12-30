@@ -11,7 +11,7 @@ Rolla supports macOS (Apple Silicon and Intel), Windows x64 and Linux x64, and C
 ## Before you open a pull request
 
 ```bash
-npm run check   # lint, tests, typecheck + production build, and a launch smoke test
+npm run check   # lint, tests, typecheck + production build, and launch and setup smoke tests
 ```
 
 - Keep pull requests focused on one change, and describe how you tested it.
@@ -29,6 +29,7 @@ npm run check   # lint, tests, typecheck + production build, and a launch smoke 
 | `npm test` / `npm run test:watch` | Unit tests (run on Electron's Node, see `scripts/test.mjs`) |
 | `npm run typecheck`, `npm run lint` | Static checks |
 | `npm run build` then `npm run smoke` | Build, then launch it with a throwaway data folder |
+| `npm run build` then `npm run smoke:setup` | Build, then click through setup to a flow chart, with OpenAI faked |
 | `npm run demo` then `SMOKE_LIBRARY=local-data/demo-library npm run smoke` | End-to-end: import the demo library and wait for transcripts |
 | `npm run doctor` | Diagnose your environment |
 

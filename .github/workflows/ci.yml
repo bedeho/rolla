@@ -71,6 +71,11 @@ jobs:
       - name: Launch smoke test
         run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}npm run smoke
 
+      # The same window, used by someone new: agrees, adds an instructional, gets free credit, signs in
+      # with an emailed code, asks a question and makes a flow chart. OpenAI and the email are faked.
+      - name: Setup, clicked through to a flow chart
+        run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}npm run smoke:setup
+
       - name: End-to-end import and transcription
         run: |
           npm run demo

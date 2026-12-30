@@ -22,6 +22,7 @@ not packaged with it.
 | `POST /sign-in/code` | Emails a 6-digit sign-in code to an address. Works with or without a session. |
 | `POST /sign-in/verify` | Checks the code and signs the Mac in (see below). Returns a new session token. |
 | `POST /sign-out` | Ends the session. |
+| `GET /health` | Says the server is up, and which deploy is answering. |
 | `POST /plan/interest` | Records that someone wants the paid plan, with an optional email, and alerts the owner. |
 | `POST /feedback` | Saves feedback written in the app and emails it to the owner, with replies going to the sender's email if they gave one. Needs no session; limited by `FEEDBACK_PER_IP_PER_DAY`. |
 | `POST /v1/responses` | OpenAI's Responses API, paid from the account's credit. Streaming works. |
@@ -231,12 +232,30 @@ account to email sign-in codes and alerts. Run the commands in this folder.
 
 4. Deploy by pushing to `main`, or by running the Server workflow from the Actions tab
    ([.github/workflows/server.yml](../.github/workflows/server.yml)). A change under `server/`
-   that reaches `main` runs the server's tests, applies new migrations and deploys the Worker with
-   its secrets. A deploy stops before changing anything if a secret is missing. To change a
-   secret, edit it on GitHub and run the workflow.
+   that reaches `main` runs the server's tests, applies new migrations, deploys the Worker with
+   its secrets, and then [checks the live server](#the-check-after-a-deploy). A deploy stops before
+   changing anything if a secret is missing. To change a secret, edit it on GitHub and run the
+   workflow.
 
-5. Put the address it prints into `SERVER_URL` in `wrangler.toml`, into the website's download links
+5. Put the address it prints into `SERVER_URL` in `wrangler.toml` (until then, the check at the end of
+   a deploy fails, because it asks the address that is there), into the website's download links
    (`DOWNLOADS` in [site/main.js](../site/main.js)), and into the app (see "Rolla credit" in [docs/DEVELOPMENT.md](../docs/DEVELOPMENT.md#configuration)).
+
+## The check after a deploy
+
+Each deploy ends by using the live server the way a new copy of Rolla does
+([scripts/check-server.mjs](../scripts/check-server.mjs)). It waits until the version just deployed is
+the one that answers `GET /health`, starts a computer, has a sign-in code emailed, asks each of the
+three models one tiny question, and sees that the answers were charged for.
+
+- **It has an account of its own.** The first check takes the free credit once, like any new computer,
+  so you get the usual email: open its link to leave the check out of the install count. Every later
+  check uses the same account, and about a twentieth of a cent of its credit.
+- **Nobody gets the code.** It goes to `delivered+…@resend.dev`, Resend's address for tests.
+- **A limit of the day is a warning.** If the day's free credit or emails have run out, the check says
+  what it could not try, and passes.
+- **A failure undoes nothing.** The new version stays live: put the problem right on `main`, or revert
+  the change. The run says what is wrong.
 
 ## Run it locally
 

@@ -33,7 +33,7 @@ export const DEMO_INSTRUCTIONAL_TITLE = 'Demo - Closed Guard Fundamentals'
 const COVER = 'cover.jpg'
 
 interface DemoLesson { file: string; spoken: boolean; lines: string[] }
-const LESSONS: DemoLesson[] = [
+export const LESSONS: DemoLesson[] = [
   {
     file: '01 Hip bump sweep.mp4',
     spoken: false,
@@ -78,7 +78,8 @@ export function demoIsComplete(parent: string): boolean {
   return [COVER, ...LESSONS.map(lesson => lesson.file)].every(file => existsSync(join(folder, file)))
 }
 
-const SECONDS_PER_LINE = 5
+/** How long each line stays, in a lesson with subtitles. */
+export const SECONDS_PER_LINE = 5
 const PICTURE = 'size=640x360:rate=25'
 const srtTime = (seconds: number): string => {
   const ms = Math.round(seconds * 1000)
