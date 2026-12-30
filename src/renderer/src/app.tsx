@@ -682,8 +682,9 @@ export function App(): ReactElement {
             type="button"
             className={setupOpen ? "nav setup-pill selected" : "nav setup-pill"}
             aria-pressed={setupOpen}
-            aria-label={`Finish setup, ${setupStepsDone} of ${setupSteps.length} steps done`}
+            // Where the bar is short of room, only the count is shown.
             title="Finish setup"
+            aria-label={`Finish setup, ${setupStepsDone} of ${setupSteps.length} done`}
             onClick={() => {
               setSetupOpen(true);
               leaveWatch();

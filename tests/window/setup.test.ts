@@ -57,21 +57,26 @@ const says = (text: string) => ({
 
 /**
  * In the page: the middle of the button that says `label`, once a click there would reach it. A string says
- * what is in the way. One that says just that comes before one that only begins with it.
+ * what is in the way. One that says just that comes before one that only begins with it. The page then
+ * keeps whether that button was clicked, in `window.reached`.
  */
 const FIND = (label: string, within: string) => `(() => {
   const label = ${JSON.stringify(label.toLowerCase())}
-  // In lower case: some labels are only shown in capitals.
-  const words = button => (button.getAttribute('aria-label') ?? button.innerText).replace(/\\s+/g, ' ').trim().toLowerCase()
+  // In lower case: some labels are only shown in capitals. By its title too: the top bar shows some only as
+  // icons where it is short of room, as it is on Windows, whose window buttons are in it.
+  const names = button => [button.getAttribute('aria-label') ?? button.innerText, button.title].map(name => name.replace(/\\s+/g, ' ').trim().toLowerCase())
   const all = [...document.querySelectorAll(${JSON.stringify(within)} + ' button')].filter(button => button.getClientRects().length)
-  const found = all.find(button => words(button) === label) ?? all.find(button => words(button).startsWith(label))
+  const found = all.find(button => names(button).includes(label)) ?? all.find(button => names(button).some(name => name.startsWith(label)))
   if (!found) return 'there is none'
   if (found.disabled) return 'it is disabled'
   found.scrollIntoView({ block: 'nearest' })
   const { x, y, width, height } = found.getBoundingClientRect()
   const at = { x: Math.round(x + width / 2), y: Math.round(y + height / 2) }
   const top = document.elementFromPoint(at.x, at.y)
-  return found.contains(top) ? at : 'it is covered by ' + (top?.className || top?.tagName || 'nothing')
+  if (!found.contains(top)) return 'it is covered by ' + (top?.className || top?.tagName || 'nothing')
+  window.reached = false
+  found.addEventListener('click', () => { window.reached = true }, { capture: true, once: true })
+  return at
 })()`
 
 /** Rolla's window, used with the mouse and the keyboard, waiting for each thing as a person would. */
@@ -105,17 +110,22 @@ async function openRolla(env: Record<string, string>) {
   return {
     rendererErrors: app.rendererErrors,
     sees: (words: string, { within = 'body', seconds = 20 } = {}) => until(`“${words}” never appeared`, async () => (await text(within)).includes(words), seconds),
-    /** Clicks the button that says `label`, once it is there, enabled, still and on top. */
+    /**
+     * Clicks the button that says `label`, once it is there, enabled, still and on top. Tries again if the
+     * button moved as it was clicked: the top bar rearranges itself when what is in it changes.
+     */
     async click(label: string, within = 'body') {
       let last: unknown; let reason: unknown
-      const at = await until(`“${label}” could not be clicked`, async () => {
+      await until(`“${label}” could not be clicked`, async () => {
         const found = await app.evaluate(FIND(label, within)) as { x: number; y: number } | string
         const still = JSON.stringify(found) === JSON.stringify(last)
         last = found
-        if (typeof found === 'string') { reason = found; return null }
-        return still ? found : null
+        if (typeof found === 'string') { reason = found; return false }
+        if (!still) { reason = 'it is moving'; return false }
+        for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await app.send('Input.dispatchMouseEvent', { type, ...found, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: type === 'mouseMoved' ? 0 : 1 })
+        reason = 'it moved away as it was clicked'
+        return await app.evaluate('window.reached') as boolean
       }).catch((error: Error) => { throw new Error(`${error.message}\n\nThe button: ${String(reason)}.`) })
-      for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await app.send('Input.dispatchMouseEvent', { type, ...at, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: type === 'mouseMoved' ? 0 : 1 })
     },
     type: (words: string) => app.send('Input.insertText', { text: words }),
   }
