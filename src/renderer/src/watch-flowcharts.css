@@ -1,5 +1,5 @@
 /* The Flowcharts tab beside the player (watch-flowcharts.tsx). */
-.watch-flowcharts { container-type: inline-size; display: flex; flex: 1; flex-direction: column; gap: 12px; min-height: 0; overflow-y: auto; padding: 14px; background: #151a16; }
+.watch-flowcharts { container-type: inline-size; display: flex; flex: 1; flex-direction: column; gap: 12px; min-height: 0; overflow-y: auto; padding: 14px; }
 .watch-flowcharts[hidden] { display: none; }
 .watch-flowcharts > * { flex: none; }
 /* The charts share the height, so that one has all of it, but for a narrow tab, where a chart can't

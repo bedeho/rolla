@@ -199,7 +199,8 @@ type Side = "outline" | "flowcharts" | "conversation";
 
 // The outline's width: dragged on the line between it and the player, and kept between sessions.
 const OUTLINE_WIDTH = 440;
-const OUTLINE_MIN = 260;
+// Room for the tray's three tabs and the conversation's clear button. The same as in .watch-body (watch-view.css).
+const OUTLINE_MIN = 320;
 // The outline never takes more than this share of the page.
 const OUTLINE_MAX_SHARE = 0.6;
 

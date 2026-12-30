@@ -587,7 +587,7 @@ body,
   height: 30px;
   transform: translateX(-50%);
   pointer-events: none;
-  background: linear-gradient(to top, #151a16, transparent);
+  background: linear-gradient(to top, var(--chat-ground, #151a16), transparent);
 }
 .session-id {
   align-self: center;
@@ -1287,8 +1287,10 @@ body,
   background: #222a22;
   color: #f2f5ef;
 }
-/* Why the chat box is locked, shown above it in an existing analysis. */
+/* Why the chat box is locked, shown above it in an existing analysis, and above the box's fade. */
 .composer-blocker {
+  position: relative;
+  z-index: 3;
   display: flex;
   align-items: center;
   justify-content: space-between;

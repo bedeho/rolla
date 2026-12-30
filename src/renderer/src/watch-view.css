@@ -37,23 +37,26 @@
 .watch-area[hidden] { display: none; }
 .workspace.behind-watch { visibility: hidden; }
 
-/* One instructional: its clips and their player on the left, its outline down the right, with a
-   line between them that can be dragged. Both sit on the colour of the instructional's tab. */
-.watch-view { flex: 1; min-height: 0; display: flex; flex-direction: column; background: #0d110e; color: #eff1ed; }
+/* One instructional: its clips and their player on the left, its tray (outline, flow charts and conversation) down
+   the right. The whole page is the colour of the instructional's tab, which opens into it wherever the
+   tab is in its row; the player and the tray are cards lying on it. Keep that colour clear under the
+   tabs: a panel or a line touching them there is cut in two by a tab that reaches over both. */
+.watch-view { flex: 1; min-height: 0; display: flex; flex-direction: column; background: #171e17; color: #eff1ed; }
 .watch-view[hidden] { display: none; }
-.watch-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 1px clamp(260px, var(--outline-width, 440px), 60%); }
+.watch-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 1px clamp(320px, var(--outline-width, 440px), 60%); }
 .watch-body.wide { grid-template-columns: minmax(0, 1fr); }
 .watch-body.resizing { cursor: col-resize; user-select: none; }
 .watch-body.resizing .player { pointer-events: none; }
 .watch-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 
-/* The line between player and outline, with a wider grip than it looks. */
-.watch-splitter { position: relative; z-index: 3; background: #263027; cursor: col-resize; touch-action: none; transition: background .12s .08s, box-shadow .12s .08s; }
-.watch-splitter::after { content: ""; position: absolute; inset: 0 -5px; }
+/* The gap between player and tray can be dragged. Its line shows only under the pointer, beside the
+   straight part of the tray's edge, and its grip is as wide as the gap. */
+.watch-splitter { position: relative; z-index: 3; margin: 22px 0 28px; background: transparent; cursor: col-resize; touch-action: none; transition: background .12s .08s, box-shadow .12s .08s; }
+.watch-splitter::after { content: ""; position: absolute; inset: 0 -6px; }
 .watch-splitter:hover, .watch-splitter:focus-visible, .watch-body.resizing .watch-splitter { background: #8e9b8c; box-shadow: 0 0 0 1px #8e9b8c; outline: none; }
 
 /* The clips open in the instructional, above the player. Each clip is a chip; the one playing is lighter. */
-.watch-header { flex: none; display: flex; align-items: center; gap: 14px; min-height: 52px; padding: 7px 16px; border-bottom: 1px solid #263027; background: #171e17; }
+.watch-header { flex: none; display: flex; align-items: center; gap: 14px; min-height: 52px; padding: 10px 10px 7px 16px; }
 .watch-parts { display: flex; align-items: center; gap: 4px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .watch-parts::-webkit-scrollbar { display: none; }
 .watch-part { position: relative; display: flex; flex: 0 1 260px; align-items: center; min-width: 150px; border: 1px solid transparent; border-radius: 9px; color: #9aa697; transition: background .12s, color .12s; }
@@ -70,8 +73,8 @@
 .watch-part-close { display: grid; flex: none; place-items: center; width: 24px; height: 24px; margin-right: 8px; border-radius: 6px; opacity: .55; }
 .watch-part-close:hover { background: rgba(255, 255, 255, .12); opacity: 1; }
 
-.watch-stage { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 14px 16px 16px; }
-.watch-body.wide .watch-stage { padding: 12px 16px 14px; }
+.watch-stage { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 2px 6px 16px 16px; }
+.watch-body.wide .watch-stage { padding-right: 16px; }
 
 /* The player: the video with its controls laid over it. Each part slides out over its nearest edge
    while the video plays and the pointer rests, and the subtitles move down into the room they leave. */
@@ -222,31 +225,33 @@
 .player-help dt { color: #fff; font: 500 12px "DM Mono", monospace; }
 .player-help dd { margin: 0; color: #dce5d8; }
 
-/* The outline: a filter, then each volume, which opens and closes its chapter list. */
-.watch-side { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: #171e17; }
+/* The tray beside the player, a card like it. Everything in it lies on its ground. */
+.watch-side { --tray: #0d110e; display: flex; flex-direction: column; min-width: 0; min-height: 0; margin: 10px 16px 16px 6px; overflow: hidden; border: 1px solid #344033; border-radius: 12px; background: var(--tray); }
 .watch-side[hidden] { display: none; }
-/* The outline and the conversation share the panel beside the player; these pick which one shows. */
+/* These pick what it shows. */
 .watch-side-tabs > [role="tablist"] { display: flex; gap: 2px; }
-.watch-side-tabs { flex: none; display: flex; gap: 2px; padding: 8px 10px 0 12px; border-bottom: 1px solid #263027; }
+.watch-side-tabs { flex: none; display: flex; gap: 2px; padding: 13px 10px 0 12px; border-bottom: 1px solid #263027; }
 /* What can be done to the conversation, at the end of the tabs' row (watch-conversation.tsx). */
 /* Narrow, the names say enough. */
 .watch-side-tabs { container-type: inline-size; }
-@container (max-width: 400px) { .watch-side-tabs [role="tab"] { padding: 0 8px; } .watch-side-tabs [role="tab"] svg { display: none; } }
-@container (max-width: 310px) { .watch-side-tabs [role="tab"] { padding: 0 5px; font-size: 10px; letter-spacing: 0; } }
 .watch-side-tools { display: flex; align-items: center; margin-left: auto; padding-bottom: 6px; }
 .watch-side-tools .chat-clear { width: 26px; height: 26px; }
 .watch-side-tabs [role="tab"] { display: inline-flex; align-items: center; gap: 6px; height: 32px; margin-bottom: -1px; padding: 0 12px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: #8e9b8c; font: 600 11.5px "DM Mono", monospace; letter-spacing: .08em; text-transform: uppercase; transition: color 120ms ease, border-color 120ms ease; }
 .watch-side-tabs [role="tab"]:hover { color: #dce5d8; }
 .watch-side-tabs [role="tab"].selected { border-bottom-color: #d6ff62; color: #f2f5ef; }
 .watch-side-tabs [role="tab"]:focus-visible { outline: 1px solid #8e9b8c; outline-offset: -3px; border-radius: 6px; }
+@container (max-width: 400px) { .watch-side-tabs [role="tab"] { padding: 0 8px; } .watch-side-tabs [role="tab"] svg { display: none; } }
+@container (max-width: 310px) { .watch-side-tabs [role="tab"] { padding: 0 5px; font-size: 10px; letter-spacing: 0; } }
 /* The same chat as the Conversations page, fitted to the panel. */
-.watch-chat { min-width: 0; background: #151a16; }
+/* Both classes, to win over the page's own least width (styles.css): the tray can be narrower than it. */
+.chat.watch-chat { --chat-ground: var(--tray); min-width: 0; background: var(--chat-ground); }
 .watch-chat[hidden] { display: none; }
 .watch-chat .messages { --chat-gutter: 18px; --chat-top: 20px; padding-bottom: 20px; }
 .watch-chat .composer, .watch-chat .composer-blocker { width: calc(100% - 28px); }
 .watch-chat .composer { margin-bottom: 14px; }
 .watch-chat .message.user { max-width: 92%; }
-.watch-outline { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: #171e17; }
+/* The outline: a filter, then each volume, which opens and closes its chapter list. */
+.watch-outline { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .watch-outline[hidden] { display: none; }
 .watch-outline ol { margin: 0; padding: 0; list-style: none; }
 .watch-outline-head { flex: none; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 10px 12px 12px 14px; border-bottom: 1px solid #263027; }
@@ -255,7 +260,7 @@
 .watch-outline-title > span { flex: 1; min-width: 0; overflow: hidden; color: #7f8b7c; font: 500 11.5px "DM Mono", monospace; white-space: nowrap; text-overflow: ellipsis; }
 .watch-outline-title button { display: inline-flex; flex: none; align-items: center; gap: 5px; height: 28px; padding: 0 10px; border: 1px solid #2c362c; border-radius: 7px; background: transparent; color: #b4c0b1; font-family: inherit; font-size: 12.5px; }
 .watch-outline-title button:hover { border-color: #3b4a39; background: #222a22; color: #fff; }
-.watch-filter { display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 6px 0 11px; border: 1px solid #2c362c; border-radius: 9px; background: #0f140f; color: #7f8b7c; cursor: text; }
+.watch-filter { display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 6px 0 11px; border: 1px solid #2c362c; border-radius: 9px; background: #171e17; color: #7f8b7c; cursor: text; }
 .watch-filter:focus-within { border-color: #6f7c6d; color: #dce5d8; }
 .watch-filter input { flex: 1; min-width: 0; padding: 0; border: 0; background: none; color: #f3f6f0; font-family: inherit; font-size: 14.5px; outline: none; }
 .watch-filter input::placeholder { color: #6f7c6d; }
@@ -347,7 +352,8 @@
 @media (max-width: 900px) {
   .watch-body:not(.wide) { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(260px, 1fr) minmax(200px, 40%); }
   .watch-splitter { display: none; }
-  .watch-side { border-top: 1px solid #263027; }
+  .watch-body:not(.wide) .watch-stage { padding-right: 16px; padding-bottom: 6px; }
+  .watch-side { margin: 6px 16px 16px; }
   .player-buttons > button:is([aria-label="Back 10 seconds"], [aria-label="Forward 10 seconds"]) { display: none; }
 }
 
