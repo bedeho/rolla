@@ -178,7 +178,7 @@ it('takes someone new from the first screen to a flow chart', async () => {
   // The flow chart, from its button to the finished drawing.
   await click('Instructionals')
   await click(DEMO_INSTRUCTIONAL_TITLE)
-  await click('Flowcharts')
+  await click('Flowcharts', '.watch-side-tabs')
   await click('Make the flow chart')
   await sees(CHART.title, { within: '.watch-flowcharts', seconds: 60 })
   for (const { name } of [...CHART.states, ...CHART.actions]) await sees(name, { within: '.watch-flowcharts' })

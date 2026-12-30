@@ -682,6 +682,8 @@ export function App(): ReactElement {
             type="button"
             className={setupOpen ? "nav setup-pill selected" : "nav setup-pill"}
             aria-pressed={setupOpen}
+            aria-label={`Finish setup, ${setupStepsDone} of ${setupSteps.length} steps done`}
+            title="Finish setup"
             onClick={() => {
               setSetupOpen(true);
               leaveWatch();
