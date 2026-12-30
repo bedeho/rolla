@@ -7,6 +7,7 @@ import type { CrashReportsStatus, SharingStatus } from "../../shared/types";
 import { errorText, notifyError, usePresence, type PresenceState } from "./feedback";
 import { PhoneButton } from "./phone-viewer";
 import { LegalLink } from "./legal";
+import { useAppUpdate } from "./youtube-imports";
 import "./community.css";
 
 /** Discord's mark, which lucide does not ship. */
@@ -25,6 +26,8 @@ function FeedbackDialog({ presence, onClose }: { presence: PresenceState; onClos
   const [sent, setSent] = useState(false);
   const [error, setError] = useState("");
   const field = useRef<HTMLTextAreaElement>(null);
+  // From the updater, so it ends as the answer is shown, and also covers a check Rolla makes by itself or from its menu.
+  const checkingForUpdates = useAppUpdate()?.state === "checking";
   const [crashReports, setCrashReports] = useState<CrashReportsStatus | null>(null);
   useEffect(() => { window.rolla.community.crashReports.status().then(setCrashReports, () => undefined); }, []);
   const toggleCrashReports = (enabled: boolean) => {
@@ -115,7 +118,9 @@ function FeedbackDialog({ presence, onClose }: { presence: PresenceState; onClos
               <div className="feedback-legal">
                 <LegalLink>Licence and disclaimer</LegalLink>
                 {/* Windows shows no menu bar, so this is its way to Check for Updates. */}
-                <button type="button" className="legal-link" onClick={() => void window.rolla.app.checkForUpdates()}>Check for updates</button>
+                <button type="button" className="legal-link" disabled={checkingForUpdates} aria-busy={checkingForUpdates || undefined} onClick={() => void window.rolla.app.checkForUpdates()}>
+                  {checkingForUpdates ? "Checking…" : "Check for updates"}
+                </button>
               </div>
               <button type="button" className="key-test" onClick={onClose}>Cancel</button>
               <button type="button" className="new" disabled={!message.trim() || sending} onClick={() => void send()}>
