@@ -8,10 +8,8 @@ import {
   type ReactElement,
 } from "react";
 import {
-  Bot,
   CircleHelp,
   Film,
-  GitBranch,
   LoaderCircle,
   ListChecks,
   MessageSquare,
@@ -60,7 +58,7 @@ import { useChat } from "./use-chat";
 import { Videos } from "./videos";
 import { useActivity } from "./activity-state";
 import { isIdle } from "../../shared/activity";
-import { DiagramDrawer } from "./mermaid-diagram";
+import { ChartAccessContext } from "./chart-tab";
 import { VideoPlayerOverlay } from "./video-players";
 import { ClipSourceContext, WatchOpenerContext, type ClipSource, type WatchOpener } from "./watch-opener";
 import { ErrorBoundary, ErrorNotice, LoadingRegion, Skeleton, Toaster } from "./feedback-ui";
@@ -212,8 +210,6 @@ export function App(): ReactElement {
   const [startError, setStartError] = useState("");
   const [copiedSessionId, setCopiedSessionId] = useState<string | null>(null);
   const [playingCitation, setPlayingCitation] = useState<Citation | null>(null);
-  const [diagramDrawerOpen, setDiagramDrawerOpen] = useState(false);
-  const [diagramCount, setDiagramCount] = useState(0);
   const [sessionListWidth, setSessionListWidth] = useState(() => {
     const savedValue = window.localStorage.getItem("rolla-session-list-width");
     const saved = Number(savedValue);
@@ -295,23 +291,6 @@ export function App(): ReactElement {
       String(sessionListWidth),
     );
   }, [sessionListWidth]);
-  useEffect(() => {
-    let current = true;
-    setDiagramDrawerOpen(false);
-    setDiagramCount(0);
-    if (active)
-      window.rolla.diagrams.list(active).then(
-        (items) => {
-          if (current) setDiagramCount(items.length);
-        },
-        (error) => {
-          if (current) notifyError("Couldn’t load this analysis’s diagrams", error);
-        },
-      );
-    return () => {
-      current = false;
-    };
-  }, [active]);
   const grouped = useMemo(() => {
     const videosByInstructional = new Map<string, Video[]>();
     for (const video of videos) {
@@ -364,7 +343,7 @@ export function App(): ReactElement {
   // Clips left playing on a page behind the Watch page would play over it.
   useEffect(() => {
     if (!watching) return;
-    for (const video of document.querySelectorAll<HTMLVideoElement>(".workspace video, .diagram-drawer video")) video.pause();
+    for (const video of document.querySelectorAll<HTMLVideoElement>(".workspace video")) video.pause();
   }, [watching]);
   // Close the tab of an instructional that has been deleted.
   useEffect(() => {
@@ -476,6 +455,9 @@ export function App(): ReactElement {
               }
           : null;
   const chatLocked = chatBlocker !== null;
+  // Nothing asked in it yet, or cleared: it starts from the middle, as a new one does.
+  const emptyChat = active !== null && !chat.loading && chat.error === null && !chat.messages.length && !chat.busy;
+  const welcome = (emptyChat || !active) && !startingAnalysis;
   // What each instructional's own conversation on the Watch page shares with this one.
   const watchChat = useMemo(
     (): WatchChatSettings => ({
@@ -539,7 +521,6 @@ export function App(): ReactElement {
     setStartError("");
     setStartingAnalysis(false);
     setEnteringAnalysis(false);
-    setDiagramDrawerOpen(false);
   };
   const deleteSession = async (id: string) => {
     const session = sessions.find((item) => item.id === id);
@@ -557,7 +538,6 @@ export function App(): ReactElement {
         setSessions((current) => current.filter((item) => item.id !== id));
         if (active === id) {
           setActive(sessions.find((item) => item.id !== id)?.id ?? null);
-          setDiagramDrawerOpen(false);
         }
       } else notifyError(`Couldn’t delete “${session.title}”`, "It may already have been removed.");
     } catch (error) {
@@ -626,6 +606,7 @@ export function App(): ReactElement {
   return (
     <WatchOpenerContext.Provider value={watchOpener}>
     <ClipSourceContext.Provider value={clipSource}>
+    <ChartAccessContext.Provider value={watchChat.access}>
     <main
       className={`shell${resizingSessionList ? " resizing-session-list" : ""}`}
       style={
@@ -801,7 +782,7 @@ export function App(): ReactElement {
               onPointerCancel={() => setResizingSessionList(false)}
             />
             <section
-              className={`chat${active ? "" : " new-analysis"}${startingAnalysis ? " starting-analysis" : ""}${enteringAnalysis ? " entering-analysis" : ""}`}
+              className={`chat${active ? "" : " new-analysis"}${welcome ? " welcome" : ""}${startingAnalysis ? " starting-analysis" : ""}${enteringAnalysis ? " entering-analysis" : ""}`}
             >
               {active && (
                 <div className="chat-bar">
@@ -818,16 +799,6 @@ export function App(): ReactElement {
                       <Eraser size={15} />
                     </button>
                   )}
-                  {diagramCount > 0 && (
-                    <button
-                      type="button"
-                      className="chat-diagram-toggle fade-in"
-                      onClick={() => setDiagramDrawerOpen((open) => !open)}
-                      aria-expanded={diagramDrawerOpen}
-                    >
-                      <GitBranch size={16} /> Diagrams <span>{diagramCount}</span>
-                    </button>
-                  )}
                 </div>
               )}
               <ChatMessages
@@ -842,7 +813,6 @@ export function App(): ReactElement {
               >
                 {!active && chatBlocker && (
                   <div className="empty" aria-hidden={startingAnalysis}>
-                    <Bot size={42} />
                     <h2>Almost ready to analyze</h2>
                     <p>{chatBlocker.message}</p>
                     <button
@@ -856,35 +826,10 @@ export function App(): ReactElement {
                 )}
                 {/* Until the library and AI access are known, neither welcome is shown: it would
                     say "ready" and then switch to "almost ready". */}
-                {!active && !chatBlocker && setup.known && (
+                {(emptyChat || (!active && !chatBlocker && setup.known)) && (
                   <div className="empty" aria-hidden={startingAnalysis}>
-                    <Bot size={42} />
                     <h2>What would you like to analyze?</h2>
-                    <p>
-                      Start with a question about your instructionals. We’ll
-                      name the analysis from your prompt and create it once you
-                      send.
-                    </p>
                     {startError && <p className="start-error">{startError}</p>}
-                    {setup.known && (
-                      <div
-                        className="example-prompts"
-                        aria-label="Example questions"
-                      >
-                        {examplePrompts.map((text) => (
-                          <button
-                            type="button"
-                            key={text}
-                            onClick={() => {
-                              setPrompt(text);
-                              promptRef.current?.focus();
-                            }}
-                          >
-                            {text}
-                          </button>
-                        ))}
-                      </div>
-                    )}
                   </div>
                 )}
               </ChatMessages>
@@ -940,6 +885,7 @@ export function App(): ReactElement {
                       : "Ask a question to start a new analysis"
                 }
                 disabled={busy || chatLocked}
+                tall={welcome}
                 inputRef={promptRef}
               >
                 {/* What pays for answers, and the way into AI access once setup is done. */}
@@ -959,6 +905,25 @@ export function App(): ReactElement {
                   </div>
                 )}
               </Composer>
+              {!active && !startingAnalysis && !chatBlocker && setup.known && (
+                <div
+                  className="example-prompts"
+                  aria-label="Example questions"
+                >
+                  {examplePrompts.map((text) => (
+                    <button
+                      type="button"
+                      key={text}
+                      onClick={() => {
+                        setPrompt(text);
+                        promptRef.current?.focus();
+                      }}
+                    >
+                      {text}
+                    </button>
+                  ))}
+                </div>
+              )}
               {active && (
                 <button
                   type="button"
@@ -1023,18 +988,6 @@ export function App(): ReactElement {
           ) : null;
         })}
       </div>
-      {/* Kept while the Watch page is in front, so the diagrams are as they were on coming back. */}
-      {active && diagramCount > 0 && (
-        <DiagramDrawer
-          hidden={watching}
-          open={diagramDrawerOpen}
-          session={sessions.find((session) => session.id === active) ?? null}
-          instructionals={instructionals}
-          onOpenInstructional={openWatch}
-          onOpenEvidence={setPlayingCitation}
-          onClose={() => setDiagramDrawerOpen(false)}
-        />
-      )}
       {accessModal.mounted && (
         <AccessDialog presence={accessModal.state} keyStatus={keyStatus} creditStatus={creditStatus} onClose={closeKeyDialog} />
       )}
@@ -1044,6 +997,7 @@ export function App(): ReactElement {
       />
       <Toaster />
     </main>
+    </ChartAccessContext.Provider>
     </ClipSourceContext.Provider>
     </WatchOpenerContext.Provider>
   );

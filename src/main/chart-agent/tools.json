@@ -1,0 +1,280 @@
+[
+  {
+    "type": "function",
+    "name": "view_sheets",
+    "strict": false,
+    "description": "Contact sheets: for each stretch of video, one image with small pictures evenly spaced over it, in reading order, each stamped with its second. Use it to find a moment, follow a movement, or see what a stretch shows. Ask for every stretch you need in one call.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "stretches": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 12,
+          "items": {
+            "type": "object",
+            "properties": {
+              "video": {
+                "type": "string",
+                "description": "The video ID from the input."
+              },
+              "start": {
+                "type": "integer",
+                "description": "First second of the stretch."
+              },
+              "end": {
+                "type": "integer",
+                "description": "Last second of the stretch."
+              },
+              "pictures": {
+                "type": "integer",
+                "enum": [
+                  6,
+                  12,
+                  20
+                ],
+                "description": "How many pictures on the sheet. 12 if left out. About one every 3 to 5 seconds shows a movement well."
+              }
+            },
+            "required": [
+              "video",
+              "start",
+              "end"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "stretches"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "type": "function",
+    "name": "view_frames",
+    "strict": false,
+    "description": "Single moments, larger, each stamped with its video and second. Use it to check who holds what, or whether a moment makes a clear picture. Ask for every moment you need in one call.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "moments": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 24,
+          "items": {
+            "type": "object",
+            "properties": {
+              "video": {
+                "type": "string",
+                "description": "The video ID from the input."
+              },
+              "at": {
+                "type": "integer",
+                "description": "The second to show."
+              }
+            },
+            "required": [
+              "video",
+              "at"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "moments"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "type": "function",
+    "name": "save_notes",
+    "strict": false,
+    "description": "Hand in your notes on the instruction, before you build the chart. An item with an ID you used before takes the place of the old one, so later calls hold only what changes. Answers with what a program finds wrong.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "places": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^p-[a-z0-9-]+$"
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "you": {
+                "type": "string",
+                "minLength": 1
+              },
+              "they": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "you",
+              "they"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^n[0-9a-z-]+$"
+              },
+              "where": {
+                "type": "object",
+                "properties": {
+                  "video": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "start": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "duration": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                },
+                "required": [
+                  "video",
+                  "start",
+                  "duration"
+                ],
+                "additionalProperties": false
+              },
+              "begins": {
+                "type": "string",
+                "minLength": 1
+              },
+              "begins_shown_by": {
+                "type": "object",
+                "properties": {
+                  "how": {
+                    "type": "string",
+                    "enum": [
+                      "said",
+                      "seen"
+                    ]
+                  },
+                  "at": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "The second, in the video of the note."
+                  },
+                  "words": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Said: copied exactly from the transcript, 3 to 15 words. Seen: what the picture shows."
+                  }
+                },
+                "required": [
+                  "how",
+                  "at",
+                  "words"
+                ],
+                "additionalProperties": false
+              },
+              "depends_on": {
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "text": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "how": {
+                        "type": "string",
+                        "enum": [
+                          "said",
+                          "seen"
+                        ]
+                      },
+                      "at": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "The second, in the video of the note."
+                      },
+                      "words": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "Said: copied exactly from the transcript, 3 to 15 words. Seen: what the picture shows."
+                      }
+                    },
+                    "required": [
+                      "text",
+                      "how",
+                      "at",
+                      "words"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "actor": {
+                "type": "string",
+                "enum": [
+                  "you",
+                  "they"
+                ]
+              },
+              "move": {
+                "type": "string",
+                "minLength": 1
+              },
+              "ends": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "id",
+              "where",
+              "begins",
+              "begins_shown_by",
+              "depends_on",
+              "actor",
+              "move",
+              "ends"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "remove": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "IDs of notes or places to take away."
+        }
+      },
+      "required": [
+        "places",
+        "notes"
+      ],
+      "additionalProperties": false
+    }
+  }
+]

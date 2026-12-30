@@ -181,37 +181,10 @@
     "basis": "Volume 2, chapter 'The Bow Control' (1936-2144 s; Whisper writes 'ball'): one hand keeps the pant grip at the end of the pants, the other switches the wrist and reaches into the belt or inside the pants at the hips, while his knee goes under the opponent's legs."
   },
   {
-    "id": "diagram-berimbolo",
-    "kind": "diagram",
-    "question": "Draw a diagram of the berimbolo options in Tommi Pulkkanen's Double Guard Pull System, from the bottom player's perspective.",
-    "key": {
-      "moments": [
-        [
-          {
-            "videoId": "63223da1-f159-4b68-9a73-8a1ad422eda2",
-            "videoTitle": "The Double Guard Pull System / Volume 1",
-            "startMs": 1228000,
-            "endMs": 3019000
-          },
-          {
-            "videoId": "b22c222a-2640-4ba1-8cbb-87a44e4cdfe6",
-            "videoTitle": "The Double Guard Pull System / Volume 2",
-            "startMs": 2393000,
-            "endMs": 2632000
-          }
-        ]
-      ],
-      "toleranceMs": 30000,
-      "onlyInstructionals": [
-        "6fcbfb2b-b654-4e94-b3b6-f71301f8c778"
-      ],
-      "diagram": true,
-      "mentions": [
-        [
-          "berimbolo"
-        ]
-      ]
-    },
-    "basis": "Volume 1 chapters 'Berimbolo Mechanics' through 'Full Guard Berimbolo To The Mount' (1228-3019 s: stomp, over-the-face and full guard berimbolos), and Volume 2 'Berimbolo With X-hook Control' (2393-2632 s)."
+    "id": "chart-double-guard",
+    "kind": "chart",
+    "question": "Draw a flow chart of the berimbolo options in Tommi Pulkkanen's Double Guard Pull System.",
+    "key": { "chart": "6fcbfb2b-b654-4e94-b3b6-f71301f8c778" },
+    "basis": "Berimbolo is taught in volumes 1 and 2 of The Double Guard Pull System. A chart covers a whole instructional, so the answer shows that one's chart or the button that makes it."
   }
 ]

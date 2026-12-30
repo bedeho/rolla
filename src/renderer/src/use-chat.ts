@@ -151,15 +151,6 @@ export function useChat(
     [finish, status],
   );
 
-  // A chart in an answer was changed, here or in another view of the conversation.
-  useEffect(
-    () =>
-      window.rolla.charts.onUpdate(({ owner, text, citations }) => {
-        if (owner.kind === "message") setMessages((current) => current.some((message) => message.id === owner.id) ? current.map((message) => (message.id === owner.id ? { ...message, text, citations } : message)) : current);
-      }),
-    [],
-  );
-
   const ask = useCallback(
     async (to: string, text: string, options: AskOptions = {}) => {
       askingRef.current = to;

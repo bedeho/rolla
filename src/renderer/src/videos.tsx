@@ -1100,6 +1100,9 @@ function InstructionalCard({
   const coverSrc = cover ? `${mediaUrl(cover)}${coverVersion ? `?v=${coverVersion}` : ""}` : null;
   // The cover shimmers until its picture has loaded, then fades in.
   const [loadedCover, setLoadedCover] = useState<string | null>(null);
+  // A still fills its frame. A cover of another shape than the frame is shown whole: a wide one in an
+  // upright frame, and an upright one in the wide frame of a card to carry on with.
+  const whole = !still && landscape !== wide;
   const coverLoading = coverSrc !== null && loadedCover !== coverSrc;
   const labelAssignments = labels.applied.get(item.id) ?? [];
   const parsed = useMemo(() => displayTitle(item.title), [item.title]);
@@ -1226,9 +1229,9 @@ function InstructionalCard({
       onClick={count ? (event) => { if (!(event.target as Element).closest("button, .instructional-menu")) onWatch(); } : undefined}
     >
       {count ? (
-        <div className={`instructional-cover-frame${still ? " still" : landscape ? " landscape" : ""}${coverLoading ? " cover-loading" : ""}`} title={`Watch ${item.title}`}>
-          {/* A wide picture leaves room above and below it, which a blurred copy of it fills. */}
-          {coverSrc && landscape && !still && !coverLoading && <img className="instructional-cover-fill" src={coverSrc} alt="" aria-hidden="true" decoding="async" />}
+        <div className={`instructional-cover-frame${whole ? " whole" : ""}${coverLoading ? " cover-loading" : ""}`} title={`Watch ${item.title}`}>
+          {/* A picture shown whole leaves room around it, which a blurred copy of it fills. */}
+          {coverSrc && whole && !coverLoading && <img className="instructional-cover-fill" src={coverSrc} alt="" aria-hidden="true" decoding="async" />}
           {coverSrc ? (
             <img
               className={`instructional-cover${coverLoading ? "" : " loaded"}`}
@@ -1331,13 +1334,15 @@ function InstructionalCard({
       <button className="instructional-name" title={item.title} onClick={count ? onWatch : add}>
         {title}
       </button>
-      <p className="instructional-sub" title={(!row && because) || (sub ?? undefined)}>{sub}</p>
+      {!wide && <p className="instructional-sub" title={(!row && because) || (sub ?? undefined)}>{sub}</p>}
       {row && <p className="instructional-techniques" title={because ?? techniques}>{themes || techniques}</p>}
       {progress ? (
-        <div className="instructional-place">
+        // Which video it is and when it was watched are in the tooltip, unless there is nothing else to say.
+        <p className="instructional-place" title={[sub, left, place].filter(Boolean).join(" · ")}>
+          {sub && <span>{sub}</span>}
           {left && <strong>{left}</strong>}
-          <p title={place}>{place}</p>
-        </div>
+          {!sub && !left && <span>{place}</span>}
+        </p>
       ) : (row || !suggestion) && (
         <p className="instructional-meta" title={meta}>{meta}</p>
       )}

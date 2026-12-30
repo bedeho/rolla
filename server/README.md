@@ -184,16 +184,20 @@ Every number is an environment variable in `[vars]` in `wrangler.toml`, with a c
 it. There are no defaults in code: the server refuses requests and logs which variable is wrong if
 one is missing or malformed. To change one, edit `wrangler.toml` and push the change to `main`.
 
-`CREDIT_MODEL` sets the model and effort credit requests run with. The server writes them
+`CREDIT_MODEL` sets the model and effort credit requests run with, except those below. The server writes them
 into each request over whatever the app sent (`model` and `reasoning.effort`), so they are not
 part of the API: a modified app cannot choose a dearer model or more thinking, and the app shows no
 model or effort choice while credit pays. It ships with the cheapest model, Luna, at medium effort.
 
 `CREDIT_CHAT_MODEL` is the same for the chat, which ships with Terra 6.1 at medium effort: Luna got
-many answers wrong. The server knows such a request by how its system prompt begins. A question costs
-about $0.015 to $0.018, so the credit covers about 30.
+many answers wrong. A question costs about $0.015 to $0.018, so the credit covers about 60.
 
-`MODEL_PRICES_USD_PER_MTOK` holds what those models cost; both need a price there. The prices are
+`CREDIT_CHART_MODEL` is the same for the flow chart of an instructional, which ships with Sol at
+medium effort: cheaper models miss much of what is taught. One chart costs about $0.55 to $0.80, so
+most of the $1.00 of free credit. The server knows both kinds of request by how their system prompts
+begin.
+
+`MODEL_PRICES_USD_PER_MTOK` holds what those models cost; each needs a price there. The prices are
 OpenAI's as published in December 2026. **Check them against OpenAI's pricing page before going
 live**, and update them whenever OpenAI changes a price.
 

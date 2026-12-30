@@ -6,7 +6,7 @@
 // This does not make the server safe from someone who copies the app's requests: the prompts are
 // in the app for anyone to read. It stops the server working as a drop-in OpenAI endpoint for any
 // script or tool pointed at it, and makes anything else carry the app's long BJJ prompt.
-import { CREDIT_CHAT_OPENING, CREDIT_INPUT_TYPES, CREDIT_PROMPT_OPENINGS, CREDIT_TOOL_NAMES } from '../../src/shared/credit-requests'
+import { CREDIT_CHART_OPENING, CREDIT_CHAT_OPENING, CREDIT_INPUT_TYPES, CREDIT_PROMPT_OPENINGS, CREDIT_TOOL_NAMES } from '../../src/shared/credit-requests'
 
 /** The text of a message's content: a string, or a list of parts. Null when it holds no text. */
 function textOf(content: unknown): string | null {
@@ -27,11 +27,14 @@ function promptsOf(body: Record<string, unknown>): unknown[] {
   ]
 }
 
-/** Whether a request is part of a chat. */
-export const isChatRequest = (body: Record<string, unknown>): boolean => {
+const opensWith = (body: Record<string, unknown>, opening: string): boolean => {
   const prompts = promptsOf(body)
-  return prompts.length > 0 && prompts.every(prompt => typeof prompt === 'string' && prompt.startsWith(CREDIT_CHAT_OPENING))
+  return prompts.length > 0 && prompts.every(prompt => typeof prompt === 'string' && prompt.startsWith(opening))
 }
+/** Whether a request is part of a chat. */
+export const isChatRequest = (body: Record<string, unknown>): boolean => opensWith(body, CREDIT_CHAT_OPENING)
+/** Whether a request is part of making an instructional's flow chart. */
+export const isChartRequest = (body: Record<string, unknown>): boolean => opensWith(body, CREDIT_CHART_OPENING)
 
 /** Why a request is not one the app makes, or null when it is. */
 export function notAnAppRequest(body: Record<string, unknown>): string | null {

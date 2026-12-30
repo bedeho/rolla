@@ -151,6 +151,12 @@ export class StoreCatalog {
     return keys.flatMap(key => byKey.get(key) ?? [])
   }
 
+  /** What the store says about the product with exactly this title, without the offers after it; empty when there is none. */
+  descriptionOf(title: string): string {
+    const row = this.db.prepare('SELECT description FROM products WHERE title=? LIMIT 1').get(title) as { description: string } | undefined
+    return row ? row.description.split('\n\n$')[0].trim() : ''
+  }
+
   /**
    * Every product's chapters, with a full-text index in a temporary table in memory: the
    * catalogue file stays read-only. Built at the first search, once per file.

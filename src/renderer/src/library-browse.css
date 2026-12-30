@@ -109,7 +109,7 @@
 .instructional.row .instructional-cover-frame { grid-column: 1; border-radius: 6px; }
 .instructional.row:hover .instructional-cover-frame { transform: none; }
 /* Too small for a whole wide picture: its middle fills the frame. */
-.instructional.row .instructional-cover-frame.landscape .instructional-cover { object-fit: cover; }
+.instructional.row .instructional-cover-frame.whole .instructional-cover { object-fit: cover; }
 .instructional.row .instructional-cover-fill { display: none; }
 .instructional.row .instructional-cover-frame.empty > *, .instructional.row .instructional-hover, .instructional.row .instructional-cover.placeholder > *, .instructional.row .instructional-cover.placeholder::after { display: none; }
 .instructional.row .instructional-name { grid-column: 2; margin: 0; padding: 0; font-size: 14.5px; font-weight: 600; -webkit-line-clamp: 1; }
@@ -126,22 +126,17 @@
 .instructional.row .instructional-menu { position: relative; top: auto; right: auto; grid-column: 8; grid-row: 1; }
 .instructional.row .instructional-menu-button { border-color: transparent; background: none; opacity: 1; }
 
-/* A card to carry on with: as wide as two others, with where it was left beside the cover. */
-.instructional.wide { content-visibility: visible; --picture: 96px; display: grid; grid-template-columns: var(--picture) minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); gap: 0 16px; padding: 12px; border: 1px solid #374337; border-radius: 14px; background: #252d25; }
+/* A card to carry on with: as wide as two others, a large picture with where it was left below it. */
+.instructional.wide { content-visibility: visible; padding-bottom: 12px; border: 1px solid #374337; border-radius: 14px; background: #252d25; }
 .instructional.wide:hover { border-color: #4a5848; background: #2c362c; }
-.instructional.wide .instructional-cover-frame { grid-row: 1 / -1; border-radius: 8px; }
+.instructional.wide .instructional-cover-frame { aspect-ratio: 16 / 9; border: 0; border-radius: 13px 13px 0 0; }
 .instructional.wide:hover .instructional-cover-frame { transform: none; }
-/* A still or a wide cover gets a wider frame, as high as the upright covers beside it. The still fills it. */
-.instructional.wide:has(> :is(.still, .landscape)) { --picture: 152px; }
-.instructional.wide > :is(.still, .landscape) { height: 128px; aspect-ratio: auto; }
-.instructional.wide .instructional-cover.placeholder { padding: 10px; }
-.instructional.wide .instructional-cover.placeholder strong { font-size: 12px; }
-.instructional.wide .instructional-cover.placeholder span { display: none; }
-.instructional.wide .instructional-name { width: auto; margin: 4px 0 0; padding: 0; font-size: 15px; }
-.instructional.wide .instructional-sub { display: -webkit-box; margin: 6px 0 0; font-size: 13px; line-height: 1.35; white-space: normal; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
-.instructional-place { align-self: end; min-width: 0; color: #92a08f; font-size: 12px; line-height: 1.35; }
-.instructional-place strong { display: block; color: #e8efe3; font-weight: 700; }
-.instructional-place p { margin: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.instructional.wide .instructional-name { width: auto; margin: 11px 14px 0; padding: 0; font-size: 15px; -webkit-line-clamp: 1; }
+/* One line, which leaves room for the star and the menu at its end. The chapter gives way to the time left. */
+.instructional-place { display: flex; align-items: center; height: 26px; margin: 3px 78px 0 14px; color: #a9b5a5; font-size: 13px; white-space: nowrap; }
+.instructional-place span { overflow: hidden; text-overflow: ellipsis; }
+.instructional-place strong { flex: none; color: #e8efe3; font-weight: 600; }
+.instructional-place span + strong::before { content: "·"; margin: 0 6px; color: #a9b5a5; }
 
 /* The favourite star: in the cover's top corner on a card, with the menu beside it on hover, and a
    column of its own in a row. It shows on hover, and stays once set. */
@@ -150,9 +145,11 @@
 .instructional:hover .instructional-favourite, .instructional-favourite:focus-visible, .instructional-favourite.on { opacity: 1; }
 .instructional-favourite:hover { border-color: #56644f; color: #fff; }
 .instructional-favourite.on, .instructional-favourite.on:hover { color: #e8b84a; }
-/* On a card to carry on with, both are in the picture's top corner, clear of the text beside it. */
-.instructional.wide > .instructional-favourite { top: 19px; right: auto; left: calc(var(--picture) - 25px); }
-.instructional.wide > .instructional-menu { top: 19px; right: auto; left: calc(var(--picture) - 61px); }
+/* On a card to carry on with, both are below the picture, at the end of the last line. */
+.instructional.wide > .instructional-favourite { top: auto; right: 10px; bottom: 10px; }
+.instructional.wide > .instructional-menu { top: auto; right: 42px; bottom: 10px; }
+.instructional.wide > .instructional-favourite, .instructional.wide .instructional-menu-button { border-color: transparent; background: none; }
+.instructional.wide > .instructional-favourite:hover, .instructional.wide .instructional-menu-button:hover { background: #3a463a; }
 .instructional.row .instructional-favourite { position: relative; top: auto; right: auto; grid-column: 7; grid-row: 1; border-color: transparent; background: none; }
 .instructional.row .instructional-favourite:hover { background: #263026; }
 

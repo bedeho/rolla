@@ -13,7 +13,7 @@ binding = "CF_VERSION_METADATA"
 # run if one is missing or malformed. Change a value and run `npx wrangler deploy` to apply it.
 [vars]
 # Free credit a new device starts with, in US dollars of model cost.
-FREE_CREDIT_USD = "0.50"
+FREE_CREDIT_USD = "1.00"
 # New devices from one network address that get free credit, per day.
 FREE_CREDIT_PER_IP_PER_DAY = "3"
 # The most free credit handed out in any 24 hours, across everyone. This caps what abuse can cost.
@@ -28,8 +28,9 @@ MIN_BALANCE_USD = "0.001"
 MAX_CONCURRENT_REQUESTS = "3"
 # The most output tokens one request may ask for.
 MAX_OUTPUT_TOKENS = "32000"
-# The largest request body accepted, in bytes.
-MAX_REQUEST_BYTES = "8000000"
+# The largest request body accepted, in bytes. A flow chart sends every picture it has looked at with
+# each request: up to about 10 MB for a long instructional.
+MAX_REQUEST_BYTES = "16000000"
 # The largest body of the small requests (starting, signing in, feedback), in bytes.
 MAX_FORM_BYTES = "65536"
 # How long a running request holds its place if it never finishes, in seconds. A request that has
@@ -41,6 +42,8 @@ REQUEST_HOLD_SECONDS = "900"
 DISCONNECT_WAIT_SECONDS = "20"
 # Request bytes counted as one input token when the provider's own count never arrives.
 ESTIMATE_BYTES_PER_TOKEN = "4"
+# Input tokens counted for each picture in a request then. Its bytes say nothing about its tokens.
+ESTIMATE_TOKENS_PER_IMAGE = "1000"
 # Times one network address may start a session, per hour.
 STARTS_PER_IP_PER_HOUR = "20"
 # Accounts from one network address that may ask for the paid plan, per day.
@@ -84,21 +87,26 @@ SHARED_USE_PER_DAY = "20000"
 SHARED_USE_KEPT_DAYS = "395"
 # What each model free credit may use costs, at OpenAI's standard prices in US dollars per million
 # tokens, as published in December 2026. Check them against https://developers.openai.com/api/docs/pricing
-# before going live. Only the models in CREDIT_CHAT_MODEL and CREDIT_MODEL below are ever called.
+# before going live. Only the models in CREDIT_CHAT_MODEL, CREDIT_MODEL and
+# CREDIT_CHART_MODEL below are ever called.
 # Optional fields: "cacheWrite", for input that OpenAI charges extra to keep in its cache, and
 # "longPrompt", a second rate card for prompts longer than "aboveTokens".
-MODEL_PRICES_USD_PER_MTOK = '{"gpt-5.6-luna": {"input": 0.20, "cachedInput": 0.02, "output": 1.20}, "gpt-6.1-terra": {"input": 1.00, "cachedInput": 0.05, "cacheWrite": 1.25, "output": 5.00, "longPrompt": {"aboveTokens": 272000, "input": 2.00, "cachedInput": 0.10, "cacheWrite": 2.50, "output": 7.50}}}'
+MODEL_PRICES_USD_PER_MTOK = '{"gpt-5.6-luna": {"input": 0.20, "cachedInput": 0.02, "output": 1.20}, "gpt-6.1-terra": {"input": 1.00, "cachedInput": 0.05, "cacheWrite": 1.25, "output": 5.00, "longPrompt": {"aboveTokens": 272000, "input": 2.00, "cachedInput": 0.10, "cacheWrite": 2.50, "output": 7.50}}, "gpt-6.2-sol": {"input": 2.00, "cachedInput": 0.10, "cacheWrite": 2.50, "output": 10.00}}'
 # The model and effort chat runs with on credit, recognised by how its prompt begins
 # (CREDIT_CHAT_OPENING in src/shared/credit-requests.ts). Of four models compared on 40 questions in
 # December 2026, this one got 79 of 80 answers right and Luna 53. A question costs about $0.015 to
-# $0.018, so $0.50 covers about 30. Keep it the model in CREDIT_CHAT_MODEL (src/shared/models.ts).
+# $0.018, so $1.00 covers about 60. Keep it the model in CREDIT_CHAT_MODEL (src/shared/models.ts).
 CREDIT_CHAT_MODEL = '{"model": "gpt-6.1-terra", "effort": "medium"}'
-# The same for every other credit request: titles, quizzes, flow charts and chapters. The server sets
+# The same for every other credit request: titles, quizzes and chapters. The server sets
 # model and effort and ignores what the app asks for, so a modified app cannot choose a dearer model
 # or more thinking. Each model needs a price above. Effort is OpenAI's reasoning.effort (none,
 # minimal, low, medium, high, xhigh). Higher effort means more output tokens, so each answer costs
 # more and the credit covers fewer questions.
 CREDIT_MODEL = '{"model": "gpt-5.6-luna", "effort": "medium"}'
+# The same for the flow chart of an instructional, recognised by how its prompt begins
+# (CREDIT_CHART_OPENING in src/shared/credit-requests.ts). Cheaper models miss much of what is taught.
+# One chart costs about $0.55 to $0.80. Keep it the model in CHART_AGENT_MODEL (src/shared/models.ts).
+CREDIT_CHART_MODEL = '{"model": "gpt-6.2-sol", "effort": "medium"}'
 # "true": credit pays only for requests the app makes, recognised by how its system prompts begin,
 # its tool names and the kinds of input it sends (src/shared/credit-requests.ts). Anything else is
 # refused, so the server is not a free OpenAI endpoint for any script pointed at it. "false" turns

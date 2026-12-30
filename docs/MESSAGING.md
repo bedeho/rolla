@@ -41,7 +41,7 @@ Check new copy against these, so nothing promises more than the app does.
 
 ## Watch out for
 
-- **"Videos never leave your computer" is true, "nothing leaves your computer" is not.** For chat, quizzes and diagrams Rolla sends the question, relevant transcript excerpts and a few still frames to OpenAI. When space allows, use "Rolla never copies, uploads or changes your videos" and link to [PRIVACY.md](PRIVACY.md).
+- **"Videos never leave your computer" is true, "nothing leaves your computer" is not.** For chat, quizzes and diagrams Rolla sends the question and transcripts, or the relevant parts of them, to OpenAI, and may need to send images from the instructional. When space allows, use "Rolla never copies, uploads or changes your videos" and link to [PRIVACY.md](PRIVACY.md).
 - **Platforms.** Rolla runs on Mac, Windows and Linux, so say "your computer", not "your Mac", unless the copy is only for Mac users.
 - **Cost.** New installs get some free credit when connected to the Rolla credits server; after that it's your own OpenAI key. Rolla uses OpenAI only; don't mention Claude or Anthropic. A paid Rolla plan is "coming soon" only, so don't promise one.
 - **Instructionals you own.** Rolla doesn't supply videos. Copy should always make clear it works on the user's own library.

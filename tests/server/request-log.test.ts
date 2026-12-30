@@ -237,7 +237,7 @@ describe('the daily job', () => {
     expect(text).toContain('completed: 2 ($0.0015)')
     expect(text).toContain('upstream_error / invalid_prompt: 1')
     expect(text).toContain(`${server.account('ada').id}: $0.0015 over 3 requests`)
-    expect(text).toContain('Free credit given to new computers: $0.5000 to 1')
+    expect(text).toContain('Free credit given to new computers: $1.0000 to 1')
   })
 
   it('sends nothing on a day without requests', async () => {

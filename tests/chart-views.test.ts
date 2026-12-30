@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { beforeFullScreen, type ChartView, lastSeen } from '../src/renderer/src/chart-views'
+import { beforeFullScreen, type ChartView, lastSeen } from '../src/site/drawing/chart-views'
 
 const view = (inside: string | null, more: Partial<ChartView> = {}): ChartView => ({ inside, spread: false, full: true, zoom: 1, pan: { x: 0, y: 0 }, top: 0, left: 0, ...more })
 

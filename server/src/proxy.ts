@@ -2,8 +2,8 @@
 // used. OpenAI's Responses API comes in at /v1/responses and keeps its own request, reply and error
 // format, so the app's SDKs talk to this server as if it were OpenAI. The reply is passed on as it
 // arrives, so streaming works unchanged. The model and effort are the server's choice, not the
-// app's: see CREDIT_CHAT_MODEL and CREDIT_MODEL.
-import { isChatRequest, notAnAppRequest } from './app-requests'
+// app's: see CREDIT_CHAT_MODEL, CREDIT_CHART_MODEL and CREDIT_MODEL.
+import { isChartRequest, isChatRequest, notAnAppRequest } from './app-requests'
 import type { Config, CreditModel } from './config'
 import { HttpError, readText, type Account, type Database } from './db'
 import { admit, charge, release } from './ledger'
@@ -56,9 +56,9 @@ export class StreamMeter {
 
   end(): void { if (this.pending.startsWith('data:')) this.read(this.pending); this.pending = '' }
 
-  /** A stand-in for OpenAI's count: about one token per text piece sent, and the request's size for the input. */
-  estimate(requestBytes: number, bytesPerToken: number): TokenUsage {
-    return { inputTokens: Math.ceil(requestBytes / bytesPerToken), cachedTokens: 0, outputTokens: this.deltas }
+  /** A stand-in for OpenAI's count: about one token per text piece sent, and what the request's size says of the input. */
+  estimate(inputTokens: number): TokenUsage {
+    return { inputTokens, cachedTokens: 0, outputTokens: this.deltas }
   }
 
   private read(line: string): void {
@@ -106,9 +106,25 @@ const object = (value: unknown): Record<string, unknown> => value && typeof valu
 
 /** The model and effort Rolla credit uses for a request, and its price. */
 export function creditModel(deps: Pick<ProxyDeps, 'config'>, body: Record<string, unknown>): CreditModel & { price: ModelPrice } {
-  const choice = isChatRequest(body) ? deps.config.creditChatModel : deps.config.creditModel
+  const { creditChartModel, creditChatModel, creditModel } = deps.config
+  const choice = isChartRequest(body) ? creditChartModel : isChatRequest(body) ? creditChatModel : creditModel
   // loadConfig checked that the model has a price.
   return { ...choice, price: deps.config.prices.find(price => price.model === choice.model)! }
+}
+
+/** About how many input tokens a request holds, for when OpenAI's own count never arrives. */
+export function estimateInput(text: string, requestBytes: number, config: Pick<Config, 'estimateBytesPerToken' | 'estimateTokensPerImage'>): number {
+  let images = 0
+  let imageBytes = 0
+  // Written so that it goes through the text once, however long a picture is.
+  for (let from = text.indexOf('"data:image/'); from >= 0; from = text.indexOf('"data:image/', from + 1)) {
+    const end = text.indexOf('"', from + 1)
+    if (end < 0) break
+    images++
+    imageBytes += end - from
+    from = end
+  }
+  return Math.ceil((requestBytes - imageBytes) / config.estimateBytesPerToken) + images * config.estimateTokensPerImage
 }
 
 /**
@@ -196,7 +212,7 @@ async function admitAndForward(request: Request, account: Account, deps: ProxyDe
   log.params(body)
 
   const amount = (usage: TokenUsage) => { const cost = costMicros(usage, price); return { cost, charged: chargedMicros(cost, config.markupPercent) } }
-  const inputEstimate = Math.ceil(requestBytes / config.estimateBytesPerToken)
+  const inputEstimate = estimateInput(text, requestBytes, config)
   // The most this request could cost: what it is charged when its real usage can never be known.
   const worstCase: TokenUsage = { inputTokens: inputEstimate, cachedTokens: 0, outputTokens: maxOutputTokens }
   const reserveMicros = amount(worstCase).charged
@@ -236,7 +252,7 @@ async function admitAndForward(request: Request, account: Account, deps: ProxyDe
 
   // From here the request costs money, so the work is kept alive until it has been charged, even
   // if the app hangs up before the reply is ready.
-  const work = forward(request, body, deps, { holdId, settle, estimateReply, worstCase, requestBytes, log })
+  const work = forward(request, body, deps, { holdId, settle, estimateReply, worstCase, log })
   deps.waitUntil(work.then(() => undefined, () => undefined))
   return work
 }
@@ -261,7 +277,6 @@ interface Billing {
   settle: (usage: TokenUsage, estimated: boolean, end: Ending) => Promise<void>
   estimateReply: (length: number) => TokenUsage
   worstCase: TokenUsage
-  requestBytes: number
   log: RequestLog
 }
 
@@ -276,7 +291,7 @@ function upstreamErrorCode(detail: string): string | null {
 /** Sends an admitted request to OpenAI, passes the reply on and charges for it. */
 async function forward(request: Request, body: Record<string, unknown>, deps: ProxyDeps, billing: Billing): Promise<Response> {
   const { db, config } = deps
-  const { holdId, settle, estimateReply, worstCase, requestBytes, log } = billing
+  const { holdId, settle, estimateReply, worstCase, log } = billing
   /** Records a request that cost nothing because OpenAI never answered it. */
   const unanswered = (fields: RequestFields) => { const now = deps.now(); return log.save({ ...fields, charged_micros: 0, total_ms: log.elapsed(now) }, now) }
   const asked = deps.now()
@@ -345,7 +360,7 @@ async function forward(request: Request, body: Record<string, unknown>, deps: Pr
     deps.waitUntil(settle(meter.usage ?? fallback, !meter.usage, end)
       .catch(error => console.error('[proxy] A finished request could not be charged:', error instanceof Error ? error.message : error)))
   }
-  const counted = () => meter.estimate(requestBytes, config.estimateBytesPerToken)
+  const counted = () => meter.estimate(worstCase.inputTokens)
   // After the app hangs up, OpenAI goes on writing the reply, and charges us for it. Text pieces
   // seen so far say nothing about the thinking the model did, so the reply is read on for a
   // while to get OpenAI's own count. If that takes too long, the reply is stopped and charged
@@ -384,6 +399,6 @@ async function forward(request: Request, body: Record<string, unknown>, deps: Pr
 
 /** GET /v1/models: the models Rolla credit uses, in OpenAI's list format. */
 export function listModels(deps: Pick<ProxyDeps, 'config'>): Response {
-  const ids = new Set([deps.config.creditChatModel.model, deps.config.creditModel.model])
+  const ids = new Set([deps.config.creditChatModel, deps.config.creditModel, deps.config.creditChartModel].map(choice => choice.model))
   return jsonResponse({ object: 'list', data: [...ids].map(id => ({ id, object: 'model', owned_by: 'openai' })) }, 200)
 }

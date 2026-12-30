@@ -107,8 +107,8 @@ export function testServer(overrides: Partial<Deps> = {}, env: ConfigEnv = {}) {
 }
 
 /** An OpenAI Responses API reply that is not streamed. */
-export const openaiReply = (usage: { input: number; cached?: number; output: number }, id = 'resp_1') => new Response(JSON.stringify({
+export const openaiReply = (usage: { input: number; cached?: number; written?: number; output: number }, id = 'resp_1') => new Response(JSON.stringify({
   id, status: 'completed', output: [],
-  usage: { input_tokens: usage.input, input_tokens_details: { cached_tokens: usage.cached ?? 0 }, output_tokens: usage.output, total_tokens: usage.input + usage.output }
+  usage: { input_tokens: usage.input, input_tokens_details: { cached_tokens: usage.cached ?? 0, ...(usage.written ? { cache_write_tokens: usage.written } : {}) }, output_tokens: usage.output, total_tokens: usage.input + usage.output }
 }), { headers: { 'Content-Type': 'application/json' } })
 

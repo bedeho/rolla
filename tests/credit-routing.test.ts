@@ -83,7 +83,7 @@ describe('Rolla credit', () => {
     const forwarded = server.sent.at(-1)!
     expect(forwarded.url).toBe('https://api.openai.com/v1/responses')
     expect((forwarded.init.headers as Record<string, string>).Authorization).toBe('Bearer sk-server-key')
-    expect(server.account('ada').credit_micros).toBeLessThan(500_000)
+    expect(server.account('ada').credit_micros).toBeLessThan(1_000_000)
     expect(notes).toEqual(['request'])
   })
 

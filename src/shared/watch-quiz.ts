@@ -108,7 +108,7 @@ export function quizPicturesText(video: WatchQuizVideo | null): string {
     case 'no-video': return 'Picture questions need this video’s file on this computer.'
     case 'paused': return video.pictures.detail ?? QUIZ_PAUSED.access
     case 'failed': return `The picture questions couldn’t be written${video.pictures.detail ? `: ${video.pictures.detail}` : '.'}`
-    case undefined: return 'Sends a few stills from the video to OpenAI.'
+    case undefined: return 'Sends images from the video to OpenAI.'
   }
 }
 

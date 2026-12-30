@@ -4,7 +4,7 @@
 //   - refuses a request once the run's budget is spent, or when the last request of the
 //     question being asked shows that one more would go over it;
 //   - refuses any model it has no price for, since it could not keep to the budget;
-//   - for flow charts, keeps every reply and gives it again, for free, when exactly the same is
+//   - for chapters, keeps every reply and gives it again, for free, when exactly the same is
 //     asked in a later round, so a changed rule costs only the requests it changes;
 //   - in a dry run, answers every request itself with a short scripted reply, so the whole
 //     benchmark can be tested without a key and without spending anything.
@@ -60,12 +60,6 @@ export function usageFromReply(body: string): RequestUsage | null {
   return found
 }
 
-/** A dry-run answer to any request of the flow-chart maker: one object with what each of its steps reads. */
-const dryChartAnswer = (survey: boolean): string => JSON.stringify({
-  positions: survey ? ['Dry run guard'] : [{ id: 'A', name: 'Dry run guard broken open', line: 0 }, { id: 'B', name: 'Dry run guard pulled low', line: 0 }, { id: 'C', name: 'Dry run mount', line: 0, ends: 'finish' }],
-  moves: survey ? [] : [{ from: 'M1', to: 'A', by: 'opponent', does: 'Open the guard', line: 0 }, { from: 'M1', to: 'B', by: 'opponent', does: 'Pull the guard low', line: 0 }, { from: 'A', to: 'C', by: 'you', does: 'Climb to mount', line: 0 }, { from: 'B', to: 'C', by: 'you', does: 'Roll over to mount', line: 0 }],
-  groups: [], starts: [], choices: [], lines: [], title: 'Dry run chart', scope: 'You are in the dry run.', systems: [],
-})
 /** A dry-run reply to a request that is not streamed. */
 const dryJsonReply = (model: string, index: number, text: string): Response => new Response(JSON.stringify({
   id: `resp_dry_${index}`, object: 'response', created_at: 0, model, status: 'completed',
@@ -153,7 +147,7 @@ export class SpendMeter {
     try {
       response = !this.options.dry ? await this.send(input, init)
         : body.includes('You divide the transcript') ? dryJsonReply(model, index, JSON.stringify({ chapters: [1, 60, 120, 180].map(line => ({ line, title: `Dry run ${line}` })) }))
-        : streamed || !body.includes('flow-chart data for Rolla') ? dryReply(model, index) : dryJsonReply(model, index, dryChartAnswer(body.includes(String.raw`{\"positions\":[\"`)))
+        : dryReply(model, index)
     } catch (error) { this.onTheWay -= held; throw error }
     const record = (usage: RequestUsage | null) => {
       const counted = usage ?? { inputTokens: 0, cachedTokens: 0, outputTokens: 0 }

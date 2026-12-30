@@ -4,6 +4,7 @@ import type { LanguageModel } from 'ai'
 import { classifyOpenAIError } from '../shared/openai-failure'
 import type { AnalysisModel } from '../shared/models'
 import { runWithOpenAIRetry } from './openai-retry'
+import { streamResponse } from './openai-stream'
 import type { CreditSession } from './rolla-credit'
 
 /** Free Rolla credit, as OpenAIAccess needs it. RollaCredit is the real one. */
@@ -122,9 +123,22 @@ export class OpenAIAccess {
    * retries and the same Rolla session replacement. The operation must set maxRetries: 0 on its
    * AI SDK calls, so that the waits here are the only ones.
    */
-  async runWith<T>(model: AnalysisModel, operation: (languageModel: LanguageModel) => Promise<T>, onStatus?: (status: string) => void): Promise<T> {
+  runWith<T>(model: AnalysisModel, operation: (languageModel: LanguageModel) => Promise<T>, onStatus?: (status: string) => void): Promise<T> {
+    return this.paying(current => operation(languageModel(model, current)), onStatus)
+  }
+
+  /**
+   * One request to the Responses API exactly as written, for the chart agent (chart-agent/agent.ts):
+   * it marks what is to be cached and sends the model's own items back untouched, which neither SDK
+   * lets through. Returns the finished response.
+   */
+  request<T>(body: object, signal?: AbortSignal): Promise<T> {
+    return this.paying(({ apiKey, baseURL }) => streamResponse<T>(`${baseURL ?? 'https://api.openai.com/v1'}/responses`, apiKey, body, signal))
+  }
+
+  private async paying<T>(operation: (credentials: Credentials) => Promise<T>, onStatus?: (status: string) => void): Promise<T> {
     const credentials = await this.credentials()
-    const attempt = (current: Credentials) => this.retrying(() => operation(languageModel(model, current)), onStatus)
+    const attempt = (current: Credentials) => this.retrying(() => operation(current), onStatus)
     try {
       return await attempt(credentials)
     } catch (error) {

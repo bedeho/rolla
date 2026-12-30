@@ -27,18 +27,19 @@ export const QUIZ_MODEL: AnalysisModel = 'gpt-5.6-terra'
 export const WATCH_QUIZ_MODEL: AnalysisModel = 'gpt-5.6-luna'
 
 /**
- * Reads an instructional into its flow chart: some twenty to forty small requests, so the small
- * model. The method is built for it (src/main/flow-chart-maker.ts), and a dearer one is not needed.
+ * Makes an instructional's flow chart (src/main/chart-agent), on an own key and on free credit alike.
+ * Seven models were compared in December 2026: this one at medium effort had the least wrong, and more
+ * effort added cost but nothing else. The credits server names it too, in CREDIT_CHART_MODEL.
  */
-export const FLOW_CHART_MODEL: AnalysisModel = 'gpt-5.6-luna'
+export const CHART_AGENT_MODEL = 'gpt-6.2-sol'
 
 /** Finds the chapters of long videos that came without any (src/main/chapter-maker.ts): the cheapest, since a library has many. */
 export const CHAPTER_MODEL: AnalysisModel = 'gpt-5.6-luna'
 
 export type ReasoningEffort = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
 export const DEFAULT_REASONING_EFFORT: ReasoningEffort = 'medium'
-export const FLOW_CHART_EFFORT: ReasoningEffort = 'medium'
+export const CHART_AGENT_EFFORT: ReasoningEffort = 'medium'
 export const CHAPTER_EFFORT: ReasoningEffort = 'medium'
 
 /** Every OpenAI model id the app may call, for the OpenAI API key check. */
-export const REQUIRED_MODELS: string[] = [...new Set<string>([...ANALYSIS_MODELS, TITLE_MODEL, QUIZ_MODEL, WATCH_QUIZ_MODEL, FLOW_CHART_MODEL, CHAPTER_MODEL])]
+export const REQUIRED_MODELS: string[] = [...new Set<string>([...ANALYSIS_MODELS, TITLE_MODEL, QUIZ_MODEL, WATCH_QUIZ_MODEL, CHART_AGENT_MODEL, CHAPTER_MODEL])]
