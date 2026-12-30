@@ -4,7 +4,7 @@ import ELK from 'elkjs'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { contentsOf } from '../src/renderer/src/agent-chart/boxes'
 import { drawableActions, type Graph, graphOf, groupsOf, isFaded, type Look, whatFollows } from '../src/renderer/src/agent-chart/graph'
-import { boxesOf, extent, heads, layOut, moved, nearestLine, pathOf, type Placed, tabPlaces } from '../src/renderer/src/agent-chart/layout'
+import { extent, heads, layOut, moved, nearestLine, pathOf, type Placed, tabPlaces } from '../src/renderer/src/agent-chart/layout'
 import { SceneCopy } from '../src/renderer/src/agent-chart/scene'
 import { wrap, wrapInto } from '../src/renderer/src/agent-chart/words'
 import type { AgentChart, ChartAction, ChartState } from '../src/shared/agent-chart'
@@ -83,10 +83,10 @@ describe('where it is drawn', () => {
     placed = await layOut(elk, graph, contentsOf(graph, true), 'DOWN', new Set(['a']))
   })
   it('places every box without overlaps, the start first, and joins the boxes with lines', () => {
-    const boxes = boxesOf(placed, graph)
+    const boxes = [...graph.nodes, ...graph.actions].map(({ id }) => placed.boxes.get(id)!)
     expect(boxes).toHaveLength(graph.nodes.length + graph.actions.length)
     for (const [index, one] of boxes.entries()) for (const other of boxes.slice(index + 1))
-      expect(one.x < other.x + other.width && other.x < one.x + one.width && one.y < other.y + other.height && other.y < one.y + one.height).toBe(false)
+      expect(one.x < other.x + other.w && other.x < one.x + one.w && one.y < other.y + other.h && other.y < one.y + one.h).toBe(false)
     expect(placed.boxes.get('a')!.y).toBe(Math.min(...graph.nodes.map(node => placed.boxes.get(node.id)!.y)))
     expect(placed.lines.size).toBe(graph.actions.length * 2)
     const frame = placed.boxes.get('g')!

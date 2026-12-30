@@ -13,7 +13,7 @@ const COLOURS = {
     ground: "#ffffff", card: "#ffffff", edge: "#5d6b5b", text: "#1b211a", soft: "#51604e", accent: "#5f7d12", "accent-text": "#4c650c", band: "#e6ebe2",
     action: "#f6f8f4", "action-edge": "#b9c3b5", "action-text": "#2b3328", rule: "#d5dccf",
     junction: "#e3e9dd", "junction-text": "#111512", frame: "#8ea08d", many: "#7c8a7b",
-    you: "#12803f", they: "#c0211c", "you-line": "#4c9268", "they-line": "#b86661",
+    you: "#12803f", they: "#c0211c", "you-line": "#3f8a5e", "they-line": "#b85a55",
   },
 } as const;
 
@@ -21,6 +21,9 @@ export const KEY = (palette: Palette) => [
   { words: "What you do", color: COLOURS[palette].you, dashes: null },
   { words: "What they do", color: COLOURS[palette].they, dashes: null },
 ];
+/** What the printouts are drawn with (print/), which set each colour where they use it. */
+export const INK = { ...COLOURS.print, lime: "#d6ff62", ink: "#111512" };
+
 const variables = (palette: Palette) => Object.entries(COLOURS[palette]).map(([name, value]) => `--${name}:${value}`).join(";");
 
 /** The drawing carries its own styles, so it looks the same on screen, in a picture and in a PDF. */

@@ -293,7 +293,7 @@ export function ChartViewer({ shown, open: full, card: asCard = true, remember, 
     </>}
     {faded.size > 0 && <button type="button" onClick={() => setFaded(new Set())} title="Bring back every faded position"><Eye /> Show all</button>}
     {Object.keys(moves).length > 0 && <button type="button" onClick={putBack} title="Put every box back where it was"><Undo2 /> Undo moves</button>}
-    <ExportButtons title={title} parts={parts} loading={loading} videos={videos} />
+    <ExportButtons name={chart.title} title={title} shown={shown} parts={parts} loading={loading} />
   </>;
   const top = (
     <div className="chart-top">

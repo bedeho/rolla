@@ -37,7 +37,9 @@ import type { Citation, AnalysisEvent, AppStatus, AnalysisModel, ChartOwner, Dia
 import { mediaPathFromUrl, mediaUrl } from '../shared/media-url'
 import { chartCredit, chartPicture } from '../shared/chart-picture'
 import { diagramBoxes, mermaidPdfHtml } from '../shared/diagram-pdf'
+import { chartPagesHtml, chartPrintouts, freeNames, printoutName } from '../shared/chart-pages'
 import { takeChartPicture } from './chart-picture'
+import { printPdf } from './print-pdf'
 import { PDF_FONTS } from './pdf-fonts'
 import { DEFAULT_ANALYSIS_MODEL, DEFAULT_REASONING_EFFORT, isAnalysisModel, isReasoningEffort, QUIZ_MODEL, TITLE_MODEL, WATCH_QUIZ_MODEL } from '../shared/models'
 import { apiAvailability, usableModel, type ApiAvailability } from '../shared/api-key'
@@ -374,12 +376,15 @@ function inlineDiagramFrames(svg: string): string {
     return `href="data:image/jpeg;base64,${readFileSync(file).toString('base64')}"`
   })
 }
+/** The instructionals these videos are from, in words. */
+function creditOf(videoIds: unknown): string {
+  const titles = new Map(db.listInstructionals().map(item => [item.id, item.title]))
+  return chartCredit((Array.isArray(videoIds) ? videoIds : []).filter((id): id is string => typeof id === 'string').map(id => titles.get(db.getVideo(id)?.instructionalId ?? '') ?? ''))
+}
 /** A drawing sent by the window to leave the app, with its name and the instructionals its clips are from. */
 function drawingToShare(title: unknown, svg: unknown, videoIds: unknown): { name: string; svg: string; credit: string } {
   if (typeof svg !== 'string' || !svg.trim().startsWith('<svg') || svg.length > 20_000_000) throw new Error('This diagram can’t be exported.')
-  const titles = new Map(db.listInstructionals().map(item => [item.id, item.title]))
-  const from = (Array.isArray(videoIds) ? videoIds : []).filter((id): id is string => typeof id === 'string').map(id => titles.get(db.getVideo(id)?.instructionalId ?? '') ?? '')
-  return { name: typeof title === 'string' && title.trim() ? title.trim().slice(0, 120) : 'Diagram', svg: inlineDiagramFrames(svg), credit: chartCredit(from) }
+  return { name: typeof title === 'string' && title.trim() ? title.trim().slice(0, 120) : 'Diagram', svg: inlineDiagramFrames(svg), credit: creditOf(videoIds) }
 }
 async function copyChartPicture(title: unknown, svg: unknown, videoIds: unknown): Promise<void> {
   const drawing = drawingToShare(title, svg, videoIds)
@@ -391,11 +396,30 @@ async function exportMermaidPdf(title: unknown, svg: unknown, boxes: unknown, vi
   const html = mermaidPdfHtml(name, drawn, diagramBoxes(boxes), PDF_FONTS, credit)
   const result = await dialog.showSaveDialog(window!, { title: 'Export diagram as PDF', defaultPath: `${name.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '') || 'diagram'}.pdf`, filters: [{ name: 'PDF document', extensions: ['pdf'] }] })
   if (result.canceled || !result.filePath) return null
-  // The drawing came from model output: print it with scripts off, in a window that is never shown.
-  const printer = new BrowserWindow({ show: false, webPreferences: { sandbox: true, javascript: false } })
-  // A file, not a data: URL: a large diagram (or one with frames) is past Chromium's 2 MB URL limit.
-  const page = join(app.getPath('temp'), `rolla-diagram-${randomUUID()}.html`)
-  try { writeFileSync(page, html); await printer.loadFile(page); writeFileSync(result.filePath, await printer.webContents.printToPDF({ printBackground: true, preferCSSPageSize: true, pageSize: 'A4', margins: { top: 0, bottom: 0, left: 0, right: 0 } })); exportedPdfs.add(result.filePath); return result.filePath } finally { if (!printer.isDestroyed()) printer.destroy(); rmSync(page, { force: true }) }
+  writeFileSync(result.filePath, await printPdf(html))
+  exportedPdfs.add(result.filePath)
+  return result.filePath
+}
+/** Saves a chart's printouts. One is named in the save dialog. For two a folder is chosen, and their names tell them apart. */
+async function exportChartPages(title: unknown, value: unknown): Promise<string[] | null> {
+  const printouts = chartPrintouts(value)
+  const names = printouts.map(({ way }) => printoutName(typeof title === 'string' ? title : '', way))
+  let paths: string[]
+  if (names.length === 1) {
+    const result = await dialog.showSaveDialog(window!, { title: 'Save the flow chart to print', defaultPath: `${names[0]}.pdf`, filters: [{ name: 'PDF document', extensions: ['pdf'] }] })
+    if (result.canceled || !result.filePath) return null
+    paths = [result.filePath]
+  } else {
+    const words = `Choose where to save the ${names.length} PDFs`
+    const result = await dialog.showOpenDialog(window!, { title: words, message: words, buttonLabel: 'Save here', properties: ['openDirectory', 'createDirectory'] })
+    const folder = result.filePaths[0]
+    if (result.canceled || !folder) return null
+    // Nobody was asked whether to replace a file, so none is.
+    paths = freeNames(names, name => existsSync(join(folder, `${name}.pdf`))).map(name => join(folder, `${name}.pdf`))
+  }
+  const files = await Promise.all(printouts.map(({ pages }, index) => printPdf(chartPagesHtml(names[index], pages.map(page => ({ ...page, svg: inlineDiagramFrames(page.svg) })), PDF_FONTS))))
+  files.forEach((file, index) => { writeFileSync(paths[index], file); exportedPdfs.add(paths[index]) })
+  return paths
 }
 function importFiles(instructionalId: string, files: ImportedFile[]) { if (!files.length) log('No valid video files were received.'); return files.map(file => { const video = db.createVideo({ instructionalId, title: MediaProcessor.title(file.path), sourcePath: file.path, sourceSize: file.size, sourceMtimeMs: file.mtimeMs }); log(`Queued ${video.title}`, video.id); processor.enqueue(video.id); return video }) }
 async function importPaths(instructionalId: string, paths: string[]) { const folder = await inspectInstructionalFolderForPaths(paths); return importFiles(instructionalId, folder) }
@@ -688,6 +712,8 @@ async function bootstrap(): Promise<void> {
   ipcMain.handle('diagrams:save-annotation', (_, input) => db.saveDiagramAnnotation(input))
   ipcMain.handle('diagrams:delete-annotation', (_, id: string) => db.deleteDiagramAnnotation(id))
   ipcMain.handle('diagrams:export-pdf', (_, id: string) => exportDiagramPdf(id))
+  ipcMain.handle('diagrams:credit', (_, videoIds: unknown) => creditOf(videoIds))
+  ipcMain.handle('diagrams:export-chart-pages', (_, title: unknown, printouts: unknown) => exportChartPages(title, printouts))
   ipcMain.handle('diagrams:export-mermaid-pdf', (_, title: unknown, svg: unknown, boxes: unknown, videoIds: unknown) => exportMermaidPdf(title, svg, boxes, videoIds))
   ipcMain.handle('diagrams:copy-picture', (_, title: unknown, svg: unknown, videoIds: unknown) => copyChartPicture(title, svg, videoIds))
   ipcMain.handle('diagrams:open-pdf', async (_, path: unknown) => { const error = await shell.openPath(exportedPdf(path)); if (error) throw new Error(error) })

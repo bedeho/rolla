@@ -5,7 +5,7 @@ export interface Font { size: number; weight: number; line: number }
 const FAMILY = "Manrope, system-ui, sans-serif";
 
 let pen: CanvasRenderingContext2D | null | undefined;
-function widthOf(text: string, { size, weight }: Font): number {
+export function widthOf(text: string, { size, weight }: Font): number {
   if (pen === undefined) pen = typeof document === "undefined" ? null : document.createElement("canvas").getContext("2d");
   // Without a canvas, as in tests: a little wider than most text is.
   if (!pen) return text.length * size * 0.56;

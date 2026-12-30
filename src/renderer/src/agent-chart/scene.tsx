@@ -13,10 +13,10 @@ export type Pictures = ReadonlyMap<string, string | null>;
 export interface SceneParts { graph: Graph; contents: Contents; placed: Placed; /** Null when the pictures are hidden. */ pictures: Pictures | null }
 
 /** Lines of text; `y` is the top of the first. */
-function Lines({ lines, font, x, y, middle, className }: { lines: string[]; font: Font; x: number; y: number; middle?: boolean; className?: string }): ReactElement | null {
+export function Lines({ lines, font, x, y, middle, className, fill }: { lines: string[]; font: Font; x: number; y: number; middle?: boolean; className?: string; fill?: string }): ReactElement | null {
   if (!lines.length) return null;
   return (
-    <text className={className} fontSize={font.size} fontWeight={font.weight} textAnchor={middle ? "middle" : undefined}>
+    <text className={className} fill={fill} fontSize={font.size} fontWeight={font.weight} textAnchor={middle ? "middle" : undefined}>
       {lines.map((line, index) => <tspan key={index} x={x} y={Math.round((y + index * font.line + font.line / 2 + font.size * 0.35) * 10) / 10}>{line}</tspan>)}
     </text>
   );

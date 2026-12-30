@@ -14,7 +14,7 @@ export interface Placed {
   lines: Map<string, Point[]>;
 }
 
-const SETTINGS = {
+export const SETTINGS = {
   "elk.algorithm": "layered",
   "elk.hierarchyHandling": "INCLUDE_CHILDREN",
   "elk.edgeRouting": "ORTHOGONAL",
@@ -219,9 +219,3 @@ export function heads(points: Point[]): Array<{ x: number; y: number; turn: numb
     ...Array.from({ length: many }, (_, index) => place((total * (index + 1)) / (many + 1), "along")),
   ];
 }
-
-/** What a page break should not run through. */
-export const boxesOf = (placed: Placed, graph: Graph): Array<{ x: number; y: number; width: number; height: number }> => {
-  const frames = new Set(graph.frames.map((frame) => frame.id));
-  return [...placed.boxes].filter(([id]) => !frames.has(id)).map(([, { x, y, w, h }]) => ({ x, y, width: w, height: h }));
-};

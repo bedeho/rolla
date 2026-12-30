@@ -1,31 +1,21 @@
-// The ways a chart leaves the app: as a picture to paste, and as a PDF.
+// The ways a chart leaves the app: as a picture to paste, and as pages to print (print/).
 import { type ReactElement, useState } from "react";
-import { Copy, FileDown, LoaderCircle } from "lucide-react";
+import { Copy, LoaderCircle, Printer } from "lucide-react";
 import type { ShownChart } from "../../../shared/agent-chart";
-import { notifyError } from "../feedback";
-import { reportPdfExport } from "../pdf-export";
-import type { Palette } from "./colours";
-import { boxesOf } from "./layout";
+import { notifyError, usePresence } from "../feedback";
+import { PrintDialog } from "./print/print-dialog";
 import { SceneCopy, type SceneParts } from "./scene";
 
-export function ExportButtons({ title, parts, loading, videos }: { title: string; parts: SceneParts | null; /** Its pictures are not all there yet. */ loading: boolean; videos: ShownChart["videos"] }): ReactElement {
-  const [exporting, setExporting] = useState(false);
+export function ExportButtons({ name, title, shown, parts, loading }: { /** The chart's. */ name: string; /** Of what is shown of it. */ title: string; shown: ShownChart; parts: SceneParts | null; /** Its pictures are not all there yet. */ loading: boolean }): ReactElement {
+  const [printing, setPrinting] = useState(false);
+  const printer = usePresence(printing);
   const [copying, setCopying] = useState(false);
   const [copied, setCopied] = useState(false);
-  const videoIds = Object.values(videos).map((video) => video.id);
-  const copy = async (palette: Palette): Promise<string> => {
-    const { renderToStaticMarkup } = await import("react-dom/server");
-    return renderToStaticMarkup(<SceneCopy {...parts!} palette={palette} />);
-  };
-  const exportPdf = async () => {
-    setExporting(true);
-    await reportPdfExport(title, async () => window.rolla.diagrams.exportMermaidPdf(title, await copy("print"), boxesOf(parts!.placed, parts!.graph), videoIds), () => void exportPdf());
-    setExporting(false);
-  };
   const copyPicture = async () => {
     setCopying(true);
     try {
-      await window.rolla.diagrams.copyPicture(title, await copy("screen"), videoIds);
+      const { renderToStaticMarkup } = await import("react-dom/server");
+      await window.rolla.diagrams.copyPicture(title, renderToStaticMarkup(<SceneCopy {...parts!} palette="screen" />), Object.values(shown.videos).map((video) => video.id));
       setCopied(true);
       window.setTimeout(() => setCopied(false), 2_000);
     } catch (reason) { notifyError("Couldn’t copy the picture", reason); }
@@ -35,8 +25,7 @@ export function ExportButtons({ title, parts, loading, videos }: { title: string
     <button type="button" onClick={() => void copyPicture()} disabled={!parts || copying || loading} aria-busy={copying || undefined} title="Copy what is shown as a picture, to paste in a message or a post">
       {copying ? <LoaderCircle className="spin" /> : <Copy />} {copying ? "Copying…" : copied ? "Copied" : "Copy picture"}
     </button>
-    <button type="button" onClick={() => void exportPdf()} disabled={!parts || exporting || loading} aria-busy={exporting || undefined} title="Save what is shown as a PDF that prints on A4">
-      {exporting ? <LoaderCircle className="spin" /> : <FileDown />} {exporting ? "Creating…" : "PDF"}
-    </button>
+    <button type="button" onClick={() => setPrinting(true)} disabled={!parts || !shown.chart.states.length} aria-haspopup="dialog" title="Save the chart as PDFs that print on A4"><Printer /> Print</button>
+    {printer.mounted && <PrintDialog name={name} shown={shown} presence={printer.state} onClose={() => setPrinting(false)} />}
   </>;
 }

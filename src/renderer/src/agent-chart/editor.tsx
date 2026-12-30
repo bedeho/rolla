@@ -235,7 +235,7 @@ export function ChartEditor({ id, name, shown, actions, onView, onClose }: {
           <button type="button" onClick={() => setInserting(true)} disabled={!now} title="Bring in the boxes and arrows of another chart"><Import /> Insert</button>
           <button type="button" onClick={() => void tidy()} disabled={!now || tidying} title="Lay the whole chart out afresh. Undo brings back where everything was"><Sparkles /> Tidy up</button>
           {actions}
-          <ExportButtons title={name} parts={parts} loading={loading} videos={(now?.shown ?? shown).videos} />
+          <ExportButtons name={name} title={name} shown={now?.shown ?? shown} parts={parts} loading={loading} />
           <button type="button" onClick={() => void leave(onView)} title="See the chart as it is, and play its clips"><Eye /> View</button>
         </ChartFullBar>
         <div className="chart-editor-body">
