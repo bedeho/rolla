@@ -20,6 +20,7 @@ import {
   endsIn, groupOf, hasPath, isDone, isEnding, lengthLabel, NEXT_NOTICE_MS, partAfter, partAt, partIdea, partKey, partLength, partResults, PASSED_MS, pathFinish, pathLine, resumeIn, rightSoFar, watchPath,
   type PartResult, type PathGroup, type PathPart,
 } from '../../src/shared/watch-path'
+import { recommended } from '../../src/shared/recommend'
 import { failureAdvice } from '../../src/shared/phone-outcome'
 import {
   quizClock, quizNeedsAttention, quizResult, QuizScheduler, quizStuckLabel, rewatchMs, shuffledChoices, withAnswer, withSegmentAnswer,
@@ -819,12 +820,12 @@ function continueCard(entry: Entry): HTMLElement {
   )
 }
 
-/** A row of cards to swipe through. */
-function shelf(title: string, cards: HTMLElement[], options: { all?: () => void; allName?: string; wide?: boolean } = {}): HTMLElement | null {
+/** A row of cards to swipe through: covers, big covers, or wide cards. */
+function shelf(title: string, cards: HTMLElement[], options: { all?: () => void; allName?: string; size?: 'big' | 'wide' } = {}): HTMLElement | null {
   if (!cards.length) return null
   return h('section', { class: 'shelf' },
     h('div', { class: 'shelf-head' }, h('h2', {}, title), options.all && h('button', { class: 'more', onclick: options.all }, options.allName ?? 'See all')),
-    h('div', { class: `shelf-row${options.wide ? ' wide' : ''}`, 'data-shelf': title }, ...cards),
+    h('div', { class: `shelf-row${options.size ? ` ${options.size}` : ''}`, 'data-shelf': title }, ...cards),
   )
 }
 
@@ -1008,9 +1009,10 @@ function renderHome(): void {
     const areas = catalogue ? groupsOf('area').filter(group => group.list.kind === 'area') : []
     const favourites = all.filter(entry => entry.item.favourite)
     refill(holder,
-      shelf('Continue watching', of(continuing, 12).map(continueCard), { wide: true, all: continuing.length > 2 ? () => { listChoices.set('watched:', { status: 'started', sort: 'given', refine: null }); go({ name: 'list', list: { kind: 'watched', id: '' } }) } : undefined }),
+      shelf('Continue watching', of(continuing, 12).map(continueCard), { size: 'wide', all: continuing.length > 2 ? () => { listChoices.set('watched:', { status: 'started', sort: 'given', refine: null }); go({ name: 'list', list: { kind: 'watched', id: '' } }) } : undefined }),
       shelf('Favourites', favourites.slice(0, 12).map(entry => card(entry, draw)), { all: () => go({ name: 'favourites' }, true) }),
-      shelf('Recently watched', of(recent, 12).map(entry => card(entry, draw)), { all: () => { listChoices.delete('watched:'); go({ name: 'list', list: { kind: 'watched', id: '' } }) } }),
+      shelf('Recently watched', of(recent, 12).map(entry => card(entry, draw)), { size: 'big', all: () => { listChoices.delete('watched:'); go({ name: 'list', list: { kind: 'watched', id: '' } }) } }),
+      shelf('Recommended for you', recommended(all).map(entry => card(entry, draw))),
       shelf('Recently added', added.map(entry => card(entry, draw)), { all: () => go({ name: 'list', list: { kind: 'added', id: '' } }) }),
       areas.length > 0 && h('section', { class: 'shelf' },
         h('div', { class: 'shelf-head' }, h('h2', {}, 'Techniques')),
