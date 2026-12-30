@@ -2,7 +2,8 @@
 // app, under a header with its title, the instructional it came from, and Rolla's logo and address.
 import lockupDark from "../../resources/brand/rolla-lockup-dark.svg?raw";
 import watermarkChart from "../../resources/brand/rolla-watermark-chart.svg?raw";
-import { cssImage, type DiagramBox, escapeHtml, svgViewBox } from "./diagram-pdf";
+import { cssImage, type DiagramBox, svgViewBox } from "./diagram-pdf";
+import { escapeHtml } from "./escape-html";
 import { WEBSITE_NAME } from "./app-config";
 
 const PADDING = 28;

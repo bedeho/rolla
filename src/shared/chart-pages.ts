@@ -1,6 +1,6 @@
 // A flow chart's printouts (src/renderer/src/agent-chart/print): what the window sends to be saved as
 // PDFs, and the page each is printed from. Every page is one drawing the size of its paper.
-import { escapeHtml } from './diagram-pdf'
+import { escapeHtml } from './escape-html'
 
 export type PageTurn = 'portrait' | 'landscape'
 /** The two ways to print a chart that is larger than a page. */
