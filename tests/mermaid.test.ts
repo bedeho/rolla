@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addFlowchartStartMarker, capsuleDecisions, namespaceCollidingMermaidSubgraphs, splitActorTransitionLabels } from "../src/shared/mermaid";
+import { addFlowchartStartMarker, capsuleDecisions, namespaceCollidingMermaidSubgraphs, splitActorTransitionLabels } from "../src/site/drawing/mermaid";
 
 describe("Mermaid subgraph identifiers", () => {
   it("namespaces subgraphs that collide with node identifiers", () => {

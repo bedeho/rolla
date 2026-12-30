@@ -1,16 +1,11 @@
 // The chart on the website: The Double Guard Pull System by Tommi Pulkkanen, as Rolla draws it, with a
 // still for each position. The videos and what is said in them are not on the page.
-import type { FlowChart } from "../shared/flow-chart";
-import type { FlowChartResult } from "../shared/flow-chart-answer";
+import type { FlowChart } from "./drawing/flow-chart";
+import type { SiteChart } from "./drawing/flow-chart-answer";
 import data from "./double-guard.json";
 
 const { clips, ...chart } = data;
-export const DOUBLE_GUARD: FlowChartResult = {
-  charts: [chart as FlowChart],
-  inOrder: [],
-  leftOut: [],
-  clips: Object.fromEntries(Object.entries(clips).map(([id, clip]) => [id, { ...clip, text: "" }])),
-};
+export const DOUBLE_GUARD: SiteChart = { chart: chart as FlowChart, clips };
 
 /** From double guard to the back, and what they do on the way: the part of the chart on the printed sheet. */
 const ON_SHEET = ["m1", "p1n2", "p1n3", "x1", "m5", "x3", "m4e1"];

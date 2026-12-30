@@ -7,11 +7,11 @@
 //                      same questions of the same library.
 // BENCH_MODE=run       asks the analyst the benchmark questions on a copy of that snapshot, through
 //                      the app's own AnalysisService, metering every model request. BENCH_RUNS lists
-//                      the models to run one after the other, each into its own folder, all in this
-//                      one process so the keychain is asked for each saved key at most once.
+//                      the runs, each with its model, budget and folder: one after the other, or at
+//                      the same time with BENCH_PARALLEL=1. All are in this one process so the
+//                      keychain is asked for each saved key at most once.
 // BENCH_MODE=chapters  makes chapters for some of the chapter benchmark's test videos as the app does.
-// BENCH_MODE=import    copies the flow charts already saved in Rolla's chats into the chart folder.
-// BENCH_MODE=page      draws every chart there with the app's own renderer, for the review page.
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { createHash } from 'node:crypto'
 import { app, safeStorage } from 'electron'
 import Database from 'better-sqlite3'
@@ -20,6 +20,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { AppDatabase } from '../src/main/database'
 import { AnalysisService } from '../src/main/analysis'
+import { chartPlacesIn } from '../src/shared/agent-chart'
 import { OpenAIAccess } from '../src/main/openai-access'
 import { renderAnnotatedFrame } from '../src/main/annotation-render'
 import type { AnalysisModel, ReasoningEffort } from '../src/shared/models'
@@ -32,7 +33,6 @@ import { CHAPTER_MODEL } from '../src/shared/models'
 import { sampleOf, type BenchVideo } from './chapters'
 import { BudgetReached, SpendMeter } from './meter'
 import { scoreAnswer, type Question } from './score'
-import { copyLibrary, drawCharts, importSavedCharts, saveChart } from './charts'
 import { RESULTS_FORMAT, renderHtml, renderReport, type QuestionResult, type RunResults } from './report'
 
 const env = (name: string, fallback?: string): string => {
@@ -56,8 +56,20 @@ function readable(path: string): boolean {
   } catch { return false }
 }
 
-/** Chats, quizzes, diagrams, imports and processing records: none of it belongs in a benchmark library. */
-const HISTORY_TABLES = new Set(['sessions', 'messages', 'analysis_turns', 'analysis_tool_calls', 'quizzes', 'quiz_questions', 'quiz_options', 'quiz_attempts', 'quiz_answers', 'diagrams', 'diagram_annotations', 'folder_import_jobs', 'folder_import_items', 'processing_jobs', 'processing_events', 'fanatics_links'])
+/**
+ * Copies Rolla's library. While Rolla runs, SQLite makes a consistent copy. While it is closed the
+ * database is one complete file, which a read-only connection cannot open (it may not create the
+ * log's helper files), so the file itself is copied.
+ */
+async function copyLibrary(library: string, target: string): Promise<void> {
+  for (const suffix of ['', '-wal', '-shm']) rmSync(target + suffix, { force: true })
+  if (!existsSync(`${library}-wal`)) { copyFileSync(library, target); return }
+  const source = new Database(library, { readonly: true, fileMustExist: true })
+  try { await source.backup(target) } finally { source.close() }
+}
+
+/** Chats, quizzes, flow charts, imports and processing records: none of it belongs in a benchmark library. */
+const HISTORY_TABLES = new Set(['sessions', 'messages', 'analysis_turns', 'analysis_tool_calls', 'quizzes', 'quiz_questions', 'quiz_options', 'quiz_attempts', 'quiz_answers', 'made_charts', 'chart_jobs', 'folder_import_jobs', 'folder_import_items', 'processing_jobs', 'processing_events', 'fanatics_links'])
 
 /**
  * Removes from the copy everything but the kept instructionals: other instructionals with their
@@ -135,22 +147,24 @@ async function savedKey(): Promise<string> {
 /** The fetch of a real request, saved before any run's meter replaces the global one. */
 const realFetch = globalThis.fetch.bind(globalThis)
 
-/** The replies of earlier chart rounds, one file each. A fresh round reads none of them, and keeps its own. */
-function keptReplies(dir: string, fresh: boolean): { get(key: string): string | undefined; set(key: string, reply: string): void } {
+/** The meter of the run that is asking. Runs made at the same time share this process, so each request has to find its own. */
+const current = new AsyncLocalStorage<SpendMeter>()
+
+/** The replies of earlier rounds, one file each. */
+function keptReplies(dir: string): { get(key: string): string | undefined; set(key: string, reply: string): void } {
   const file = (key: string) => join(dir, `${key}.json`)
   return {
-    get: key => (!fresh && existsSync(file(key)) ? readFileSync(file(key), 'utf8') : undefined),
+    get: key => (existsSync(file(key)) ? readFileSync(file(key), 'utf8') : undefined),
     set: (key, reply) => { mkdirSync(dir, { recursive: true }); writeFileSync(file(key), reply) },
   }
 }
 
-async function run(model: AnalysisModel, runDir: string): Promise<void> {
+async function run(model: AnalysisModel, runDir: string, budgetUsd: number): Promise<void> {
   const dataDir = env('BENCH_DATA_DIR')
   const dry = env('BENCH_DRY', '0') === '1'
-  const budgetUsd = Number(env('BENCH_BUDGET_USD'))
   const effort = env('BENCH_EFFORT') as ReasoningEffort
   const only = new Set(env('BENCH_ONLY', '').split(',').filter(Boolean))
-  if (!Number.isFinite(budgetUsd) || budgetUsd <= 0) throw new Error('BENCH_BUDGET_USD must be a positive number.')
+  if (!Number.isFinite(budgetUsd) || budgetUsd <= 0) throw new Error('Each run needs a budget above 0.')
   const meta = JSON.parse(readFileSync(join(dataDir, SNAPSHOT_META), 'utf8')) as SnapshotMeta
   const questions = (JSON.parse(readFileSync(env('BENCH_QUESTIONS'), 'utf8')) as Question[]).filter(question => !only.size || only.has(question.id))
   if (!questions.length) throw new Error('No questions match BENCH_ONLY.')
@@ -159,14 +173,13 @@ async function run(model: AnalysisModel, runDir: string): Promise<void> {
   const dbPath = join(runDir, 'library.sqlite')
   copyFileSync(join(dataDir, SNAPSHOT_DB), dbPath)
   const key = dry ? 'dry-run-key' : await savedKey()
-  const charts = env('BENCH_CHARTS', '0') === '1'
-  const meter = new SpendMeter({ budgetUsd, dry, fetch: realFetch, replies: charts ? keptReplies(join(dataDir, 'replies'), env('BENCH_FRESH', '0') === '1') : undefined })
-  globalThis.fetch = meter.fetch
-
-  if (charts) {
-    // Charts already made would be shown again instead of being made with the rules as they are now.
-    const raw = new Database(dbPath); if (raw.prepare("SELECT 1 FROM sqlite_master WHERE name='flow_charts'").get()) raw.prepare('DELETE FROM flow_charts').run(); raw.close()
+  const meter = new SpendMeter({ budgetUsd, dry, fetch: realFetch })
+  globalThis.fetch = (input, init) => {
+    const asking = current.getStore()
+    if (!asking) throw new Error('A request was made outside any run, so nothing would count what it costs.')
+    return asking.fetch(input, init)
   }
+
   const db = new AppDatabase(dbPath)
   const access = new OpenAIAccess(() => key)
   // No store catalogue: the benchmark may refer to no instructional outside bench/library.json.
@@ -176,36 +189,33 @@ async function run(model: AnalysisModel, runDir: string): Promise<void> {
   let stopped = false
 
   for (const question of questions) {
-    const empty = { checks: [], score: null, costUsd: 0, requests: 0, inputTokens: 0, cachedTokens: 0, outputTokens: 0, maxInputTokens: 0, images: 0, tools: [], seconds: 0, firstTextSeconds: null, modelSeconds: 0, slowestRequestSeconds: 0, diagramRepaired: false }
+    const empty = { checks: [], score: null, costUsd: 0, requests: 0, inputTokens: 0, cachedTokens: 0, outputTokens: 0, maxInputTokens: 0, images: 0, tools: [], seconds: 0, firstTextSeconds: null, modelSeconds: 0, slowestRequestSeconds: 0 }
     if (stopped) { results.push({ id: question.id, kind: question.kind, question: question.question, status: 'skipped', ...empty }); continue }
     console.log(`[bench] ${question.id}: asking (spent so far $${meter.spentUsd.toFixed(3)})`)
     meter.startQuestion(question.id)
     const session = db.createSession(`Benchmark ${question.id}`, question.instructionalId ?? null)
-    const started = Date.now(); let firstText: number | null = null; let diagramRepaired = false
-    const warnings: string[] = []; const warn = console.warn
-    console.warn = (...args: unknown[]) => { warnings.push(args.map(String).join(' ')); warn(...args) }
+    const started = Date.now(); let firstText: number | null = null
     let status: QuestionResult['status'] = 'answered'; let error: string | undefined
     let answer: Awaited<ReturnType<AnalysisService['answer']>> | null = null
     try {
-      answer = await service.answer(session.id, question.question,
+      answer = await current.run(meter, () => service.answer(session.id, question.question,
         () => { firstText ??= Date.now() },
-        tool => { if (tool.startsWith('Repairing diagram')) diagramRepaired = true; console.log(`[bench]   · ${tool}`) },
-        () => undefined, model, effort)
+        tool => console.log(`[bench]   · ${tool}`),
+        () => undefined, model, effort))
     } catch (caught) {
       const reached = caught instanceof BudgetReached || (caught instanceof Error && caught.cause instanceof BudgetReached) || String(caught).includes('Benchmark budget')
       status = reached ? 'budget' : 'failed'; error = caught instanceof Error ? caught.message : String(caught)
       if (reached) stopped = true
-    } finally { console.warn = warn }
+    }
     await meter.settle()
     const mine = meter.requests.filter(request => request.questionId === question.id)
     const turn = db.turns(session.id)[0]
     const tools = turn ? db.audit(turn.id).map(call => `${call.name}${call.status === 'failed' ? ' (failed)' : ''}`) : []
-    const hasDiagram = Boolean(answer?.text.includes('```mermaid'))
     const scored = answer ? scoreAnswer(question, {
       text: answer.text,
       citations: answer.citations.map(citation => ({ kind: citation.kind ?? 'transcript', videoId: citation.videoId, startMs: citation.startMs, endMs: citation.endMs, annotated: Boolean(citation.annotations?.length) })),
       instructionalOf: videoId => db.getVideo(videoId)?.instructionalId,
-      diagramValid: hasDiagram ? !warnings.some(line => line.includes('clip-marker issues')) : null,
+      charts: chartPlacesIn(answer.text),
     }) : null
     const result: QuestionResult = {
       id: question.id, kind: question.kind, question: question.question, status, error, text: answer?.text,
@@ -217,11 +227,10 @@ async function run(model: AnalysisModel, runDir: string): Promise<void> {
       maxInputTokens: Math.max(0, ...mine.map(request => request.inputTokens)),
       images: mine.at(-1)?.images ?? 0,
       tools, seconds: (Date.now() - started) / 1000, firstTextSeconds: firstText === null ? null : (firstText - started) / 1000,
-      modelSeconds: mine.reduce((sum, request) => sum + request.ms, 0) / 1000, slowestRequestSeconds: Math.max(0, ...mine.map(request => request.ms)) / 1000, diagramRepaired,
+      modelSeconds: mine.reduce((sum, request) => sum + request.ms, 0) / 1000, slowestRequestSeconds: Math.max(0, ...mine.map(request => request.ms)) / 1000,
     }
     results.push(result)
     writeFileSync(join(runDir, `${question.id}.json`), JSON.stringify({ ...result, citations: answer?.citations ?? [], requests: mine }, null, 2))
-    if (question.instructionalId && answer) saveChart(runDir, db, { instructionalId: question.instructionalId, question: question.question, text: answer.text, citations: answer.citations, at: new Date().toISOString(), label: env('BENCH_NOTE', '') || `Round of ${startedAt.slice(0, 10)}`, costUsd: result.costUsd })
     console.log(`[bench] ${question.id}: ${status}, score ${result.score === null ? '—' : Math.round(result.score * 100) + '%'}, $${result.costUsd.toFixed(3)}, ${mine.length} requests`)
   }
 
@@ -238,7 +247,6 @@ async function run(model: AnalysisModel, runDir: string): Promise<void> {
   writeFileSync(join(runDir, 'report.html'), renderHtml([runResults]))
   // The copy of the library is only needed while the run lasts.
   for (const suffix of ['', '-wal', '-shm']) rmSync(dbPath + suffix, { force: true })
-  if (meter.reused) console.log(`[bench] ${meter.reused} requests were the same as in an earlier round and cost nothing.`)
   console.log(`[bench] Done: ${dry ? 'nothing spent (dry run)' : `$${meter.spentUsd.toFixed(3)} spent`}. Report: ${join(runDir, 'report.md')}`)
 }
 
@@ -256,7 +264,7 @@ async function makeChapters(): Promise<void> {
   const key = dry ? 'dry-run-key' : await savedKey()
   let sent = 0
   const counted: typeof fetch = (input, init) => { if (++sent > videos.length * REQUESTS_PER_VIDEO) throw new BudgetReached('Benchmark budget of requests spent.'); return realFetch(input, init) }
-  const meter = new SpendMeter({ budgetUsd: Number(env('BENCH_BUDGET_USD')), dry, fetch: counted, replies: keptReplies(join(dir, 'replies', 'paid'), false) })
+  const meter = new SpendMeter({ budgetUsd: Number(env('BENCH_BUDGET_USD')), dry, fetch: counted, replies: keptReplies(join(dir, 'replies', 'paid')) })
   globalThis.fetch = meter.fetch
   const ask = askForChapters(new OpenAIAccess(() => key))
   const made: Array<{ id: string; ms: number; chapters: DraftChapter[] | null; error?: string }> = []
@@ -291,14 +299,16 @@ app.whenReady().then(async () => {
     const mode = env('BENCH_MODE')
     if (mode === 'snapshot') await snapshot()
     else if (mode === 'chapters') await makeChapters()
-    else if (mode === 'import') await importSavedCharts(join(env('BENCH_IMPORT_FROM', '') || ROLLA_DATA, 'library.sqlite'), env('BENCH_DATA_DIR'), env('BENCH_NOTE', ''))
-    else if (mode === 'page') await drawCharts(env('BENCH_DATA_DIR'), env('BENCH_DRAW_PAGE'), JSON.parse(readFileSync(env('BENCH_LIBRARY'), 'utf8')).instructionals)
     else {
-      const runs = JSON.parse(env('BENCH_RUNS')) as Array<{ model: AnalysisModel; runDir: string }>
-      for (const [index, { model, runDir }] of runs.entries()) {
-        console.log(`[bench] Run ${index + 1} of ${runs.length}: ${model}`)
-        await run(model, runDir)
-      }
+      const runs = JSON.parse(env('BENCH_RUNS')) as Array<{ model: AnalysisModel; runDir: string; budgetUsd: number }>
+      const start = ({ model, runDir, budgetUsd }: (typeof runs)[number], index: number) => { console.log(`[bench] Run ${index + 1} of ${runs.length}: ${model}`); return run(model, runDir, budgetUsd) }
+      if (env('BENCH_PARALLEL', '0') === '1') {
+        // Asked for once, before every run asks the keychain for it at the same time.
+        if (env('BENCH_DRY', '0') !== '1') await savedKey()
+        // One that fails must not end the others: what they have asked is paid for.
+        const failed = (await Promise.allSettled(runs.map(start))).filter(result => result.status === 'rejected')
+        if (failed.length) throw new Error(failed.map(result => String(result.reason)).join('; '))
+      } else for (const [index, item] of runs.entries()) await start(item, index)
     }
     app.exit(0)
   } catch (error) {

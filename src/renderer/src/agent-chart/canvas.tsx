@@ -5,7 +5,7 @@ import { useCallback, useImperativeHandle, useLayoutEffect, useRef, type ReactEl
 import { type Camera, useCamera } from "./camera";
 import { sceneStyle } from "./colours";
 import { isFaded, whatFollows } from "./graph";
-import { extent, nearestLine, type Point } from "./layout";
+import { extent, nearestLine, type Placed, type Point } from "./layout";
 import { Scene, type SceneParts } from "./scene";
 
 export interface ChartEvents {
@@ -18,23 +18,37 @@ export interface ChartEvents {
   /** Without it boxes stay where they are. */
   onMove?: (id: string, by: Point, from: Point | null) => void;
 }
+/** Where a view is looked at from. */
+export interface Place { view: string; camera: Camera; fitted: boolean }
 /** What the keys of the full-screen view do. */
-export interface CanvasKeys { fit: () => void; zoom: (factor: number) => void; /** The position under the pointer. */ pointed: () => string | null }
+export interface CanvasKeys {
+  fit: () => void;
+  zoom: (factor: number) => void;
+  /** The position under the pointer. */
+  pointed: () => string | null;
+  place: () => Place | null;
+  /** Whether a view shows all of itself, rather than having been moved or zoomed. */
+  fitted: (view: string) => boolean;
+  /** Goes back to a place, now or once its view is on show. */
+  returnTo: (place: Place) => void;
+}
 
 /** How far a press moves before it is a drag: a finger is never quite still. */
 const DRAG = { mouse: 4, other: 10 };
 const STYLE = sceneStyle("screen");
 
-export function ChartCanvas({ view, parts, moves, faded, playing, chosen, wheelZooms, still, aside, events, keys }: {
+export function ChartCanvas({ view, parts, laid, moves, faded, playing, open, wheelZooms, still, aside, events, keys, onFit }: {
   /** Which part of the chart is shown. Each is come back to as it was left. */
   view: string;
   parts: SceneParts;
+  /** The drawing before anything in it was dragged. */
+  laid: Placed;
   moves: Readonly<Record<string, Point>>;
   faded: ReadonlySet<string>;
   /** What has its clip open. */
   playing: ReadonlySet<string>;
-  /** The action whose words are open beside the chart. */
-  chosen: string | null;
+  /** What has its words open beside the chart. */
+  open: ReadonlySet<string>;
   /** In the conversation the wheel belongs to the page. */
   wheelZooms: boolean;
   /** Too small to do anything with: only a picture of the chart. */
@@ -43,12 +57,14 @@ export function ChartCanvas({ view, parts, moves, faded, playing, chosen, wheelZ
   aside?: boolean;
   events: ChartEvents;
   keys?: Ref<CanvasKeys>;
+  /** All of it is fitted in, so it can take the shape the window has now. */
+  onFit?: () => void;
 }): ReactElement {
   const root = useRef<HTMLDivElement>(null);
   const drawing = useRef<SVGSVGElement>(null);
   const left = useRef(new Map<string, { camera: Camera; fitted: boolean }>());
   const { graph, placed } = parts;
-  const { camera, fitted, put, stop, fit, zoom, glideTo } = useCamera(root, drawing, extent(placed), { still, aside, wheelZooms });
+  const { camera, fitted, put, stop, fit, zoom, glideTo } = useCamera(root, drawing, extent(placed), { still, aside, wheelZooms, onFit });
 
   // Each view is where it was left, or shows all of itself the first time.
   const shown = useRef<string | null>(null);
@@ -61,11 +77,25 @@ export function ChartCanvas({ view, parts, moves, faded, playing, chosen, wheelZ
   }, [view, fit, put]);
   // Drawn differently, such as with its groups open: fitted again if it was, and otherwise left where it is.
   useLayoutEffect(() => { if (fitted.current && !Object.keys(moves).length) fit(); }, [placed, fit, moves]);
+  // Spread out to another shape, with boxes dragged in it or not.
+  useLayoutEffect(() => { if (fitted.current) fit(); }, [laid, fit]);
 
   // ---------- What is lit ----------
 
   const over = useRef<{ box: string | null; line: string | null }>({ box: null, line: null });
-  useImperativeHandle(keys, () => ({ fit, zoom: (factor) => zoom(factor), pointed: () => over.current.box }), [fit, zoom]);
+  useImperativeHandle(keys, () => ({
+    fit,
+    zoom: (factor) => zoom(factor),
+    pointed: () => over.current.box,
+    place: () => (shown.current === null ? null : { view: shown.current, camera: camera.current, fitted: fitted.current }),
+    fitted: (view) => (view === shown.current ? fitted.current : left.current.get(view)?.fitted ?? true),
+    returnTo: (place) => {
+      if (place.view !== shown.current) { left.current.set(place.view, place); return; }
+      stop();
+      fitted.current = place.fitted;
+      if (place.fitted) fit(); else put(place.camera);
+    },
+  }), [fit, zoom, put]);
   const paint = useCallback(() => {
     const svg = drawing.current;
     if (!svg) return;
@@ -81,7 +111,8 @@ export function ChartCanvas({ view, parts, moves, faded, playing, chosen, wheelZ
       else hot.add(action.to);
       if (!line) { hot.add(action.id); hot.add(action.from); }
       lines = (name, of) => (line ? name === line : of === action.id);
-    } else if (id && graph.nodes.some((node) => node.id === id)) {
+    } else if (id && !open.has(id) && graph.nodes.some((node) => node.id === id)) {
+      // The position the view is about lights nothing: that would only dim what leads to it.
       const after = whatFollows(graph, id, faded);
       [...after.nodes, ...after.actions].forEach((item) => hot.add(item));
       later = new Set([...after.actions].filter((item) => !after.next.has(item)));
@@ -96,9 +127,9 @@ export function ChartCanvas({ view, parts, moves, faded, playing, chosen, wheelZ
       element.classList.toggle("later", later.has(key));
       element.classList.toggle("faded", !hot.has(key) && key !== id && isFaded(graph, faded, key));
       element.classList.toggle("off", faded.has(key));
-      if (!name) element.classList.toggle("on", playing.has(key) || key === chosen);
+      if (!name) element.classList.toggle("on", playing.has(key) || open.has(key));
     }
-  }, [graph, faded, playing, chosen]);
+  }, [graph, faded, playing, open]);
   // After every render: React writes the classes it knows of.
   useLayoutEffect(paint);
   const light = (box: string | null, line: string | null) => {

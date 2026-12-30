@@ -1,5 +1,5 @@
 // What the viewer remembers between launches: how charts are drawn, and where boxes were dragged to.
-import type { Direction, Moves } from "./layout";
+import type { Direction, Engine, Moves } from "./layout";
 
 function read<T>(key: string, otherwise: T): T {
   try { return (JSON.parse(window.localStorage.getItem(key) ?? "null") as T | null) ?? otherwise; } catch { return otherwise; }
@@ -8,9 +8,9 @@ function write(key: string, value: unknown): void {
   try { window.localStorage.setItem(key, JSON.stringify(value)); } catch { /* Remembering is a convenience. */ }
 }
 
-export interface Preferences { direction: Direction; closed: boolean; loops: boolean }
+export interface Preferences { engine: Engine; direction: Direction; closed: boolean; loops: boolean }
 const LOOK = "rolla.chartLook";
-export const storedLook = (): Preferences => ({ direction: "DOWN", closed: true, loops: true, ...read<Partial<Preferences>>(LOOK, {}) });
+export const storedLook = (): Preferences => ({ engine: "elk", direction: "DOWN", closed: true, loops: true, ...read<Partial<Preferences>>(LOOK, {}) });
 export const storeLook = (look: Preferences): void => write(LOOK, look);
 
 /** The two settings older charts have as well, kept as they keep them. */

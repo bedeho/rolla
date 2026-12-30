@@ -2,6 +2,7 @@
 import { type RefObject, useCallback, useEffect, useRef } from "react";
 import { onPinch } from "../pinch";
 import type { Box } from "./layout";
+import { EDGES, LARGEST, roomIn, STILL_EDGES } from "./spread";
 
 export interface Camera { z: number; x: number; y: number }
 const [NEAREST, FARTHEST] = [2, 0.04];
@@ -20,8 +21,8 @@ export interface CameraWork {
   glideTo: (box: Box) => void;
 }
 
-/** `all` is the room the whole drawing takes. */
-export function useCamera(root: RefObject<HTMLDivElement | null>, drawing: RefObject<SVGSVGElement | null>, all: Box, { still, aside, wheelZooms }: { still?: boolean; aside?: boolean; wheelZooms: boolean }): CameraWork {
+/** `all` is the room the whole drawing takes, and `onFit` hears that all of it is fitted in. */
+export function useCamera(root: RefObject<HTMLDivElement | null>, drawing: RefObject<SVGSVGElement | null>, all: Box, { still, aside, wheelZooms, onFit }: { still?: boolean; aside?: boolean; wheelZooms: boolean; onFit?: () => void }): CameraWork {
   const camera = useRef<Camera>({ z: 1, x: 0, y: 0 });
   const fitted = useRef(true);
   const flight = useRef(0);
@@ -40,16 +41,16 @@ export function useCamera(root: RefObject<HTMLDivElement | null>, drawing: RefOb
   const frame = useCallback((box: Box, largest = 1) => {
     const element = root.current;
     if (!element?.clientWidth) return;
-    // The key is over the top left corner, and what can be done along the bottom.
-    const top = still ? 8 : 62;
-    const bottom = still ? 8 : 44;
-    const [w, h] = [element.clientWidth - 32 - (aside && element.clientWidth > 820 ? 345 : 0), element.clientHeight - top - bottom];
+    const { top, side } = still ? STILL_EDGES : EDGES;
+    const { w, h } = roomIn(element, { still, aside });
     const z = Math.min(largest, w / box.w, h / box.h);
-    put({ z, x: 16 + (w - box.w * z) / 2 - box.x * z, y: top + (h - box.h * z) / 2 - box.y * z });
+    put({ z, x: side + (w - box.w * z) / 2 - box.x * z, y: top + (h - box.h * z) / 2 - box.y * z });
   }, [put, still, aside]);
   const everything = useRef<Box>({ x: 0, y: 0, w: 1, h: 1 });
   everything.current = all;
-  const fit = useCallback(() => { stop(); fitted.current = true; frame(everything.current); }, [frame]);
+  const reshape = useRef(onFit);
+  reshape.current = onFit;
+  const fit = useCallback(() => { stop(); fitted.current = true; frame(everything.current, still ? 1 : LARGEST); reshape.current?.(); }, [frame, still]);
 
   useEffect(() => {
     const watching = new ResizeObserver(() => { if (fitted.current) fit(); });

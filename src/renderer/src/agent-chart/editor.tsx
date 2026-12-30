@@ -4,7 +4,7 @@ import { AlertTriangle, Eye, HelpCircle, Import, Plus, Redo2, Sparkles, Undo2 } 
 import type { ShownChart } from "../../../shared/agent-chart";
 import { ChartFullBar } from "../chart-full-bar";
 import { KeyBox } from "../chart-key";
-import { DiagramSkeleton } from "../diagram-workspace";
+import { DiagramSkeleton } from "../diagram-skeleton";
 import { notifyError, showToast, useLastDefined, usePresence } from "../feedback";
 import { type Arranged, arrange, landed, tidied } from "./arrange";
 import { STATE_WIDTH } from "./boxes";
@@ -235,7 +235,7 @@ export function ChartEditor({ id, name, shown, actions, onView, onClose }: {
           <button type="button" onClick={() => setInserting(true)} disabled={!now} title="Bring in the boxes and arrows of another chart"><Import /> Insert</button>
           <button type="button" onClick={() => void tidy()} disabled={!now || tidying} title="Lay the whole chart out afresh. Undo brings back where everything was"><Sparkles /> Tidy up</button>
           {actions}
-          <ExportButtons title={name} parts={parts} loading={loading} videos={(now?.shown ?? shown).videos} />
+          <ExportButtons name={name} onShow={{ part: { of: "all" }, loops: true, images: true, title: name }} shown={now?.shown ?? shown} parts={parts} loading={loading} />
           <button type="button" onClick={() => void leave(onView)} title="See the chart as it is, and play its clips"><Eye /> View</button>
         </ChartFullBar>
         <div className="chart-editor-body">
@@ -244,7 +244,7 @@ export function ChartEditor({ id, name, shown, actions, onView, onClose }: {
               <div className="chart-top"><KeyBox lines={KEY("screen")} /></div>
               <EditCanvas parts={parts} picked={picked} keys={keys} events={{ onPick: pick, onMove: move, onConnect: lead, onAdd: (at) => add("state", at), onName: write }} />
             </> : <div className="chart-full-unready">{error ? <>
-              <div className="diagram diagram-error" role="status"><AlertTriangle /><div><p>This flow chart couldn’t be opened.</p><small>{error}</small></div></div>
+              <div className="diagram-error" role="status"><AlertTriangle /><div><p>This flow chart couldn’t be opened.</p><small>{error}</small></div></div>
               <div className="diagram-actions"><button type="button" onClick={() => { setError(null); setAttempt(attempt + 1); }}>Try again</button></div>
             </> : <DiagramSkeleton label="Opening the flow chart" height={150} />}</div>}
             <p className="chart-full-help" role="status">{state === "failed" ? "Not saved" : state === "keeping" ? "Saving…" : "Saved"}</p>

@@ -4,7 +4,7 @@
 import { type CSSProperties, memo, type ReactElement, type ReactNode } from "react";
 import { type ActionBox, type Contents, FONTS, GROUP_PICTURE, type NodeBox, PICTURE, actionWordsAt, wordsAt } from "./boxes";
 import { KEY, type Palette, sceneStyle } from "./colours";
-import type { DrawnAction, DrawnNode, Graph } from "./graph";
+import { type DrawnAction, type DrawnNode, type Graph, isDefault } from "./graph";
 import { type Box, extent, heads, type Placed, pathOf, type Point, TAB, tabPlaces } from "./layout";
 import { type Font, wrapInto } from "./words";
 
@@ -13,10 +13,10 @@ export type Pictures = ReadonlyMap<string, string | null>;
 export interface SceneParts { graph: Graph; contents: Contents; placed: Placed; /** Null when the pictures are hidden. */ pictures: Pictures | null }
 
 /** Lines of text; `y` is the top of the first. */
-function Lines({ lines, font, x, y, middle, className }: { lines: string[]; font: Font; x: number; y: number; middle?: boolean; className?: string }): ReactElement | null {
+export function Lines({ lines, font, x, y, middle, className, fill }: { lines: string[]; font: Font; x: number; y: number; middle?: boolean; className?: string; fill?: string }): ReactElement | null {
   if (!lines.length) return null;
   return (
-    <text className={className} fontSize={font.size} fontWeight={font.weight} textAnchor={middle ? "middle" : undefined}>
+    <text className={className} fill={fill} fontSize={font.size} fontWeight={font.weight} textAnchor={middle ? "middle" : undefined}>
       {lines.map((line, index) => <tspan key={index} x={x} y={Math.round((y + index * font.line + font.line / 2 + font.size * 0.35) * 10) / 10}>{line}</tspan>)}
     </text>
   );
@@ -108,22 +108,27 @@ function Action({ action, box, content, live }: { action: DrawnAction; box: Box;
   const split = top ? 9 + FONTS.who.line + top.lines.length * FONTS.does.line : 0;
   const height = 11 + FONTS.who.line + content.does.length * FONTS.does.line;
   const from = split + Math.max(0, (h - split - height) / 2);
+  const usual = isDefault(action);
   return (
-    <g className={`action ${action.by}`} data-k={action.id} data-box="" transform={`translate(${box.x} ${box.y})`} {...(live ? { role: "button", tabIndex: 0, "aria-label": action.does } : {})}>
+    <g className={`action ${action.by}${usual ? " default" : ""}`} data-k={action.id} data-box="" transform={`translate(${box.x} ${box.y})`} {...(live ? { role: "button", tabIndex: 0, "aria-label": action.does } : {})}>
       <g className="near">
         <rect className="card" width={w} height={h} rx="10" />
         {action.by === "many" ? <Lines lines={content.does} font={FONTS.many} x={w / 2} y={(h - FONTS.many.line) / 2} middle /> : <>
-          {top && <>
+          {top && usual && <>
+            <path className="title" d={`M0 ${split}V10a10 10 0 0 1 10-10H${w - 10}a10 10 0 0 1 10 10V${split}z`} />
+            <Lines className="titled" lines={[top.who]} font={FONTS.who} x={13} y={(split - FONTS.who.line) / 2} />
+          </>}
+          {top && !usual && <>
             <Lines className={`who ${top.lines.length ? top.they ? "they" : "you" : "calm"}`} lines={[top.who]} font={FONTS.who} x={x} y={5} />
             <Lines lines={top.lines} font={FONTS.does} x={x} y={5 + FONTS.who.line} />
             <path className="rule" d={`M${x} ${split}H${w - 12}`} />
           </>}
           <Lines className={`who ${action.by}`} lines={[content.who]} font={FONTS.who} x={x} y={from + 5} />
           <Lines lines={content.does} font={FONTS.does} x={x} y={from + 5 + FONTS.who.line} />
-          {live && action.plays && <PlayButton x={24} y={h / 2} label={`Play: ${action.does}`} />}
+          {live && action.plays && <PlayButton x={24} y={usual ? (split + h) / 2 : h / 2} label={`Play: ${action.does}`} />}
         </>}
       </g>
-      {live && <g className="far"><rect className="pill" x={w / 2 - 24} y={h / 2 - 9} width="48" height="18" rx="9" /></g>}
+      {live && <g className="far">{usual ? <rect className="pill" x={w / 2 - 38} y={h / 2 - 16} width="76" height="32" rx="16" /> : <rect className="pill" x={w / 2 - 24} y={h / 2 - 9} width="48" height="18" rx="9" />}</g>}
     </g>
   );
 }

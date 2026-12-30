@@ -118,16 +118,21 @@ describe('a chart in an answer', () => {
     expect(readChart(text.split('\n')[1])?.chart.summary).toBe('```\nnot the end')
     expect(readChart('{"version":2}')).toBeNull()
   })
-  it('is kept with its instructional, with the ones that used to be messages', () => {
+  it('is kept with its instructional, and is moved out of its conversation', () => {
     const root = mkdtempSync(join(tmpdir(), 'rolla-kept-')); const file = join(root, 'library.sqlite')
     let db = new AppDatabase(file)
     const { id } = db.createInstructional('Guard by Someone')
-    db.addMessage(db.sessionForInstructional(id, 'Guard by Someone').id, 'assistant', chartBlock(shown))
+    const session = db.sessionForInstructional(id, 'Guard by Someone').id
+    db.addMessage(session, 'user', 'Draw it')
+    db.addMessage(session, 'assistant', `Here it is.\n${chartBlock(shown)}`)
+    db.addMessage(session, 'assistant', chartBlock(shown))
     // As a library was before charts had a list.
     db.close()
     const older = new Database(file); older.exec('DROP TABLE made_charts'); older.close()
     db = new AppDatabase(file)
     expect(db.charts(id).map(chart => chart.shown)).toEqual([shown])
+    // An answer that has a chart in it stays an answer.
+    expect(db.messages(session).map(message => message.text.split('\n')[0])).toEqual(['Draw it', 'Here it is.'])
     db.addChart(id, { ...shown, chart: { ...CHART, title: 'Second' } }, '2999-01-01T00:00:00.000Z')
     expect(db.charts(id).map(chart => chart.shown.chart.title)).toEqual(['Second', 'Guard `basics`'])
     // One that was deleted does not come back from its message.

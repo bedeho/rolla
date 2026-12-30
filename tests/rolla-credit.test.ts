@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { creditsServerUrl, isTestCopy, RollaCredit } from '../src/main/rolla-credit'
 import type { CreditStatus } from '../src/shared/credit'
 import { apiAvailability, usableModel } from '../src/shared/api-key'
+import { DEFAULT_ANALYSIS_MODEL, QUIZ_MODEL, WATCH_QUIZ_MODEL } from '../src/shared/models'
 import { creditPercent, creditReturn, creditSummary, creditWaitText, type FreeCreditWait } from '../src/shared/credit'
 
 const account = (remaining: number, extra: Partial<{ usable: boolean; low: boolean; grantedMicros: number; email: string | null; freeCreditWait: FreeCreditWait | null }> = {}) => ({ remainingMicros: remaining, grantedMicros: 500_000, usable: remaining > 0, low: remaining <= 100_000, email: null, ...extra })
@@ -213,10 +214,11 @@ describe('free credit in what the app offers', () => {
   const ready = (remaining: number, extra = {}): Extract<CreditStatus, { state: 'ready' }> => ({ state: 'ready', account: account(remaining, extra), checkedAt: '2026-12-18T00:00:00Z' })
   const noKey = { state: 'missing' } as const
 
-  it('offers everything on free credit while some is left, with Luna only', () => {
-    expect(apiAvailability(noKey, ready(400_000))).toMatchObject({ usable: true, source: 'credit', message: null, models: ['gpt-5.6-luna'] })
-    expect(apiAvailability(noKey, { state: 'starting' })).toMatchObject({ usable: true, source: 'credit', models: ['gpt-5.6-luna'] })
-    expect(usableModel('gpt-5.6-terra', apiAvailability(noKey, ready(400_000)))).toBe('gpt-5.6-luna')
+  it('offers everything on free credit while some is left: chat on Terra 6.1, the rest on Luna', () => {
+    expect(apiAvailability(noKey, ready(400_000))).toMatchObject({ usable: true, source: 'credit', message: null, models: ['gpt-5.6-luna', 'gpt-6.1-terra'] })
+    expect(apiAvailability(noKey, { state: 'starting' })).toMatchObject({ usable: true, source: 'credit', models: ['gpt-5.6-luna', 'gpt-6.1-terra'] })
+    expect(usableModel(DEFAULT_ANALYSIS_MODEL, apiAvailability(noKey, ready(400_000)))).toBe('gpt-6.1-terra')
+    for (const model of [QUIZ_MODEL, WATCH_QUIZ_MODEL]) expect(usableModel(model, apiAvailability(noKey, ready(400_000)))).toBe('gpt-5.6-luna')
     expect(apiAvailability({ state: 'checking' }, ready(400_000)).models).toContain('gpt-5.6-terra')
   })
 

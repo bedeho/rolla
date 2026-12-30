@@ -24,7 +24,7 @@
 .chat.new-analysis::before,
 .library-main:has(.drop-empty:not(.search-empty))::before {
   background: url("../../../resources/brand/rolla-pattern-mat-dark.svg") 50% 0 / 72px 72px;
-  mask-image: radial-gradient(460px 300px at 50% var(--pattern-clear, 44%), transparent 60%, #000), linear-gradient(transparent var(--pattern-top, 0px), #000 calc(var(--pattern-top, 0px) + 120px));
+  mask-image: radial-gradient(520px 320px at 50% var(--pattern-clear, 44%), transparent 60%, #000), linear-gradient(transparent var(--pattern-top, 0px), #000 calc(var(--pattern-top, 0px) + 120px));
   mask-composite: intersect;
 }
 /* It leaves with the welcome when the first question is sent. */

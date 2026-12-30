@@ -8,10 +8,8 @@ import {
   type ReactElement,
 } from "react";
 import {
-  Bot,
   CircleHelp,
   Film,
-  GitBranch,
   LoaderCircle,
   ListChecks,
   MessageSquare,
@@ -22,23 +20,15 @@ import {
   Eraser,
   Workflow,
 } from "lucide-react";
-import {
-  ANALYSIS_MODELS,
-  DEFAULT_ANALYSIS_MODEL,
-  DEFAULT_REASONING_EFFORT,
-  type AnalysisModel,
-} from "../../shared/models";
 import type {
   ChatSession,
   Citation,
   Instructional,
   LibraryStatus,
   Video,
-  ReasoningEffort,
 } from "../../shared/types";
 import {
   apiAvailability,
-  usableModel,
   type ApiAvailability,
   type ApiKeyFix,
   type ApiKeyStatus,
@@ -75,7 +65,7 @@ import { useChat } from "./use-chat";
 import { Videos } from "./videos";
 import { useActivity } from "./activity-state";
 import { isIdle } from "../../shared/activity";
-import { DiagramDrawer } from "./mermaid-diagram";
+import { ChartAccessContext } from "./chart-tab";
 import { VideoPlayerOverlay } from "./video-players";
 import { ClipSourceContext, WatchOpenerContext, type ClipSource, type WatchOpener } from "./watch-opener";
 import { ErrorBoundary, ErrorNotice, LoadingRegion, Skeleton, Toaster } from "./feedback-ui";
@@ -167,10 +157,6 @@ export function App(): ReactElement {
   const [sessions, setSessions] = useState<ChatSession[]>([]);
   const [active, setActive] = useState<string | null>(null);
   const [prompt, setPrompt] = useState("");
-  const [model, setModel] = useState<AnalysisModel>(DEFAULT_ANALYSIS_MODEL);
-  const [effort, setEffort] = useState<ReasoningEffort>(
-    DEFAULT_REASONING_EFFORT,
-  );
   const [keyOpen, setKeyOpen] = useState(false);
   // What the main process knows about the saved OpenAI key; null until it has answered.
   const [keyStatus, setKeyStatus] = useState<ApiKeyStatus | null>(null);
@@ -187,13 +173,6 @@ export function App(): ReactElement {
   // The credit account while free credit pays for answers: for the meter and the low-credit notice.
   const creditAccount =
     availability?.source === "credit" && creditStatus?.state === "ready" ? creditStatus.account : null;
-  // Free Rolla credit runs on the model and effort the Rolla server sets, whatever the app sends, so
-  // the composer offers a choice only when the user's own key pays.
-  const settingsPickable = availability?.source === "own-key";
-  // Offer only models the account can use: move off one it cannot.
-  useEffect(() => {
-    if (availability?.usable && !availability.models.includes(model)) setModel(usableModel(model, availability));
-  }, [availability, model]);
   const [libraryLoaded, setLibraryLoaded] = useState(false);
   const [importRequested, setImportRequested] = useState(false);
   // Without these two answers the app can't tell whether AI features work, so a failure says so
@@ -247,8 +226,6 @@ export function App(): ReactElement {
   const [startError, setStartError] = useState("");
   const [copiedSessionId, setCopiedSessionId] = useState<string | null>(null);
   const [playingCitation, setPlayingCitation] = useState<Citation | null>(null);
-  const [diagramDrawerOpen, setDiagramDrawerOpen] = useState(false);
-  const [diagramCount, setDiagramCount] = useState(0);
   const [sessionListWidth, setSessionListWidth] = useState(() => {
     const savedValue = window.localStorage.getItem("rolla-session-list-width");
     const saved = Number(savedValue);
@@ -305,7 +282,7 @@ export function App(): ReactElement {
     sessionsDueRef.current = true;
     await feedRef.current?.refresh();
   };
-  const chat = useChat(active, { model, effort, onAnswered: () => void loadOrReport() });
+  const chat = useChat(active, { onAnswered: () => void loadOrReport() });
   const busy = chat.busy;
   const retryLibrary = async () => {
     setRetryingLibrary(true);
@@ -330,23 +307,6 @@ export function App(): ReactElement {
       String(sessionListWidth),
     );
   }, [sessionListWidth]);
-  useEffect(() => {
-    let current = true;
-    setDiagramDrawerOpen(false);
-    setDiagramCount(0);
-    if (active)
-      window.rolla.diagrams.list(active).then(
-        (items) => {
-          if (current) setDiagramCount(items.length);
-        },
-        (error) => {
-          if (current) notifyError("Couldn’t load this analysis’s diagrams", error);
-        },
-      );
-    return () => {
-      current = false;
-    };
-  }, [active]);
   const grouped = useMemo(() => {
     const videosByInstructional = new Map<string, Video[]>();
     for (const video of videos) {
@@ -399,7 +359,7 @@ export function App(): ReactElement {
   // Clips left playing on a page behind the Watch page would play over it.
   useEffect(() => {
     if (!watching) return;
-    for (const video of document.querySelectorAll<HTMLVideoElement>(".workspace video, .diagram-drawer video")) video.pause();
+    for (const video of document.querySelectorAll<HTMLVideoElement>(".workspace video")) video.pause();
   }, [watching]);
   // Close the tab of an instructional that has been deleted.
   useEffect(() => {
@@ -511,10 +471,13 @@ export function App(): ReactElement {
               }
           : null;
   const chatLocked = chatBlocker !== null;
+  // Nothing asked in it yet, or cleared: it starts from the middle, as a new one does.
+  const emptyChat = active !== null && !chat.loading && chat.error === null && !chat.messages.length && !chat.busy;
+  const welcome = (emptyChat || !active) && !startingAnalysis;
   // What each instructional's own conversation on the Watch page shares with this one.
   const watchChat = useMemo(
     (): WatchChatSettings => ({
-      model, effort, blocker: chatBlocker, instructionals, onOpenInstructional: openWatch,
+      blocker: chatBlocker, instructionals, onOpenInstructional: openWatch,
       access: {
         // Not being able to ask right now passes by itself, so it is no reason to explain or set up anything.
         ready: !availability || availability.usable || availability.fix === "check-again",
@@ -522,7 +485,7 @@ export function App(): ReactElement {
         onSetUp: openKeyDialog,
       },
     }),
-    [availability, creditAccount, model, effort, chatBlocker?.message, chatBlocker?.action, chatBlocker?.quiet, chatBlocker?.tone, chatBlocker?.hint, instructionals],
+    [availability, creditAccount, chatBlocker?.message, chatBlocker?.action, chatBlocker?.quiet, chatBlocker?.tone, chatBlocker?.hint, instructionals],
   );
   // A question with no answer after it: the request failed, or the app closed while it ran.
   // Error notes are shown as system messages and are not answers.
@@ -574,7 +537,6 @@ export function App(): ReactElement {
     setStartError("");
     setStartingAnalysis(false);
     setEnteringAnalysis(false);
-    setDiagramDrawerOpen(false);
   };
   const deleteSession = async (id: string) => {
     const session = sessions.find((item) => item.id === id);
@@ -592,7 +554,6 @@ export function App(): ReactElement {
         setSessions((current) => current.filter((item) => item.id !== id));
         if (active === id) {
           setActive(sessions.find((item) => item.id !== id)?.id ?? null);
-          setDiagramDrawerOpen(false);
         }
       } else notifyError(`Couldn’t delete “${session.title}”`, "It may already have been removed.");
     } catch (error) {
@@ -662,6 +623,7 @@ export function App(): ReactElement {
     <ChartCopyContext.Provider value={copyChart}>
     <WatchOpenerContext.Provider value={watchOpener}>
     <ClipSourceContext.Provider value={clipSource}>
+    <ChartAccessContext.Provider value={watchChat.access}>
     <main
       className={`shell${resizingSessionList ? " resizing-session-list" : ""}`}
       style={
@@ -783,42 +745,44 @@ export function App(): ReactElement {
                 <Plus /> Start Conversation
               </button>
               <p className="eyebrow">YOUR CONVERSATIONS</p>
-              {!sessionsLoaded && libraryError === null && (
-                <LoadingRegion label="Loading your conversations…" className="session-skeletons">
-                  {[78, 64, 86, 58, 72].map((width, index) => (
-                    <div key={index} className="session-skeleton">
-                      <Skeleton width={`${width}%`} height={13} />
-                      <Skeleton width="38%" height={9} />
-                    </div>
-                  ))}
-                </LoadingRegion>
-              )}
-              {sessions.map((s) => (
-                <div
-                  key={s.id}
-                  className={`session-row${s.id === active ? " active" : ""}${s.id === removingSessionId ? " removing" : ""}`}
-                >
-                  <button
-                    onClick={() => {
-                      setActive(s.id);
-                      setStartError("");
-                    }}
-                    className="session"
+              <div className="session-list-rows">
+                {!sessionsLoaded && libraryError === null && (
+                  <LoadingRegion label="Loading your conversations…" className="session-skeletons">
+                    {[78, 64, 86, 58, 72].map((width, index) => (
+                      <div key={index} className="session-skeleton">
+                        <Skeleton width={`${width}%`} height={13} />
+                        <Skeleton width="38%" height={9} />
+                      </div>
+                    ))}
+                  </LoadingRegion>
+                )}
+                {sessions.map((s) => (
+                  <div
+                    key={s.id}
+                    className={`session-row${s.id === active ? " active" : ""}${s.id === removingSessionId ? " removing" : ""}`}
                   >
-                    <span className="session-title">{s.title}</span>
-                    <small>{s.instructionalId ? "One instructional" : "Entire library"}</small>
-                  </button>
-                  <button
-                    className="delete-session"
-                    aria-label={`Delete ${s.title}`}
-                    title="Delete analysis"
-                    disabled={deletingSessionId !== null}
-                    onClick={() => void deleteSession(s.id)}
-                  >
-                    <Trash2 size={15} />
-                  </button>
-                </div>
-              ))}
+                    <button
+                      onClick={() => {
+                        setActive(s.id);
+                        setStartError("");
+                      }}
+                      className="session"
+                    >
+                      <span className="session-title">{s.title}</span>
+                      <small>{s.instructionalId ? "One instructional" : "Entire library"}</small>
+                    </button>
+                    <button
+                      className="delete-session"
+                      aria-label={`Delete ${s.title}`}
+                      title="Delete analysis"
+                      disabled={deletingSessionId !== null}
+                      onClick={() => void deleteSession(s.id)}
+                    >
+                      <Trash2 size={15} />
+                    </button>
+                  </div>
+                ))}
+              </div>
             </aside>
             <div
               className="session-list-resizer"
@@ -843,7 +807,7 @@ export function App(): ReactElement {
               onPointerCancel={() => setResizingSessionList(false)}
             />
             <section
-              className={`chat${active ? "" : " new-analysis"}${startingAnalysis ? " starting-analysis" : ""}${enteringAnalysis ? " entering-analysis" : ""}`}
+              className={`chat${active ? "" : " new-analysis"}${welcome ? " welcome" : ""}${startingAnalysis ? " starting-analysis" : ""}${enteringAnalysis ? " entering-analysis" : ""}`}
             >
               {active && (
                 <div className="chat-bar">
@@ -860,16 +824,6 @@ export function App(): ReactElement {
                       <Eraser size={15} />
                     </button>
                   )}
-                  {diagramCount > 0 && (
-                    <button
-                      type="button"
-                      className="chat-diagram-toggle fade-in"
-                      onClick={() => setDiagramDrawerOpen((open) => !open)}
-                      aria-expanded={diagramDrawerOpen}
-                    >
-                      <GitBranch size={16} /> Diagrams <span>{diagramCount}</span>
-                    </button>
-                  )}
                 </div>
               )}
               <ChatMessages
@@ -884,7 +838,6 @@ export function App(): ReactElement {
               >
                 {!active && chatBlocker && (
                   <div className="empty" aria-hidden={startingAnalysis}>
-                    <Bot size={42} />
                     <h2>Almost ready to analyze</h2>
                     <p>{chatBlocker.message}</p>
                     <button
@@ -898,35 +851,10 @@ export function App(): ReactElement {
                 )}
                 {/* Until the library and AI access are known, neither welcome is shown: it would
                     say "ready" and then switch to "almost ready". */}
-                {!active && !chatBlocker && setup.known && (
+                {(emptyChat || (!active && !chatBlocker && setup.known)) && (
                   <div className="empty" aria-hidden={startingAnalysis}>
-                    <Bot size={42} />
                     <h2>What would you like to analyze?</h2>
-                    <p>
-                      Start with a question about your instructionals. We’ll
-                      name the analysis from your prompt and create it once you
-                      send.
-                    </p>
                     {startError && <p className="start-error">{startError}</p>}
-                    {setup.known && (
-                      <div
-                        className="example-prompts"
-                        aria-label="Example questions"
-                      >
-                        {examplePrompts.map((text) => (
-                          <button
-                            type="button"
-                            key={text}
-                            onClick={() => {
-                              setPrompt(text);
-                              promptRef.current?.focus();
-                            }}
-                          >
-                            {text}
-                          </button>
-                        ))}
-                      </div>
-                    )}
                   </div>
                 )}
               </ChatMessages>
@@ -982,66 +910,12 @@ export function App(): ReactElement {
                       : "Ask a question to start a new analysis"
                 }
                 disabled={busy || chatLocked}
+                tall={welcome}
                 inputRef={promptRef}
               >
-                <div
-                  className="composer-settings"
-                  aria-label="Analysis settings"
-                >
-                  {settingsPickable ? (
-                    <label className="composer-setting">
-                      <span>Model</span>
-                      <select
-                        value={model}
-                        onChange={(event) =>
-                          setModel(event.target.value as AnalysisModel)
-                        }
-                        disabled={busy}
-                      >
-                        {ANALYSIS_MODELS.map((option) => {
-                          const unavailable = availability?.models.includes(option.id) !== true;
-                          return (
-                            <option
-                              key={option.id}
-                              value={option.id}
-                              disabled={unavailable}
-                            >
-                              {option.label}
-                              {unavailable ? " (not on your account)" : ""}
-                            </option>
-                          );
-                        })}
-                      </select>
-                    </label>
-                  ) : (
-                    <div
-                      className="composer-setting composer-setting-fixed"
-                      title="Free Rolla credit runs on the model and effort Rolla chooses. Add your own API key to choose them yourself."
-                    >
-                      <span>Model</span>
-                      <strong>Set by Rolla</strong>
-                    </div>
-                  )}
-                  {settingsPickable && (
-                    <label className="composer-setting">
-                      <span>Effort</span>
-                      <select
-                        value={effort}
-                        onChange={(event) =>
-                          setEffort(event.target.value as ReasoningEffort)
-                        }
-                        disabled={busy}
-                      >
-                        <option value="low">Low</option>
-                        <option value="medium">Medium</option>
-                        <option value="high">High</option>
-                        <option value="xhigh">Extra high</option>
-                        <option value="max">Max</option>
-                      </select>
-                    </label>
-                  )}
-                  {/* What pays for answers, and the way into AI access once setup is done. */}
-                  {availability?.usable && (
+                {/* What pays for answers, and the way into AI access once setup is done. */}
+                {availability?.usable && (
+                  <div className="composer-settings">
                     <button
                       type="button"
                       className="composer-setting composer-access"
@@ -1053,9 +927,28 @@ export function App(): ReactElement {
                         {availability.source === "credit" ? <><Sparkles /> Free credit</> : "Your key"}
                       </strong>
                     </button>
-                  )}
-                </div>
+                  </div>
+                )}
               </Composer>
+              {!active && !startingAnalysis && !chatBlocker && setup.known && (
+                <div
+                  className="example-prompts"
+                  aria-label="Example questions"
+                >
+                  {examplePrompts.map((text) => (
+                    <button
+                      type="button"
+                      key={text}
+                      onClick={() => {
+                        setPrompt(text);
+                        promptRef.current?.focus();
+                      }}
+                    >
+                      {text}
+                    </button>
+                  ))}
+                </div>
+              )}
               {active && (
                 <button
                   type="button"
@@ -1122,18 +1015,6 @@ export function App(): ReactElement {
           ) : null;
         })}
       </div>
-      {/* Kept while the Watch page is in front, so the diagrams are as they were on coming back. */}
-      {active && diagramCount > 0 && (
-        <DiagramDrawer
-          hidden={watching}
-          open={diagramDrawerOpen}
-          session={sessions.find((session) => session.id === active) ?? null}
-          instructionals={instructionals}
-          onOpenInstructional={openWatch}
-          onOpenEvidence={setPlayingCitation}
-          onClose={() => setDiagramDrawerOpen(false)}
-        />
-      )}
       {accessModal.mounted && (
         <AccessDialog presence={accessModal.state} keyStatus={keyStatus} creditStatus={creditStatus} onClose={closeKeyDialog} />
       )}
@@ -1164,6 +1045,7 @@ export function App(): ReactElement {
       />
       <Toaster />
     </main>
+    </ChartAccessContext.Provider>
     </ClipSourceContext.Provider>
     </WatchOpenerContext.Provider>
     </ChartCopyContext.Provider>

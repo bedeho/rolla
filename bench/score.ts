@@ -1,7 +1,7 @@
 // Scores one benchmark answer against its answer key. Every check is mechanical, so two runs of
 // the same answer always get the same score. They test what a reader would notice: the answer
 // shows the right part at the right moment, says the things that matter, shows a still or an
-// annotated still when asked to, admits what is not in the library, and draws a valid diagram.
+// annotated still when asked to, admits what is not in the library, and shows a flow chart when asked for one.
 
 export interface Moment {
   /** The part, by its id in the benchmark library snapshot, and its title for people reading the key. */
@@ -24,17 +24,15 @@ export interface AnswerKey {
   still?: boolean
   /** The answer must show at least one annotated still. */
   annotated?: boolean
-  /** The answer must contain a Mermaid diagram that passed the app's clip validation. */
-  diagram?: boolean
-  /** The instructional is taught as sequences, so the answer must say so instead of drawing a chart. */
-  noDiagram?: boolean
+  /** The answer must show this instructional's flow chart, or the button that makes it. */
+  chart?: string
   /** The question asks about something not in the library: the answer must say so and cite nothing. */
   absent?: { phrases: string[] }
 }
 
 export interface Question {
   id: string
-  /** A rough grouping, for reading results: locate, still, annotate, compare, absent, diagram. */
+  /** A rough grouping, for reading results: locate, still, annotate, compare, absent, chart. */
   kind: string
   question: string
   key: AnswerKey
@@ -51,8 +49,8 @@ export interface AnswerForScoring {
   citations: CitedClip[]
   /** The instructional each cited part belongs to. */
   instructionalOf: (videoId: string) => string | undefined
-  /** Whether the answer's diagram, if any, passed validation; null when it has none. */
-  diagramValid: boolean | null
+  /** The instructionals whose flow charts the answer shows. */
+  charts: string[]
 }
 
 export interface Check { name: string; pass: boolean; detail: string }
@@ -87,12 +85,7 @@ export function scoreAnswer(question: Question, answer: AnswerForScoring): { che
     const marked = answer.citations.filter(clip => clip.annotated).length
     checks.push({ name: 'annotates a still', pass: marked > 0, detail: `${marked} annotated stills` })
   }
-  if (key.diagram) {
-    checks.push({ name: 'valid diagram', pass: answer.diagramValid === true, detail: answer.diagramValid === null ? 'no diagram' : answer.diagramValid ? 'passed validation' : 'failed validation' })
-  }
-  if (key.noDiagram) {
-    checks.push({ name: 'draws no diagram', pass: answer.diagramValid === null, detail: answer.diagramValid === null ? 'no diagram' : 'drew a diagram' })
-  }
+  if (key.chart) checks.push({ name: 'shows the flow chart', pass: answer.charts.includes(key.chart), detail: answer.charts.length ? `shows ${answer.charts.length}` : 'shows none' })
   if (key.absent) {
     const said = key.absent.phrases.find(phrase => text.includes(fold(phrase)))
     checks.push({ name: 'says it is not in the library', pass: Boolean(said), detail: said ? `said "${said}"` : `none of: ${key.absent.phrases.join(', ')}` })

@@ -2,8 +2,8 @@
 // used. OpenAI's Responses API comes in at /v1/responses and keeps its own request, reply and error
 // format, so the app's SDKs talk to this server as if it were OpenAI. The reply is passed on as it
 // arrives, so streaming works unchanged. The model and effort are the server's choice, not the
-// app's: see CREDIT_MODEL and CREDIT_CHART_MODEL.
-import { isChartRequest, notAnAppRequest } from './app-requests'
+// app's: see CREDIT_CHAT_MODEL, CREDIT_CHART_MODEL and CREDIT_MODEL.
+import { isChartRequest, isChatRequest, notAnAppRequest } from './app-requests'
 import type { Config, CreditModel } from './config'
 import { HttpError, readText, type Account, type Database } from './db'
 import { admit, charge, release } from './ledger'
@@ -106,7 +106,8 @@ const object = (value: unknown): Record<string, unknown> => value && typeof valu
 
 /** The model and effort Rolla credit uses for a request, and its price. */
 export function creditModel(deps: Pick<ProxyDeps, 'config'>, body: Record<string, unknown>): CreditModel & { price: ModelPrice } {
-  const choice = isChartRequest(body) ? deps.config.creditChartModel : deps.config.creditModel
+  const { creditChartModel, creditChatModel, creditModel } = deps.config
+  const choice = isChartRequest(body) ? creditChartModel : isChatRequest(body) ? creditChatModel : creditModel
   // loadConfig checked that the model has a price.
   return { ...choice, price: deps.config.prices.find(price => price.model === choice.model)! }
 }
@@ -396,7 +397,8 @@ async function forward(request: Request, body: Record<string, unknown>, deps: Pr
   return new Response(stream, { status: upstream.status, headers: { 'Content-Type': contentType, 'Cache-Control': 'no-cache' } })
 }
 
-/** GET /v1/models: the model Rolla credit answers questions with, in OpenAI's list format. */
+/** GET /v1/models: the models Rolla credit uses, in OpenAI's list format. */
 export function listModels(deps: Pick<ProxyDeps, 'config'>): Response {
-  return jsonResponse({ object: 'list', data: [{ id: deps.config.creditModel.model, object: 'model', owned_by: 'openai' }] }, 200)
+  const ids = new Set([deps.config.creditChatModel, deps.config.creditModel, deps.config.creditChartModel].map(choice => choice.model))
+  return jsonResponse({ object: 'list', data: [...ids].map(id => ({ id, object: 'model', owned_by: 'openai' })) }, 200)
 }

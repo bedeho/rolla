@@ -1,5 +1,9 @@
-// The way from a chart's card in a conversation to the Flowcharts tab beside it.
+// What a flow chart in a conversation needs from around it.
 import { createContext } from "react";
+import type { ChapterAccess } from "./chapter-maker-panel";
 
-/** Opens the chart with this key (chartKey) in its instructional's tab. False when it isn't there. */
-export const ChartTabContext = createContext<((key: string) => boolean) | null>(null);
+/** Opens a chart in the Flowcharts tab beside the conversation. False when it is no longer there. Null where there is no such tab. */
+export const ChartTabContext = createContext<((chartId: string) => boolean) | null>(null);
+
+/** What pays for making a chart. */
+export const ChartAccessContext = createContext<ChapterAccess | null>(null);

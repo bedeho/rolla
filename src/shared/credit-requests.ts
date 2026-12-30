@@ -7,6 +7,8 @@
 // entry turns off free credit for everyone on that version. The server deploys from main, so a
 // new prompt or tool works on credit once it is listed here and merged into main.
 
+/** How the chat's prompt begins (analysis.ts): the server gives the chat a model of its own. */
+export const CREDIT_CHAT_OPENING = 'You are Rolla, an analyst of BJJ instructionals.'
 /** How the prompt of an instructional's flow chart begins (chart-agent/prompt.md): the server gives it a model of its own. */
 export const CREDIT_CHART_OPENING = 'You are an agent that turns Brazilian jiu-jitsu instructional videos into flowcharts.'
 
@@ -16,7 +18,7 @@ export const CREDIT_CHART_OPENING = 'You are an agent that turns Brazilian jiu-j
  */
 export const CREDIT_PROMPT_OPENINGS: readonly string[] = [
   // The chat (analysis.ts), alone or followed by an instructional's scope.
-  'You are Rolla, an analyst of BJJ instructionals.',
+  CREDIT_CHAT_OPENING,
   // A chat's title (analysis.ts).
   'Return only a short 2-7 word BJJ analysis title.',
   // Quizzes (quiz-service.ts).
@@ -27,7 +29,7 @@ export const CREDIT_PROMPT_OPENINGS: readonly string[] = [
   'You choose moments of a Brazilian jiu-jitsu instructional to pause at, to ask the viewer what comes next.',
   'You write one multiple-choice question about a still picture from a Brazilian jiu-jitsu instructional',
   'You check a quiz question about a still picture from a Brazilian jiu-jitsu instructional',
-  // Flow charts (flow-chart-maker.ts and flow-chart-service.ts).
+  // Flow charts, as versions before the chart agent (0.3.18 and earlier) ask for them.
   'You turn Brazilian jiu-jitsu teaching into flow-chart data for Rolla.',
   // The flow chart of an instructional.
   CREDIT_CHART_OPENING,

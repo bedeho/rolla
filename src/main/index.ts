@@ -18,11 +18,6 @@ import { PreviewMaker, runQuietly } from './preview-sheets'
 import { ROUGH_STEP_MS, readPreviewRequest, type PreviewRequest } from '../shared/timeline-preview'
 import { AnalysisService } from './analysis'
 import { renderAnnotatedFrame } from './annotation-render'
-import { FlowChartService } from './flow-chart-service'
-import { ChartChanges } from './chart-changes'
-import { ChangeRefused } from './flow-chart-changer'
-import { flowChartAnswer } from '../shared/flow-chart-answer'
-import { linkAskMarkers } from '../shared/entity-links'
 import { QuizGenerationService } from './quiz-service'
 import { askForChapters, ChapterMaker } from './chapter-maker'
 import { WatchQuizService, quizPauseText } from './watch-quiz-service'
@@ -33,13 +28,14 @@ import { FolderImportManager } from './folder-import-manager'
 import { migrateLegacyDataFolder, rebaseLegacyDataPaths } from './legacy-data'
 import { captureConsole, fileLog } from './main-log'
 import { crashReportsStatus, reportYouTubeProblem, startCrashReports, stopCrashReports } from './crash-reports'
-import type { Citation, AnalysisEvent, AppStatus, AnalysisModel, ChartOwner, Diagram, DiagramAnnotation, FolderImportPreview, Instructional, ProcessingLogEntry, QuizGenerationInput, ReasoningEffort, Video, WatchContext } from '../shared/types'
+import type { AnalysisEvent, AppStatus, FolderImportPreview, Instructional, ProcessingLogEntry, QuizGenerationInput, Video, WatchContext } from '../shared/types'
 import { mediaPathFromUrl, mediaUrl } from '../shared/media-url'
 import { chartCredit, chartPicture } from '../shared/chart-picture'
-import { diagramBoxes, mermaidPdfHtml } from '../shared/diagram-pdf'
+import { chartPagesHtml, chartPrintouts, freeNames, printoutName } from '../shared/chart-pages'
 import { takeChartPicture } from './chart-picture'
+import { printPdf } from './print-pdf'
 import { PDF_FONTS } from './pdf-fonts'
-import { DEFAULT_ANALYSIS_MODEL, DEFAULT_REASONING_EFFORT, isAnalysisModel, isReasoningEffort, QUIZ_MODEL, TITLE_MODEL, WATCH_QUIZ_MODEL } from '../shared/models'
+import { DEFAULT_ANALYSIS_MODEL, DEFAULT_REASONING_EFFORT, QUIZ_MODEL, TITLE_MODEL, WATCH_QUIZ_MODEL } from '../shared/models'
 import { apiAvailability, usableModel, type ApiAvailability } from '../shared/api-key'
 import { ApiKeyMonitor } from './api-key-monitor'
 import { OpenAIAccess } from './openai-access'
@@ -92,7 +88,7 @@ let watchQuiz: WatchQuizService
 let chapterMaker: ChapterMaker | null = null
 let chartMaker: ChartMaker | null = null
 let myCharts: MyCharts
-let db: AppDatabase; let processor: ProcessingJobManager; let folderImporter: FolderImportManager; let media: MediaProcessor; let analysis: AnalysisService; let flowCharts: FlowChartService; let quizzes: QuizGenerationService; let window: BrowserWindow | null = null
+let db: AppDatabase; let processor: ProcessingJobManager; let folderImporter: FolderImportManager; let media: MediaProcessor; let analysis: AnalysisService; let quizzes: QuizGenerationService; let window: BrowserWindow | null = null
 const thumbnailJobs = new Set<string>()
 let thumbnailQueue = Promise.resolve()
 /** Set in the Rolla that the Microsoft Store has: its package's name in Windows. */
@@ -338,15 +334,6 @@ function queueCoverThumbnail(instructional: Instructional): void {
   }).finally(() => thumbnailJobs.delete(instructional.id))
 }
 function backfillCoverThumbnails(): void { for (const instructional of db.listInstructionals()) queueCoverThumbnail(instructional) }
-const escapeHtml = (value: string) => value.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!)
-function diagramPdfHtml(diagram: Diagram, annotations: DiagramAnnotation[]): string {
-  const graph = diagram.graph; if (!graph) throw new Error('This diagram has no generated graph to export.')
-  const label = (nodeId: string, fallback: string) => annotations.find(item => item.nodeId === nodeId && !item.needsReview)?.label || fallback
-  const children = (parentId: string | null) => graph.nodes.filter(node => (annotations.find(item => item.nodeId === node.id && !item.needsReview)?.parentId ?? node.parentId) === parentId)
-  const rows = (parentId: string | null, depth = 0): string => children(parentId).map(node => `<li style="margin-left:${depth * 18}px"><strong>${escapeHtml(label(node.id, node.label))}</strong> <span class="kind">${escapeHtml(node.kind.replace('_', ' '))}</span><br><span>${escapeHtml(node.description)}</span>${node.ports.length ? `<br><span class="ports">Ports: ${escapeHtml(node.ports.map(port => `${port.direction}: ${port.label}`).join(' · '))}</span>` : ''}${node.evidence.length ? `<br><span class="evidence">Evidence: ${escapeHtml(node.evidence.map(citation => `${citation.kind ?? 'transcript'} ${Math.floor(citation.startMs / 1000)}s`).join(', '))}</span>` : ''}</li>${rows(node.id, depth + 1)}`).join('')
-  const transitions = graph.transitions.map(edge => { const from = graph.nodes.find(node => node.id === edge.source); const to = graph.nodes.find(node => node.id === edge.target); return `<li><strong>${escapeHtml(label(edge.source, from?.label ?? edge.source))}</strong> → <strong>${escapeHtml(label(edge.target, to?.label ?? edge.target))}</strong><br>${escapeHtml(edge.label)}${edge.guard ? ` <span class="guard">[${escapeHtml(edge.guard)}]</span>` : ''}${edge.effect ? ` / ${escapeHtml(edge.effect)}` : ''}</li>` }).join('')
-  return `<!doctype html><html><head><meta charset="utf-8"><style>@page{size:A4 landscape;margin:14mm}body{font:11pt -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#172016}h1{font-size:25pt;margin:0 0 4px}h2{font-size:15pt;border-bottom:1px solid #aebca8;padding-bottom:5px;margin:18px 0 8px}.eyebrow,.kind,.ports,.evidence{color:#56704e;font-size:9pt;text-transform:uppercase;letter-spacing:.05em}.meta{color:#51604e;margin:0 0 12px}.note{padding:10px 12px;background:#eef4ea;border-left:4px solid #789466;border-radius:3px}ul{margin:6px 0;padding-left:20px}li{break-inside:avoid;margin:0 0 9px;line-height:1.35}.guard{color:#775c19}.footer{position:fixed;bottom:0;font-size:8pt;color:#768070}</style></head><body><p class="eyebrow">BJJ instructional map · ${escapeHtml(diagram.kind.replace('_', ' '))}</p><h1>${escapeHtml(diagram.title)}</h1><p class="meta">Perspective: ${escapeHtml(graph.perspective)} · Scope: ${escapeHtml(graph.scope)} · Updated ${escapeHtml(new Date(diagram.updatedAt).toLocaleString())}</p><p class="note">${escapeHtml(graph.note)}</p><h2>State and subsystem map</h2><ul>${rows(null)}</ul><h2>Transitions</h2><ul>${transitions}</ul><p class="footer">Generated locally by Rolla · Evidence references point to local instructional sources.</p></body></html>`
-}
 // The PDFs saved since the app started: the only files the window may ask to open or show by path.
 const exportedPdfs = new Set<string>()
 function exportedPdf(path: unknown): string {
@@ -354,14 +341,7 @@ function exportedPdf(path: unknown): string {
   if (!existsSync(path)) throw new Error('The PDF is no longer where it was saved.')
   return path
 }
-async function exportDiagramPdf(id: string): Promise<string | null> {
-  const diagram = db.getDiagram(id); if (!diagram) throw new Error('Diagram not found')
-  const result = await dialog.showSaveDialog(window!, { title: 'Export diagram as PDF', defaultPath: `${diagram.title.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '') || 'diagram'}.pdf`, filters: [{ name: 'PDF document', extensions: ['pdf'] }] })
-  if (result.canceled || !result.filePath) return null
-  const printer = new BrowserWindow({ show: false, webPreferences: { sandbox: true } })
-  try { await printer.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(diagramPdfHtml(diagram, db.annotations(id)))}`); writeFileSync(result.filePath, await printer.webContents.printToPDF({ printBackground: true, landscape: true, pageSize: 'A4' })); exportedPdfs.add(result.filePath); return result.filePath } finally { if (!printer.isDestroyed()) printer.destroy() }
-}
-// A diagram drawn in a chat answer, saved as it is shown. Its state images are local frame files;
+// A flow chart, saved as it is shown. Its state images are local frame files;
 // the PDF page may load nothing but itself, so each is inlined, and only from the frames folder.
 function inlineDiagramFrames(svg: string): string {
   const framesRoot = join(dataRoot(), 'assets')
@@ -374,28 +354,41 @@ function inlineDiagramFrames(svg: string): string {
     return `href="data:image/jpeg;base64,${readFileSync(file).toString('base64')}"`
   })
 }
+/** The instructionals these videos are from, in words. */
+function creditOf(videoIds: unknown): string {
+  const titles = new Map(db.listInstructionals().map(item => [item.id, item.title]))
+  return chartCredit((Array.isArray(videoIds) ? videoIds : []).filter((id): id is string => typeof id === 'string').map(id => titles.get(db.getVideo(id)?.instructionalId ?? '') ?? ''))
+}
 /** A drawing sent by the window to leave the app, with its name and the instructionals its clips are from. */
 function drawingToShare(title: unknown, svg: unknown, videoIds: unknown): { name: string; svg: string; credit: string } {
   if (typeof svg !== 'string' || !svg.trim().startsWith('<svg') || svg.length > 20_000_000) throw new Error('This diagram can’t be exported.')
-  const titles = new Map(db.listInstructionals().map(item => [item.id, item.title]))
-  const from = (Array.isArray(videoIds) ? videoIds : []).filter((id): id is string => typeof id === 'string').map(id => titles.get(db.getVideo(id)?.instructionalId ?? '') ?? '')
-  return { name: typeof title === 'string' && title.trim() ? title.trim().slice(0, 120) : 'Diagram', svg: inlineDiagramFrames(svg), credit: chartCredit(from) }
+  return { name: typeof title === 'string' && title.trim() ? title.trim().slice(0, 120) : 'Diagram', svg: inlineDiagramFrames(svg), credit: creditOf(videoIds) }
 }
 async function copyChartPicture(title: unknown, svg: unknown, videoIds: unknown): Promise<void> {
   const drawing = drawingToShare(title, svg, videoIds)
   const picture = await takeChartPicture(chartPicture(drawing.name, drawing.svg, drawing.credit, PDF_FONTS))
   await clipboard.write([new ClipboardItem({ 'image/png': new Blob([new Uint8Array(picture)], { type: 'image/png' }) })])
 }
-async function exportMermaidPdf(title: unknown, svg: unknown, boxes: unknown, videoIds: unknown): Promise<string | null> {
-  const { name, svg: drawn, credit } = drawingToShare(title, svg, videoIds)
-  const html = mermaidPdfHtml(name, drawn, diagramBoxes(boxes), PDF_FONTS, credit)
-  const result = await dialog.showSaveDialog(window!, { title: 'Export diagram as PDF', defaultPath: `${name.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '') || 'diagram'}.pdf`, filters: [{ name: 'PDF document', extensions: ['pdf'] }] })
-  if (result.canceled || !result.filePath) return null
-  // The drawing came from model output: print it with scripts off, in a window that is never shown.
-  const printer = new BrowserWindow({ show: false, webPreferences: { sandbox: true, javascript: false } })
-  // A file, not a data: URL: a large diagram (or one with frames) is past Chromium's 2 MB URL limit.
-  const page = join(app.getPath('temp'), `rolla-diagram-${randomUUID()}.html`)
-  try { writeFileSync(page, html); await printer.loadFile(page); writeFileSync(result.filePath, await printer.webContents.printToPDF({ printBackground: true, preferCSSPageSize: true, pageSize: 'A4', margins: { top: 0, bottom: 0, left: 0, right: 0 } })); exportedPdfs.add(result.filePath); return result.filePath } finally { if (!printer.isDestroyed()) printer.destroy(); rmSync(page, { force: true }) }
+/** Saves a chart's printouts. One is named in the save dialog. For two a folder is chosen, and their names tell them apart. */
+async function exportChartPages(title: unknown, value: unknown): Promise<string[] | null> {
+  const printouts = chartPrintouts(value)
+  const names = printouts.map(({ way }) => printoutName(typeof title === 'string' ? title : '', way))
+  let paths: string[]
+  if (names.length === 1) {
+    const result = await dialog.showSaveDialog(window!, { title: 'Save the flow chart to print', defaultPath: `${names[0]}.pdf`, filters: [{ name: 'PDF document', extensions: ['pdf'] }] })
+    if (result.canceled || !result.filePath) return null
+    paths = [result.filePath]
+  } else {
+    const words = `Choose where to save the ${names.length} PDFs`
+    const result = await dialog.showOpenDialog(window!, { title: words, message: words, buttonLabel: 'Save here', properties: ['openDirectory', 'createDirectory'] })
+    const folder = result.filePaths[0]
+    if (result.canceled || !folder) return null
+    // Nobody was asked whether to replace a file, so none is.
+    paths = freeNames(names, name => existsSync(join(folder, `${name}.pdf`))).map(name => join(folder, `${name}.pdf`))
+  }
+  const files = await Promise.all(printouts.map(({ pages }, index) => printPdf(chartPagesHtml(names[index], pages.map(page => ({ ...page, svg: inlineDiagramFrames(page.svg) })), PDF_FONTS))))
+  files.forEach((file, index) => { writeFileSync(paths[index], file); exportedPdfs.add(paths[index]) })
+  return paths
 }
 function importFiles(instructionalId: string, files: ImportedFile[]) { if (!files.length) log('No valid video files were received.'); return files.map(file => { const video = db.createVideo({ instructionalId, title: MediaProcessor.title(file.path), sourcePath: file.path, sourceSize: file.size, sourceMtimeMs: file.mtimeMs }); log(`Queued ${video.title}`, video.id); processor.enqueue(video.id); return video }) }
 async function importPaths(instructionalId: string, paths: string[]) { const folder = await inspectInstructionalFolderForPaths(paths); return importFiles(instructionalId, folder) }
@@ -438,7 +431,7 @@ async function bootstrap(): Promise<void> {
   if (!apiKey() && agreedToDisclaimer()) void credit.refresh()
   sharing = new UseSharing({ url: sharingServerUrl(CREDITS_URL, TEST_COPY), version: app.getVersion(), platform: hostPlatform(process.platform), read: () => readSettings().sharing, write: saved => writeSettings({ sharing: saved }) })
   app.on('browser-window-focus', () => void sharing.opened())
-  openai = new OpenAIAccess(apiKey, error => { if (!apiKey()) credit.noteFailure(error); else keyMonitor.noteFailure(error) }, credit); flowCharts = new FlowChartService(db, openai); analysis = new AnalysisService(db, openai, renderAnnotatedFrame, storeCatalog, flowCharts); quizzes = new QuizGenerationService(db, openai)
+  openai = new OpenAIAccess(apiKey, error => { if (!apiKey()) credit.noteFailure(error); else keyMonitor.noteFailure(error) }, credit); analysis = new AnalysisService(db, openai, renderAnnotatedFrame, storeCatalog); quizzes = new QuizGenerationService(db, openai)
   watchQuiz = new WatchQuizService({ db, openai, state: watchState, model: async () => { let availability: ApiAvailability; try { availability = await requireOpenAI() } catch { throw new Error(quizPauseText(currentAvailability())) } return usableModel(WATCH_QUIZ_MODEL, availability) }, readSettings, writeSettings, log,
     // A file still in the cloud would be downloaded whole for its frames.
     frame: async (id, atMs, maxSide) => { const video = db.getVideo(id); return video && await fileState(video.sourcePath) === 'local' ? extractAnalysisFrame(video.sourcePath, atMs, maxSide) : null } })
@@ -648,7 +641,7 @@ async function bootstrap(): Promise<void> {
   })
   ipcMain.handle('sessions:list', () => db.listSessions()); ipcMain.handle('sessions:any-asked', () => db.anyQuestionAsked()); ipcMain.handle('sessions:create', (_, title?: string) => db.createSession(title)); ipcMain.handle('sessions:start', async (_, firstPrompt: string) => db.createSession(await sessionTitle(firstPrompt))); ipcMain.handle('sessions:for-instructional', (_, instructionalId: string) => { const instructional = db.listInstructionals().find(item => item.id === instructionalId); if (!instructional) throw new Error('This instructional is no longer in your library.'); return db.sessionForInstructional(instructional.id, instructional.title) }); ipcMain.handle('sessions:delete', (_, id: string) => db.deleteSession(id)); ipcMain.handle('sessions:clear', (_, id: string) => db.clearSession(id)); ipcMain.handle('sessions:messages', (_, id: string) => db.messages(id)); ipcMain.handle('sessions:turns', (_, id: string) => db.turns(id)); ipcMain.handle('sessions:audit', (_, id: string) => db.audit(id))
   // retry: the question was sent before and got no answer, so it is saved only if it is not already the last message.
-  handleAiRequest('sessions:send', async (_, sessionId: string, text: string, model: AnalysisModel = DEFAULT_ANALYSIS_MODEL, effort: ReasoningEffort = DEFAULT_REASONING_EFFORT, retry = false, context?: WatchContext | null) => { const send = (event: Omit<AnalysisEvent, 'sessionId'>) => sendAnalysisEvent({ ...event, sessionId }); if (!isAnalysisModel(model)) throw new Error('Unsupported analysis model.'); if (!isReasoningEffort(effort)) throw new Error('Unsupported reasoning effort.'); model = usableModel(model, await requireOpenAI()); const last = retry ? db.messages(sessionId).at(-1) : undefined; if (!(last?.role === 'user' && last.text === text)) db.addMessage(sessionId, 'user', text); try { const result = await analysis.answer(sessionId, text, value => send({ type: 'delta', text: value }), value => send({ type: 'tool', text: value }), value => send({ type: 'replace', text: value }), model, effort, watchContext(context)); const message = db.addMessage(sessionId, 'assistant', result.text, result.citations); send({ type: 'complete', message }) } catch (error) { send({ type: 'error', text: openai.failed(error) }) } })
+  handleAiRequest('sessions:send', async (_, sessionId: string, text: string, retry = false, context?: WatchContext | null) => { const send = (event: Omit<AnalysisEvent, 'sessionId'>) => sendAnalysisEvent({ ...event, sessionId }); const model = usableModel(DEFAULT_ANALYSIS_MODEL, await requireOpenAI()); const last = retry ? db.messages(sessionId).at(-1) : undefined; if (!(last?.role === 'user' && last.text === text)) db.addMessage(sessionId, 'user', text); try { const result = await analysis.answer(sessionId, text, value => send({ type: 'delta', text: value }), value => send({ type: 'tool', text: value }), value => send({ type: 'replace', text: value }), model, DEFAULT_REASONING_EFFORT, watchContext(context)); const message = db.addMessage(sessionId, 'assistant', result.text, result.citations); send({ type: 'complete', message }) } catch (error) { send({ type: 'error', text: openai.failed(error) }) } })
   ipcMain.handle('quizzes:list', () => db.listQuizzes())
   ipcMain.handle('quizzes:get', (_, id: string) => db.getQuiz(id))
   handleAiRequest('quizzes:generate', async (_, input: QuizGenerationInput) => { const model = usableModel(QUIZ_MODEL, await requireOpenAI()); try { return await quizzes.generate(input, status => sendToRenderer('quiz:generation-event', { status }), model) } catch (error) { throw new Error(openai.failed(error), { cause: error }) } })
@@ -656,39 +649,8 @@ async function bootstrap(): Promise<void> {
   ipcMain.handle('quizzes:submit-answer', (_, attemptId: string, questionId: string, optionId: string) => db.submitQuizAnswer(attemptId, questionId, optionId))
   ipcMain.handle('quizzes:attempts', (_, quizId: string) => db.quizAttempts(quizId))
   ipcMain.handle('quizzes:get-attempt', (_, id: string) => db.getQuizAttempt(id))
-  ipcMain.handle('diagrams:list', (_, sessionId?: string) => db.listDiagrams(sessionId))
-  ipcMain.handle('diagrams:get', (_, id: string) => { const diagram = db.getDiagram(id); return diagram ? { diagram, annotations: db.annotations(id) } : null })
-  // A diagram is a flow chart, made the same way as in a conversation and saved as the same text.
-  const chartFor = async (instructionalIds: string[], topic: string) => { const { text, citations } = flowChartAnswer(await flowCharts.draw({ instructionalIds, topic })); return { text: linkAskMarkers(text), citations } }
-  handleAiRequest('diagrams:create', async (_, input: { sessionId: string; title: string; instructionalIds: string[]; prompt: string }) => {
-    if (!db.listSessions().some(item => item.id === input.sessionId)) throw new Error('Analysis session not found')
-    await requireOpenAI()
-    const diagram = db.createDiagram(input)
-    try { return db.updateDiagram(diagram.id, { answer: await chartFor(input.instructionalIds, input.prompt), status: 'ready', error: null }) }
-    catch (error) { return db.updateDiagram(diagram.id, { status: 'failed', error: openai.failed(error) }) }
-  })
-  handleAiRequest('diagrams:revise', async (_, id: string, prompt: string) => {
-    const current = db.getDiagram(id); if (!current) throw new Error('Diagram not found')
-    await requireOpenAI(); db.updateDiagram(id, { prompt, status: 'generating', error: null })
-    try { return db.updateDiagram(id, { answer: await chartFor(current.instructionalIds, prompt), graph: null, status: 'ready', error: null }) }
-    catch (error) { return db.updateDiagram(id, { status: 'failed', error: openai.failed(error) }) }
-  })
-  // A chart that is already shown, changed the way its reader asks. Every view of it is told.
-  const chartChanges = new ChartChanges(db, flowCharts)
-  const chartOwner = (value: unknown): ChartOwner => { const owner = value as Partial<ChartOwner> | null; if (!owner || (owner.kind !== 'message' && owner.kind !== 'diagram') || typeof owner.id !== 'string') throw new Error('Chart not found'); return { kind: owner.kind, id: owner.id } }
-  handleAiRequest('charts:change', async (_, value: unknown, index: number, request: string, inside: string | null) => {
-    const owner = chartOwner(value); await requireOpenAI()
-    try {
-      const update = await chartChanges.change(owner, index, String(request), typeof inside === 'string' ? inside : null, status => sendToRenderer('charts:status', { id: owner.id, index, status }))
-      sendToRenderer('charts:update', update); return update
-    } catch (error) { if (error instanceof ChangeRefused) throw error; throw new Error(openai.failed(error), { cause: error }) }
-  })
-  ipcMain.handle('charts:undo', (_, value: unknown, index: number) => { const update = chartChanges.undo(chartOwner(value), index); sendToRenderer('charts:update', update); return update })
-  ipcMain.handle('diagrams:delete', (_, id: string) => db.deleteDiagram(id))
-  ipcMain.handle('diagrams:save-annotation', (_, input) => db.saveDiagramAnnotation(input))
-  ipcMain.handle('diagrams:delete-annotation', (_, id: string) => db.deleteDiagramAnnotation(id))
-  ipcMain.handle('diagrams:export-pdf', (_, id: string) => exportDiagramPdf(id))
-  ipcMain.handle('diagrams:export-mermaid-pdf', (_, title: unknown, svg: unknown, boxes: unknown, videoIds: unknown) => exportMermaidPdf(title, svg, boxes, videoIds))
+  ipcMain.handle('diagrams:credit', (_, videoIds: unknown) => creditOf(videoIds))
+  ipcMain.handle('diagrams:export-chart-pages', (_, title: unknown, printouts: unknown) => exportChartPages(title, printouts))
   ipcMain.handle('diagrams:copy-picture', (_, title: unknown, svg: unknown, videoIds: unknown) => copyChartPicture(title, svg, videoIds))
   ipcMain.handle('diagrams:open-pdf', async (_, path: unknown) => { const error = await shell.openPath(exportedPdf(path)); if (error) throw new Error(error) })
   ipcMain.handle('diagrams:reveal-pdf', (_, path: unknown) => shell.showItemInFolder(exportedPdf(path)))
@@ -791,7 +753,6 @@ async function bootstrap(): Promise<void> {
   })
   ipcMain.handle('my-charts:rollas', () => myCharts.rollas())
   ipcMain.handle('my-charts:rolla-chart', (_, ref: unknown) => myCharts.rollaChart(String(ref)))
-  ipcMain.handle('my-charts:from-drawing', (_, source: unknown, citations: Citation[]) => myCharts.fromDrawing(String(source), citations))
   ipcMain.handle('labels:library', () => labels.library())
   // What Rolla's window changes here it shows itself; the phones are told.
   const labelsEdited = <T>(result: T): T => { watchState.changed({ what: 'labels' }, 'window'); return result }

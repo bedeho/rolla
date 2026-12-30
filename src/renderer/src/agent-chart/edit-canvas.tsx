@@ -175,7 +175,7 @@ export function EditCanvas({ parts, picked, events, keys }: { parts: SceneParts;
         {linkFrom && <path className="new-line" d={`M${nearest(linkFrom, link.at)}L${target ? nearest(target, nearest(linkFrom, link.at)) : link.at}`} />}
         {handledBox && handled && (
           <g className="handles" data-handle={handled}>
-            {sides(handledBox).map(([x, y], index) => <g key={index} transform={`translate(${x} ${y})`}><circle className="reach" r="20" /><circle r="7" /></g>)}
+            {sides(handledBox).map(([x, y], index) => <g key={index} className={index % 2 === 0 && handledBox.h < 120 ? "crowding" : undefined} transform={`translate(${x} ${y})`}><circle className="reach" r="20" /><circle r="7" /></g>)}
           </g>
         )}
         {area && <rect className="area" {...{ x: area.x, y: area.y, width: area.w, height: area.h }} />}

@@ -11,6 +11,7 @@
 // - Every page carries Rolla's logo and address, beside its caption: printed pages get separated.
 //   Behind the drawing the logo is repeated as a watermark, too faint to get in the way of reading.
 
+import { escapeHtml } from "./escape-html";
 import lockupLight from "../../resources/brand/rolla-lockup-light.svg?raw";
 import watermarkLight from "../../resources/brand/rolla-watermark-light.svg?raw";
 import { WEBSITE_NAME, WEBSITE_URL } from "./app-config";
@@ -266,20 +267,6 @@ export function svgViewBox(svg: string): DiagramBox | null {
   if (!values || values.length !== 4 || !values.every(Number.isFinite) || values[2] <= 0 || values[3] <= 0) return null;
   const [x, y, width, height] = values;
   return { x, y, width, height };
-}
-
-/** Boxes as sent over IPC: kept only when they are plain, finite rectangles. */
-export function diagramBoxes(value: unknown): DiagramBox[] {
-  if (!Array.isArray(value)) return [];
-  return value.slice(0, 5_000).filter((box): box is DiagramBox =>
-    typeof box === "object" && box !== null &&
-    (["x", "y", "width", "height"] as const).every((key) => Number.isFinite((box as Record<string, unknown>)[key])) &&
-    (box as DiagramBox).width >= 0 && (box as DiagramBox).height >= 0)
-    .map(({ x, y, width, height }) => ({ x, y, width, height }));
-}
-
-export function escapeHtml(value: string): string {
-  return value.replace(/[&<>"']/g, (character) => `&#${character.charCodeAt(0)};`);
 }
 
 // The app stylesheet styles some of the diagram's decorations; the PDF page has none of it, so the

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { clearTabPlace, routeBetween } from '../src/renderer/src/mermaid-routes'
+import { clearTabPlace } from '../src/renderer/src/agent-chart/tab-place'
+import { routeBetween } from '../src/site/drawing/mermaid-routes'
 
 const box = (left: number, top: number, width = 200, height = 100) => ({ left, top, right: left + width, bottom: top + height })
 

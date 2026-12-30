@@ -102,7 +102,7 @@ export function Flowcharts({ charts, labels, request, onRequestHandled, onCopy }
   const said = (...words: string[]) => !wanted || words.some((word) => normalizeLabelText(word).includes(wanted));
   const labelsOf = (chart: MyChart) => chart.labelIds.flatMap((id) => labels.byId.get(id) ?? []);
   const mine = all?.filter((chart) => said(chart.name, ...labelsOf(chart).map((label) => label.name)) && matchesLabelFilter(new Set(chart.labelIds), selected, (id) => labels.byId.get(id)?.kind));
-  const theirs = rollas.data?.charts.filter((chart) => said(chart.title, chart.from.title));
+  const theirs = rollas.data?.filter((chart) => said(chart.title, chart.from.title));
 
   // ---------- What can be done ----------
 
@@ -182,8 +182,8 @@ export function Flowcharts({ charts, labels, request, onRequestHandled, onCopy }
         <h2 id="rolla-charts">Made by Rolla</h2>
         {rollas.error !== null && <ErrorNotice compact title="Couldn’t load the charts Rolla made" error={rollas.error} onRetry={() => void rollas.reload()} retrying={rollas.loading} />}
         {!rollas.data && rollas.error === null && <TilesLoading label="Loading the charts Rolla made" />}
-        {rollas.data?.charts.length === 0 && <p className="flowcharts-empty">None yet. Ask for a flow chart in a conversation, or make one of a whole instructional beside its player.</p>}
-        {rollas.data && rollas.data.charts.length > 0 && theirs?.length === 0 && <p className="flowcharts-empty">None of Rolla’s charts match.</p>}
+        {rollas.data?.length === 0 && <p className="flowcharts-empty">None yet. Ask for a flow chart in a conversation, or make one of a whole instructional beside its player.</p>}
+        {rollas.data && rollas.data.length > 0 && theirs?.length === 0 && <p className="flowcharts-empty">None of Rolla’s charts match.</p>}
         <div className="flowchart-grid">
           {theirs?.map((chart) => (
             <ChartTile
@@ -196,7 +196,6 @@ export function Flowcharts({ charts, labels, request, onRequestHandled, onCopy }
             />
           ))}
         </div>
-        {!!rollas.data?.older && <p className="flowcharts-older">{count(rollas.data.older, "older drawing")} can’t be copied, and {rollas.data.older === 1 ? "is" : "are"} still in {rollas.data.older === 1 ? "its conversation" : "their conversations"}. Ask Rolla to draw {rollas.data.older === 1 ? "it" : "them"} again to get a chart you can copy.</p>}
       </section>
 
       {open?.edit && current?.id === open.id && ownOpen && (
@@ -215,7 +214,7 @@ export function Flowcharts({ charts, labels, request, onRequestHandled, onCopy }
           key={`${current.id}:${edits}`}
           card={false}
           shown={current.shown}
-          remember={current.mine ? current.id : undefined}
+          keptAs={current.mine ? current.id : undefined}
           open={open !== null}
           onClose={() => setOpen(null)}
           actions={ownOpen && <>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bestBreaks, diagramBoxes, type DiagramBox, type DiagramPdfPlan, MIN_LEGIBLE_SCALE, mermaidPdfHtml, planDiagramPdf, svgViewBox } from "../src/shared/diagram-pdf";
+import { bestBreaks, type DiagramBox, type DiagramPdfPlan, MIN_LEGIBLE_SCALE, mermaidPdfHtml, planDiagramPdf, svgViewBox } from "../src/shared/diagram-pdf";
 import { WEBSITE_NAME, WEBSITE_URL } from "../src/shared/app-config";
 
 // The printable area of an A4 page with 10 mm margins and a 7 mm caption, in CSS pixels.
@@ -190,12 +190,6 @@ describe("page breaks", () => {
       const bottom = part.y + part.height;
       for (const box of column(50, 10, 680)) expect(bottom <= box.y || bottom >= box.y + box.height).toBe(true);
     }
-  });
-
-  it("keeps only well-formed boxes from IPC", () => {
-    expect(diagramBoxes([{ x: 1, y: 2, width: 3, height: 4, extra: 1 }, { x: "1" }, null, { x: NaN, y: 0, width: 1, height: 1 }]))
-      .toEqual([{ x: 1, y: 2, width: 3, height: 4 }]);
-    expect(diagramBoxes("nope")).toEqual([]);
   });
 });
 

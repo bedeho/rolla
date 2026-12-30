@@ -4,16 +4,16 @@ export type Palette = "screen" | "print";
 
 const COLOURS = {
   screen: {
-    ground: "#212a23", card: "#121712", edge: "#93a692", text: "#eff1ed", soft: "#b9c3b5", accent: "#d6ff62", "accent-text": "#d6ff62", band: "#0b0e0b",
+    ground: "#435246", card: "#121712", edge: "#93a692", text: "#eff1ed", soft: "#b9c3b5", accent: "#d6ff62", "accent-text": "#d6ff62", band: "#0b0e0b",
     action: "#1c231d", "action-edge": "#3b473d", "action-text": "#c3cbc0", rule: "#2e382f",
-    junction: "#e9ede4", "junction-text": "#111512", frame: "#8ea08d", many: "#6d7c6d",
-    you: "#2fc46b", they: "#ff5650", "you-line": "#3a7a54", "they-line": "#96504c",
+    junction: "#e9ede4", "junction-text": "#111512", frame: "#8ea08d", many: "#9da99d",
+    you: "#2fc46b", they: "#ff5650", "on-title": "#111512", "you-line": "#5fa77c", "they-line": "#c47a75",
   },
   print: {
     ground: "#ffffff", card: "#ffffff", edge: "#5d6b5b", text: "#1b211a", soft: "#51604e", accent: "#5f7d12", "accent-text": "#4c650c", band: "#e6ebe2",
     action: "#f6f8f4", "action-edge": "#b9c3b5", "action-text": "#2b3328", rule: "#d5dccf",
     junction: "#e3e9dd", "junction-text": "#111512", frame: "#8ea08d", many: "#7c8a7b",
-    you: "#12803f", they: "#c0211c", "you-line": "#4c9268", "they-line": "#b86661",
+    you: "#12803f", they: "#c0211c", "on-title": "#ffffff", "you-line": "#3f8a5e", "they-line": "#b85a55",
   },
 } as const;
 
@@ -21,6 +21,9 @@ export const KEY = (palette: Palette) => [
   { words: "What you do", color: COLOURS[palette].you, dashes: null },
   { words: "What they do", color: COLOURS[palette].they, dashes: null },
 ];
+/** What the printouts are drawn with (print/), which set each colour where they use it. */
+export const INK = { ...COLOURS.print, lime: "#d6ff62", ink: "#111512" };
+
 const variables = (palette: Palette) => Object.entries(COLOURS[palette]).map(([name, value]) => `--${name}:${value}`).join(";");
 
 /** The drawing carries its own styles, so it looks the same on screen, in a picture and in a PDF. */
@@ -38,10 +41,12 @@ export const sceneStyle = (palette: Palette): string => `
 .ac .sign{fill:var(--accent-text)}
 .ac .action .card{fill:var(--action);stroke:var(--action-edge);stroke-width:1}.ac .action text{fill:var(--action-text)}
 .ac .action .rule{stroke:var(--rule)}.ac .action .who.you{fill:var(--you)}.ac .action .who.they{fill:var(--they)}.ac .action .who.calm{fill:var(--soft)}
+.ac .default{--by:var(--you)}.ac .default.they{--by:var(--they)}
+.ac .action.default .card{stroke:var(--by);stroke-width:2}.ac .default .title{fill:var(--by)}.ac .action.default .titled{fill:var(--on-title)}
 .ac .play path{fill:var(--accent)}
 .ac .line{fill:none;stroke-width:calc(1.5px*var(--thick,1))}.ac .you .line{stroke:var(--you-line)}.ac .they .line{stroke:var(--they-line)}.ac .many .line{stroke:var(--many)}
 .ac .head{stroke:var(--ground);stroke-width:1;paint-order:stroke;transform:scale(var(--thick,1))}.ac .head.along{transform:scale(calc(var(--thick,1)*.5))}.ac .you .head{fill:var(--you-line)}.ac .they .head{fill:var(--they-line)}.ac .many .head{fill:var(--many)}
-.ac .you .pill{fill:var(--you-line)}.ac .they .pill{fill:var(--they-line)}.ac .many .pill{fill:var(--many)}
+.ac .you .pill{fill:var(--you-line)}.ac .they .pill{fill:var(--they-line)}.ac .many .pill{fill:var(--many)}.ac .action.default .pill{fill:var(--by);stroke:var(--text);stroke-width:4}
 .ac .veil{fill:#121712;fill-opacity:.8}.ac .veiled{fill:#eff1ed}
 .ac .flow,.ac .far,.ac .head.on-far{display:none}
 `;

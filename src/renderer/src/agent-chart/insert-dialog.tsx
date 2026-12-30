@@ -49,7 +49,7 @@ export function InsertDialog({ id, here, presence, onInsert, onClose }: {
   const wanted = normalizeLabelText(query);
   const lists: Array<{ name: string; from: typeof mine | typeof rollas; rows: Row[] | undefined }> = [
     { name: "Your charts", from: mine, rows: mine.data?.filter((chart) => chart.id !== id).map((chart) => ({ id: chart.id, title: chart.name, about: count(chart.positions, "position"), picture: pictureOf(chart), read: () => window.rolla.myCharts.get(chart.id) })) },
-    { name: "Made by Rolla", from: rollas, rows: rollas.data?.charts.map((chart) => ({ id: chart.ref, title: chart.title, about: `${count(chart.positions, "position")} · ${madeFrom(chart)}`, picture: pictureOf(chart), read: () => window.rolla.myCharts.rollaChart(chart.ref) })) },
+    { name: "Made by Rolla", from: rollas, rows: rollas.data?.map((chart) => ({ id: chart.ref, title: chart.title, about: `${count(chart.positions, "position")} · ${madeFrom(chart)}`, picture: pictureOf(chart), read: () => window.rolla.myCharts.rollaChart(chart.ref) })) },
   ];
   const found = lists.map((list) => ({ ...list, rows: list.rows?.filter((row) => !wanted || [row.title, row.about].some((words) => normalizeLabelText(words).includes(wanted))) }));
   const ready = lists.every((list) => list.rows);

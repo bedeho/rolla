@@ -10,12 +10,11 @@
 .flowcharts-tools { display: flex; flex: 0 1 430px; align-items: center; gap: 12px; }
 .flowcharts-tools .label-search { flex: 1; }
 .flowcharts-tools .new { flex: none; }
-.flowcharts h2 { margin: 0 0 14px; font-size: 18px; font-weight: 800; letter-spacing: -0.01em; }
+.flowcharts > section > h2, .flowcharts > h2 { margin: 0 0 14px; font-size: 18px; font-weight: 800; letter-spacing: -0.01em; }
 .flowcharts-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 16px; }
 .flowcharts-filter .label-chip { font-size: 12px; }
 .flowcharts-empty { margin: 0; padding: 22px 24px; border: 1px dashed #344035; border-radius: 14px; color: #aeb7ad; font-size: 14px; line-height: 1.6; }
 .flowcharts-empty strong { color: #eff1ed; }
-.flowcharts-older { margin: 16px 0 0; color: #8e9b8c; font-size: 13px; line-height: 1.55; }
 
 .flowchart-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; }
 .flowchart-tile { position: relative; display: flex; flex-direction: column; min-width: 0; overflow: hidden; border: 1px solid #293129; border-radius: 14px; background: #151a16; transition: border-color 140ms ease, background-color 140ms ease; }

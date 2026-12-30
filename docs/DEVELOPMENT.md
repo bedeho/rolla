@@ -113,7 +113,7 @@ npm run typecheck
 npm run check        # lint + tests + typecheck + production build + launch smoke test
 ```
 
-To change how Rolla draws flow charts or answers questions, judge the change with `npm run bench`. [bench/README.md](../bench/README.md) says how to run a round of charts, review it and try out a change to the agent.
+To change how Rolla answers questions, judge the change with `npm run bench`. [bench/README.md](../bench/README.md) says how to run it.
 
 `npm run smoke` launches the production build with a throwaway data folder and fails on any renderer error. `SMOKE_LIBRARY=local-data/demo-library npm run smoke` additionally imports the demo library, waits until every video has a transcript, then plays one and jumps around in it. CI runs both.
 

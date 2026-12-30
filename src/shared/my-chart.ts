@@ -1,7 +1,6 @@
 // The charts in the Flowcharts tab at the top of the app: the ones people made their own, and the ones
 // Rolla made, which can be copied. Kept by src/main/my-charts.ts.
 import type { ShownChart } from './agent-chart'
-import type { Citation } from './types'
 
 /** The picture on a chart's card, chosen by the person. `path` is the file, for mediaUrl. */
 export interface ChartCover { id: string; path: string }
@@ -22,12 +21,12 @@ export interface MyChart extends ChartCard {
   origin: string | null
   updatedAt: string
 }
-/** A chart in an answer, a saved diagram or an instructional's Flowcharts tab. */
+/** A chart in an answer or an instructional's Flowcharts tab. */
 export interface RollaChart extends ChartCard {
   /** Where it is, for `rollaChart`. */
   ref: string
   title: string
-  from: { kind: 'instructional' | 'conversation' | 'diagram'; title: string }
+  from: { kind: 'instructional' | 'conversation'; title: string }
 }
 
 export interface MyChartsApi {
@@ -41,9 +40,7 @@ export interface MyChartsApi {
   remove(id: string): Promise<void>
   /** Asks for a picture file; null when none was chosen. */
   pickCover(): Promise<ChartCover | null>
-  /** The newest first. `older`: drawings from before charts were made from data, which can't be copied. */
-  rollas(): Promise<{ charts: RollaChart[]; older: number }>
+  /** The newest first. */
+  rollas(): Promise<RollaChart[]>
   rollaChart(ref: string): Promise<ShownChart | null>
-  /** The chart an older drawing was made from; null when it was not made from one. */
-  fromDrawing(source: string, citations: Citation[]): Promise<ShownChart | null>
 }

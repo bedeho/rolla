@@ -1,5 +1,5 @@
-// What is drawn of a chart: all of it, what follows from one position, or one position with its
-// choices; with some groups closed into one box each. Nothing here changes the chart itself.
+// What is drawn of a chart: all of it, what follows from one position, or one position with the ways
+// in and out of it; with some groups closed into one box each. Nothing here changes the chart itself.
 import type { AgentChart, ChartAction, ChartPlayer } from "../../../shared/agent-chart";
 
 export type Mark = "start" | "won" | "lost" | "open";
@@ -32,6 +32,8 @@ export interface DrawnAction {
   /** Has a clip. */
   plays: boolean;
 }
+/** What is done unless something else calls for another action, and so drawn apart from those. */
+export const isDefault = ({ calm }: Pick<DrawnAction, "calm">): boolean => calm === "By default" || calm === "Otherwise";
 export interface DrawnGroup { id: string; name: string; members: string[] }
 export interface Graph {
   nodes: DrawnNode[];
@@ -42,7 +44,7 @@ export interface Graph {
   stands: Map<string, string>;
 }
 
-/** What of the chart to draw. */
+/** What of the chart to draw: all of it, all that follows from a position, or the position with what leads to it and what it leads to. */
 export type Part = { of: "all" } | { of: "after" | "around"; id: string };
 export interface Look {
   part: Part;
@@ -72,6 +74,9 @@ export function groupsOf(chart: AgentChart): DrawnGroup[] {
   });
 }
 
+/** The positions the chart starts in. */
+export const startsOf = (chart: AgentChart): AgentChart["states"] => chart.states.filter((state) => state.kind === "initial");
+
 /** An arrow with an end that does not exist cannot be drawn. */
 export function drawableActions(chart: AgentChart): ChartAction[] {
   const ids = new Set([...chart.states, ...chart.junctions].map((node) => node.id));
@@ -90,7 +95,18 @@ function partOf(chart: AgentChart, all: ChartAction[], { part, loops }: Look): {
     passed.add(id);
     for (const action of actions) if (action.from === id) ids.add(action.to);
   }
-  return { ids, actions: actions.filter((action) => passed.has(action.from)) };
+  const kept = new Set(actions.filter((action) => passed.has(action.from)));
+  if (part.of === "around") {
+    // The same the other way: a question that leads here comes with how it is reached.
+    const reached = new Set([part.id]);
+    for (const id of reached) for (const action of actions) {
+      if (action.to !== id) continue;
+      kept.add(action);
+      ids.add(action.from);
+      if (junctions.has(action.from)) reached.add(action.from);
+    }
+  }
+  return { ids, actions: actions.filter((action) => kept.has(action)) };
 }
 
 export function graphOf(chart: AgentChart, look: Look): Graph {
@@ -138,6 +154,15 @@ export function graphOf(chart: AgentChart, look: Look): Graph {
     for (const action of list) stands.set(action.id, id);
   }
   return { nodes, actions: drawn, frames: groups.filter((group) => !closed.includes(group)), stands };
+}
+
+/** What the drawing begins with. */
+export function firstOf(graph: Graph, part: Part): Set<string> {
+  if (part.of === "all") return new Set(graph.nodes.filter((node) => node.mark === "start").map((node) => node.id));
+  // Around a position, what only leads to it comes before it.
+  const entered = new Set(graph.actions.map((action) => action.to));
+  const before = part.of === "around" ? graph.nodes.filter((node) => !entered.has(node.id)).map((node) => node.id) : [];
+  return new Set(before.length ? before : [part.id]);
 }
 
 /** Everything that can follow from a position or a group, to the end; `next` is the first step. What is faded is not walked through. */

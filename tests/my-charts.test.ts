@@ -3,12 +3,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { AppDatabase } from '../src/main/database'
-import { fromFlowChart } from '../src/main/drawn-chart'
 import { MyCharts } from '../src/main/my-charts'
-import { graphOf, groupsOf } from '../src/renderer/src/agent-chart/graph'
+import { graphOf } from '../src/renderer/src/agent-chart/graph'
 import { chartBlock, type ShownChart } from '../src/shared/agent-chart'
-import { type FlowChart, flowChartMermaid } from '../src/shared/flow-chart'
-import type { Citation } from '../src/shared/types'
 import { removeTemp } from './helpers/temp'
 
 const roots: string[] = []
@@ -26,22 +23,6 @@ const made = (title: string, videoId = 'video-1'): ShownChart => ({
     actions: [{ id: 'sweep', name: 'Sweep', actor: 'you', from: 'start', to: 'end', condition: null, shown: clip, preview: clip, notes: [] }],
   },
 })
-const OLD: FlowChart = {
-  title: 'Half guard', scope: 'You are on the bottom.', layers: [{ system: 'Kimura', inside: 'Bottom' }],
-  positions: [
-    { id: 'move1', name: 'Half guard', clip: 'c1', start: true, system: 'Bottom', noRule: { prefers: 'the sweep' } },
-    { id: 'B', name: 'They post', clip: 'c2', system: 'Bottom' },
-    { id: 'C', name: 'Kimura grip', yours: true, system: 'Kimura' },
-    { id: 'D', name: 'Shoulder locked', clip: 'c1', ending: { kind: 'finish' }, system: 'Kimura' },
-    { id: 'E', name: 'They pass', ending: { kind: 'finish' } },
-    { id: 'F', name: 'On top', ending: { kind: 'untaught' } },
-  ],
-  moves: [
-    { from: 'move1', to: 'B', actor: 'opponent', action: 'Posts a hand' }, { from: 'B', to: 'C', actor: 'you', action: 'Takes the wrist' }, { from: 'C', to: 'D', actor: 'you', action: 'Turns the arm' },
-    { from: 'B', to: 'E', actor: 'opponent', action: 'Cuts the knee' }, { from: 'move1', to: 'F', actor: 'you', action: 'Sweeps' },
-  ],
-}
-const CITATIONS: Citation[] = [{ id: 'c1', videoId: 'video-1', startMs: 5000, endMs: 9000, excerpt: '' }, { id: 'c2', videoId: 'video-2', startMs: 7000, endMs: 7000, excerpt: '' }]
 
 function setup() {
   const root = mkdtempSync(join(tmpdir(), 'rolla-my-charts-')); roots.push(root)
@@ -69,10 +50,10 @@ describe('a chart made one’s own', () => {
     const { db, charts } = setup()
     const course = db.createInstructional('The Double Guard')
     db.addChart(course.id, made('Double guard'))
-    const { ref } = charts.rollas().charts[0]
+    const { ref } = charts.rollas()[0]
     const mine = charts.create(charts.rollaChart(ref)!, details('Mine'))
     db.deleteInstructional(course.id)
-    expect(charts.rollas().charts).toEqual([])
+    expect(charts.rollas()).toEqual([])
     expect(charts.rollaChart(ref)).toBeNull()
     expect(charts.get(mine.id)!.chart.states).toHaveLength(2)
   })
@@ -129,44 +110,26 @@ describe('covers', () => {
 })
 
 describe('the charts Rolla made', () => {
-  it('are told once each, wherever they are, and drawings that were not made from data are counted', () => {
+  it('are told once each, wherever they are', () => {
     const { db, charts } = setup()
     const course = db.createInstructional('The Double Guard')
     db.addChart(course.id, made('Double guard'), '2026-12-01T10:00:00.000Z')
     const session = db.createSession('What to do from half guard')
-    db.addMessage(session.id, 'user', 'Draw ```mermaid\nflowchart TD\n``` please')
-    db.addMessage(session.id, 'assistant', `Here:\n\n${chartBlock(made('Double guard'))}\n\nand\n\n\`\`\`mermaid\n${flowChartMermaid(OLD)}\n\`\`\`\n\n\`\`\`mermaid\nflowchart TD\n  a[One] --> b[Two]\n\`\`\``, CITATIONS)
-    const { charts: list, older } = charts.rollas()
-    expect(older).toBe(1)
+    db.addMessage(session.id, 'user', 'Draw me one')
+    db.addMessage(session.id, 'assistant', `Here:\n\n${chartBlock(made('Double guard'))}\n\nand\n\n${chartBlock(made('Half guard'))}`)
+    const list = charts.rollas()
     expect(list.map(({ title, from }) => [title, from.kind, from.title])).toEqual([['Half guard', 'conversation', 'What to do from half guard'], ['Double guard', 'instructional', 'The Double Guard']])
     expect(list.map(({ ref }) => charts.rollaChart(ref)!.chart.title)).toEqual(['Half guard', 'Double guard'])
     expect(charts.rollaChart('message:gone:0')).toBeNull()
   })
 })
 
-describe('a chart from before the chart agent', () => {
-  const { chart, videos } = fromFlowChart(OLD, CITATIONS, id => ({ 'video-1': 'Volume 1' })[id])
-  const state = (id: string) => chart.states.find(item => item.id === id)!
-  it('keeps its positions, clips and moves', () => {
-    expect(videos).toEqual({ v1: { id: 'video-1', title: 'Volume 1' }, v2: { id: 'video-2', title: '' } })
-    expect(state('move1')).toMatchObject({ kind: 'initial', introduced: { video: 'v1', start: 5, duration: 4 }, picture: { video: 'v1', at: 5 }, description: expect.stringContaining('prefers the sweep') })
-    expect(state('B').introduced).toEqual({ video: 'v2', start: 7, duration: 1 })
-    expect(state('C')).not.toHaveProperty('introduced')
-    expect(chart.actions.map(({ name, actor, from, to }) => [actor, name, from, to])).toEqual(OLD.moves.map(move => [move.actor === 'you' ? 'you' : 'they', move.action, move.from, move.to]))
-  })
-  it('says who won by who made the last move', () => {
-    expect(state('D').outcome!.winner).toBe('you')
-    expect(state('E').outcome!.winner).toBe('they')
-    expect(state('F')).toMatchObject({ kind: 'middle', description: 'Not taught further.' })
-  })
-  it('has an id of its own for everything, and its systems as groups', () => {
-    const ids = [...chart.states, ...chart.actions, ...chart.groups].map(item => item.id)
-    expect(new Set(ids).size).toBe(ids.length)
-    expect(groupsOf(chart).map(({ name, members }) => [name, members])).toEqual([['Kimura', ['C', 'D']], ['Bottom', ['move1', 'B']]])
-  })
-  it('offers a clip only where there is one', () => {
-    const graph = graphOf(chart, { part: { of: 'all' }, closed: false, turned: new Set(), loops: true })
-    expect(graph.nodes.filter(node => node.plays).map(node => node.id).sort()).toEqual(['B', 'D', 'move1'])
-    expect(graph.actions.some(action => action.plays)).toBe(false)
-  })
+it('offers a clip only where there is one', () => {
+  const { chart } = made('Double guard')
+  const [end, start] = chart.states
+  const [sweep] = chart.actions
+  const bare = { ...chart, states: [{ ...end, introduced: undefined }, start], actions: [{ ...sweep, shown: undefined, preview: undefined }] }
+  const graph = graphOf(bare, { part: { of: 'all' }, closed: false, turned: new Set(), loops: true })
+  expect(graph.nodes.filter(node => node.plays).map(node => node.id)).toEqual(['start'])
+  expect(graph.actions.some(action => action.plays)).toBe(false)
 })

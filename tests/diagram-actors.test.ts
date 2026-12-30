@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { diagramActorFromText, diagramActorsInSource } from '../src/shared/diagram-actors'
+import { diagramActorFromText, diagramActorsInSource } from '../src/site/drawing/diagram-actors'
 
 describe('diagram actor ownership', () => {
   it('recognises only an actor prefix at the start of a transition label', () => {

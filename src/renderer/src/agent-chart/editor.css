@@ -6,9 +6,9 @@
 .chart-editor-panel p { margin: 0 18px; }
 .chart-editor-panel ul { display: grid; gap: 10px; margin: 12px 18px 18px; padding: 0; list-style: none; }
 .chart-editor-panel strong { color: var(--chart-text); font-weight: 700; }
-.chart-editor-fields { display: grid; flex: 1; align-content: start; gap: 15px; padding: 18px; }
+.chart-editor-fields { display: grid; flex: 1; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 15px; padding: 18px; }
 .chart-editor-fields :is(h2, p) { margin: 0; }
-.chart-editor-field { display: grid; gap: 6px; }
+.chart-editor-field { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
 .chart-editor-field > span { font-size: 12px; font-weight: 700; }
 .chart-editor-field :is(textarea, select) { box-sizing: border-box; width: 100%; padding: 8px 10px; border: 1px solid var(--chart-edge); border-radius: 8px; outline: none; background: var(--chart-canvas); color: var(--chart-text); font: 500 13.5px/1.45 Manrope, sans-serif; resize: none; field-sizing: content; }
 .chart-editor-field textarea::placeholder { color: var(--chart-quiet); opacity: .6; }
@@ -37,6 +37,8 @@
 .editing .handles { cursor: crosshair; }
 .editing .handles circle { fill: #d6ff62; stroke: #212a23; stroke-width: 2; transform: scale(var(--thick, 1)); }
 .editing .handles .reach { fill: transparent; stroke: none; }
+/* From far away they would cover a low box, which could then not be dragged. */
+.editing .from-far .handles .crowding { display: none; }
 .editing .new-line { fill: none; stroke: #d6ff62; stroke-width: calc(2.5px * var(--thick, 1)); stroke-dasharray: calc(7px * var(--thick, 1)) calc(6px * var(--thick, 1)); pointer-events: none; }
 .editing .area { fill: rgb(214 255 98 / 8%); stroke: #d6ff62; stroke-width: calc(1px * var(--thick, 1)); pointer-events: none; }
 

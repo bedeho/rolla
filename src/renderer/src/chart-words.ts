@@ -4,8 +4,8 @@ import type { MyChart, RollaChart } from "../../shared/my-chart";
 
 export const count = (many: number, one: string): string => `${many} ${one}${many === 1 ? "" : "s"}`;
 
-const FROM: Record<RollaChart["from"]["kind"], string> = { instructional: "From", conversation: "From the conversation", diagram: "Saved diagram" };
-export const madeFrom = ({ from }: RollaChart): string => (from.kind === "diagram" ? FROM.diagram : `${FROM[from.kind]} “${from.title}”`);
+const FROM: Record<RollaChart["from"]["kind"], string> = { instructional: "From", conversation: "From the conversation" };
+export const madeFrom = ({ from }: RollaChart): string => `${FROM[from.kind]} “${from.title}”`;
 
 /** Its cover, or a moment of its first position. */
 export const pictureOf = (chart: MyChart | RollaChart): string | null =>

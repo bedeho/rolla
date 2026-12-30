@@ -44,6 +44,17 @@ describe('AppUpdater', () => {
     expect(opened).toEqual([`${RELEASES_URL}/tag/v0.2.0`])
   })
 
+  it('says it is checking until the check has an outcome, which the Feedback dialog’s button follows', () => {
+    const outcomes: Array<[string, unknown]> = [['update-not-available', undefined], ['update-available', { version: '0.2.0' }], ['error', new Error('offline')]]
+    for (const mode of ['install', 'notify'] as const) for (const [event, value] of outcomes) {
+      const { fake, statuses } = setup(mode)
+      fake.emit('checking-for-update')
+      expect(statuses.at(-1)?.state).toBe('checking')
+      fake.emit(event, value)
+      expect(statuses.at(-1)?.state).not.toBe('checking')
+    }
+  })
+
   it('keeps a downloaded update through later errors', () => {
     const { fake, updater } = setup('install')
     fake.emit('update-downloaded', { version: '0.2.0' }); fake.emit('error', new Error('offline'))

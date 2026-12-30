@@ -4,12 +4,8 @@ import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { chartKey, chartsIn, readChart, type ShownChart } from '../shared/agent-chart'
-import { chartFromSource } from '../shared/flow-chart'
 import type { ChartCover, ChartDetails, MyChart, RollaChart } from '../shared/my-chart'
-import type { Citation } from '../shared/types'
-import { chartInText } from './chart-changes'
-import type { AppDatabase, ChartText, MyChartRow } from './database'
-import { fromFlowChart } from './drawn-chart'
+import type { AppDatabase, MyChartRow } from './database'
 
 const COVER = /^[0-9a-f-]{36}$/
 const LONGEST_NAME = 120
@@ -76,8 +72,8 @@ export class MyCharts {
   }
 
   /** A chart that is in several places, such as an answer and its instructional's tab, is told once. */
-  rollas(): { charts: RollaChart[]; older: number } {
-    const known = new Set<string>(); let older = 0
+  rollas(): RollaChart[] {
+    const known = new Set<string>()
     const charts: RollaChart[] = []
     const add = (shown: ShownChart, rest: Pick<RollaChart, 'ref' | 'from' | 'createdAt'>) => {
       const key = chartKey(shown.chart)
@@ -86,32 +82,15 @@ export class MyCharts {
       charts.push({ ...rest, title: shown.chart.title, ...card(shown) })
     }
     for (const { id, shown, from, createdAt } of this.db.allCharts()) add(shown, { ref: `made:${id}`, from: { kind: 'instructional', title: from }, createdAt })
-    for (const text of this.db.textsWithCharts()) this.chartsOf(text).forEach((shown, index) => {
-      if (shown) add(shown, { ref: `${text.kind}:${text.id}:${index}`, from: { kind: text.kind === 'message' ? 'conversation' : 'diagram', title: text.from }, createdAt: text.createdAt })
-      else older += 1
-    })
-    return { charts: charts.sort((a, b) => b.createdAt.localeCompare(a.createdAt)), older }
+    for (const { id, text, from, createdAt } of this.db.answersWithCharts()) chartsIn(text).forEach((shown, index) => add(shown, { ref: `message:${id}:${index}`, from: { kind: 'conversation', title: from }, createdAt }))
+    return charts.sort((a, b) => b.createdAt.localeCompare(a.createdAt))
   }
 
   rollaChart(ref: string): ShownChart | null {
     const [kind, id, index] = ref.split(':')
     if (kind === 'made') return this.db.allCharts().find(chart => chart.id === id)?.shown ?? null
-    const text = this.db.textsWithCharts().find(item => item.kind === kind && item.id === id)
-    return (text && this.chartsOf(text)[Number(index)]) ?? null
-  }
-
-  fromDrawing(source: string, citations: Citation[]): ShownChart | null {
-    const chart = chartFromSource(source, '')
-    return chart && fromFlowChart(chart, citations, id => this.db.getVideo(id)?.title)
-  }
-
-  /** The charts in a text; null for a drawing that was not made from data. */
-  private chartsOf({ text, citations }: ChartText): Array<ShownChart | null> {
-    const drawings = text.match(/```mermaid[^\S\n]*\n/g)?.length ?? 0
-    return [...chartsIn(text), ...Array.from({ length: drawings }, (_, index) => {
-      const found = chartInText(text, index)
-      return found && fromFlowChart(found.chart, citations, id => this.db.getVideo(id)?.title)
-    })]
+    const answer = this.db.answersWithCharts().find(item => item.id === id)
+    return (answer && chartsIn(answer.text)[Number(index)]) ?? null
   }
 
   private checked({ name, coverId, labelIds }: ChartDetails): Pick<MyChartRow, 'name' | 'cover' | 'labelIds'> {
