@@ -739,42 +739,44 @@ export function App(): ReactElement {
                 <Plus /> Start Conversation
               </button>
               <p className="eyebrow">YOUR CONVERSATIONS</p>
-              {!sessionsLoaded && libraryError === null && (
-                <LoadingRegion label="Loading your conversations…" className="session-skeletons">
-                  {[78, 64, 86, 58, 72].map((width, index) => (
-                    <div key={index} className="session-skeleton">
-                      <Skeleton width={`${width}%`} height={13} />
-                      <Skeleton width="38%" height={9} />
-                    </div>
-                  ))}
-                </LoadingRegion>
-              )}
-              {sessions.map((s) => (
-                <div
-                  key={s.id}
-                  className={`session-row${s.id === active ? " active" : ""}${s.id === removingSessionId ? " removing" : ""}`}
-                >
-                  <button
-                    onClick={() => {
-                      setActive(s.id);
-                      setStartError("");
-                    }}
-                    className="session"
+              <div className="session-list-rows">
+                {!sessionsLoaded && libraryError === null && (
+                  <LoadingRegion label="Loading your conversations…" className="session-skeletons">
+                    {[78, 64, 86, 58, 72].map((width, index) => (
+                      <div key={index} className="session-skeleton">
+                        <Skeleton width={`${width}%`} height={13} />
+                        <Skeleton width="38%" height={9} />
+                      </div>
+                    ))}
+                  </LoadingRegion>
+                )}
+                {sessions.map((s) => (
+                  <div
+                    key={s.id}
+                    className={`session-row${s.id === active ? " active" : ""}${s.id === removingSessionId ? " removing" : ""}`}
                   >
-                    <span className="session-title">{s.title}</span>
-                    <small>{s.instructionalId ? "One instructional" : "Entire library"}</small>
-                  </button>
-                  <button
-                    className="delete-session"
-                    aria-label={`Delete ${s.title}`}
-                    title="Delete analysis"
-                    disabled={deletingSessionId !== null}
-                    onClick={() => void deleteSession(s.id)}
-                  >
-                    <Trash2 size={15} />
-                  </button>
-                </div>
-              ))}
+                    <button
+                      onClick={() => {
+                        setActive(s.id);
+                        setStartError("");
+                      }}
+                      className="session"
+                    >
+                      <span className="session-title">{s.title}</span>
+                      <small>{s.instructionalId ? "One instructional" : "Entire library"}</small>
+                    </button>
+                    <button
+                      className="delete-session"
+                      aria-label={`Delete ${s.title}`}
+                      title="Delete analysis"
+                      disabled={deletingSessionId !== null}
+                      onClick={() => void deleteSession(s.id)}
+                    >
+                      <Trash2 size={15} />
+                    </button>
+                  </div>
+                ))}
+              </div>
             </aside>
             <div
               className="session-list-resizer"
