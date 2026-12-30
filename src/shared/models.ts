@@ -2,20 +2,27 @@
 // To try different models, change the ids below; the API key check (API key → Test key)
 // reports any that your OpenAI account cannot use.
 
-export const ANALYSIS_MODELS = ['gpt-5.6-terra', 'gpt-5.6-luna'] as const
+/** Best first: an own key that cannot use the model a feature names gets the first of these it can (usableModel). */
+export const ANALYSIS_MODELS = ['gpt-6.1-terra', 'gpt-5.6-terra', 'gpt-5.6-luna'] as const
 
 export type AnalysisModel = (typeof ANALYSIS_MODELS)[number]
 
-/** Used for chat and quizzes, always at DEFAULT_REASONING_EFFORT. Nobody chooses either in the app: that proved too complex. */
-export const DEFAULT_ANALYSIS_MODEL: AnalysisModel = 'gpt-5.6-terra'
 /**
- * The OpenAI model the app names in requests on free Rolla credit. The Rolla server runs them on the
- * model and effort in its CREDIT_MODELS setting instead, whatever is named here; keep the two alike.
+ * Used for chat, always at DEFAULT_REASONING_EFFORT. Nobody chooses either in the app: that proved too
+ * complex. Four models were compared on 40 questions in December 2026: this one got 79 of 80 answers
+ * right, the others 47 to 54.
  */
+export const DEFAULT_ANALYSIS_MODEL: AnalysisModel = 'gpt-6.1-terra'
+/**
+ * The OpenAI models the app names in requests on free Rolla credit: one for chat, one for everything
+ * else. The Rolla server runs them on the models and efforts in its CREDIT_CHAT_MODEL and CREDIT_MODEL
+ * settings instead, whatever is named here; keep the two alike.
+ */
+export const CREDIT_CHAT_MODEL: AnalysisModel = DEFAULT_ANALYSIS_MODEL
 export const CREDIT_MODEL: AnalysisModel = 'gpt-5.6-luna'
 /** Short session titles. Optional: if it fails, the session is named from the first question. */
 export const TITLE_MODEL: AnalysisModel = 'gpt-5.6-luna'
-export const QUIZ_MODEL: AnalysisModel = DEFAULT_ANALYSIS_MODEL
+export const QUIZ_MODEL: AnalysisModel = 'gpt-5.6-terra'
 /** Writes the questions asked while watching: one request per video, read from its transcript, so the small model. */
 export const WATCH_QUIZ_MODEL: AnalysisModel = 'gpt-5.6-luna'
 

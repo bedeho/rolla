@@ -7,13 +7,16 @@
 // entry turns off free credit for everyone on that version. The server deploys from main, so a
 // new prompt or tool works on credit once it is listed here and merged into main.
 
+/** How the chat's prompt begins (analysis.ts): the server gives the chat a model of its own. */
+export const CREDIT_CHAT_OPENING = 'You are Rolla, an analyst of BJJ instructionals.'
+
 /**
  * How each of the app's system prompts begins. Only the opening is checked, so a prompt can be
  * reworded freely below its first sentence; changing the first sentence needs a new entry here.
  */
 export const CREDIT_PROMPT_OPENINGS: readonly string[] = [
   // The chat (analysis.ts), alone or followed by an instructional's scope.
-  'You are Rolla, an analyst of BJJ instructionals.',
+  CREDIT_CHAT_OPENING,
   // A chat's title (analysis.ts).
   'Return only a short 2-7 word BJJ analysis title.',
   // Quizzes (quiz-service.ts).

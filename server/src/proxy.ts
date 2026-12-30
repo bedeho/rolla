@@ -2,8 +2,8 @@
 // used. OpenAI's Responses API comes in at /v1/responses and keeps its own request, reply and error
 // format, so the app's SDKs talk to this server as if it were OpenAI. The reply is passed on as it
 // arrives, so streaming works unchanged. The model and effort are the server's choice, not the
-// app's: see CREDIT_MODEL.
-import { notAnAppRequest } from './app-requests'
+// app's: see CREDIT_CHAT_MODEL and CREDIT_MODEL.
+import { isChatRequest, notAnAppRequest } from './app-requests'
 import type { Config, CreditModel } from './config'
 import { HttpError, readText, type Account, type Database } from './db'
 import { admit, charge, release } from './ledger'
@@ -104,10 +104,10 @@ const cap = (asked: unknown, max: number) => { const value = Number(asked); retu
 const string = (value: unknown) => typeof value === 'string' ? value : null
 const object = (value: unknown): Record<string, unknown> => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
 
-/** The model and effort Rolla credit uses, and its price. */
-export function creditModel(deps: Pick<ProxyDeps, 'config'>): CreditModel & { price: ModelPrice } {
-  const choice = deps.config.creditModel
-  // loadConfig checked that the credit model has a price.
+/** The model and effort Rolla credit uses for a request, and its price. */
+export function creditModel(deps: Pick<ProxyDeps, 'config'>, body: Record<string, unknown>): CreditModel & { price: ModelPrice } {
+  const choice = isChatRequest(body) ? deps.config.creditChatModel : deps.config.creditModel
+  // loadConfig checked that the model has a price.
   return { ...choice, price: deps.config.prices.find(price => price.model === choice.model)! }
 }
 
@@ -186,7 +186,7 @@ async function admitAndForward(request: Request, account: Account, deps: ProxyDe
   body.max_output_tokens = maxOutputTokens
   // The server says which model and effort, whatever the app asked for. Other reasoning fields,
   // such as asking for a summary, are kept.
-  const { model, effort, price } = creditModel(deps)
+  const { model, effort, price } = creditModel(deps, body)
   body.model = model
   body.reasoning = { ...object(body.reasoning), effort }
   // Names the account to OpenAI, so that abuse it detects is held against that account rather than
@@ -382,7 +382,8 @@ async function forward(request: Request, body: Record<string, unknown>, deps: Pr
   return new Response(stream, { status: upstream.status, headers: { 'Content-Type': contentType, 'Cache-Control': 'no-cache' } })
 }
 
-/** GET /v1/models: the model Rolla credit uses, in OpenAI's list format. */
+/** GET /v1/models: the models Rolla credit uses, in OpenAI's list format. */
 export function listModels(deps: Pick<ProxyDeps, 'config'>): Response {
-  return jsonResponse({ object: 'list', data: [{ id: deps.config.creditModel.model, object: 'model', owned_by: 'openai' }] }, 200)
+  const ids = new Set([deps.config.creditChatModel.model, deps.config.creditModel.model])
+  return jsonResponse({ object: 'list', data: [...ids].map(id => ({ id, object: 'model', owned_by: 'openai' })) }, 200)
 }

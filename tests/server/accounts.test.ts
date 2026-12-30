@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { loadConfig } from '../../server/src/config'
+import { CREDIT_CHAT_MODEL, CREDIT_MODEL, DEFAULT_REASONING_EFFORT } from '../../src/shared/models'
 import { networkOf, type Database, type Statement } from '../../server/src/db'
 import { device, shippedEnv, testServer } from './harness'
 
@@ -14,9 +15,15 @@ describe('settings', () => {
     const config = loadConfig(shippedEnv())
     expect(config).toMatchObject({ freeCreditMicros: 500_000, freeCreditDailyBudgetMicros: 10_000_000, lowCreditPercent: 20, markupPercent: 0, minBalanceMicros: 1000, requestHoldMs: 900_000 })
     expect(config.prices).toEqual([
-      { model: 'gpt-5.6-luna', input_micros_per_mtok: 200_000, cached_input_micros_per_mtok: 20_000, output_micros_per_mtok: 1_200_000 }
+      { model: 'gpt-5.6-luna', input_micros_per_mtok: 200_000, cached_input_micros_per_mtok: 20_000, output_micros_per_mtok: 1_200_000 },
+      {
+        model: 'gpt-6.1-terra', input_micros_per_mtok: 1_000_000, cached_input_micros_per_mtok: 50_000, cache_write_micros_per_mtok: 1_250_000, output_micros_per_mtok: 5_000_000,
+        long_prompt: { above_tokens: 272_000, input_micros_per_mtok: 2_000_000, cached_input_micros_per_mtok: 100_000, cache_write_micros_per_mtok: 2_500_000, output_micros_per_mtok: 7_500_000 }
+      }
     ])
-    expect(config.creditModel).toEqual({ model: 'gpt-5.6-luna', effort: 'medium' })
+    // The app names the same models in what it asks for.
+    expect(config.creditModel).toEqual({ model: CREDIT_MODEL, effort: DEFAULT_REASONING_EFFORT })
+    expect(config.creditChatModel).toEqual({ model: CREDIT_CHAT_MODEL, effort: DEFAULT_REASONING_EFFORT })
   })
 
   it('refuses to start with a setting missing or malformed, naming each one', () => {
@@ -37,6 +44,7 @@ describe('settings', () => {
     const rest = { ...shippedEnv() }
     delete rest.CREDIT_MODEL
     expect(() => loadConfig(rest)).toThrow(/CREDIT_MODEL is missing/)
+    expect(() => loadConfig({ ...shippedEnv(), CREDIT_CHAT_MODEL: '{"model": "gpt-5.6-terra", "effort": "low"}' })).toThrow(/CREDIT_CHAT_MODEL: gpt-5.6-terra has no price/)
   })
 
   it('ships with credit paying only for the app\'s own requests, and takes only true or false', () => {
