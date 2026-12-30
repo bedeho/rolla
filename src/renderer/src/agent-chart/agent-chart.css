@@ -82,9 +82,12 @@
 .chart-starts h2 { margin: 0 0 20px; color: var(--chart-text); font: 800 36px/1.2 Manrope, sans-serif; letter-spacing: -0.025em; text-align: center; }
 /* One on each line, as tall as lets all of them be seen, but never small. */
 .chart-starts-list { --tall: clamp(120px, calc((100vh - 172px) / var(--many) - 20px), 240px); display: grid; gap: 16px; width: 100%; max-width: 1080px; margin: 0 auto; }
-.chart-starts-list > button { display: flex; align-items: center; padding: 0; overflow: hidden; border: 2px solid var(--chart-rule); border-radius: 18px; background: var(--chart-bar); color: var(--chart-text); text-align: left; transition: border-color 140ms ease; }
-.chart-starts-list > button:hover { border-color: #8fae45; }
-.chart-starts-list > button:focus-visible { border-color: #d6ff62; outline: none; }
+.chart-starts-list > button { display: flex; align-items: center; padding: 0; overflow: hidden; border: 2px solid #4d5d50; border-radius: 18px; background: #333f36; color: var(--chart-text); text-align: left; transition: background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease, transform 140ms ease; }
+.chart-starts-list > button:is(:hover, :focus-visible) { border-color: #d6ff62; background: #3d4b40; box-shadow: 0 8px 24px rgb(17 21 18 / 32%); outline: none; }
+.chart-starts-list > button:active { background: #28322b; box-shadow: none; transform: scale(0.985); transition-duration: 50ms; }
+.chart-start-picture > img { transition: transform 260ms ease; }
+.chart-starts-list > button:is(:hover, :focus-visible) img { transform: scale(1.04); }
+@media (prefers-reduced-motion: reduce) { .chart-starts-list > button:active, .chart-starts-list > button:is(:hover, :focus-visible) img { transform: none; } }
 .chart-start-picture { position: relative; display: block; flex: none; height: var(--tall); max-width: 45%; aspect-ratio: 16 / 9; overflow: hidden; background: #2d3a30; pointer-events: none; }
 .chart-start-picture img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .chart-start-words { display: grid; flex: 1; min-width: 0; gap: 8px; padding: 18px 34px; }
