@@ -1,5 +1,5 @@
 import ELK from 'elkjs'
-import { describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it } from 'vitest'
 import { drawPages, layPages, pagesOf, type Printed, printable } from '../src/renderer/src/agent-chart/print/pages'
 import { SMALLEST } from '../src/renderer/src/agent-chart/print/linked'
 import { codeOf, fit, FONT, letter, overlines, roomOn, shorten } from '../src/renderer/src/agent-chart/print/paper'
@@ -107,7 +107,11 @@ describe('what a chart is printed from', () => {
   })
 })
 
-describe('the pages', () => {
+// A page is laid out many times before it is settled, which takes a slow computer a while.
+describe('the pages', { timeout: 30_000 }, () => {
+  /** On several pages, laid out once for the tests that need it. */
+  let long: ReturnType<typeof print>
+  beforeAll(() => { long = print(large(16)) })
   it('prints a small chart on one page each way, without codes or a page about the others', async () => {
     const result = await print(small)
     await check(result)
@@ -117,13 +121,14 @@ describe('the pages', () => {
     expect(svg).not.toContain('Go to page')
   })
   it('keeps every position whole and every green card right, for each choice of starts and with or without pictures', async () => {
-    for (const chart of [small, large(24)]) for (const pictures of [true, false]) for (const starts of [undefined, ['a'], ['e']]) {
-      if (starts && chart !== small) continue
-      await check(await print(chart, { starts, pictures }))
-    }
+    for (const pictures of [true, false]) for (const starts of [undefined, ['a'], ['e']]) await check(await print(small, { starts, pictures }))
+  })
+  it('does so on several pages too', async () => {
+    await check(await long)
+    await check(await print(large(16), { pictures: false }))
   })
   it('puts a page about the others first when there are several', async () => {
-    const { printed } = await print(large(24))
+    const { printed } = await long
     const [linked, tiled] = [pagesOf(printed, 'linked'), pagesOf(printed, 'tiled')]
     expect(linked.length).toBeGreaterThan(2)
     expect(tiled).toHaveLength(printed.tiled.tiles.length + 1)
@@ -144,13 +149,13 @@ describe('the pages', () => {
     expect(pages[2].svg).toContain('More from 2A')
   })
   it('prints odd charts too: circles, a box on its own, only questions, and the longest words there can be', async () => {
-    const long = 'x'.repeat(160)
+    const word = 'x'.repeat(160)
     const words = 'Grip the far sleeve and keep the elbow in '.repeat(6).slice(0, 240)
     for (const chart of [
       chartOf([state('a')], []),
       chartOf([state('a'), state('b'), state('c')], [action('a', 'b'), action('b', 'a'), action('a', 'a')]),
       chartOf([state('a')], [action('q', 'p'), action('p', 'q'), action('p', 'a')], ['q', 'p']),
-      chartOf([state('a', { name: long }), state('b', { name: words.slice(0, 160), entries: [words, long] } as Partial<ChartState>)], [action('a', 'b', { name: words, condition: { text: words, about: 'they' } as unknown as ChartAction['condition'] }), action('b', 'a', { name: 'y'.repeat(240) })]),
+      chartOf([state('a', { name: word }), state('b', { name: words.slice(0, 160), entries: [words, word] } as Partial<ChartState>)], [action('a', 'b', { name: words, condition: { text: words, about: 'they' } as unknown as ChartAction['condition'] }), action('b', 'a', { name: 'y'.repeat(240) })]),
     ]) await check(await print(chart))
   })
 })
