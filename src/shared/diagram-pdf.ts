@@ -268,16 +268,6 @@ export function svgViewBox(svg: string): DiagramBox | null {
   return { x, y, width, height };
 }
 
-/** Boxes as sent over IPC: kept only when they are plain, finite rectangles. */
-export function diagramBoxes(value: unknown): DiagramBox[] {
-  if (!Array.isArray(value)) return [];
-  return value.slice(0, 5_000).filter((box): box is DiagramBox =>
-    typeof box === "object" && box !== null &&
-    (["x", "y", "width", "height"] as const).every((key) => Number.isFinite((box as Record<string, unknown>)[key])) &&
-    (box as DiagramBox).width >= 0 && (box as DiagramBox).height >= 0)
-    .map(({ x, y, width, height }) => ({ x, y, width, height }));
-}
-
 export function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (character) => `&#${character.charCodeAt(0)};`);
 }

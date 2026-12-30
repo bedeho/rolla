@@ -1,5 +1,5 @@
-// An instructional's Flowcharts tab on the Watch page: the charts made of it, each a card that opens over
-// the whole window, and the button that makes one.
+// An instructional's Flowcharts tab on the Watch page: its chart, drawn as large as the tab has room for and
+// opening over the whole window, or the button that makes it. Several share the room.
 import { type ReactElement, useState } from "react";
 import { Trash2, Workflow } from "lucide-react";
 import type { ChartMaking, KeptChart } from "../../shared/agent-chart";
@@ -31,7 +31,7 @@ export function WatchFlowcharts({ charts, hidden, making, access, open, onOpen, 
   const [removing, setRemoving] = useState<string | null>(null);
   const list = charts.data;
   const remove = async (chart: KeptChart) => {
-    if (!(await askPerson({ title: "Delete this flow chart?", detail: `“${chart.shown.chart.title}” can’t be brought back. Making another costs as much as this one did.`, confirm: "Delete flow chart", danger: true }))) return;
+    if (!(await askPerson({ title: "Delete this flow chart?", detail: `“${chart.shown.chart.title}” can’t be brought back. Making it again costs as much as it did.`, confirm: "Delete flow chart", danger: true }))) return;
     setRemoving(chart.id);
     try {
       await window.rolla.chartMaker.remove(chart.id);
@@ -49,7 +49,7 @@ export function WatchFlowcharts({ charts, hidden, making, access, open, onOpen, 
           <p>A flow chart shows every position this instructional teaches, what you can do from it, and what your opponent can do about it. Press any of them to watch it being taught.</p>
         </div>
       )}
-      {list && making && <ChartMakerPanel making={making} access={access} offer={list.length ? "Make another flow chart" : "Make the first flow chart"} />}
+      {list && making && (!list.length || making.state !== "idle") && <ChartMakerPanel making={making} access={access} />}
       {list?.map((chart) => (
         <ChartViewer
           key={chart.id}

@@ -1,0 +1,305 @@
+/* The website's flow chart, which draws itself (drawing/). What it shares with the app's viewer is in
+   the app's answers.css. */
+.diagram-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  padding: 6px 8px 6px 16px;
+  border-bottom: 1px solid var(--chart-rule);
+  background: var(--chart-bar);
+}
+.diagram-hint {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  overflow: hidden;
+  color: var(--chart-quiet);
+  font: 400 11.5px/1.4 "DM Mono", monospace;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.diagram-hint svg {
+  flex: none;
+  width: 11px;
+  height: 11px;
+  color: inherit;
+  fill: currentColor;
+}
+.diagram {
+  overflow: hidden;
+  padding: 18px 16px 12px;
+}
+/* "Click to view", beside the pointer while it is over a diagram. */
+.diagram-tip {
+  position: fixed;
+  z-index: 60;
+  padding: 3px 7px;
+  border: 1px solid #293129;
+  border-radius: 6px;
+  background: rgb(15 20 15 / 92%);
+  color: #c8d3c6;
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.diagram,
+.diagram * {
+  -webkit-user-select: none;
+  user-select: none;
+}
+.diagram svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+}
+
+/* ---------- Systems ----------
+   A chart too large for one drawing is divided into systems. A folded one is a card on a stack: under
+   the pointer it lifts, its stack spreads and its corner says "Go inside". */
+:is(.diagram, .diagram-modal-svg) :is([data-rolla-system], [data-rolla-leave]) { cursor: pointer; }
+:is(.diagram, .diagram-modal-svg) :is([data-rolla-system], [data-rolla-leave]):focus { outline: none; }
+.rolla-system > * { transition: translate 200ms cubic-bezier(0.22, 1, 0.36, 1); }
+.rolla-system > rect { transition: translate 200ms cubic-bezier(0.22, 1, 0.36, 1), stroke 140ms ease; }
+.rolla-system .rolla-album image { filter: brightness(0.72) saturate(0.85); transition: filter 200ms ease; }
+.rolla-way-in > * { transition: opacity 140ms ease; }
+.rolla-way-in-button { opacity: 0; }
+.rolla-system:is(:hover, :focus-visible, [data-rolla-opening]) > * { translate: 0 -4px; }
+.rolla-system:is(:hover, :focus-visible, [data-rolla-opening]) > .rolla-stack-near { translate: 0 1px; }
+.rolla-system:is(:hover, :focus-visible, [data-rolla-opening]) > .rolla-stack-far { translate: 0 5px; }
+.rolla-system:is(:hover, :focus-visible, [data-rolla-opening]) > rect { stroke: #d6ff62 !important; stroke-width: 1.5px !important; }
+.rolla-system:is(:hover, :focus-visible, [data-rolla-opening]) .rolla-album image { filter: none; }
+.rolla-system:is(:hover, :focus-visible, [data-rolla-opening]) .rolla-way-in-mark { opacity: 0; }
+.rolla-system:is(:hover, :focus-visible, [data-rolla-opening]) .rolla-way-in-button { opacity: 1; }
+.rolla-system:active > * { translate: 0 -1px; }
+.rolla-system-tab > path:first-child { transition: stroke 140ms ease, fill 140ms ease; }
+.rolla-system-tab:is(:hover, :focus-visible) > path:first-child { stroke: #d6ff62 !important; }
+.rolla-system-tab[data-rolla-leave]:is(:hover, :focus-visible) > path:first-child { fill: #e4ff91 !important; }
+/* Inside a system, what is outside it steps back. */
+.rollaOutside { opacity: 0.62; transition: opacity 160ms ease; }
+.rollaOutside:is(:hover, :focus-visible, [data-rolla-opening]) { opacity: 1; }
+
+/* The drawing in the conversation. The camera moves; the stage is the window it moves behind, with
+   one lime line around it for every system you are inside of. */
+.diagram-stage { position: relative; overflow: clip; }
+.diagram-stage::after {
+  position: absolute;
+  z-index: 3;
+  inset: 0;
+  border-radius: 0 0 13px 13px;
+  content: "";
+  pointer-events: none;
+  transition: box-shadow 320ms ease;
+}
+.diagram-stage:is([data-depth="1"], [data-depth="2"], [data-depth="3"], [data-depth="4"])::after { box-shadow: inset 0 0 0 2px var(--chart-inside); }
+.diagram-stage[data-depth="2"]::after { box-shadow: inset 0 0 0 2px var(--chart-inside), inset 0 0 0 6px var(--chart-canvas), inset 0 0 0 7.5px #93a37f; }
+.diagram-stage:is([data-depth="3"], [data-depth="4"])::after { box-shadow: inset 0 0 0 2px var(--chart-inside), inset 0 0 0 6px var(--chart-canvas), inset 0 0 0 7.5px #93a37f, inset 0 0 0 11px var(--chart-canvas), inset 0 0 0 12.5px #71816d; }
+.diagram-modal-canvas > .diagram-camera { position: absolute; inset: 0; }
+.diagram-ghosts { position: absolute; inset: 0; pointer-events: none; }
+.diagram-stage:not(:has(.minimised)) { background: url("../../resources/brand/rolla-watermark-dark.svg") 0 26px round repeat; }
+
+/* What stays put while the drawing scrolls, moves or zooms: where you are, and hanging under it in the
+   corner Rolla's logo and what the lines mean. The view cuts the key off where the drawing ends. */
+.diagram-view { overflow: clip; }
+/* The drawing starts clear of its key. */
+.chart-top:has(.chart-key) + .diagram-stage .diagram { padding-top: 62px; }
+.chart-top:has(.chart-key) + .diagram-modal-canvas .diagram-modal-svg { top: 62px; }
+.trail-here { display: inline-flex; align-items: center; gap: 7px; color: var(--chart-text); font-weight: 700; }
+.trail-step { color: var(--chart-quiet); }
+.trail-depth { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; color: var(--chart-quiet); font: 400 11.5px "DM Mono", monospace; }
+
+/* Said over the drawing while the camera moves. */
+.passage-note {
+  position: absolute;
+  z-index: 5;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100% - 32px);
+  padding: 11px 18px 11px 15px;
+  border-radius: 12px;
+  background: #d6ff62;
+  color: #111512;
+  font: 600 15px/1.3 Manrope, sans-serif;
+  box-shadow: 0 14px 44px rgb(0 0 0 / 55%);
+  pointer-events: none;
+  translate: -50% -50%;
+  animation: passage-note 1150ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.passage-note svg { width: 17px; height: 17px; flex: none; }
+.passage-note strong { font-weight: 800; }
+@media (prefers-reduced-motion: reduce) {
+  .rolla-system > *, .rolla-system > rect { transition: none; }
+  .rolla-system:is(:hover, :focus-visible, [data-rolla-opening], :active) > * { translate: none !important; }
+  .passage-note { animation-name: none; }
+}
+
+/* A state with a clip is a card you can press. Mermaid's own rules are tied to the drawing's id,
+   so the few that are overridden here need !important. */
+:is(.diagram, .diagram-modal-svg) g.node.rolla-state-clip {
+  outline: none;
+  transition: opacity 180ms ease;
+}
+:is(.diagram, .diagram-modal-svg) g.node.rolla-state-clip > rect {
+  transition: stroke 140ms ease;
+}
+:is(.diagram, .diagram-modal-svg) g.node.rolla-state-clip:hover > rect,
+:is(.diagram, .diagram-modal-svg) g.node.rolla-state-clip:focus-visible > rect {
+  stroke: #93a37f !important;
+}
+:is(.diagram, .diagram-modal-svg) .rolla-state-media image {
+  filter: brightness(0.9) saturate(0.92);
+  transition: filter 140ms ease;
+}
+:is(.diagram, .diagram-modal-svg) g.node:hover .rolla-state-media image,
+:is(.diagram, .diagram-modal-svg) g.node[data-rolla-playing] .rolla-state-media image {
+  filter: none;
+}
+:is(.diagram, .diagram-modal-svg) .rolla-state-play {
+  pointer-events: none;
+  transition: opacity 140ms ease;
+}
+:is(.diagram, .diagram-modal-svg) .rolla-state-play circle {
+  fill: rgb(17 21 18 / 76%);
+  stroke: rgb(239 241 237 / 24%);
+  stroke-width: 1;
+}
+:is(.diagram, .diagram-modal-svg) .rolla-state-play path {
+  fill: #d6ff62;
+}
+:is(.diagram, .diagram-modal-svg) g.node:hover .rolla-state-play,
+:is(.diagram, .diagram-modal-svg) g.node:focus-visible .rolla-state-play {
+  opacity: 1;
+}
+:is(.diagram, .diagram-modal-canvas)[data-playing] g.node,
+:is(.diagram, .diagram-modal-canvas)[data-playing] .edgePaths,
+:is(.diagram, .diagram-modal-canvas)[data-playing] .edgeLabels,
+:is(.diagram, .diagram-modal-canvas)[data-playing] .cluster {
+  opacity: 0.46;
+  transition: opacity 180ms ease;
+}
+:is(.diagram, .diagram-modal-canvas)[data-playing] g.node:hover,
+:is(.diagram, .diagram-modal-canvas)[data-playing] g.node[data-rolla-playing] {
+  opacity: 1;
+}
+:is(.diagram, .diagram-modal-svg) g.node[data-rolla-playing] > rect {
+  stroke: #d6ff62 !important;
+  stroke-width: 1.5px !important;
+}
+
+/* The button that copies a state's words: shown while the pointer is on the state. */
+.diagram-node-copy {
+  opacity: 0;
+  transition: opacity 140ms ease;
+}
+.node:hover .diagram-node-copy,
+.diagram-node-copy:focus,
+.diagram-node-copy[data-rolla-copied="true"] {
+  opacity: 1;
+}
+.diagram-node-copy circle {
+  fill: rgb(17 21 18 / 82%);
+  stroke: #303831;
+  stroke-width: 1;
+}
+.diagram-node-copy path {
+  fill: none;
+  stroke: #c8d3c6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.2;
+}
+.diagram-node-copy:hover circle,
+.diagram-node-copy:focus circle,
+.diagram-node-copy[data-rolla-copied="true"] circle {
+  fill: #263027;
+  stroke: #93a37f;
+}
+
+/* Who moves on each arrow. These four are data colours, the only ones outside the palette.
+   A label with a header band is coloured where it is built (mermaid-svg.ts). */
+:is(.diagram, .diagram-modal-svg) svg .edgeLabel:not([data-rolla-band])[data-rolla-actor="you"] .label,
+:is(.diagram, .diagram-modal-svg) svg .edgeLabel:not([data-rolla-band])[data-rolla-actor="you"] .label * { color: #4db8ff; fill: #4db8ff; }
+:is(.diagram, .diagram-modal-svg) svg .edgeLabel:not([data-rolla-band])[data-rolla-actor="opponent"] .label,
+:is(.diagram, .diagram-modal-svg) svg .edgeLabel:not([data-rolla-band])[data-rolla-actor="opponent"] .label * { color: #ff9a4d; fill: #ff9a4d; }
+:is(.diagram, .diagram-modal-svg) svg .edgeLabel:not([data-rolla-band])[data-rolla-actor="both"] .label,
+:is(.diagram, .diagram-modal-svg) svg .edgeLabel:not([data-rolla-band])[data-rolla-actor="both"] .label * { color: #c69bff; fill: #c69bff; }
+:is(.diagram, .diagram-modal-svg) svg .edgeLabel:not([data-rolla-band])[data-rolla-actor="result"] .label,
+:is(.diagram, .diagram-modal-svg) svg .edgeLabel:not([data-rolla-band])[data-rolla-actor="result"] .label * { color: #b8c0cc; fill: #b8c0cc; }
+/* The drawing opens at its own size, or as wide as the view when it is wider than that: this is
+   the view for reading it, so it is never shrunk to fit its whole height. A drawing taller than
+   the view starts at its top and is dragged down; a shorter one sits in the middle. */
+.diagram-modal-svg {
+  position: absolute;
+  inset: 16px;
+  display: grid;
+  justify-items: center;
+  align-items: safe center;
+  transform-origin: center;
+  pointer-events: auto;
+}
+.diagram-modal-svg.dragging {
+  transition: none;
+}
+/* Only the drawing itself: the You and Opponent labels inside it hold small icons of their own. */
+.diagram-modal-svg > svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.diagram-zoom-help {
+  margin-left: auto;
+  padding-right: 10px;
+  color: var(--chart-quiet);
+  font: 400 11px "DM Mono", monospace;
+}
+
+/* ---------- A minimised diagram ----------
+   A short strip with a small picture of the whole diagram; a click opens the full-screen view. */
+.diagram.minimised { display: flex; justify-content: center; max-height: 132px; padding: 10px 16px; }
+.diagram.minimised > svg { width: auto !important; max-width: 100% !important; height: 112px !important; pointer-events: none; }
+@container (max-width: 640px) {
+  .diagram-bar { padding-left: 12px; }
+  .diagram-hint { flex: 1; white-space: nowrap; text-overflow: ellipsis; }
+}
+/* A newly drawn diagram fades in; one that can't be drawn still shows its source. */
+.diagram-drawn { animation: ui-fade-in var(--motion) var(--ease-out) both; }
+@keyframes passage-note {
+  0% { opacity: 0; transform: scale(0.86); }
+  16%, 68% { opacity: 1; transform: none; }
+  100% { opacity: 0; transform: translateY(-6px); }
+}
+
+.diagram-modal-canvas::after {
+  position: absolute;
+  z-index: 3;
+  inset: 0;
+  border-radius: 0 0 13px 13px;
+  content: "";
+  pointer-events: none;
+  transition: box-shadow 320ms ease;
+}
+.diagram-modal-canvas:is([data-depth="1"], [data-depth="2"], [data-depth="3"], [data-depth="4"])::after { box-shadow: inset 0 0 0 2px var(--chart-inside); }
+.diagram-modal-canvas[data-depth="2"]::after { box-shadow: inset 0 0 0 2px var(--chart-inside), inset 0 0 0 6px var(--chart-canvas), inset 0 0 0 7.5px #93a37f; }
+.diagram-modal-canvas:is([data-depth="3"], [data-depth="4"])::after { box-shadow: inset 0 0 0 2px var(--chart-inside), inset 0 0 0 6px var(--chart-canvas), inset 0 0 0 7.5px #93a37f, inset 0 0 0 11px var(--chart-canvas), inset 0 0 0 12.5px #71816d; }
+/* While a clip plays, everything but its state steps back. */
+.diagram-modal-canvas[data-playing] g.node {
+  opacity: 0.46;
+  transition: opacity 180ms ease;
+}
+.diagram-modal-canvas[data-playing] g.node:hover, .diagram-modal-canvas[data-playing] g.node[data-rolla-playing] {
+  opacity: 1;
+}
+
+/* ---------- A diagram's toolbar in a narrow column ----------
+   Beside a player there is no room for six labelled buttons: they keep their icons and tooltips,
+   and the bar stays one row. */
+@container (max-width: 640px) {
+  .diagram-actions { flex: none; flex-wrap: nowrap; }
+  .diagram-actions button { gap: 0; padding: 7px; font-size: 0; }
+}

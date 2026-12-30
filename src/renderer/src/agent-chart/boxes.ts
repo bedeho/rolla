@@ -24,7 +24,7 @@ export const GROUP_WIDTH = 480;
 export const GROUP_PICTURE = { w: 141, h: 80, gap: 9 };
 const JUNCTION_WIDTH = 250;
 
-const FOOT = { start: "Starting position", won: "You win", lost: "They win", open: "The coach stops here" };
+export const FOOT = { start: "Starting position", won: "You win", lost: "They win", open: "The coach stops here" };
 
 export interface NodeBox extends Size { name: string[]; foot: string | null; ways: string[] }
 export function nodeBox({ kind, name, mark, ways, members }: DrawnNode, pictures: boolean): NodeBox {

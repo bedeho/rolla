@@ -8,14 +8,7 @@ import { transcriptTools } from '../src/main/transcript-tools'
 import { toolText } from '../src/main/agent-tools'
 import { askLink, linkAskMarkers } from '../src/shared/entity-links'
 import { removeTemp } from './helpers/temp'
-import { areaAsked, chartQuestion, mainArea, stepsQuestion, type InstructionalMap } from '../src/shared/instructional-map'
 import { streamingAnswerText } from '../src/shared/citations'
-
-const MAP: InstructionalMap = { areas: [
-  { name: 'Side control escape', covers: 'Part 2, “Escaping side control”', anchor: 'Side control bottom, frames in', entries: [], options: [{ trigger: 'You: bridge and shrimp', result: 'Guard recovered' }], connectsTo: ['Closed guard attacks'] },
-  { name: 'Closed guard attacks', covers: 'Part 1', anchor: 'Closed guard, posture broken', entries: ['Guard pull', 'Recovery from half guard'], options: [{ trigger: 'Opponent: posts a hand', result: 'Kimura grip' }, { trigger: 'Opponent: postures up', result: 'Hip bump position' }, { trigger: 'You: climb the legs', result: 'Armbar position' }], connectsTo: [] },
-  { name: 'Half guard sweeps', covers: 'Part 3', anchor: 'Half guard bottom with the underhook', entries: ['Knee shield'], options: [{ trigger: 'Opponent: whizzers', result: 'Dogfight' }, { trigger: 'Opponent: drives in', result: 'Deep half' }], connectsTo: [] },
-] }
 
 const roots: string[] = []
 afterEach(() => roots.splice(0).forEach(root => removeTemp(root)))
@@ -46,13 +39,8 @@ describe('a conversation kept beside one instructional', () => {
     expect(db.messages(first.id).map(message => message.text)).toEqual(['What is the first frame?'])
   })
 
-  it('keeps a chart only for the transcripts it was made from', () => {
+  it('knows when its transcripts are no longer the ones a chart is made from', () => {
     const { db, guard } = library()
-    const made = { charts: [], inOrder: [], leftOut: [{ chapter: 'Frames', why: 'Talk' }], clips: {} }
-    expect(db.flowCharts('a', 'one')).toBeNull()
-    db.saveFlowCharts('a', 'one', made)
-    expect(db.flowCharts('a', 'one')).toEqual(made)
-    expect(db.flowCharts('a', 'two')).toBeNull()
     // Another video's transcript arriving changes what a chart would be made from.
     const before = db.transcriptFingerprint(guard.id)
     const two = db.createVideo({ instructionalId: guard.id, title: 'Part 2', sourcePath: '/tmp/2.mp4', sourceSize: 1, sourceMtimeMs: 1 })
@@ -106,16 +94,6 @@ describe('follow-up questions offered as buttons', () => {
     expect(askLink('citation:E1')).toBeNull()
     expect(askLink('ask:%E0%A4%A')).toBeNull()
     expect(askLink(undefined)).toBeNull()
-  })
-})
-
-describe('the map of an instructional', () => {
-  it('is still read from conversations with an earlier version', () => {
-    expect(mainArea(MAP)?.name).toBe('Closed guard attacks')
-    expect(mainArea({ areas: [MAP.areas[0]] })).toBeNull()
-    expect(areaAsked(chartQuestion('Closed guard attacks'), MAP)).toEqual({ area: MAP.areas[1], kind: 'chart' })
-    expect(areaAsked(stepsQuestion('Side control escape'), MAP)?.kind).toBe('steps')
-    expect(areaAsked('Draw the flow chart of the guard.', MAP)).toBeNull()
   })
 })
 

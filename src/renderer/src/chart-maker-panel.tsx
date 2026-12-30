@@ -1,4 +1,4 @@
-// The button that makes a flow chart, in the Flowcharts tab: what it takes, how far it is, and why it stands
+// The button that makes a flow chart, in the Flowcharts tab and in an answer: what it takes, how far it is, and why it stands
 // still (src/shared/agent-chart.ts has the wording). The finished chart joins the list.
 import { useState, type ReactElement } from "react";
 import { LoaderCircle, Workflow } from "lucide-react";
@@ -11,7 +11,12 @@ import { askPerson } from "./question";
 import { useNow } from "./youtube-imports";
 import "./chart-maker-panel.css";
 
-export function ChartMakerPanel({ making, access, offer }: { making: ChartMaking; access: ChapterAccess; /** What the button says. */ offer: string }): ReactElement {
+export function ChartMakerPanel({ making, access, of }: {
+  making: ChartMaking;
+  access: ChapterAccess;
+  /** The instructional's title, where it is not clear from the page. */
+  of?: string;
+}): ReactElement {
   const { instructionalId, state, pause, message, retryAt } = making;
   const [busy, setBusy] = useState(false);
   const now = useNow(state === "waiting");
@@ -36,7 +41,7 @@ export function ChartMakerPanel({ making, access, offer }: { making: ChartMaking
     <button type="button" className="make-chart" disabled={busy || making.notReady !== null} onClick={() => run(start(), "Couldn’t start the flow chart")}>
       <Workflow size={18} aria-hidden="true" />
       <span>
-        <strong>{offer}</strong>
+        <strong>{of ? `Make the flow chart of “${of}”` : "Make the flow chart"}</strong>
         <small>{making.notReady ?? chartOfferText(making, access.payer)}</small>
       </span>
     </button>

@@ -1,14 +1,15 @@
 // Builds the website's live chart into site/assets/chart/ (npm run site). The site itself has no
 // build step; the workflow that publishes it runs this one first.
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import react from '@vitejs/plugin-react'
 import type { AcceptedPlugin, Rule } from 'postcss'
 import { defineConfig } from 'vite'
 
 const root = resolve(__dirname, '../..')
-const drawnWith = ['src/site/chart.tsx', ...['mermaid-diagram.tsx', 'chart-ask.tsx', 'chart-key.tsx', 'mermaid-svg.ts', 'mermaid-draw.ts', 'system-trail.tsx', 'system-passage.ts', 'feedback-ui.tsx'].map(file => `src/renderer/src/${file}`)]
-  .map(file => readFileSync(resolve(root, file), 'utf8')).join('\n') + ' rolla-chart rollaOutside'
+const drawing = resolve(__dirname, 'drawing')
+const drawnWith = [resolve(__dirname, 'chart.tsx'), ...readdirSync(drawing).map(file => resolve(drawing, file)), ...['chart-key.tsx', 'diagram-skeleton.tsx', 'feedback-ui.tsx'].map(file => resolve(root, 'src/renderer/src', file))]
+  .map(file => readFileSync(file, 'utf8')).join('\n') + ' rolla-chart'
 
 /**
  * Keeps the app's styles and the site's apart: everything applies inside .rolla-chart only, and rules
@@ -37,15 +38,7 @@ export default defineConfig({
   base: './',
   publicDir: false,
   logLevel: 'warn',
-  plugins: [react(), {
-    name: 'site-parts', enforce: 'pre',
-    // Clip players and the diagrams drawer come with the chart in the app, and are no part of the page.
-    resolveId: (source, importer) => !importer?.includes('/renderer/') ? null
-      : source === './video-players' ? resolve(__dirname, 'no-clips.tsx') : source === './diagram-workspace' ? resolve(__dirname, 'no-drawer.tsx')
-      : source === './agent-chart/agent-chart' || source === './chart-full-bar' ? resolve(__dirname, 'no-app-charts.tsx')
-      // The page's chart is drawn one way only, so the other way's code (over a megabyte) stays off the site.
-      : source === '@mermaid-js/layout-elk' ? resolve(__dirname, 'no-elk.ts') : null,
-  }],
+  plugins: [react()],
   css: { postcss: { plugins: [appStylesInTheirPlace] } },
   define: { 'process.env.NODE_ENV': '"production"' },
   build: {

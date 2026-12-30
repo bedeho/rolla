@@ -5,8 +5,9 @@ import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, t
 import { onPinch } from "../pinch";
 import { sceneStyle } from "./colours";
 import { isFaded, whatFollows } from "./graph";
-import { type Box, extent, nearestLine, type Point } from "./layout";
+import { type Box, extent, nearestLine, type Placed, type Point } from "./layout";
 import { Scene, type SceneParts } from "./scene";
+import { EDGES, LARGEST, roomIn, STILL_EDGES } from "./spread";
 
 export interface ChartEvents {
   /** A position: to look at with its choices, or for a chart of its own. */
@@ -29,10 +30,12 @@ const DRAG = { mouse: 4, other: 10 };
 const STYLE = sceneStyle("screen");
 const between = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
 
-export function ChartCanvas({ view, parts, moves, faded, playing, chosen, wheelZooms, still, aside, events, keys }: {
+export function ChartCanvas({ view, parts, laid, moves, faded, playing, chosen, wheelZooms, still, aside, events, keys }: {
   /** Which part of the chart is shown. Each is come back to as it was left. */
   view: string;
   parts: SceneParts;
+  /** The drawing before anything in it was dragged. */
+  laid: Placed;
   moves: Readonly<Record<string, Point>>;
   faded: ReadonlySet<string>;
   /** What has its clip open. */
@@ -71,16 +74,14 @@ export function ChartCanvas({ view, parts, moves, faded, playing, chosen, wheelZ
   const frame = useCallback((box: Box, largest = 1) => {
     const element = root.current;
     if (!element?.clientWidth) return;
-    // The key is over the top left corner, and what can be done along the bottom.
-    const top = still ? 8 : 62;
-    const bottom = still ? 8 : 44;
-    const [w, h] = [element.clientWidth - 32 - (aside && element.clientWidth > 820 ? 345 : 0), element.clientHeight - top - bottom];
+    const { top, side } = still ? STILL_EDGES : EDGES;
+    const { w, h } = roomIn(element, { still, aside });
     const z = Math.min(largest, w / box.w, h / box.h);
-    put({ z, x: 16 + (w - box.w * z) / 2 - box.x * z, y: top + (h - box.h * z) / 2 - box.y * z });
+    put({ z, x: side + (w - box.w * z) / 2 - box.x * z, y: top + (h - box.h * z) / 2 - box.y * z });
   }, [put, still, aside]);
   const everything = useRef<Box>({ x: 0, y: 0, w: 1, h: 1 });
   everything.current = extent(placed);
-  const fit = useCallback(() => { stop(); fitted.current = true; frame(everything.current); }, [frame]);
+  const fit = useCallback(() => { stop(); fitted.current = true; frame(everything.current, still ? 1 : LARGEST); }, [frame, still]);
 
   // Each view is where it was left, or shows all of itself the first time.
   const shown = useRef<string | null>(null);
@@ -93,6 +94,8 @@ export function ChartCanvas({ view, parts, moves, faded, playing, chosen, wheelZ
   }, [view, fit, put]);
   // Drawn differently, such as with its groups open: fitted again if it was, and otherwise left where it is.
   useLayoutEffect(() => { if (fitted.current && !Object.keys(moves).length) fit(); }, [placed, fit, moves]);
+  // Spread out to another shape, with boxes dragged in it or not.
+  useLayoutEffect(() => { if (fitted.current) fit(); }, [laid, fit]);
   useEffect(() => {
     const watching = new ResizeObserver(() => { if (fitted.current) fit(); });
     watching.observe(root.current!);

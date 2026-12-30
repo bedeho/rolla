@@ -1,6 +1,6 @@
 // What is drawn of a chart: all of it, what follows from one position, or one position with its
 // choices; with some groups closed into one box each. Nothing here changes the chart itself.
-import type { AgentChart, ChartAction, ChartPlayer } from "../../../shared/agent-chart";
+import type { AgentChart, ChartAction, ChartPlayer, ShownChart } from "../../../shared/agent-chart";
 
 export type Mark = "start" | "won" | "lost" | "open";
 export interface DrawnNode {
@@ -155,3 +155,6 @@ export function isFaded(graph: Graph, faded: ReadonlySet<string>, id: string): b
   const action = graph.actions.find((item) => item.id === id);
   return !!action && (isFaded(graph, faded, action.from) || isFaded(graph, faded, action.to));
 }
+
+/** Every position, with its groups open, however the chart is looked at. */
+export const wholeGraph = ({ chart }: ShownChart): Graph => graphOf(chart, { part: { of: "all" }, closed: false, turned: new Set(), loops: true });

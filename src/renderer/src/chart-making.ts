@@ -1,4 +1,4 @@
-// The state of making an instructional's flow chart, for its Flowcharts tab (chart-maker-panel.tsx shows it).
+// The state of making an instructional's flow chart, for its Flowcharts tab and for answers (chart-maker-panel.tsx shows it).
 import { useEffect, useRef, useState } from "react";
 import type { ChartMaking } from "../../shared/agent-chart";
 

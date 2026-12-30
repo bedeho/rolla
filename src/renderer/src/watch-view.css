@@ -246,8 +246,6 @@
 .watch-chat .composer, .watch-chat .composer-blocker { width: calc(100% - 28px); }
 .watch-chat .composer { margin-bottom: 14px; }
 .watch-chat .message.user { max-width: 92%; }
-.watch-chat .empty { max-width: 340px; margin: 8vh auto 0; }
-.watch-chat .empty h2 { font-size: 18px; }
 .watch-outline { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: #171e17; }
 .watch-outline[hidden] { display: none; }
 .watch-outline ol { margin: 0; padding: 0; list-style: none; }
@@ -430,31 +428,11 @@
 /* ---------- Diagrams ---------- */
 /* A diagram on its way: a gray canvas with node-shaped boxes, and what is happening. */
 .diagram-skeleton { margin: 0 0 16px; }
-.diagram-skeleton-canvas { position: relative; overflow: hidden; border: 1px solid #4f5f51; border-radius: 14px; background: #212a23; }
+.diagram-skeleton-canvas { position: relative; overflow: hidden; border: 1px solid #718774; border-radius: 14px; background: #435246; }
 /* In the viewer the frame and ground are already there. */
 .diagram-shell .diagram-skeleton-canvas { border: 0; border-radius: 0; }
 .diagram-skeleton-node, .diagram-skeleton-link { position: absolute; }
 .diagram-skeleton-link { transform-origin: left center; opacity: .7; }
-.diagram-skeleton-status { display: flex; align-items: center; gap: 7px; margin: 8px 2px 0; color: #aab5a2; font-size: 12.5px; }
-/* A newly drawn diagram fades in; one that can't be drawn still shows its source. */
-.diagram-drawn { animation: ui-fade-in var(--motion) var(--ease-out) both; }
-.diagram-source { margin-top: 8px; }
-.diagram-source summary { width: max-content; color: #d6ff62; font-size: 12px; }
-.diagram-source pre { max-height: 240px; margin: 6px 0 0; padding: 10px; overflow: auto; border: 1px solid #354035; border-radius: 6px; background: #0d120d; color: #c8d3c6; font: 12px/1.45 "DM Mono", monospace; white-space: pre-wrap; cursor: text; -webkit-user-select: text; user-select: text; }
 /* The full-screen view fades in and out. */
 .diagram-modal[data-presence="entering"] { animation: ui-fade-in var(--motion) var(--ease-out) both; }
 .diagram-modal[data-presence="exiting"] { animation: ui-fade-out 180ms var(--ease-in) forwards; }
-
-/* The diagram workspace in the drawer. */
-.diagram-workspace-notice { margin: 0 0 12px; }
-.diagram-card:disabled { cursor: progress; }
-.diagram-card.opening { border-color: #93a37f; }
-.diagram-card:disabled:not(.opening) { opacity: .7; }
-.diagram-card-skeleton { cursor: default; }
-.diagram-card-skeleton > span { flex: 1; gap: 7px !important; }
-/* A revision fades in over the last one. While a model revises, the canvas dims under a note. */
-.diagram-revision { animation: ui-fade-in var(--motion-slow) var(--ease-out) both; }
-.diagram-flow { position: relative; }
-.diagram-flow > .react-flow { transition: opacity var(--motion) ease, filter var(--motion) ease; }
-.diagram-canvas-layout.revising .diagram-flow > .react-flow { opacity: .45; filter: saturate(.6); pointer-events: none; }
-.diagram-revising-note { position: absolute; top: 16px; right: 0; left: 0; z-index: 6; display: flex; align-items: center; gap: 8px; width: max-content; margin: 0 auto; padding: 7px 13px; border: 1px solid #354035; border-radius: 999px; background: #1a201b; box-shadow: 0 8px 24px rgb(0 0 0 / 40%); color: #dce5d8; font-size: 12.5px; animation: ui-rise-in var(--motion) var(--ease-out) both; }

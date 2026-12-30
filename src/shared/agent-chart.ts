@@ -1,6 +1,6 @@
 // The flow chart the chart agent makes (src/main/chart-agent): its shape, how an answer carries it, and
 // how its making is told. The agent's own instructions, src/main/chart-agent/prompt.md, say what each
-// field means. Charts from before the agent are Mermaid drawings and keep their own code (flow-chart.ts).
+// field means.
 import { type ChapterPause, type ChapterPayer, dollarsText } from './chapter-maker'
 import type { CreditAccount } from './credit'
 
@@ -42,7 +42,23 @@ export interface AgentChart {
 /** A chart as it is kept and shown: with the videos its short names (v1, v2) stand for. */
 export interface ShownChart { version: 1; chart: AgentChart; videos: Record<string, { id: string; title: string }> }
 
-/** The language of the code block that carries a chart in an answer's text. */
+/**
+ * The language of the code block that holds an instructional's id where an answer shows its flow chart
+ * (src/renderer/src/instructional-chart.tsx). The chart itself is kept in the instructional's list.
+ */
+export const CHART_PLACE_FENCE = 'instructional-chart'
+export const chartPlace = (instructionalId: string): string => `\`\`\`${CHART_PLACE_FENCE}\n${instructionalId}\n\`\`\``
+
+const PLACE = /```instructional-chart\n([^\n]*)\n```/g
+
+/** The instructionals whose charts an answer shows. */
+export const chartPlacesIn = (text: string): string[] => [...text.matchAll(PLACE)].map(([, id]) => id)
+
+/** The text with each such place told in words: for what the analyst remembers of an answer. */
+export const withChartsTold = (text: string, titleOf: (instructionalId: string) => string): string =>
+  text.replace(PLACE, (_, id: string) => `[here the reader saw the flow chart of “${titleOf(id)}”, or the button that makes it]`)
+
+/** The language of the code block that carried a whole chart, before there was a list to keep it in. */
 export const CHART_FENCE = 'rolla-chart'
 const BLOCK = /```rolla-chart[^\S\n]*\n([\s\S]*?)\n?```/g
 
@@ -64,7 +80,7 @@ export const chartsIn = (text: string): ShownChart[] => [...text.matchAll(BLOCK)
 /** A chart in an instructional's Flowcharts tab. */
 export interface KeptChart { id: string; instructionalId: string; createdAt: string; shown: ShownChart }
 
-/** The text without its charts, each told in a line: for what the analyst remembers of an answer. */
+/** The text without its charts, each told in a line. */
 export const withoutCharts = (text: string): string => text.replace(BLOCK, (_, source: string) => {
   const shown = readChart(source)
   return shown ? `[flow chart shown: ${shown.chart.title}. Positions: ${shown.chart.states.map(state => state.name).join('; ')}]` : '[flow chart shown]'
@@ -139,6 +155,11 @@ export const chartNeedsAccess = ({ pause }: ChartMaking): boolean => pause === '
 export function creditShare(costMicros: number, account: CreditAccount): { needs: number; left: number } {
   const percent = (micros: number) => Math.round(Math.max(0, micros) / Math.max(1, account.grantedMicros) * 100)
   return { needs: percent(costMicros), left: percent(account.remainingMicros) }
+}
+
+/** What one costs whoever is billed, in a few words. Null when nobody is yet. */
+export function chartPrice({ costMicros }: Pick<ChartMaking, 'costMicros'>, payer: ChapterPayer): string | null {
+  return payer?.kind === 'own-key' ? dollarsText(costMicros) : payer?.kind === 'credit' ? `about ${creditShare(costMicros, payer.account).needs}% of your credit` : null
 }
 
 /** The line under the button: the price for whoever is billed, how long it takes, and that pictures may be sent. */

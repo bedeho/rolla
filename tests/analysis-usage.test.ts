@@ -16,7 +16,7 @@ afterEach(() => {
 })
 
 // Free credit is charged per token, so the counts stored for an answer must be the API's own,
-// summed over every request: each tool-call turn, the final answer and (flow-chart-maker.test.ts) a chart's own.
+// summed over every request: each tool-call turn and the final answer.
 // Answers stored before November 2026 hold a length/4 estimate of the question and answer instead.
 it('stores the summed API usage of every request an answer makes, cached input included', async () => {
   const root = mkdtempSync(join(tmpdir(), 'rolla-usage-'))

@@ -2,7 +2,7 @@
 // (a wheel with Ctrl held), and as Safari on a Mac does (events of its own).
 import { describe, expect, it } from 'vitest'
 import { onPinch, type Pinch, wheelRatio } from '../src/renderer/src/pinch'
-import { zoomInPlaceLimits } from '../src/renderer/src/zoom-in-place'
+import { zoomInPlaceLimits } from '../src/site/drawing/zoom-in-place'
 
 const setUp = () => {
   const element = new EventTarget()

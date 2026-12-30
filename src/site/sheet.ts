@@ -6,12 +6,12 @@ import "@fontsource/manrope/latin-600.css";
 import "@fontsource/manrope/latin-700.css";
 import "@fontsource/dm-mono/latin-400.css";
 import "@fontsource/dm-mono/latin-500.css";
-import { drawMermaid, measureDiagramBoxes } from "../renderer/src/mermaid-draw";
-import { ACTOR_PALETTES, type DiagramPalette, embedMermaidStateFrames, mermaidEvidenceReferences, normalizeMermaidSource, reserveMermaidPreviewSpace, withoutClips } from "../renderer/src/mermaid-svg";
-import { diagramActorsInSource } from "../shared/diagram-actors";
+import { drawMermaid, measureDiagramBoxes } from "./drawing/mermaid-draw";
+import { ACTOR_PALETTES, type DiagramPalette, embedMermaidStateFrames, mermaidEvidenceReferences, normalizeMermaidSource, reserveMermaidPreviewSpace, withoutClips } from "./drawing/mermaid-svg";
+import { diagramActorsInSource } from "./drawing/diagram-actors";
 import watermarkDark from "../../resources/brand/rolla-watermark-dark.svg?raw";
 import { cssImage, mermaidPdfHtml, planDiagramPdf, svgViewBox } from "../shared/diagram-pdf";
-import { flowChartAnswer } from "../shared/flow-chart-answer";
+import { drawingOf } from "./drawing/flow-chart-answer";
 import { DOUBLE_GUARD, DOUBLE_GUARD_SHEET, pictureOf } from "./double-guard";
 
 const screenStyles = (ground: string) => `
@@ -22,9 +22,9 @@ const screenStyles = (ground: string) => `
 
 /** The page as HTML in each palette. `stills` are the pictures as data: URLs, by where the page keeps them; `ground` is what the app draws charts on. */
 async function drawSheet(stills: Record<string, string>, ground: string): Promise<Record<DiagramPalette, string>> {
-  const { text, citations } = flowChartAnswer({ ...DOUBLE_GUARD, charts: [DOUBLE_GUARD_SHEET] });
-  const source = normalizeMermaidSource(text.match(/```mermaid\n([\s\S]*?)\n```/)![1]);
-  const references = mermaidEvidenceReferences(source, new Map(citations.flatMap((citation) => (citation.id ? [[citation.id, citation] as const] : []))));
+  const drawing = drawingOf({ ...DOUBLE_GUARD, chart: DOUBLE_GUARD_SHEET });
+  const source = normalizeMermaidSource(drawing.source);
+  const references = mermaidEvidenceReferences(source, drawing.citationsById);
   const pictures = new Map(references.map(({ citation }) => [citation.id!, { frameUrl: stills[pictureOf(citation.videoId, citation.startMs)!] }]));
   const draw = async (palette: DiagramPalette) =>
     withoutClips(embedMermaidStateFrames(await drawMermaid(`sheet-${palette}`, reserveMermaidPreviewSpace(source), diagramActorsInSource(source), palette), references, pictures));

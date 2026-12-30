@@ -86,9 +86,6 @@
 .chat .empty {
   animation: ui-rise-in var(--motion-slow) var(--ease-out) both;
 }
-.chat-diagram-toggle {
-  transition: border-color var(--motion-fast) ease, color var(--motion-fast) ease, background-color var(--motion-fast) ease;
-}
 
 /* Get started: steps arrive one after another, and a step that gets done eases into its
    finished look instead of switching. */

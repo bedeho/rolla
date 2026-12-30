@@ -27,7 +27,7 @@ export const CREDIT_PROMPT_OPENINGS: readonly string[] = [
   'You choose moments of a Brazilian jiu-jitsu instructional to pause at, to ask the viewer what comes next.',
   'You write one multiple-choice question about a still picture from a Brazilian jiu-jitsu instructional',
   'You check a quiz question about a still picture from a Brazilian jiu-jitsu instructional',
-  // Flow charts (flow-chart-maker.ts and flow-chart-service.ts).
+  // Flow charts, as versions before the chart agent (0.3.18 and earlier) ask for them.
   'You turn Brazilian jiu-jitsu teaching into flow-chart data for Rolla.',
   // The flow chart of an instructional.
   CREDIT_CHART_OPENING,

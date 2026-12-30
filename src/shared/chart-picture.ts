@@ -1,13 +1,13 @@
 // Lays a drawn chart out as one picture to paste somewhere else: all of the chart as it looks in the
 // app, under a header with its title, the instructional it came from, and Rolla's logo and address.
 import lockupDark from "../../resources/brand/rolla-lockup-dark.svg?raw";
-import watermarkDark from "../../resources/brand/rolla-watermark-dark.svg?raw";
+import watermarkChart from "../../resources/brand/rolla-watermark-chart.svg?raw";
 import { cssImage, type DiagramBox, escapeHtml, svgViewBox } from "./diagram-pdf";
 import { WEBSITE_NAME } from "./app-config";
 
 const PADDING = 28;
 const HEADER = 84;
-const WATERMARK_WIDTH = Number(watermarkDark.match(/width="(\d+)"/)![1]);
+const WATERMARK_WIDTH = Number(watermarkChart.match(/width="(\d+)"/)![1]);
 /** A small chart still gets room for its title beside the logo. */
 const MIN_WIDTH = 720;
 /** Wider than this, the header grows with the picture: it is seen shrunk to fit a screen, and has to be read then. */
@@ -47,16 +47,16 @@ export function chartPicture(title: string, svg: string, credit = "", fonts = ""
     .replace(/^<svg\b/i, `<svg width="${box.width}" height="${box.height}"`);
   const html = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:"><title>${escapeHtml(title)}</title><style>
 ${fonts}
-html,body{margin:0;padding:0;background:#212a23;overflow:hidden}
+html,body{margin:0;padding:0;background:#435246;overflow:hidden}
 /* The watermark grows with the header, so it is there when a large chart is seen whole. */
-main{background:${cssImage(watermarkDark)} 0 0/${Math.round(WATERMARK_WIDTH * grown)}px auto round repeat}
+main{background:${cssImage(watermarkChart)} 0 0/${Math.round(WATERMARK_WIDTH * grown)}px auto round repeat}
 body{width:${width}px;height:${height}px;font:500 14px/1.4 Manrope,system-ui,sans-serif;color:#eff1ed}
-header{zoom:${grown.toFixed(3)};box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;gap:32px;height:${HEADER}px;padding:0 ${PADDING}px;border-bottom:1px solid #3d4b3f;background:#334035}
+header{zoom:${grown.toFixed(3)};box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;gap:32px;height:${HEADER}px;padding:0 ${PADDING}px;border-bottom:1px solid #5f7362;background:#556858}
 .words{min-width:0}
 .words p{margin:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .title{font-size:20px;font-weight:700}
-.credit{color:#c3cdbf;font-size:13px}
-.brand{flex:none;display:flex;align-items:center;gap:16px;color:#c3cdbf;font-size:14px;font-weight:600}
+.credit{color:#e0e7dc;font-size:13px}
+.brand{flex:none;display:flex;align-items:center;gap:16px;color:#e0e7dc;font-size:14px;font-weight:600}
 .brand svg{display:block;width:auto;height:34px}
 main{display:flex;justify-content:center;padding:${PADDING}px}
 main>svg{display:block;flex:none}

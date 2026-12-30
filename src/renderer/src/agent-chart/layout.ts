@@ -1,20 +1,21 @@
-// Where every box and line goes, worked out by ELK (https://eclipse.dev/elk), and how lines follow a
-// box that is dragged somewhere else.
+// Where every box and line goes, worked out by ELK (https://eclipse.dev/elk) or by Dagre (dagre.ts), and how
+// lines follow a box that is dragged somewhere else.
 import type { ELK, ElkExtendedEdge, ElkNode } from "elkjs/lib/elk-api";
 import type { Contents, Size } from "./boxes";
 import type { Graph } from "./graph";
-import { clearTabPlace } from "../mermaid-routes";
+import { clearTabPlace } from "./tab-place";
 
 export type Point = [x: number, y: number];
 export interface Box { x: number; y: number; w: number; h: number }
 export type Direction = "DOWN" | "RIGHT";
+export type Engine = "elk" | "dagre";
 export interface Placed {
   boxes: Map<string, Box>;
   /** Two for each action: "a-1:in" leads to its words, "a-1:out" on to where it ends. */
   lines: Map<string, Point[]>;
 }
 
-const SETTINGS = {
+export const SETTINGS = {
   "elk.algorithm": "layered",
   "elk.hierarchyHandling": "INCLUDE_CHILDREN",
   "elk.edgeRouting": "ORTHOGONAL",
@@ -28,7 +29,7 @@ const SETTINGS = {
   "elk.layered.thoroughness": "30",
   "elk.layered.cycleBreaking.strategy": "DEPTH_FIRST",
 };
-const FRAME_ROOM = { top: 52, side: 24 };
+export const FRAME_ROOM = { top: 52, side: 24 };
 const FRAME = { "elk.padding": `[top=${FRAME_ROOM.top},left=${FRAME_ROOM.side},bottom=${FRAME_ROOM.side},right=${FRAME_ROOM.side}]` };
 const FIRST = { "elk.layered.layering.layerConstraint": "FIRST" };
 
@@ -219,9 +220,3 @@ export function heads(points: Point[]): Array<{ x: number; y: number; turn: numb
     ...Array.from({ length: many }, (_, index) => place((total * (index + 1)) / (many + 1), "along")),
   ];
 }
-
-/** What a page break should not run through. */
-export const boxesOf = (placed: Placed, graph: Graph): Array<{ x: number; y: number; width: number; height: number }> => {
-  const frames = new Set(graph.frames.map((frame) => frame.id));
-  return [...placed.boxes].filter(([id]) => !frames.has(id)).map(([, { x, y, w, h }]) => ({ x, y, width: w, height: h }));
-};

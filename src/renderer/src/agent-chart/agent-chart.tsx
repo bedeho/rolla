@@ -1,45 +1,32 @@
 // A flow chart made by the chart agent: a card, which opens it over the whole window.
-import { type ReactElement, type ReactNode, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, ArrowDown, ArrowLeft, ArrowRight, Copy, Eye, FileDown, FoldVertical, Image as ImageIcon, ImageOff, LoaderCircle, Repeat, Undo2, UnfoldVertical, Workflow } from "lucide-react";
-import { type ChartClip, readChart, type ShownChart } from "../../../shared/agent-chart";
+import { type ReactElement, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { AlertTriangle, ArrowDown, ArrowLeft, ArrowRight, Eye, FoldVertical, Image as ImageIcon, ImageOff, Repeat, Undo2, UnfoldVertical, Waypoints, Workflow } from "lucide-react";
+import type { ChartClip, ShownChart } from "../../../shared/agent-chart";
 import type { Citation } from "../../../shared/types";
 import { ChartFullBar } from "../chart-full-bar";
 import { KeyBox } from "../chart-key";
-import { ChartTabContext } from "../chart-tab";
 import { connectPlayer, placePlayer } from "../clip-placing";
-import { DiagramSkeleton } from "../diagram-workspace";
-import { notifyError, usePresence } from "../feedback";
-import { reportPdfExport } from "../pdf-export";
+import { DiagramSkeleton } from "../diagram-skeleton";
+import { usePresence } from "../feedback";
 import { type FloatingPlayer, FloatingVideoPlayers, type PlayerConnector } from "../video-players";
 import { type Contents, contentsOf } from "./boxes";
 import { type CanvasKeys, ChartCanvas, type ChartEvents } from "./canvas";
-import { KEY, type Palette } from "./colours";
+import { KEY } from "./colours";
+import { layOutWithDagre } from "./dagre";
 import { Detail } from "./detail";
 import { engine } from "./engine";
+import { ExportButtons } from "./export";
 import { type Graph, graphOf, groupsOf, isLoop, type Part } from "./graph";
-import { boxesOf, layOut, moved, type Moves, type Placed, type Point } from "./layout";
+import { layOut, moved, type Moves, type Placed, type Point } from "./layout";
 import { usePictures } from "./pictures";
 import { chartKey, type Preferences, storedLook, storedMoves, storedSwitch, storeLook, storeMoves, storeSwitch } from "./remembered";
-import { SceneCopy } from "./scene";
+import { type Room, roomIn, spread } from "./spread";
 import { fontsReady } from "./words";
 import "./agent-chart.css";
 
 const IMAGES_KEY = "rolla.diagramStateImages";
 const ALL: Part = { of: "all" };
 const NONE: Moves = {};
-
-/** A chart in an answer. Beside a player it opens in its instructional's Flowcharts tab, if it is there. */
-export function AgentChartView({ source }: { source: string }): ReactElement {
-  const shown = useMemo(() => readChart(source), [source]);
-  const openTab = useContext(ChartTabContext);
-  const [open, setOpen] = useState(false);
-  if (shown) return <ChartViewer shown={shown} open={open} onOpen={() => { if (!openTab?.(chartKey(shown.chart))) setOpen(true); }} onClose={() => setOpen(false)} />;
-  return (
-    <div className="diagram-shell">
-      <div className="diagram diagram-error" role="status"><AlertTriangle /><div><p>This flow chart can’t be shown.</p><small>It may be from a newer version of Rolla.</small></div></div>
-    </div>
-  );
-}
 
 interface Drawn { key: string; view: string; graph: Graph; contents: Contents; placed: Placed }
 
@@ -73,7 +60,7 @@ export function ChartViewer({ shown, open: full, note, tools, onOpen, onClose }:
   const view = part.of === "all" ? "all" : `${part.of}:${part.id}`;
   // With one position in view all of its choices are shown, those that lead back to it too.
   const loops = part.of === "around" || look.loops;
-  const key = JSON.stringify([view, look.direction, look.closed, [...turned].sort(), loops, images]);
+  const key = JSON.stringify([view, look.engine, look.direction, look.closed, [...turned].sort(), loops, images]);
   const layouts = useRef(new Map<string, Promise<Drawn>>());
   const [drawn, setDrawn] = useState<Drawn | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -88,7 +75,9 @@ export function ChartViewer({ shown, open: full, note, tools, onOpen, onClose }:
         const graph = graphOf(chart, { part, closed: look.closed, turned, loops });
         const contents = contentsOf(graph, images);
         const first = new Set(part.of === "all" ? graph.nodes.filter((node) => node.mark === "start").map((node) => node.id) : [part.id]);
-        return { key, view: `${view} ${look.direction}`, graph, contents, placed: await layOut(engine(), graph, contents, look.direction, first) };
+        const placed = look.engine === "dagre" ? layOutWithDagre(graph, contents, look.direction, first) : await layOut(engine(), graph, contents, look.direction, first);
+        // Where boxes were dragged to is kept by view, and is only right for the layout they were dragged in.
+        return { key, view: `${view} ${look.direction}${look.engine === "dagre" ? " dagre" : ""}`, graph, contents, placed };
       };
       drawing = make();
       layouts.current.set(key, drawing);
@@ -106,9 +95,25 @@ export function ChartViewer({ shown, open: full, note, tools, onOpen, onClose }:
   const [allMoves, setAllMoves] = useState(() => storedMoves(name));
   const undo = useRef<Array<{ key: string; id: string; from: Point }>>([]);
   const moves = (drawn && allMoves[drawn.key]) ?? NONE;
-  const placed = useMemo(() => drawn && moved(drawn.placed, drawn.graph, moves), [drawn, moves]);
+  // Over the whole window the chart takes the shape of the window.
+  const around = drawn?.view.startsWith("around:") ?? false;
+  const stage = useRef<HTMLDivElement>(null);
+  const [room, setRoom] = useState<Room | null>(null);
+  useLayoutEffect(() => {
+    const element = stage.current;
+    if (!element) return;
+    const measure = () => { const next = roomIn(element, { aside: around }); setRoom((now) => (now?.w === next.w && now.h === next.h ? now : next)); };
+    measure();
+    const watching = new ResizeObserver(measure);
+    watching.observe(element);
+    return () => watching.disconnect();
+  }, [presence.mounted, around, drawn === null]);
+  const laid = useMemo(() => drawn && spread(drawn.placed, drawn.graph, presence.mounted ? room : null), [drawn, room, presence.mounted]);
+  const placed = useMemo(() => drawn && laid && moved(laid, drawn.graph, moves), [drawn, laid, moves]);
   const { pictures, loading } = usePictures(shown, images);
   const parts = useMemo(() => drawn && placed && { graph: drawn.graph, contents: drawn.contents, placed, pictures: images ? pictures : null }, [drawn, placed, pictures, images]);
+  // The card is a picture of the chart in the shape it was laid out in.
+  const cardParts = useMemo(() => drawn && parts && { ...parts, placed: moved(drawn.placed, drawn.graph, moves) }, [drawn, parts, moves]);
   const moveBox = (id: string, by: Point) => {
     if (!drawn) return;
     const here = { ...moves, [id]: by };
@@ -253,32 +258,8 @@ export function ChartViewer({ shown, open: full, note, tools, onOpen, onClose }:
     return () => window.removeEventListener("keydown", pressed);
   });
 
-  // ---------- Leaving the app ----------
-
-  const [exporting, setExporting] = useState(false);
-  const [copying, setCopying] = useState(false);
-  const [copied, setCopied] = useState(false);
   const nameOf = (id: string) => [...chart.states, ...chart.junctions].find((item) => item.id === id)?.name ?? "";
   const title = part.of === "all" ? chart.title : `${chart.title}, ${nameOf(part.id)}`;
-  const videoIds = Object.values(videos).map((video) => video.id);
-  const copy = async (palette: Palette): Promise<string> => {
-    const { renderToStaticMarkup } = await import("react-dom/server");
-    return renderToStaticMarkup(<SceneCopy {...parts!} palette={palette} />);
-  };
-  const exportPdf = async () => {
-    setExporting(true);
-    await reportPdfExport(title, async () => window.rolla.diagrams.exportMermaidPdf(title, await copy("print"), boxesOf(parts!.placed, parts!.graph), videoIds), () => void exportPdf());
-    setExporting(false);
-  };
-  const copyPicture = async () => {
-    setCopying(true);
-    try {
-      await window.rolla.diagrams.copyPicture(title, await copy("screen"), videoIds);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2_000);
-    } catch (reason) { notifyError("Couldn’t copy the picture", reason); }
-    setCopying(false);
-  };
 
   // ---------- The frame ----------
 
@@ -293,6 +274,9 @@ export function ChartViewer({ shown, open: full, note, tools, onOpen, onClose }:
     {chart.actions.some(isLoop) && part.of !== "around" && (
       <button type="button" onClick={() => change({ loops: !look.loops })} aria-pressed={!look.loops} title={`${look.loops ? "Hide" : "Show"} loops: actions that end in the position they start from`}><Repeat /> {look.loops ? "Hide loops" : "Show loops"}</button>
     )}
+    <button type="button" onClick={() => change({ engine: look.engine === "elk" ? "dagre" : "elk" })} title={look.engine === "elk" ? "Arrange the boxes with Dagre instead of ELK" : "Arrange the boxes with ELK instead of Dagre"}>
+      <Waypoints /> {look.engine === "elk" ? "Dagre layout" : "ELK layout"}
+    </button>
     <button type="button" onClick={() => change({ direction: look.direction === "DOWN" ? "RIGHT" : "DOWN" })} title={look.direction === "DOWN" ? "Draw it from left to right" : "Draw it from top to bottom"}>
       {look.direction === "DOWN" ? <ArrowRight /> : <ArrowDown />} {look.direction === "DOWN" ? "Left to right" : "Top to bottom"}
     </button>
@@ -301,12 +285,7 @@ export function ChartViewer({ shown, open: full, note, tools, onOpen, onClose }:
     </button>
     {faded.size > 0 && <button type="button" onClick={() => setFaded(new Set())} title="Bring back every faded position"><Eye /> Show all</button>}
     {Object.keys(moves).length > 0 && <button type="button" onClick={putBack} title="Put every box back where it was"><Undo2 /> Undo moves</button>}
-    <button type="button" onClick={() => void copyPicture()} disabled={!parts || copying || loading} aria-busy={copying || undefined} title="Copy what is shown as a picture, to paste in a message or a post">
-      {copying ? <LoaderCircle className="spin" /> : <Copy />} {copying ? "Copying…" : copied ? "Copied" : "Copy picture"}
-    </button>
-    <button type="button" onClick={() => void exportPdf()} disabled={!parts || exporting || loading} aria-busy={exporting || undefined} title="Save what is shown as a PDF that prints on A4">
-      {exporting ? <LoaderCircle className="spin" /> : <FileDown />} {exporting ? "Creating…" : "PDF"}
-    </button>
+    <ExportButtons name={chart.title} title={title} shown={shown} parts={parts} loading={loading} />
   </>;
   const top = (
     <div className="chart-top">
@@ -327,7 +306,7 @@ export function ChartViewer({ shown, open: full, note, tools, onOpen, onClose }:
   const words = chosen ?? (part.of === "around" ? part.id : null);
   const detail = words && <Detail key={words} chart={chart} id={words} where={where} onPlay={play} onClose={chosen ? () => setChosen(null) : undefined} />;
   const canvas = (card: boolean) => parts && (
-    <ChartCanvas view={drawn!.view} parts={parts} moves={moves} faded={faded} playing={playing} chosen={chosen} wheelZooms={!card} still={card} aside={part.of === "around"} events={events} keys={card ? undefined : keys} />
+    <ChartCanvas view={drawn!.view} parts={card ? cardParts! : parts} laid={card ? drawn!.placed : laid!} moves={moves} faded={faded} playing={playing} chosen={chosen} wheelZooms={!card} still={card} aside={around} events={events} keys={card ? undefined : keys} />
   );
 
   if (!parts) {
@@ -335,7 +314,7 @@ export function ChartViewer({ shown, open: full, note, tools, onOpen, onClose }:
       <div className="diagram-shell">
         {error ? (
           <>
-            <div className="diagram diagram-error" role="status"><AlertTriangle /><div><p>This flow chart couldn’t be drawn.</p><small>{error}</small></div></div>
+            <div className="diagram-error" role="status"><AlertTriangle /><div><p>This flow chart couldn’t be drawn.</p><small>{error}</small></div></div>
             <div className="diagram-actions"><button type="button" onClick={() => { setError(null); setAttempt(attempt + 1); }}>Try again</button></div>
           </>
         ) : <DiagramSkeleton label="Drawing the flow chart" height={150} />}
@@ -358,7 +337,7 @@ export function ChartViewer({ shown, open: full, note, tools, onOpen, onClose }:
           <section className="diagram-modal-content agent-chart" ref={fullView} role="dialog" aria-modal="true" aria-label={chart.title} tabIndex={-1}>
             <ChartFullBar title={chart.title} onClose={close}>{buttons}</ChartFullBar>
             {top}
-            <div className="diagram-modal-canvas agent-chart-stage">
+            <div className="diagram-modal-canvas agent-chart-stage" ref={stage}>
               {canvas(false)}
               <p className="chart-full-help">Click a position to open it · {navigator.userAgent.includes("Mac") ? "⌘" : "Ctrl"}-click for a chart of its own · 0 fits all</p>
               {detail}

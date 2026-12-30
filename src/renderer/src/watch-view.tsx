@@ -14,7 +14,6 @@ import { displayTitle } from "../../shared/instructional-title";
 import { nameVideos, type VideoNames } from "../../shared/video-names";
 import { closeTab, openTab, type TabState } from "../../shared/watch-tabs";
 import { WatchConversation, type WatchChatSettings } from "./watch-conversation";
-import { chartKey } from "./agent-chart/remembered";
 import { useChartMaking } from "./chart-making";
 import { ChartTabContext } from "./chart-tab";
 import { WatchFlowcharts } from "./watch-flowcharts";
@@ -29,10 +28,8 @@ import { notifyError, useDelayedFlag, usePresence, useResource } from "./feedbac
 import { ErrorNotice, LoadingRegion, Skeleton } from "./feedback-ui";
 import { adoptSharedPlace, lastPlace, loadClips, loadSharedPlaces, onSharedPlace, savePlace, saveClips, sharedPlace } from "./watch-session";
 import { usePlayerPreference, useSetting } from "./player-preferences";
-import { reachedTopicEnd, topicAt } from "../../shared/topic";
 import { TimelineTip } from "./timeline-preview";
 import { useTimelinePreview } from "./use-timeline-preview";
-import { TopicEnd } from "./topic-end";
 import { PlayFlash } from "./play-flash";
 import { useVideoFeed } from "./video-feed";
 import { QuizScheduler, quizNeedsAttention, quizPicturesText, quizStatusText, quizStuckLabel, rewatchMs, shuffledChoices, WATCH_QUIZ_MODE_LABELS, type WatchQuizQuestion } from "../../shared/watch-quiz";
@@ -69,8 +66,6 @@ export type WatchRequest = { key: number; videoId: string; positionMs: number };
 type Part = Place & {
   id: string;
   restored?: boolean;
-  /** The moment of a chart it was opened at: it pauses once where that moment's topic ends. */
-  moment?: { videoId: string; atMs: number };
 };
 
 let partCount = 0;
@@ -257,10 +252,10 @@ export function InstructionalWatch({ instructional, videos, active, request, cha
     setOpenChart(chartId);
   };
   // A chart's card in the conversation opens it here, unless it was deleted from the list.
-  const showChartOf = (key: string): boolean => {
-    const chart = charts.data?.find((item) => chartKey(item.shown.chart) === key);
-    if (chart) showChart(chart.id);
-    return chart !== undefined;
+  const showListed = (chartId: string): boolean => {
+    const listed = charts.data?.some((chart) => chart.id === chartId) ?? false;
+    if (listed) showChart(chartId);
+    return listed;
   };
 
   // Learn which volumes are still in cloud storage, so the outline can say so. A failure here only
@@ -321,11 +316,11 @@ export function InstructionalWatch({ instructional, videos, active, request, cha
   // A clip asked for from the conversation opens as a tab of its own. Asked for again, the tab it
   // already has comes back to the front, wherever it has been played to since.
   const clipTabs = useRef(new Map<string, string>());
-  const openClip = useCallback((videoId: string, positionMs: number, momentMs?: number) => {
+  const openClip = useCallback((videoId: string, positionMs: number) => {
     const key = `${videoId}:${Math.round(positionMs)}`;
     const open = clipTabs.current.get(key);
     if (open && latest.current.parts.some((part) => part.id === open)) { setTabs((current) => openTab(current, open)); return; }
-    const part: Part = { ...newPart({ videoId, positionMs: Math.max(0, Math.round(positionMs)) }), moment: momentMs === undefined ? undefined : { videoId, atMs: momentMs } };
+    const part = newPart({ videoId, positionMs: Math.max(0, Math.round(positionMs)) });
     clipTabs.current.set(key, part.id);
     setParts((current) => [...current, part]);
     setTabs((current) => openTab(current, part.id));
@@ -444,7 +439,6 @@ export function InstructionalWatch({ instructional, videos, active, request, cha
               byVideo={byVideo}
               sections={naming.sections}
               initial={resume}
-              moment={frontPart.moment}
               fileStates={fileStates}
               setFileStates={setFileStates}
               wide={wide}
@@ -503,7 +497,7 @@ export function InstructionalWatch({ instructional, videos, active, request, cha
             />
           )}
           {conversationOpened && (
-            <ChartTabContext.Provider value={showChartOf}><WatchConversation
+            <ChartTabContext.Provider value={showListed}><WatchConversation
               instructional={instructional}
               videos={videos}
               hidden={side !== "conversation"}
@@ -1065,14 +1059,12 @@ type WatchingAgain = { parts: PathFinish["again"]; at: number; ended: PathPart }
 /** How long a part that has just begun is named in full screen. */
 const STARTED_MS = 4000;
 
-function WatchPlayer({ instructionalId, videos, byVideo, sections, initial, moment, fileStates, setFileStates, wide, onWide, control, autoPlay, onStarted, onPlace, onOpenPart, onLibrary }: {
+function WatchPlayer({ instructionalId, videos, byVideo, sections, initial, fileStates, setFileStates, wide, onWide, control, autoPlay, onStarted, onPlace, onOpenPart, onLibrary }: {
   instructionalId: string;
   videos: Video[];
   byVideo: Map<string, VideoChapter[]>;
   sections: VideoNames["sections"];
   initial: Place;
-  /** The moment of a chart this was opened at, whose topic it pauses after. */
-  moment?: Part["moment"];
   fileStates: Record<string, VideoFileState>;
   setFileStates: Dispatch<SetStateAction<Record<string, VideoFileState>>>;
   wide: boolean;
@@ -1132,9 +1124,6 @@ function WatchPlayer({ instructionalId, videos, byVideo, sections, initial, mome
   const [asking, setAsking] = useState<AskedQuestion | null>(null);
   const [quizMenu, setQuizMenu] = useState(false);
   const [results, setResults] = useState(false);
-  // Paused because the topic it was opened for ended.
-  const [topicOver, setTopicOver] = useState(false);
-  const reached = useRef(initial.positionMs);
   // In full screen the outline is out of view, so there the player says how far into the whole
   // instructional this is and what comes next, and stops for a moment at the end of a volume.
   const path = useWatchPath(instructionalId, videos, byVideo, sections, quizVideo, fullscreen);
@@ -1192,7 +1181,6 @@ function WatchPlayer({ instructionalId, videos, byVideo, sections, initial, mome
   const videoChapters = (videoId && byVideo.get(videoId)) || [];
   const current = currentChapterIndex(videoChapters, position);
   const duration = video?.durationMs ?? 0;
-  const topic = moment && moment.videoId === videoId ? topicAt(videoChapters, moment.atMs, video?.durationMs) : null;
   const lastMs = Math.max(0, duration - END_MARGIN_MS);
   const fileState = videoId ? fileStates[videoId] : undefined;
   const feed = useVideoFeed(player, fileState === "local" ? videoId : null, video?.durationMs ?? null, opening);
@@ -1600,15 +1588,15 @@ function WatchPlayer({ instructionalId, videos, byVideo, sections, initial, mome
                 onDoubleClick={() => { window.clearTimeout(clickTimer.current); toggleFullscreen(); }}
                 onLoadedMetadata={(event) => applySettings(event.currentTarget)}
                 onLoadedData={(event) => { markReady(); if (holdPaused.current) { holdPaused.current = false; event.currentTarget.pause(); setLoading(false); } }}
-                onPlay={() => { setPaused(false); setTopicOver(false); setPlayed(true); holdFirst.current = false; onStarted(); wake(); }}
+                onPlay={() => { setPaused(false); setPlayed(true); holdFirst.current = false; onStarted(); wake(); }}
                 onPause={() => { setPaused(true); endStretch(); }}
-                onSeeking={() => { endStretch(); setTopicOver(false); }}
+                onSeeking={endStretch}
                 onWaiting={() => setLoading(true)}
                 onPlaying={() => { markReady(); setLoading(false); }}
                 onCanPlay={() => { markReady(); setLoading(false); }}
                 onSeeked={() => setLoading(false)}
                 onProgress={(event) => updateBuffered(event.currentTarget)}
-                onTimeUpdate={(event) => { const element = event.currentTarget; const at = element.currentTime * 1000; setPosition(at); updateBuffered(element); const playing = !element.paused && !element.seeking; if (playing) enterPart(at); extendStretch(element, at); const before = reached.current; reached.current = at; if (playing && !element.ended && !askAt(at) && !followParts(at) && reachedTopicEnd(topic, before, at)) { element.pause(); setTopicOver(true); } }}
+                onTimeUpdate={(event) => { const element = event.currentTarget; const at = element.currentTime * 1000; setPosition(at); updateBuffered(element); const playing = !element.paused && !element.seeking; if (playing) enterPart(at); extendStretch(element, at); if (playing && !element.ended && !askAt(at)) followParts(at); }}
                 onEnded={() => {
                   endStretch();
                   // A file that ends a little before its stated length would pass its last question by.
@@ -1625,7 +1613,6 @@ function WatchPlayer({ instructionalId, videos, byVideo, sections, initial, mome
               <ErrorNotice className="watch-error" title="Playback failed. Check that the original file is available." onRetry={retryPlayback} />
             )}
             {cue && <div className={`player-subtitle ${subtitleSize}`} aria-live="off"><span>{cue.text.trim()}</span></div>}
-            {topicOver && topic && !asking && !results && <TopicEnd topic={topic} onContinue={togglePlay} />}
             {flash && <div key={flash.key} className="player-flash" aria-live="polite">{flash.text}</div>}
             {playFlash && <PlayFlash key={playFlash.key} action={playFlash.action} onDone={() => setPlayFlash(null)} />}
             {video && pathShown && nowPart && (

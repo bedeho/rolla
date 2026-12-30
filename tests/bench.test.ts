@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest'
-import { makeFlowCharts } from '../src/main/flow-chart-maker'
 import { BudgetReached, SpendMeter, usageFromReply } from '../bench/meter'
 import { PRICES, requestCost } from '../bench/prices'
 import { scoreAnswer, type Question } from '../bench/score'
@@ -57,23 +56,7 @@ describe('benchmark spend meter', () => {
   })
 })
 
-describe('benchmark dry run of a chart', () => {
-  it('answers every step of the chart maker, so a practice round runs to its end', async () => {
-    const meter = new SpendMeter({ budgetUsd: 1, dry: true, fetch: async () => { throw new Error('called out') } })
-    meter.startQuestion('chart')
-    const line = { videoId: 'v', startMs: 0, endMs: 4_000, text: 'They open the guard and we climb to mount.' }
-    const result = await makeFlowCharts({
-      units: [{ title: 'Climbing', video: 'Volume 1', chapter: true, lines: [line] }],
-      ask: async ({ system, prompt }) => {
-        const reply = await meter.fetch('https://api.openai.com/v1/responses', { method: 'POST', body: JSON.stringify({ model: 'gpt-5.6-luna', input: [{ role: 'developer', content: system }, { role: 'user', content: prompt }] }) })
-        return ((await reply.json()) as { output: Array<{ content: Array<{ text: string }> }> }).output[0].content[0].text
-      },
-    })
-    expect(result.inOrder[0].steps).toHaveLength(4)
-  })
-})
-
-describe('benchmark rounds of charts', () => {
+describe('benchmark spending', () => {
   const ask = (text: string) => ['https://api.openai.com/v1/responses', { method: 'POST', body: JSON.stringify({ model: 'gpt-5.6-luna', input: text }) }] as const
   const reply = (input: number) => new Response(JSON.stringify({ usage: { input_tokens: input, output_tokens: 0 } }))
   it('gives an earlier reply again for free, and asks what is new', async () => {
@@ -95,11 +78,11 @@ describe('benchmark rounds of charts', () => {
 })
 
 describe('benchmark scoring', () => {
-  it('wants no chart of an instructional taught as sequences', () => {
-    const question: Question = { id: 'q', kind: 'chart', question: '', key: { noDiagram: true }, basis: '' }
+  it('wants the flow chart of the instructional asked about', () => {
+    const question: Question = { id: 'q', kind: 'chart', question: '', key: { chart: 'i1' }, basis: '' }
     const answer = { text: '', citations: [], instructionalOf: () => undefined }
-    expect(scoreAnswer(question, { ...answer, diagramValid: null }).score).toBe(1)
-    expect(scoreAnswer(question, { ...answer, diagramValid: true }).score).toBe(0)
+    expect(scoreAnswer(question, { ...answer, charts: ['i1'] }).score).toBe(1)
+    expect(scoreAnswer(question, { ...answer, charts: ['i2'] }).score).toBe(0)
   })
   const moment = { videoId: 'v1', videoTitle: 'Part 1', startMs: 100_000, endMs: 120_000 }
   const question: Question = {
@@ -109,19 +92,19 @@ describe('benchmark scoring', () => {
   const instructionalOf = (videoId: string) => ({ v1: 'i1', v2: 'i2' } as Record<string, string>)[videoId]
 
   it('passes an answer that shows the right moment from the right source', () => {
-    const result = scoreAnswer(question, { text: 'Keep the hook on the hip.', citations: [{ kind: 'visual', videoId: 'v1', startMs: 125_000, endMs: 125_000, annotated: false }], instructionalOf, diagramValid: null })
+    const result = scoreAnswer(question, { text: 'Keep the hook on the hip.', citations: [{ kind: 'visual', videoId: 'v1', startMs: 125_000, endMs: 125_000, annotated: false }], instructionalOf, charts: [] })
     expect(result.checks.every(check => check.pass)).toBe(true)
     expect(result.score).toBe(1)
   })
   it('fails the moment outside the tolerance, a stray source and a missing still', () => {
-    const result = scoreAnswer(question, { text: 'Hooks matter.', citations: [{ kind: 'transcript', videoId: 'v2', startMs: 0, endMs: 5_000, annotated: false }], instructionalOf, diagramValid: null })
+    const result = scoreAnswer(question, { text: 'Hooks matter.', citations: [{ kind: 'transcript', videoId: 'v2', startMs: 0, endMs: 5_000, annotated: false }], instructionalOf, charts: [] })
     expect(result.checks.filter(check => !check.pass).map(check => check.name)).toEqual(['moment 1', 'stays on source', 'shows a still'])
     expect(result.score).toBe(0.25)
   })
   it('wants an admission and no citations for something not in the library', () => {
     const absent: Question = { id: 'a', kind: 'absent', question: '?', basis: '', key: { absent: { phrases: ["isn't in your library"] } } }
-    expect(scoreAnswer(absent, { text: 'That instructor isn’t in your library.'.replace('’', "'"), citations: [], instructionalOf, diagramValid: null }).score).toBe(1)
-    expect(scoreAnswer(absent, { text: 'Here is what he says.', citations: [{ kind: 'transcript', videoId: 'v1', startMs: 0, endMs: 1, annotated: false }], instructionalOf, diagramValid: null }).score).toBe(0)
+    expect(scoreAnswer(absent, { text: 'That instructor isn’t in your library.'.replace('’', "'"), citations: [], instructionalOf, charts: [] }).score).toBe(1)
+    expect(scoreAnswer(absent, { text: 'Here is what he says.', citations: [{ kind: 'transcript', videoId: 'v1', startMs: 0, endMs: 1, annotated: false }], instructionalOf, charts: [] }).score).toBe(0)
   })
 })
 
@@ -129,7 +112,7 @@ describe('benchmark reports', () => {
   const result = (id: string, costUsd: number, seconds: number, score: number): QuestionResult => ({
     id, kind: 'locate', question: `Question <${id}>`, status: 'answered', text: 'Answer with <b>markup</b>', checks: [{ name: 'moment', pass: score === 1, detail: 'detail' }], score,
     costUsd, requests: 2, inputTokens: 20_000, cachedTokens: 5_000, outputTokens: 400, maxInputTokens: 12_000, images: 0, tools: ['search_transcript'],
-    seconds, firstTextSeconds: seconds / 2, modelSeconds: seconds * 0.8, slowestRequestSeconds: seconds / 2, diagramRepaired: false,
+    seconds, firstTextSeconds: seconds / 2, modelSeconds: seconds * 0.8, slowestRequestSeconds: seconds / 2,
   })
   const run = (model: string, questions: QuestionResult[]): RunResults => ({
     format: RESULTS_FORMAT, startedAt: '2026-12-19T12:00:00.000Z', finishedAt: '2026-12-19T12:05:00.000Z', model, effort: 'medium', dry: false,

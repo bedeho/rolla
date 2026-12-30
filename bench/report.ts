@@ -34,7 +34,6 @@ export interface QuestionResult {
   modelSeconds: number
   /** The slowest single model request. */
   slowestRequestSeconds: number
-  diagramRepaired: boolean
 }
 
 export interface RunResults {
@@ -111,7 +110,7 @@ export function renderReport(run: RunResults): string {
     lines.push(`### ${result.id} (${result.kind})`, '', `> ${result.question}`, '')
     if (result.error) lines.push(`Error: ${result.error}`, '')
     for (const check of result.checks) lines.push(`- ${check.pass ? 'pass' : 'FAIL'} · ${check.name}: ${check.detail}`)
-    if (result.tools.length) lines.push('', `Tools: ${result.tools.join(' → ')}${result.diagramRepaired ? ' (diagram repaired)' : ''}`)
+    if (result.tools.length) lines.push('', `Tools: ${result.tools.join(' → ')}`)
     lines.push('')
   }
   return lines.join('\n')
@@ -213,7 +212,7 @@ function answer(run: RunResults, result: QuestionResult | undefined): string {
     <p class="facts">${facts}</p>
     ${result.error ? `<p class="bad">${escape(result.error)}</p>` : ''}
     ${checks ? `<ul class="checks">${checks}</ul>` : ''}
-    ${result.tools.length ? `<p class="tools">Tools: ${result.tools.map(escape).join(' → ')}${result.diagramRepaired ? ' (diagram repaired)' : ''}</p>` : ''}
+    ${result.tools.length ? `<p class="tools">Tools: ${result.tools.map(escape).join(' → ')}</p>` : ''}
     ${result.text ? `<details><summary>Answer</summary><pre>${escape(result.text)}</pre></details>` : ''}
   </div>`
 }
