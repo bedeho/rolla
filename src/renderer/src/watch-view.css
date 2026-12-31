@@ -432,9 +432,9 @@
 .clip-card-frame.loaded img { opacity: 1; }
 
 /* ---------- Diagrams ---------- */
-/* A diagram on its way: a gray canvas with node-shaped boxes, and what is happening. */
+/* A diagram on its way: its ground with node-shaped boxes, and what is happening. */
 .diagram-skeleton { margin: 0 0 16px; }
-.diagram-skeleton-canvas { position: relative; overflow: hidden; border: 1px solid #718774; border-radius: 14px; background: #435246; }
+.diagram-skeleton-canvas { --skeleton-base: #b7c3b2; --skeleton-shine: #cbd5c6; position: relative; overflow: hidden; border: 1px solid #93a692; border-radius: 14px; background: #dbe3d6; }
 /* In the viewer the frame and ground are already there. */
 .diagram-shell .diagram-skeleton-canvas { border: 0; border-radius: 0; }
 .diagram-skeleton-node, .diagram-skeleton-link { position: absolute; }

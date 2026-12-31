@@ -60,16 +60,16 @@ export function chartPicture(title: string, svg: string, credit = "", fonts = ""
     .replace(/^<svg\b/i, `<svg width="${box.width}" height="${box.height}"`);
   const html = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:"><title>${escapeHtml(title)}</title><style>
 ${fonts}
-html,body{margin:0;padding:0;background:#435246;overflow:hidden}
+html,body{margin:0;padding:0;background:#dbe3d6;overflow:hidden}
 /* The watermark grows with the header, so it is there when a large chart is seen whole. */
 main{background:${cssImage(watermarkChart)} 0 0/${Math.round(WATERMARK_WIDTH * grown)}px auto round repeat}
 body{width:${width}px;height:${height}px;font:500 14px/1.4 Manrope,system-ui,sans-serif;color:#eff1ed}
-header{zoom:${grown.toFixed(3)};box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;gap:32px;height:${HEADER}px;padding:0 ${PADDING}px;border-bottom:1px solid #5f7362;background:#556858}
+header{zoom:${grown.toFixed(3)};box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;gap:32px;height:${HEADER}px;padding:0 ${PADDING}px;border-bottom:1px solid #293129;background:#111512}
 .words{min-width:0}
 .words p{margin:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .title{font-size:20px;font-weight:700}
-.credit{color:#e0e7dc;font-size:13px}
-.brand{flex:none;display:flex;align-items:center;gap:16px;color:#e0e7dc;font-size:14px;font-weight:600}
+.credit{color:#c8d3c6;font-size:13px}
+.brand{flex:none;display:flex;align-items:center;gap:16px;color:#c8d3c6;font-size:14px;font-weight:600}
 .brand svg{display:block;width:auto;height:34px}
 main{display:flex;justify-content:center;padding:${PADDING}px}
 main>svg{display:block;flex:none}

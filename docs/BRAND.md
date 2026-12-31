@@ -47,7 +47,7 @@ The assistant's own persona is set in [src/main/analysis.ts](../src/main/analysi
 | Logomark, light | `rolla-mark-light.svg` (deep lime and ink) | Light backgrounds |
 | Logomark, one colour | `rolla-mark-mono-bone.svg`, `rolla-mark-mono-ink.svg` | Where only one colour is possible |
 | Wordmark | `rolla-wordmark-bone.svg`, `-ink.svg`, `-accent.svg` (one lime stroke) | Next to the mark, or alone where the mark is already shown |
-| Watermark | `rolla-watermark-dark.svg`, `-light.svg` | Behind charts only: the lockup, small and repeated, one quiet step off the ground |
+| Watermark | `rolla-watermark-dark.svg`, `-light.svg`, `-chart.svg` | Behind charts that leave the app, as pictures and printouts: the lockup, small and repeated, one quiet step off the ground |
 | Lockup | `rolla-lockup-dark.svg`, `-light.svg`, `-mono.svg` | Headers, README, release graphics |
 | App icon | `rolla-app-icon.svg` → `resources/icon.{png,icns,ico}` and `resources/icons/` | macOS Dock, Windows taskbar, Linux desktops |
 | Discord icon | `rolla-discord-icon.svg` | Discord server (full bleed, cropped to a circle) |
@@ -59,7 +59,7 @@ The assistant's own persona is set in [src/main/analysis.ts](../src/main/analysi
 - Don't put the mark in a container (circle, badge, rounded square) except the app and Discord icons, which already are one.
 - Leave space around the logo at least as wide as one arm of the mark.
 - Charts leave the app as screenshots, PDFs and saved pictures, so they carry the logo: in the box with the line key on screen, and with rolla.one at the top right of a PDF page or a saved picture. The PDF and the picture also name the instructional the chart came from. A printed page has more to carry, so there the logo stands alone at the top right, and rolla.one is with the page number.
-- The watermark is the one place the mark is repeated. It lies behind a chart, never over a picture, a card or text, and it stays this faint: if someone notices it while reading, it is too strong.
+- The watermark is the one place the mark is repeated. It lies behind a chart in a saved picture or a printout, not in the app, and never over a picture, a card or text, and it stays this faint: if someone notices it while reading, it is too strong.
 
 ## 4. Colour
 

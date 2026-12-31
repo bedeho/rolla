@@ -201,10 +201,10 @@ export function SceneCopy({ palette, ...parts }: SceneParts & { palette: Palette
       <style>{sceneStyle(palette)}</style>
       <Scene {...parts} live={false} />
       <g transform={`translate(${x} ${y + h + MARGIN + 14 * size}) scale(${size})`}>
-        {KEY(palette).map(({ words, color }, index) => (
+        {KEY(palette).map(({ words, onGround }, index) => (
           <g key={words} transform={`translate(${index * 150} 0)`}>
-            <path d="M0 0H18" stroke={color} strokeWidth="2.5" strokeLinecap="round" />
-            <text x="26" y="4" fontSize="13" fontWeight="600">{words}</text>
+            <path d="M0 0H18" stroke={onGround} strokeWidth="2.5" strokeLinecap="round" />
+            <text x="26" y="4" fontSize="13" fontWeight="600" style={{ fill: "var(--ink)" }}>{words}</text>
           </g>
         ))}
       </g>

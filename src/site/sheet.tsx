@@ -7,9 +7,8 @@ import "@fontsource/manrope/latin-700.css";
 import "@fontsource/manrope/latin-800.css";
 import ELK from "elkjs/lib/elk.bundled.js";
 import { renderToStaticMarkup } from "react-dom/server";
-import watermark from "../../resources/brand/rolla-watermark-chart.svg?raw";
 import { contentsOf } from "../renderer/src/agent-chart/boxes";
-import { sceneStyle } from "../renderer/src/agent-chart/colours";
+import { COLOURS, sceneStyle } from "../renderer/src/agent-chart/colours";
 import { firstOf, graphOf, type Part } from "../renderer/src/agent-chart/graph";
 import { extent, layOut } from "../renderer/src/agent-chart/layout";
 import { A4 } from "../renderer/src/agent-chart/print/paper";
@@ -52,7 +51,7 @@ async function drawSheet(stills: Record<string, string>): Promise<{ print: strin
   const scale = Math.min(room.w / box.w, room.h / box.h);
   const at = { x: (w - box.w * scale) / 2 - box.x * scale, y: (h - box.h * scale) / 2 - box.y * scale };
   const screen = `<!doctype html><meta charset="utf-8"><style>
-html,body{margin:0;background:#435246 url("data:image/svg+xml,${encodeURIComponent(watermark)}") 0 26px}
+html,body{margin:0;background:${COLOURS.screen.ground}}
 svg{display:block}</style>${renderToStaticMarkup(
     <svg xmlns="http://www.w3.org/2000/svg" className="ac" width={w} height={h} viewBox={`0 0 ${w} ${h}`}>
       <style>{sceneStyle("screen")}</style>

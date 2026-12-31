@@ -1,5 +1,5 @@
 /* A chart over all of Rolla's window (chart-full-bar.tsx), and the card that opens it. */
-.diagram-modal.whole { display: block; padding: 0; background: #435246; }
+.diagram-modal.whole { display: block; padding: 0; background: #dbe3d6; }
 .whole > .diagram-modal-content { width: 100%; border: 0; border-radius: 0; box-shadow: none; outline: none; container-type: inline-size; }
 .chart-full-bar { display: flex; flex: none; align-items: center; gap: 20px; box-sizing: border-box; min-height: 60px; padding: 0 16px 0 24px; border-bottom: 1px solid var(--chart-rule); background: var(--chart-bar); }
 .chart-full-bar > strong { flex: 1; min-width: 60px; overflow: hidden; color: var(--chart-text); font-size: 15px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
@@ -20,7 +20,7 @@
 .window-buttons-left:not(.full-screen) .chart-full-bar { padding-left: 100px; }
 .window-buttons-right:not(.full-screen) .chart-full-bar { padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, calc(100vw - 138px)) + 16px); }
 .chart-full-unready { display: grid; height: 100%; place-content: center; grid-template-columns: min(560px, 80%); }
-.chart-full-help { position: absolute; bottom: 14px; left: 18px; margin: 0; color: var(--chart-quiet); font: 400 11.5px/1.4 "DM Mono", monospace; opacity: .75; pointer-events: none; }
+.chart-full-help { position: absolute; bottom: 14px; left: 18px; margin: 0; color: var(--chart-ink-quiet); font: 400 11.5px/1.4 "DM Mono", monospace; pointer-events: none; }
 
 /* The card: a small picture of the chart, and what it is. */
 .chart-card { position: relative; width: 100%; max-width: 520px; overflow: hidden; container-type: normal; transition: border-color 140ms ease; }

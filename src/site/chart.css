@@ -11,13 +11,13 @@
 .map-chart-bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 52px; padding: 7px 8px 7px 18px; border-bottom: 1px solid var(--chart-rule); background: var(--chart-bar); }
 .map-chart-bar strong { overflow: hidden; color: var(--chart-text); font-size: 15px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
 .map-chart-bar button { display: inline-flex; flex: none; align-items: center; gap: 8px; min-height: 38px; padding: 0 14px; border: 0; border-radius: 9px; background: var(--chart-hover); color: var(--chart-text); font: 700 13.5px Manrope, sans-serif; }
-.map-chart-bar button:hover { background: #738a75; }
+.map-chart-bar button:hover { background: #354035; }
 .map-chart-bar button svg { width: 15px; height: 15px; }
 
 /* The page scrolls past it: it never takes the wheel, nor a finger going up or down. */
 .map-chart .agent-chart-stage { height: max(clamp(480px, 80vh, 820px), calc(var(--drawing-h) * 0.55px + 106px)); touch-action: auto; }
 .map-chart-room { position: relative; height: 100%; }
-.map-chart-failed { position: absolute; inset: 0; display: grid; margin: 0; place-items: center; color: var(--chart-text); font-weight: 600; }
+.map-chart-failed { position: absolute; inset: 0; display: grid; margin: 0; place-items: center; color: var(--chart-ink); font-weight: 600; }
 
 /* The words about a position are under the drawing, which keeps all of its width. */
 .map-chart > .agent-chart-detail { position: static; width: auto; max-height: none; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px 40px; padding: 18px 20px 20px; border: 0; border-top: 1px solid var(--chart-rule); border-radius: 0; font-size: 14.5px; }
