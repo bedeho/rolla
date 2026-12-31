@@ -1,6 +1,6 @@
 // Asks once whether Rolla may tell its team which days it is opened (src/main/use-sharing.ts): right
 // after the first-run notice, or the first time someone who already had Rolla opens a version that
-// asks. Nothing is shared unless they say yes, and the Feedback dialog changes the answer later.
+// asks. Nothing is shared unless they say yes, and Rolla's menus (src/main/window-frame.ts) change the answer later.
 import { useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
 import rollaMark from "../../../resources/brand/rolla-mark.svg";
 import { PRIVACY_POLICY_URL } from "../../shared/community";

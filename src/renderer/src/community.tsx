@@ -3,11 +3,8 @@ import { useCallback, useEffect, useRef, useState, type ReactElement, type React
 import { createPortal } from "react-dom";
 import { CheckCircle2, MessageCircleHeart } from "lucide-react";
 import { DISCORD_INVITE_URL } from "../../shared/community";
-import type { CrashReportsStatus, SharingStatus } from "../../shared/types";
 import { errorText, notifyError, usePresence, type PresenceState } from "./feedback";
 import { PhoneButton } from "./phone-viewer";
-import { LegalLink } from "./legal";
-import { useAppUpdate } from "./youtube-imports";
 import "./community.css";
 
 /** Discord's mark, which lucide does not ship. */
@@ -26,22 +23,6 @@ function FeedbackDialog({ presence, onClose }: { presence: PresenceState; onClos
   const [sent, setSent] = useState(false);
   const [error, setError] = useState("");
   const field = useRef<HTMLTextAreaElement>(null);
-  // From the updater, so it ends as the answer is shown, and also covers a check Rolla makes by itself or from its menu.
-  const checkingForUpdates = useAppUpdate()?.state === "checking";
-  const [crashReports, setCrashReports] = useState<CrashReportsStatus | null>(null);
-  useEffect(() => { window.rolla.community.crashReports.status().then(setCrashReports, () => undefined); }, []);
-  const toggleCrashReports = (enabled: boolean) => {
-    window.rolla.community.crashReports
-      .setEnabled(enabled)
-      .then(setCrashReports, (nextError: unknown) => notifyError("Couldn’t change crash reports", nextError));
-  };
-  const [sharing, setSharing] = useState<SharingStatus | null>(null);
-  useEffect(() => { window.rolla.community.sharing.status().then(setSharing, () => undefined); }, []);
-  const toggleSharing = (share: boolean) => {
-    window.rolla.community.sharing
-      .answer(share)
-      .then(setSharing, (nextError: unknown) => notifyError("Couldn’t change what you share", nextError));
-  };
   useEffect(() => {
     field.current?.focus();
     const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") onClose(); };
@@ -89,39 +70,8 @@ function FeedbackDialog({ presence, onClose }: { presence: PresenceState; onClos
               onChange={(event) => setEmail(event.target.value)}
               placeholder="Your email, if you'd like a reply (optional)"
             />
-            {crashReports?.available && (
-              <label className="feedback-crash-reports">
-                <input type="checkbox" checked={crashReports.enabled} onChange={(event) => toggleCrashReports(event.target.checked)} />
-                <span>
-                  Send crash reports automatically
-                  <small>
-                    When something breaks, Rolla sends the technical details to the Rolla team, never your videos, questions, keys or email.
-                    {crashReports.enabled && !crashReports.active ? " Starts the next time you open Rolla." : ""}
-                  </small>
-                </span>
-              </label>
-            )}
-            {sharing?.available && (
-              <label className="feedback-crash-reports">
-                <input type="checkbox" checked={sharing.share === true} onChange={(event) => toggleSharing(event.target.checked)} />
-                <span>
-                  Share which days I open Rolla
-                  <small>
-                    With your Rolla version and type of computer, under a random number. Never your videos, questions or name.
-                    Turning it off deletes what you shared.
-                  </small>
-                </span>
-              </label>
-            )}
             {error && <p key={error} className="feedback-error" role="alert">{error}</p>}
             <div className="feedback-actions">
-              <div className="feedback-legal">
-                <LegalLink>Licence and disclaimer</LegalLink>
-                {/* Windows shows no menu bar, so this is its way to Check for Updates. */}
-                <button type="button" className="legal-link" disabled={checkingForUpdates} aria-busy={checkingForUpdates || undefined} onClick={() => void window.rolla.app.checkForUpdates()}>
-                  {checkingForUpdates ? "Checking…" : "Check for updates"}
-                </button>
-              </div>
               <button type="button" className="key-test" onClick={onClose}>Cancel</button>
               <button type="button" className="new" disabled={!message.trim() || sending} onClick={() => void send()}>
                 {sending ? "Sending…" : "Send feedback"}

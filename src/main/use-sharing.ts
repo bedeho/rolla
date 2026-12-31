@@ -1,5 +1,5 @@
 // Tells the Rolla server which days Rolla was opened, only for people who chose to share that. They
-// are asked once (sharing-question.tsx) and can change their answer in the Feedback dialog. What is
+// are asked once (sharing-question.tsx) and can change their answer in Rolla's menus. What is
 // sent: a random id made when they say yes, Rolla's version, and Mac, Windows or Linux. The id is on
 // nothing else Rolla sends, so it leads to no account. It has no Electron imports.
 import { randomUUID } from 'node:crypto'

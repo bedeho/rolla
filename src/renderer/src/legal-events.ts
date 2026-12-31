@@ -1,5 +1,5 @@
-// Opening the Licence and disclaimer dialog from anywhere in the page (the sign-in form, the Feedback
-// dialog) without passing callbacks down: a window event that LegalDialogHost (legal.tsx) listens for.
+// Opening the Licence and disclaimer dialog from anywhere in the page (the sign-in form) without
+// passing callbacks down: a window event that LegalDialogHost (legal.tsx) listens for.
 const OPEN_LEGAL = "rolla:open-legal";
 
 export type LegalTab = "disclaimer" | "license";

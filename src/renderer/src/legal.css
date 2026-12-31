@@ -14,7 +14,6 @@
   transition: color var(--motion-fast) var(--ease-out), text-decoration-color var(--motion-fast) var(--ease-out);
 }
 .legal-link:hover { color: #eff1ed; text-decoration-color: #93a37f; }
-.legal-link:disabled { color: inherit; text-decoration-color: transparent; }
 .legal-link:focus-visible { outline: 2px solid #93a37f; outline-offset: 2px; border-radius: 2px; }
 
 /* ---------- The disclaimer and the licence, in tabs ---------- */
@@ -175,6 +174,6 @@
 .legal-footer span { color: #8e9b8c; font-size: 12px; }
 .legal-footer button { margin-left: auto; }
 
-/* Under the sign-in form and in the Feedback dialog: small print that opens the dialog. */
+/* Under the sign-in form: small print that opens the dialog. */
 p.legal-note,
 .modal p.legal-note { margin: 0; color: #8e9b8c; font-size: 12px; line-height: 1.5; }

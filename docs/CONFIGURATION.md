@@ -56,7 +56,7 @@ Set in the environment of `npm run dev` or of the app itself. All are optional.
 | `ROLLA_USER_DATA_DIR` | A folder path | Keeps the library database, settings and saved keys there, to try something without touching your own library. The app then offers Rolla credit only from a server set with `ROLLA_CREDITS_URL` | The operating system's folder for Rolla |
 | `ROLLA_HIDE_WINDOW` | `1` | Keeps the window off the screen, silent, and on macOS out of the Dock, for a script that drives the app and takes pictures of its page. Only in a test copy: one run from source, in CI, or with `ROLLA_USER_DATA_DIR`. `npm run smoke` and `npm run smoke:app` set it, except in CI | The window opens |
 | `ROLLA_CRASH_REPORTS_IN_DEV` | `1` | Sends crash reports from an app run from source. Needs a DSN built in | Off: only packaged apps send reports |
-| `ROLLA_CRASH_REPORTS_OFF` | `1` | Sends no crash reports, whatever the setting in the Feedback dialog. The release workflow sets it for the apps it launches to test them | Reports follow the setting |
+| `ROLLA_CRASH_REPORTS_OFF` | `1` | Sends no crash reports, whatever is ticked in Rolla's menu. The release workflow sets it for the apps it launches to test them | Reports follow the setting |
 | `ROLLA_DISABLE_UPDATES` | Any non-empty value | The app never checks for updates | Updates are on in an app that was [packaged with them](#packaging-and-signing) |
 | `ROLLA_UPDATE_URL` | The address of a folder of update files | The app looks for updates there instead of on GitHub, if it was packaged with updates. For testing them ([scripts/update-test.mjs](../scripts/update-test.mjs)) | GitHub releases |
 | `ROLLA_STORE_CATALOG` | The path of a store catalogue `.sqlite` file | Uses that catalogue | The one shipped in the app |

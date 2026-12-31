@@ -27,7 +27,7 @@ import { ProcessingJobManager } from './job-manager'
 import { FolderImportManager } from './folder-import-manager'
 import { migrateLegacyDataFolder, rebaseLegacyDataPaths } from './legacy-data'
 import { captureConsole, fileLog } from './main-log'
-import { crashReportsStatus, reportYouTubeProblem, startCrashReports, stopCrashReports } from './crash-reports'
+import { crashReportsActive, crashReportsAvailable, reportYouTubeProblem, startCrashReports, stopCrashReports } from './crash-reports'
 import type { AnalysisEvent, AppStatus, FolderImportPreview, Instructional, ProcessingLogEntry, QuizGenerationInput, Video, WatchContext } from '../shared/types'
 import { mediaPathFromUrl, mediaUrl } from '../shared/media-url'
 import { chartCredit, chartPicture } from '../shared/chart-picture'
@@ -53,7 +53,7 @@ import { ffmpegPath } from './ffmpeg'
 import { AppUpdater, testFeed, updateSettings } from './updater'
 import { checkResult, restartWarnings } from './update-prompts'
 import { Questions } from './questions'
-import { appMenuTemplate, windowFrameOptions, windowShortcut } from './window-frame'
+import { appMenuTemplate, trayMenuTemplate, windowFrameOptions, windowShortcut, type MenuActions, type MenuChoices } from './window-frame'
 import { autoUpdater } from 'electron-updater'
 import { FanaticsService } from './bjjfanatics'
 import { YouTubeService } from './youtube'
@@ -67,7 +67,7 @@ import { localInstructionals } from './fanatics-match'
 import { LabelService } from './labels'
 import { PersonalLibraryReader } from './personal-library'
 import { createMainWindow, showMainWindow } from './main-window'
-import { addTray } from './tray'
+import { addTray, setTrayMenu } from './tray'
 import type { LabelInput } from '../shared/labels'
 import type { ShownChart } from '../shared/agent-chart'
 import type { ChartDetails } from '../shared/my-chart'
@@ -113,7 +113,7 @@ app.on('render-process-gone', (_event, contents, details) => console.error(`[ren
 app.on('child-process-gone', (_event, details) => console.error(`[process] ${details.name ?? details.type} gone (${details.reason}, exit code ${details.exitCode})`))
 const processingLog: ProcessingLogEntry[] = []
 const dataRoot = () => app.getPath('userData'); const settingsPath = () => join(dataRoot(), 'settings.json')
-// Crash reports are on unless the person turned them off (Feedback dialog). Sentry must start before
+// Crash reports are on unless the person turned them off (Rolla's menus). Sentry must start before
 // the app registers its own scheme: it registers one too, and keeps both only in this order.
 let crashReportsOn = readSettings().crashReports !== false
 if (isPrimaryInstance) startCrashReports(() => crashReportsOn)
@@ -219,13 +219,33 @@ const agreedToDisclaimer = () => acceptsCurrentDisclaimer(readSettings().disclai
 const PHONE_URL = process.env.ROLLA_PHONE_URL || import.meta.env.MAIN_VITE_ROLLA_PHONE_URL || null
 // What the About box says under the version, on every platform.
 const ABOUT_LEGAL = 'Free and open source under the MIT License. Provided as is, without warranty: you use Rolla at your own risk.'
+const menuActions: MenuActions = {
+  openReleaseNotes: () => void shell.openExternal(updateSettings(app.getAppPath()).releasesUrl),
+  showAbout: () => void askPerson({ title: `${APP_NAME} ${app.getVersion()}`, detail: `${ABOUT_LEGAL}\n\nElectron ${process.versions.electron} · ${process.platform} ${process.arch}`, confirm: 'OK', cancel: null }),
+  // The window may be hidden: closing it doesn't quit Rolla.
+  showLegal: () => { showWindow(); sendToRenderer('legal:open') },
+  checkForUpdates: () => void checkForUpdates(),
+  setCrashReports: send => {
+    crashReportsOn = send
+    if (!send) stopCrashReports()
+    writeSettings({ crashReports: send })
+    refreshMenus()
+  },
+  setSharing: share => { sharing.answer(share); refreshMenus() }
+}
+/** Rolla's menus, set again whenever something ticked in them changes. */
+function refreshMenus(): void {
+  const shared = sharing.status()
+  const choices: MenuChoices = { crashReports: crashReportsAvailable() ? crashReportsOn : null, sharing: shared.available ? shared.share === true : null }
+  Menu.setApplicationMenu(Menu.buildFromTemplate(appMenuTemplate(menuActions, choices, !app.isPackaged, process.platform)))
+  setTrayMenu(trayMenuTemplate({ ...menuActions, open: showWindow, quit: () => app.quit() }, choices))
+}
 // Rolla's own menu, and on Windows, where the window has no menu bar, the View menu's shortcuts
 // (see window-frame.ts). The system's title bar on Linux, and the dialogs and menus everywhere,
 // are told that Rolla is dark (nativeTheme, set before the window opens).
 function setUpWindowFrame(target: BrowserWindow): void {
   if (process.platform === 'darwin') app.setAboutPanelOptions({ credits: ABOUT_LEGAL })
-  const showAbout = () => void askPerson({ title: `${APP_NAME} ${app.getVersion()}`, detail: `${ABOUT_LEGAL}\n\nElectron ${process.versions.electron} · ${process.platform} ${process.arch}`, confirm: 'OK', cancel: null })
-  Menu.setApplicationMenu(Menu.buildFromTemplate(appMenuTemplate({ openReleaseNotes: () => void shell.openExternal(updateSettings(app.getAppPath()).releasesUrl), showAbout, showLegal: () => sendToRenderer('legal:open'), checkForUpdates: () => void checkForUpdates() }, !app.isPackaged, process.platform)))
+  refreshMenus()
   if (process.platform !== 'win32') return
   target.webContents.on('before-input-event', (event, input) => {
     const shortcut = windowShortcut(input)
@@ -299,7 +319,7 @@ async function checkForUpdates(): Promise<void> {
 function createWindow(): void {
   if (process.platform !== 'darwin') nativeTheme.themeSource = 'dark'
   window = createMainWindow({
-    constructorOptions: { width: 1440, height: 900, minWidth: 1100, minHeight: 700, icon: appIconPath(), ...windowFrameOptions(process.platform), webPreferences: { preload: join(__dirname, '../preload/index.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, additionalArguments: crashReportsStatus(crashReportsOn).active ? [CRASH_REPORTS_ARG] : [] } },
+    constructorOptions: { width: 1440, height: 900, minWidth: 1100, minHeight: 700, icon: appIconPath(), ...windowFrameOptions(process.platform), webPreferences: { preload: join(__dirname, '../preload/index.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, additionalArguments: crashReportsActive() ? [CRASH_REPORTS_ARG] : [] } },
     page: process.env.ELECTRON_RENDERER_URL ? { url: process.env.ELECTRON_RENDERER_URL } : { file: join(__dirname, '../renderer/index.html') },
     devTools: Boolean(process.env.ELECTRON_RENDERER_URL),
     hidden: HIDE_WINDOW,
@@ -669,16 +689,8 @@ async function bootstrap(): Promise<void> {
   ipcMain.handle('questions:waiting', () => questions.list())
   ipcMain.handle('questions:answer', (_, id: unknown, yes: unknown) => questions.answer(String(id), yes === true))
   ipcMain.handle('app:status', () => appStatus())
-  ipcMain.handle('app:check-for-updates', () => checkForUpdates())
   ipcMain.handle('app:install-update', () => installUpdate())
   ipcMain.handle('app:open-update-page', () => updater?.openPage())
-  ipcMain.handle('settings:crash-reports', () => crashReportsStatus(crashReportsOn))
-  ipcMain.handle('settings:set-crash-reports', (_, enabled: unknown) => {
-    crashReportsOn = enabled !== false
-    if (!crashReportsOn) stopCrashReports()
-    writeFileSync(settingsPath(), JSON.stringify({ ...readSettings(), crashReports: crashReportsOn }), { mode: 0o600 })
-    return crashReportsStatus(crashReportsOn)
-  })
   // The disclaimer people agree to before first use (legal.tsx), and again when DISCLAIMER_VERSION is raised.
   ipcMain.handle('legal:status', () => {
     const saved = readSettings().disclaimer
@@ -691,7 +703,7 @@ async function bootstrap(): Promise<void> {
   })
   // Whether the person shares which days they open Rolla (use-sharing.ts).
   ipcMain.handle('sharing:status', () => sharing.status())
-  ipcMain.handle('sharing:answer', (_, share: unknown) => sharing.answer(share === true))
+  ipcMain.handle('sharing:answer', (_, share: unknown) => { const status = sharing.answer(share === true); refreshMenus(); return status })
   // "Quit Rolla" on the first-run notice, for someone who doesn't agree.
   ipcMain.handle('legal:quit', () => app.quit())
   ipcMain.handle('community:open-discord', () => DISCORD_INVITE_URL ? shell.openExternal(DISCORD_INVITE_URL) : undefined)
@@ -809,7 +821,7 @@ if (!isPrimaryInstance) app.quit()
 else {
   // Opening Rolla while it runs, perhaps with its window closed.
   app.on('second-instance', showWindow)
-  app.whenReady().then(async () => { const icon = appIconPath(); if (icon && process.platform === 'darwin') app.dock?.setIcon(icon); await bootstrap(); const rootArg = process.argv.find(value => value.startsWith('--import-instructionals-root=')); if (rootArg) { const root = rootArg.slice('--import-instructionals-root='.length); const imports = await importInstructionalRoot(root); console.info(`[import] Imported ${imports.length} instructionals from ${root}.`); app.quit(); return } createWindow(); if (process.platform !== 'darwin') addTray(appIconPath(), { open: showWindow, quit: () => app.quit() }); backfillCoverThumbnails(); startPackagedServices(); labels.schedule(3000); const thumbnailRetry = setInterval(backfillCoverThumbnails, 5 * 60_000); thumbnailRetry.unref(); app.on('activate', () => { if (!window?.isVisible()) showWindow() }) }).catch(error => { console.error('[import] Failed:', error instanceof Error ? error.message : error); app.exit(1) })
+  app.whenReady().then(async () => { const icon = appIconPath(); if (icon && process.platform === 'darwin') app.dock?.setIcon(icon); await bootstrap(); const rootArg = process.argv.find(value => value.startsWith('--import-instructionals-root=')); if (rootArg) { const root = rootArg.slice('--import-instructionals-root='.length); const imports = await importInstructionalRoot(root); console.info(`[import] Imported ${imports.length} instructionals from ${root}.`); app.quit(); return } createWindow(); if (process.platform !== 'darwin') { addTray(appIconPath(), showWindow); refreshMenus() } backfillCoverThumbnails(); startPackagedServices(); labels.schedule(3000); const thumbnailRetry = setInterval(backfillCoverThumbnails, 5 * 60_000); thumbnailRetry.unref(); app.on('activate', () => { if (!window?.isVisible()) showWindow() }) }).catch(error => { console.error('[import] Failed:', error instanceof Error ? error.message : error); app.exit(1) })
 }
 let quitting = false
 let stopping: Promise<void> | null = null

@@ -28,7 +28,24 @@ export function windowButtonSide(platform: NodeJS.Platform): 'left' | 'right' | 
   return platform === 'darwin' ? 'left' : platform === 'win32' ? 'right' : null
 }
 
-export interface MenuActions { openReleaseNotes: () => void; showAbout: () => void; showLegal: () => void; checkForUpdates: () => void }
+export interface MenuActions {
+  openReleaseNotes: () => void; showAbout: () => void; showLegal: () => void; checkForUpdates: () => void
+  setCrashReports: (send: boolean) => void; setSharing: (share: boolean) => void
+}
+/** What Rolla may send its team, as ticked in its menus. Null: this copy has nowhere to send it, so the menus leave it out. */
+export interface MenuChoices { crashReports: boolean | null; sharing: boolean | null }
+
+const checkForUpdatesItem = (actions: MenuActions): MenuItemConstructorOptions => ({ label: 'Check for Updates…', click: actions.checkForUpdates })
+const legalItem = (actions: MenuActions): MenuItemConstructorOptions => ({ label: 'Licence and Disclaimer', click: actions.showLegal })
+
+/** The only place to change either choice later, which docs/PRIVACY.md promises. Ends with a separator, if there is anything. */
+function choiceItems({ crashReports, sharing }: MenuChoices, actions: MenuActions): MenuItemConstructorOptions[] {
+  const items: MenuItemConstructorOptions[] = [
+    ...(crashReports === null ? [] : [{ label: 'Send Crash Reports Automatically', type: 'checkbox' as const, checked: crashReports, click: () => actions.setCrashReports(!crashReports) }]),
+    ...(sharing === null ? [] : [{ label: `Share Which Days I Open ${APP_NAME}`, type: 'checkbox' as const, checked: sharing, click: () => actions.setSharing(!sharing) }])
+  ]
+  return items.length ? [...items, { type: 'separator' }] : []
+}
 
 /**
  * Rolla's menu, in place of Electron's own, which has a web page's Reload and developer tools (and
@@ -36,17 +53,16 @@ export interface MenuActions { openReleaseNotes: () => void; showAbout: () => vo
  * need the Edit menu on macOS; elsewhere they work without it, and it lists them so they can be
  * found. Reloading and the developer tools are there only when running from source.
  */
-export function appMenuTemplate(actions: MenuActions, fromSource: boolean, platform: NodeJS.Platform): MenuItemConstructorOptions[] {
+export function appMenuTemplate(actions: MenuActions, choices: MenuChoices, fromSource: boolean, platform: NodeJS.Platform): MenuItemConstructorOptions[] {
   const view: MenuItemConstructorOptions[] = [
     ...(fromSource ? [{ role: 'reload' }, { role: 'toggleDevTools' }, { type: 'separator' }] as MenuItemConstructorOptions[] : []),
     { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { type: 'separator' }, { role: 'togglefullscreen' }
   ]
-  const help: MenuItemConstructorOptions[] = [{ label: 'Release Notes', click: actions.openReleaseNotes }, { label: 'Licence and Disclaimer', click: actions.showLegal }]
+  const help: MenuItemConstructorOptions[] = [{ label: 'Release Notes', click: actions.openReleaseNotes }, legalItem(actions)]
   // On macOS, About and Quit are in the app's own menu, and the Edit menu is the system's usual one.
   // Written out rather than `role: 'appMenu'`, to put Check for Updates where Mac apps have it.
-  const checkForUpdates: MenuItemConstructorOptions = { label: 'Check for Updates…', click: actions.checkForUpdates }
   const appMenu: MenuItemConstructorOptions = { label: APP_NAME, submenu: [
-    { role: 'about' }, checkForUpdates, { type: 'separator' }, { role: 'services' }, { type: 'separator' },
+    { role: 'about' }, checkForUpdatesItem(actions), { type: 'separator' }, ...choiceItems(choices, actions), { role: 'services' }, { type: 'separator' },
     { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit' }
   ] }
   if (platform === 'darwin') return [appMenu, { role: 'fileMenu' }, { role: 'editMenu' }, { label: 'View', submenu: view }, { role: 'windowMenu' }, { role: 'help', submenu: help }]
@@ -54,7 +70,20 @@ export function appMenuTemplate(actions: MenuActions, fromSource: boolean, platf
     { label: '&File', submenu: [{ role: 'quit' }] },
     { label: '&Edit', submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { type: 'separator' }, { role: 'selectAll' }] },
     { label: '&View', submenu: view },
-    { label: '&Help', submenu: [...help, { type: 'separator' }, checkForUpdates, { label: `About ${APP_NAME}`, click: actions.showAbout }] }
+    { label: '&Help', submenu: [...help, { type: 'separator' }, ...choiceItems(choices, actions), checkForUpdatesItem(actions), { label: `About ${APP_NAME}`, click: actions.showAbout }] }
+  ]
+}
+
+/**
+ * The menu of Rolla's icon beside the clock, on Windows and Linux (tray.ts). A window on Windows has no
+ * menu bar, so there this is the way to everything in it that is not a shortcut or in the page.
+ */
+export function trayMenuTemplate(actions: MenuActions & { open: () => void; quit: () => void }, choices: MenuChoices): MenuItemConstructorOptions[] {
+  return [
+    { label: `Open ${APP_NAME}`, click: actions.open }, { type: 'separator' },
+    ...choiceItems(choices, actions),
+    legalItem(actions), checkForUpdatesItem(actions), { type: 'separator' },
+    { label: `Quit ${APP_NAME}`, click: actions.quit }
   ]
 }
 

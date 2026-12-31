@@ -1,5 +1,5 @@
 // The disclaimer: agreed to once before first use (DisclaimerGate), and readable any time after in the
-// Licence and disclaimer dialog (Help menu, the Feedback dialog, the Rolla account sign-in).
+// Licence and disclaimer dialog (Rolla's menus, the Rolla account sign-in).
 import { useCallback, useEffect, useId, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import ReactMarkdown, { type Components } from "react-markdown";
@@ -191,7 +191,7 @@ function LegalDialog({ presence, initialTab, onClose }: { presence: PresenceStat
   );
 }
 
-/** The Licence and disclaimer dialog, opened by the Help menu or by openLegal() from anywhere in the page. */
+/** The Licence and disclaimer dialog, opened by Rolla's menus or by openLegal() from anywhere in the page. */
 export function LegalDialogHost(): ReactElement | null {
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<LegalTab>("disclaimer");

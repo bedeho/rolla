@@ -1,8 +1,8 @@
 // Rolla's icon among the system's own, beside the clock, on Windows and Linux. Closing the window only hides
-// it, so this is how to get it back and, on Windows, where the window has no menu bar, how to quit. macOS
-// has the Dock and the menu bar for both. A Linux desktop without such icons still has File > Quit, and
+// it, so this is how to get it back and, on Windows, where the window has no menu bar, how to quit and
+// reach the rest of its menu (trayMenuTemplate in window-frame.ts). macOS has the Dock and the menu bar. A Linux desktop without such icons still has File > Quit, and
 // opening Rolla again brings the window back.
-import { Menu, nativeImage, Tray, type NativeImage } from 'electron'
+import { Menu, nativeImage, Tray, type MenuItemConstructorOptions, type NativeImage } from 'electron'
 import { APP_NAME } from '../shared/app-config'
 
 const SIZE = 16
@@ -24,9 +24,13 @@ export function trayImage(iconPath: string | undefined): NativeImage {
 // An icon nothing refers to disappears.
 let tray: Tray | null = null
 
-export function addTray(iconPath: string | undefined, actions: { open: () => void; quit: () => void }): void {
+export function addTray(iconPath: string | undefined, open: () => void): void {
   tray = new Tray(trayImage(iconPath))
   tray.setToolTip(APP_NAME)
-  tray.setContextMenu(Menu.buildFromTemplate([{ label: `Open ${APP_NAME}`, click: actions.open }, { type: 'separator' }, { label: `Quit ${APP_NAME}`, click: actions.quit }]))
-  tray.on('click', actions.open)
+  tray.on('click', open)
+}
+
+/** Gives the icon its menu, again after each change: Linux shows a changed menu only once it is set anew. */
+export function setTrayMenu(template: MenuItemConstructorOptions[]): void {
+  tray?.setContextMenu(Menu.buildFromTemplate(template))
 }

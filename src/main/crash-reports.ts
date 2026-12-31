@@ -1,12 +1,11 @@
 // Automatic crash and error reports, sent to Sentry so bugs people hit can be found and fixed.
 // A build sends reports only when MAIN_VITE_SENTRY_DSN was set when it was built, and a person can
-// turn them off in the Feedback dialog. Every report is scrubbed first (crash-scrub.ts).
+// turn them off in Rolla's menus (window-frame.ts). Every report is scrubbed first (crash-scrub.ts).
 import * as Sentry from '@sentry/electron/main'
 import { app } from 'electron'
 import { homedir, userInfo } from 'node:os'
 import { scrubDeep, scrubText } from './crash-scrub'
 import { YOUTUBE, type YouTubeProblemReport } from './youtube-report'
-import type { CrashReportsStatus } from '../shared/types'
 
 const DSN = import.meta.env.MAIN_VITE_SENTRY_DSN?.trim() || undefined
 /** Set in the main process once reports are on; utility processes inherit it and report too. */
@@ -64,6 +63,8 @@ export function stopCrashReports(): void {
   void Sentry.close()
 }
 
-export function crashReportsStatus(enabled: boolean): CrashReportsStatus {
-  return { available: Boolean(DSN), enabled, active: active && enabled }
-}
+/** Whether this build has somewhere to send reports. */
+export function crashReportsAvailable(): boolean { return Boolean(DSN) }
+
+/** Whether reports are being sent now. Turning them on takes effect the next time Rolla opens. */
+export function crashReportsActive(): boolean { return active }
