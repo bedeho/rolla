@@ -1,9 +1,9 @@
 // The button that makes a flow chart, in the Flowcharts tab and in an answer: what it takes, how far it is, and why it stands
 // still (src/shared/agent-chart.ts has the wording). The finished chart joins the list.
-import { useState, type ReactElement } from "react";
+import { useId, useState, type ReactElement } from "react";
 import { LoaderCircle, Workflow } from "lucide-react";
 import { untilRetry } from "../../shared/activity";
-import { CHART_PAUSE_ACTION, chartNeedsAccess, chartOfferText, chartTitle, chartQuestion, STEP_PROGRESS, type ChartMaking } from "../../shared/agent-chart";
+import { CHART_PAUSE_ACTION, chartNeedsAccess, chartOfferText, chartTitle, chartQuestion, STEP_PROGRESS, STEP_TEXT, type ChartMaking } from "../../shared/agent-chart";
 import { dollarsText } from "../../shared/chapter-maker";
 import type { ChapterAccess } from "./chapter-maker-panel";
 import { notifyError } from "./feedback";
@@ -19,6 +19,7 @@ export function ChartMakerPanel({ making, access, of }: {
 }): ReactElement {
   const { instructionalId, state, pause, message, retryAt } = making;
   const [busy, setBusy] = useState(false);
+  const terms = useId();
   const now = useNow(state === "waiting");
   const run = (work: Promise<unknown>, failure: string) => {
     setBusy(true);
@@ -38,34 +39,44 @@ export function ChartMakerPanel({ making, access, of }: {
   };
 
   if (state === "idle") return (
-    <button type="button" className="make-chart" disabled={busy || making.notReady !== null} onClick={() => run(start(), "Couldn’t start the flow chart")}>
-      <Workflow size={18} aria-hidden="true" />
-      <span>
-        <strong>{of ? `Make the flow chart of “${of}”` : "Make the flow chart"}</strong>
-        <small>{making.notReady ?? chartOfferText(making, access.payer)}</small>
-      </span>
-    </button>
+    <div className="make-chart">
+      <button type="button" disabled={busy || making.notReady !== null} aria-describedby={terms} onClick={() => run(start(), "Couldn’t start the flow chart")}>
+        <Workflow size={19} aria-hidden="true" />
+        <span>{of ? `Make the flow chart of “${of}”` : "Make the flow chart"}</span>
+      </button>
+      <p id={terms}>{making.notReady ?? chartOfferText(making, access.payer)}</p>
+    </div>
   );
   const text = state === "waiting" && retryAt !== null ? `${message} Rolla tries again ${untilRetry(retryAt, now)}.`
     : state === "working" ? `It takes about ${making.minutes} minutes. You can keep watching, or close the window: it carries on.`
       : pause === "own-key" ? `${message} That is ${dollarsText(making.leftMicros)}.`
         : message ?? "It didn’t work.";
+  const progress = making.step ? Math.round(STEP_PROGRESS[making.step] * 100) : 0;
+  const end = <button type="button" disabled={busy} onClick={() => run(stop(), "Couldn’t stop it")}>{state === "failed" ? "Dismiss" : "Stop"}</button>;
   return (
     <section className={`making-chart ${state}`} aria-label="The flow chart">
-      <p className="making-chart-title" role="status">
-        {state === "working" ? <LoaderCircle className="spin" size={16} aria-hidden="true" /> : <Workflow size={16} aria-hidden="true" />}
-        <strong>{chartTitle(making)}</strong>
-        {state === "paused" && pause
-          ? <button type="button" className="primary" disabled={busy} onClick={chartNeedsAccess(making) ? access.onSetUp : resume}>{CHART_PAUSE_ACTION[pause]}</button>
-          : state !== "working" && <button type="button" disabled={busy} onClick={resume}>{state === "waiting" ? "Try now" : "Try again"}</button>}
-        <button type="button" className="quiet" disabled={busy} onClick={() => run(stop(), "Couldn’t stop it")}>{state === "failed" ? "Dismiss" : "Stop"}</button>
-      </p>
-      {state === "working" && making.step && (
-        <div className="making-chart-bar" role="progressbar" aria-label="How far it is" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(STEP_PROGRESS[making.step] * 100)}>
-          <i style={{ width: `${STEP_PROGRESS[making.step] * 100}%` }} />
+      <div className="making-chart-title">
+        {state === "working" ? <LoaderCircle className="spin" size={22} aria-hidden="true" /> : <Workflow size={22} aria-hidden="true" />}
+        <p role="status">
+          <strong>{chartTitle({ ...making, step: null })}</strong>
+          {state === "working" && <span>{making.step ? STEP_TEXT[making.step] : "Waiting to start"}</span>}
+        </p>
+        {state === "working" && end}
+      </div>
+      {state === "working" && (
+        <div className="making-chart-bar" role="progressbar" aria-label="How far it is" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}>
+          <i style={{ width: `${progress}%` }} />
         </div>
       )}
       <p className="making-chart-text">{text}</p>
+      {state !== "working" && (
+        <div className="making-chart-actions">
+          {state === "paused" && pause
+            ? <button type="button" className="primary" disabled={busy} onClick={chartNeedsAccess(making) ? access.onSetUp : resume}>{CHART_PAUSE_ACTION[pause]}</button>
+            : <button type="button" disabled={busy} onClick={resume}>{state === "waiting" ? "Try now" : "Try again"}</button>}
+          {end}
+        </div>
+      )}
     </section>
   );
 }

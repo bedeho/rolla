@@ -42,7 +42,8 @@ export function WatchFlowcharts({ charts, hidden, making, access, open, onOpen, 
   return (
     <section className="watch-flowcharts" aria-label="Flow charts" hidden={hidden}>
       {charts.error !== null && !list && <ErrorNotice compact title="Couldn’t load the flow charts" error={charts.error} onRetry={() => void charts.reload()} />}
-      {list?.length === 0 && (
+      {/* What a chart is, until one is asked for. */}
+      {list?.length === 0 && making?.state === "idle" && (
         <div className="watch-flowcharts-empty">
           <Workflow size={36} aria-hidden="true" />
           <h2>See the whole system at a glance</h2>

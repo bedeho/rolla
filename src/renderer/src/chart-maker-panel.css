@@ -1,24 +1,25 @@
 /* The button that makes a flow chart, and how far it is (chart-maker-panel.tsx). */
-.make-chart, .making-chart { box-sizing: border-box; border-radius: 12px; font-family: inherit; }
-.make-chart { display: flex; flex: none; align-items: center; gap: 12px; padding: 11px 15px; border: 1px solid #4d5c33; background: #1e2618; color: #f3f6f0; text-align: left; transition: border-color var(--motion-fast) ease, background-color var(--motion-fast) ease; }
-.make-chart:hover:not(:disabled) { border-color: #8fae45; background: #263119; }
-.make-chart:focus-visible { outline: 2px solid #d6ff62; outline-offset: 2px; }
-.make-chart:disabled { border-color: #2c362c; background: #161c16; }
-.make-chart > svg, .making-chart-title svg { flex: none; color: #d6ff62; }
-.make-chart:disabled > svg { color: #71816d; }
-.make-chart > span { display: grid; min-width: 0; gap: 1px; }
-.make-chart strong { font-size: 14.5px; font-weight: 700; }
-.make-chart small { color: #a7b39f; font-size: 12.5px; line-height: 1.4; }
-.making-chart { display: grid; flex: none; gap: 8px; padding: 11px 15px 12px; border: 1px solid #2c362c; background: #161c16; animation: ui-fade-in var(--motion) var(--ease-out) backwards; }
+.make-chart { display: grid; flex: none; justify-items: start; gap: 11px; }
+.make-chart button { display: inline-flex; align-items: center; justify-content: center; gap: 10px; max-width: 100%; min-height: 46px; padding: 10px 22px; border: 0; border-radius: 10px; background: #d6ff62; color: #172008; font-family: inherit; font-size: 15.5px; font-weight: 800; line-height: 1.3; text-align: left; transition: background-color var(--motion-fast) ease; }
+.make-chart button:hover:not(:disabled) { background: #e4ff91; }
+.make-chart button:focus-visible { outline: 2px solid #d6ff62; outline-offset: 3px; }
+.make-chart button:disabled { background: #2c362c; color: #98a596; }
+.make-chart button svg { flex: none; }
+.make-chart button span { min-width: 0; overflow-wrap: anywhere; }
+.make-chart p { margin: 0; color: #a7b39f; font-size: 13px; line-height: 1.5; }
+.making-chart { box-sizing: border-box; display: grid; flex: none; gap: 16px; padding: 20px 22px; border: 1px solid #2c362c; border-radius: 14px; background: #161c16; font-family: inherit; animation: ui-fade-in var(--motion) var(--ease-out) backwards; }
 .making-chart p { margin: 0; }
-.making-chart-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 28px; color: #f3f6f0; font-size: 14px; }
-.making-chart-title strong { flex: 1; min-width: 0; font-weight: 600; }
-.making-chart-text { color: #a7b39f; font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
-.making-chart button { height: 28px; padding: 0 11px; border: 1px solid #2c362c; border-radius: 7px; background: transparent; color: #b4c0b1; font-family: inherit; font-size: 12.5px; }
-.making-chart button:hover:not(:disabled) { border-color: #3b4a39; background: #222a22; color: #fff; }
+.making-chart-title { display: flex; align-items: center; gap: 12px; }
+.making-chart-title > svg { flex: none; width: 22px; height: 22px; color: #d6ff62; }
+.making-chart-title p { display: grid; flex: 1; min-width: 0; gap: 2px; }
+.making-chart-title strong { color: #f3f6f0; font-size: 18px; font-weight: 700; line-height: 1.3; }
+.making-chart-title span { color: #d3dccf; font-size: 14.5px; line-height: 1.4; }
+.making-chart-text { color: #a7b39f; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.making-chart-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.making-chart button { flex: none; height: 34px; padding: 0 14px; border: 1px solid #3b4a39; border-radius: 8px; background: transparent; color: #d3dccf; font-family: inherit; font-size: 13.5px; font-weight: 600; }
+.making-chart button:hover:not(:disabled) { border-color: #566a52; background: #222a22; color: #fff; }
 .making-chart button.primary { border-color: #d6ff62; background: #d6ff62; color: #141a10; font-weight: 700; }
 .making-chart button.primary:hover:not(:disabled) { border-color: #e2ff8c; background: #e2ff8c; color: #141a10; }
-.making-chart button.quiet { border-color: transparent; }
 .making-chart button:disabled { opacity: .6; }
-.making-chart-bar { height: 4px; overflow: hidden; border-radius: 2px; background: #2c362c; }
-.making-chart-bar i { display: block; height: 100%; border-radius: 2px; background: #d6ff62; transition: width var(--motion-slow) ease; }
+.making-chart-bar { height: 12px; overflow: hidden; border-radius: 6px; background: #2c362c; }
+.making-chart-bar i { display: block; height: 100%; border-radius: 6px; background: #d6ff62; transition: width var(--motion-slow) ease; }
