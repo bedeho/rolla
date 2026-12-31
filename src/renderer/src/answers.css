@@ -386,22 +386,21 @@
 
 /* ---------- Diagrams ----------
    The drawing's own look is in agent-chart/agent-chart.css; here is what it sits in. */
-/* The drawing lies on a pale ground, the lightest thing in the app, so that its dark boxes and its lines
-   stand out. The bars around it are the app's own ink and mat. Words on the ground are in ink, words on a
-   bar in text. */
+/* The drawing lies on the app's own ink, and so do the bars around it; its boxes are raised from that, and
+   its words are light throughout. */
 :is(.diagram-shell, .diagram-modal-content) {
-  --chart-canvas: #dbe3d6;
-  --chart-ink: #1b211a;
-  --chart-ink-quiet: #3f4b3d;
-  --chart-trail: #161c15;
+  --chart-canvas: #111512;
+  --chart-ink: #eff1ed;
+  --chart-ink-quiet: #aeb7ad;
+  --chart-trail: #1a201b;
   --chart-bar: #111512;
-  --chart-edge: #354035;
+  --chart-edge: #4a564c;
   --chart-rule: #293129;
   --chart-text: #eff1ed;
   --chart-quiet: #c8d3c6;
   --chart-hover: #263027;
   --chart-inside: #d6ff62;
-  --chart-inside-bar: #33401f;
+  --chart-inside-bar: #1a201b;
 }
 .diagram-shell {
   margin: 18px 0 22px;
@@ -523,7 +522,7 @@
   height: 20px;
   flex: none;
   margin-top: 2px;
-  color: #8a5200;
+  color: #f1d9a8;
 }
 .diagram-error p {
   margin: 0 0 0.2em;
@@ -578,8 +577,8 @@
    A clip opened from a diagram floats beside its state, tied to it by a dashed line. */
 .floating-player-layer { position: fixed; z-index: 1200; inset: 0; pointer-events: none; }
 .video-player-connectors { position: fixed; z-index: 1190; inset: 0; width: 100vw; height: 100vh; overflow: visible; pointer-events: none; }
-.video-player-connectors path { fill: none; stroke: #2f3a2e; stroke-width: 2; stroke-linecap: round; stroke-dasharray: 5 6; }
-.video-player-connectors circle { fill: #d6ff62; stroke: #2f3a2e; stroke-width: 2; }
+.video-player-connectors path { fill: none; stroke: #d6ff62; stroke-width: 2; stroke-linecap: round; stroke-dasharray: 5 6; }
+.video-player-connectors circle { fill: #d6ff62; stroke: #101410; stroke-width: 2; }
 .floating-video-player {
   position: fixed;
   display: flex;

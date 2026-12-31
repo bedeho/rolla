@@ -1,5 +1,5 @@
 /* A chart over all of Rolla's window (chart-full-bar.tsx), and the card that opens it. */
-.diagram-modal.whole { display: block; padding: 0; background: #dbe3d6; }
+.diagram-modal.whole { display: block; padding: 0; background: #111512; }
 .whole > .diagram-modal-content { width: 100%; border: 0; border-radius: 0; box-shadow: none; outline: none; container-type: inline-size; }
 .chart-full-bar { display: flex; flex: none; align-items: center; gap: 20px; box-sizing: border-box; min-height: 60px; padding: 0 16px 0 24px; border-bottom: 1px solid var(--chart-rule); background: var(--chart-bar); }
 .chart-full-bar > strong { flex: 1; min-width: 60px; overflow: hidden; color: var(--chart-text); font-size: 15px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }

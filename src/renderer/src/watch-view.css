@@ -434,7 +434,7 @@
 /* ---------- Diagrams ---------- */
 /* A diagram on its way: its ground with node-shaped boxes, and what is happening. */
 .diagram-skeleton { margin: 0 0 16px; }
-.diagram-skeleton-canvas { --skeleton-base: #b7c3b2; --skeleton-shine: #cbd5c6; position: relative; overflow: hidden; border: 1px solid #93a692; border-radius: 14px; background: #dbe3d6; }
+.diagram-skeleton-canvas { --skeleton-base: #1f261f; --skeleton-shine: #2c362c; position: relative; overflow: hidden; border: 1px solid #354035; border-radius: 14px; background: #111512; }
 /* In the viewer the frame and ground are already there. */
 .diagram-shell .diagram-skeleton-canvas { border: 0; border-radius: 0; }
 .diagram-skeleton-node, .diagram-skeleton-link { position: absolute; }

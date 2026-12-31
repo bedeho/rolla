@@ -54,7 +54,7 @@ describe("the watermark behind a chart", () => {
   const away = (a: string, b: string) => Math.max(...channels(a).map((value, index) => Math.abs(value - channels(b)[index])));
   const colors = (ground: string) => new Set(readFileSync(`resources/brand/rolla-watermark-${ground}.svg`, "utf8").match(/#[\da-f]{6}/gi));
 
-  it.each([["dark", "#212a23"], ["chart", "#dbe3d6"], ["light", "#ffffff"]])("is one colour, there but hardly, on the %s ground", (name, ground) => {
+  it.each([["dark", "#212a23"], ["chart", "#111512"], ["light", "#ffffff"]])("is one colour, there but hardly, on the %s ground", (name, ground) => {
     const [color, ...others] = colors(name);
     expect(others).toEqual([]);
     expect(away(color, ground)).toBeGreaterThanOrEqual(5);

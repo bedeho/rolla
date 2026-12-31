@@ -31,7 +31,7 @@ function FarName({ name, w, h, fonts, veil }: { name: string; w: number; h: numb
   return (
     <g className="far">
       {veil && <rect className="veil" width={w} height={h} rx="13" />}
-      <Lines className={veil ? "veiled" : undefined} lines={lines} font={font} x={w / 2} y={(h - lines.length * font.line) / 2} middle />
+      <Lines lines={lines} font={font} x={w / 2} y={(h - lines.length * font.line) / 2} middle />
     </g>
   );
 }

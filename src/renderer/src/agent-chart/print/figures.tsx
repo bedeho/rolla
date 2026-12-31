@@ -130,7 +130,7 @@ export function PictureFigure(): ReactElement {
       <path d="M72 238H262M72 254H176" stroke="#8d9989" strokeWidth="6" strokeLinecap="round" />
       <defs><clipPath id="export-picture"><rect width={W} height={H} rx="11" /></clipPath></defs>
       <g transform="translate(64 26)" clipPath="url(#export-picture)">
-        <rect width={W} height={H} fill={COLOURS.screen.ground} /><rect width={W} height="28" fill={INK.ink} />
+        <rect width={W} height={H} fill={COLOURS.screen.ground} /><rect width={W} height="28" fill={COLOURS.screen.card} />
         <path d="M12 11H92M12 19H64" stroke={COLOURS.screen.soft} strokeWidth="3.4" strokeLinecap="round" /><Logo x={W - 54} y={7} h={14} onDark />
         {rows.map((y, index) => <g key={y}>
           <Way palette={palette} points={[[70, 109], [80, 109], [80, y + 23], [90, y + 23]]} they={index === 1} /><Way palette={palette} points={[[134, y + 23], [152, y + 23]]} they={index === 1} />

@@ -375,7 +375,7 @@ export function ChartViewer({ shown, open: full, card: asCard = true, keptAs, no
       </div>}
       {presence.mounted && (
         <div className="diagram-modal whole" data-presence={presence.state} role="presentation">
-          <section className={`diagram-modal-content agent-chart ${choosing ? "choosing" : ""}`} ref={fullView} role="dialog" aria-modal="true" aria-label={chart.title} tabIndex={-1}>
+          <section className="diagram-modal-content agent-chart" ref={fullView} role="dialog" aria-modal="true" aria-label={chart.title} tabIndex={-1}>
             <ChartFullBar title={chart.title} onClose={close}>{editing}{!choosing && buttons}</ChartFullBar>
             {top}
             <div className="diagram-modal-canvas agent-chart-stage" ref={stage}>

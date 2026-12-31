@@ -40,7 +40,7 @@
 /* From far away they would cover a low box, which could then not be dragged. */
 .editing .from-far .handles .crowding { display: none; }
 .editing .new-line { fill: none; stroke: var(--mark); stroke-width: calc(2.5px * var(--thick, 1)); stroke-dasharray: calc(7px * var(--thick, 1)) calc(6px * var(--thick, 1)); pointer-events: none; }
-.editing .area { fill: rgb(124 159 26 / 14%); stroke: var(--mark); stroke-width: calc(1px * var(--thick, 1)); pointer-events: none; }
+.editing .area { fill: rgb(214 255 98 / 8%); stroke: var(--mark); stroke-width: calc(1px * var(--thick, 1)); pointer-events: none; }
 
 /* Choosing a moment of video. */
 .modal.clip-picker { display: flex; flex-direction: column; width: min(1040px, calc(100vw - 48px)); height: min(640px, calc(100vh - 48px)); gap: 16px; align-items: stretch; }

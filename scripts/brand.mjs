@@ -75,7 +75,7 @@ const lockup = (lead, partner, text) => svg('0 0 300 100', `${markBody(lead, par
  * off the ground it is for, and nothing in a chart is drawn in that colour.
  */
 const WATERMARK = { width: 340, height: 192, logo: 100 }
-const WATERMARK_COLORS = { dark: '#273129', chart: '#d3dcce', light: '#f4f6f2' }
+const WATERMARK_COLORS = { dark: '#273129', chart: '#161b17', light: '#f4f6f2' }
 function watermark(color) {
   const { width, height, logo } = WATERMARK; const high = logo / 3
   const at = (x, y) => `<g transform="translate(${round(x - logo / 2)} ${round(y - high / 2)}) scale(${round(logo / 300 * 100) / 100})">${markBody(color, color)}<g transform="translate(118 4) scale(1.05)">${wordBody(color)}</g></g>`
