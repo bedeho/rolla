@@ -1,6 +1,6 @@
 import { ChartMaker } from './chart-maker'
 import { MyCharts } from './my-charts'
-import { app, autoUpdater as nativeUpdater, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, Menu, nativeTheme, net, powerMonitor, protocol, safeStorage, shell } from 'electron'
+import { app, autoUpdater as nativeUpdater, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, net, powerMonitor, protocol, safeStorage, shell } from 'electron'
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, statSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { extname, isAbsolute, join, relative, resolve } from 'node:path'
@@ -31,7 +31,7 @@ import { crashReportsActive, crashReportsAvailable, reportYouTubeProblem, startC
 import type { AnalysisEvent, AppStatus, FolderImportPreview, Instructional, ProcessingLogEntry, QuizGenerationInput, Video, WatchContext } from '../shared/types'
 import { mediaPathFromUrl, mediaUrl } from '../shared/media-url'
 import { chartCredit, chartPicture } from '../shared/chart-picture'
-import { chartPagesHtml, chartPrintouts, freeNames, printoutName } from '../shared/chart-pages'
+import { chartPagesHtml, chartPrintouts, exportName, freeNames, printoutName } from '../shared/chart-pages'
 import { takeChartPicture } from './chart-picture'
 import { printPdf } from './print-pdf'
 import { PDF_FONTS } from './pdf-fonts'
@@ -354,11 +354,11 @@ function queueCoverThumbnail(instructional: Instructional): void {
   }).finally(() => thumbnailJobs.delete(instructional.id))
 }
 function backfillCoverThumbnails(): void { for (const instructional of db.listInstructionals()) queueCoverThumbnail(instructional) }
-// The PDFs saved since the app started: the only files the window may ask to open or show by path.
-const exportedPdfs = new Set<string>()
-function exportedPdf(path: unknown): string {
-  if (typeof path !== 'string' || !exportedPdfs.has(path)) throw new Error('This PDF was not saved by Rolla.')
-  if (!existsSync(path)) throw new Error('The PDF is no longer where it was saved.')
+// The pictures and PDFs saved since the app started: the only files the window may ask to open or show by path.
+const exportedFiles = new Set<string>()
+function exportedFile(path: unknown): string {
+  if (typeof path !== 'string' || !exportedFiles.has(path)) throw new Error('This file was not saved by Rolla.')
+  if (!existsSync(path)) throw new Error('The file is no longer where it was saved.')
   return path
 }
 // A flow chart, saved as it is shown. Its state images are local frame files;
@@ -384,10 +384,14 @@ function drawingToShare(title: unknown, svg: unknown, videoIds: unknown): { name
   if (typeof svg !== 'string' || !svg.trim().startsWith('<svg') || svg.length > 20_000_000) throw new Error('This diagram can’t be exported.')
   return { name: typeof title === 'string' && title.trim() ? title.trim().slice(0, 120) : 'Diagram', svg: inlineDiagramFrames(svg), credit: creditOf(videoIds) }
 }
-async function copyChartPicture(title: unknown, svg: unknown, videoIds: unknown): Promise<void> {
+/** Saves a chart as one picture, where the save dialog says. */
+async function saveChartPicture(title: unknown, svg: unknown, videoIds: unknown): Promise<string | null> {
   const drawing = drawingToShare(title, svg, videoIds)
-  const picture = await takeChartPicture(chartPicture(drawing.name, drawing.svg, drawing.credit, PDF_FONTS))
-  await clipboard.write([new ClipboardItem({ 'image/png': new Blob([new Uint8Array(picture)], { type: 'image/png' }) })])
+  const { canceled, filePath } = await dialog.showSaveDialog(window!, { title: 'Save the flow chart as a picture', defaultPath: `${exportName(drawing.name)}.png`, filters: [{ name: 'PNG image', extensions: ['png'] }] })
+  if (canceled || !filePath) return null
+  writeFileSync(filePath, await takeChartPicture(chartPicture(drawing.name, drawing.svg, drawing.credit, PDF_FONTS)))
+  exportedFiles.add(filePath)
+  return filePath
 }
 /** Saves a chart's printouts. One is named in the save dialog. For two a folder is chosen, and their names tell them apart. */
 async function exportChartPages(title: unknown, value: unknown): Promise<string[] | null> {
@@ -407,7 +411,7 @@ async function exportChartPages(title: unknown, value: unknown): Promise<string[
     paths = freeNames(names, name => existsSync(join(folder, `${name}.pdf`))).map(name => join(folder, `${name}.pdf`))
   }
   const files = await Promise.all(printouts.map(({ pages }, index) => printPdf(chartPagesHtml(names[index], pages.map(page => ({ ...page, svg: inlineDiagramFrames(page.svg) })), PDF_FONTS))))
-  files.forEach((file, index) => { writeFileSync(paths[index], file); exportedPdfs.add(paths[index]) })
+  files.forEach((file, index) => { writeFileSync(paths[index], file); exportedFiles.add(paths[index]) })
   return paths
 }
 function importFiles(instructionalId: string, files: ImportedFile[]) { if (!files.length) log('No valid video files were received.'); return files.map(file => { const video = db.createVideo({ instructionalId, title: MediaProcessor.title(file.path), sourcePath: file.path, sourceSize: file.size, sourceMtimeMs: file.mtimeMs }); log(`Queued ${video.title}`, video.id); processor.enqueue(video.id); return video }) }
@@ -671,9 +675,9 @@ async function bootstrap(): Promise<void> {
   ipcMain.handle('quizzes:get-attempt', (_, id: string) => db.getQuizAttempt(id))
   ipcMain.handle('diagrams:credit', (_, videoIds: unknown) => creditOf(videoIds))
   ipcMain.handle('diagrams:export-chart-pages', (_, title: unknown, printouts: unknown) => exportChartPages(title, printouts))
-  ipcMain.handle('diagrams:copy-picture', (_, title: unknown, svg: unknown, videoIds: unknown) => copyChartPicture(title, svg, videoIds))
-  ipcMain.handle('diagrams:open-pdf', async (_, path: unknown) => { const error = await shell.openPath(exportedPdf(path)); if (error) throw new Error(error) })
-  ipcMain.handle('diagrams:reveal-pdf', (_, path: unknown) => shell.showItemInFolder(exportedPdf(path)))
+  ipcMain.handle('diagrams:save-picture', (_, title: unknown, svg: unknown, videoIds: unknown) => saveChartPicture(title, svg, videoIds))
+  ipcMain.handle('diagrams:open-file', async (_, path: unknown) => { const error = await shell.openPath(exportedFile(path)); if (error) throw new Error(error) })
+  ipcMain.handle('diagrams:reveal-file', (_, path: unknown) => shell.showItemInFolder(exportedFile(path)))
   ipcMain.handle('settings:has-key', () => Boolean(apiKey()))
   ipcMain.handle('settings:key-status', () => keyMonitor.current())
   ipcMain.handle('settings:refresh-key', () => keyMonitor.refresh())

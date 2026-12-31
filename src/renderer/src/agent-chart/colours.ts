@@ -2,7 +2,7 @@
 // lines are muted, so that the positions stand out.
 export type Palette = "screen" | "print";
 
-const COLOURS = {
+export const COLOURS = {
   screen: {
     ground: "#435246", card: "#121712", edge: "#93a692", text: "#eff1ed", soft: "#b9c3b5", accent: "#d6ff62", "accent-text": "#d6ff62", band: "#0b0e0b",
     action: "#1c231d", "action-edge": "#3b473d", "action-text": "#c3cbc0", rule: "#2e382f",

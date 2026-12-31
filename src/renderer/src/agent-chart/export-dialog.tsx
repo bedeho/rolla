@@ -1,32 +1,38 @@
-// Printing a chart, one question at a time: what is on show or all of it, which starting positions, with or without pictures, and how
-// the pages belong together. The last step saves a PDF for each way that is ticked.
+// Exporting a chart, one question at a time. The first is what it is for: a picture to share is saved at once. Pages to print have
+// more to them: what is on show or all of it, which starting positions, with or without pictures, and how the pages belong together.
+// The last step saves a PDF for each way that is ticked.
 import { type ReactElement, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, LoaderCircle, Workflow, X } from "lucide-react";
-import type { ShownChart } from "../../../../shared/agent-chart";
-import type { PrintWay } from "../../../../shared/chart-pages";
-import { stillUrl } from "../../../../shared/media-url";
-import { count } from "../../chart-words";
-import type { PresenceState } from "../../feedback";
-import { ErrorNotice } from "../../feedback-ui";
-import { reportPdfExport } from "../../pdf-export";
-import { useEscape } from "../../use-escape";
-import { engine } from "../engine";
-import type { Part } from "../graph";
-import { usePictures } from "../pictures";
-import { fontsReady } from "../words";
-import { ExampleFigure, LinkedFigure, SheetFigure } from "./figures";
-import { drawPages, layPages, pagesOf, printable, type Printed } from "./pages";
-import "./print.css";
+import type { ShownChart } from "../../../shared/agent-chart";
+import type { PrintWay } from "../../../shared/chart-pages";
+import { stillUrl } from "../../../shared/media-url";
+import { count } from "../chart-words";
+import type { PresenceState } from "../feedback";
+import { ErrorNotice } from "../feedback-ui";
+import { reportExport } from "../file-export";
+import { useEscape } from "../use-escape";
+import { engine } from "./engine";
+import type { Part } from "./graph";
+import { usePictures } from "./pictures";
+import { ExampleFigure, LinkedFigure, PagesFigure, PictureFigure, SheetFigure } from "./print/figures";
+import { drawPages, layPages, pagesOf, printable, type Printed } from "./print/pages";
+import "./print/print.css";
+import { fontsReady } from "./words";
 
-/** What of the chart is on show where it is printed from. */
+/** What of the chart is on show where it is exported from. */
 export interface OnShow { part: Part; loops: boolean; images: boolean; /** The chart's name with the part's. */ title: string }
 
-type Step = "scope" | "starts" | "pictures" | "layout";
-const NAMES: Record<Step, string> = { scope: "What", starts: "Positions", pictures: "Pictures", layout: "Layout" };
-const QUESTIONS: Record<Step, string> = { scope: "What do you want to print?", starts: "Which starting positions do you want to print?", pictures: "Do you want pictures?", layout: "How do you want it printed?" };
+type PrintStep = "scope" | "starts" | "pictures" | "layout";
+type Step = "use" | PrintStep;
+const NAMES: Record<PrintStep, string> = { scope: "What", starts: "Positions", pictures: "Pictures", layout: "Layout" };
+const QUESTIONS: Record<Step, string> = { use: "What is the chart for?", scope: "What do you want to print?", starts: "Which starting positions do you want to print?", pictures: "Do you want pictures?", layout: "How do you want it printed?" };
 
 interface Offer { name: string; words: string; figure: ReactElement }
+const USES: Record<"share" | "print", Offer> = {
+  share: { name: "Picture to share", words: "One picture of what you’re looking at, arranged as you have it. For a message or a post.", figure: <PictureFigure /> },
+  print: { name: "Pages to print", words: "The chart laid out again for A4 paper, on pages or as one big sheet. For training or the wall.", figure: <PagesFigure /> },
+};
 const LOOKS: Record<"pictures" | "names", Offer> = {
   pictures: { name: "With pictures", words: "You see each position as well as its name.", figure: <ExampleFigure pictures /> },
   names: { name: "Names only", words: "The same chart without the pictures. Often a page or two shorter, and lighter on ink.", figure: <ExampleFigure pictures={false} /> },
@@ -37,7 +43,7 @@ const WAYS: Record<PrintWay, Offer> = {
 };
 
 /** How far along you are. A step that is done can be pressed to go back to it. */
-function Tracker({ steps, now, onGo }: { steps: Step[]; now: Step; onGo: (step: Step) => void }): ReactElement {
+function Tracker({ steps, now, onGo }: { steps: PrintStep[]; now: PrintStep; onGo: (step: PrintStep) => void }): ReactElement {
   const at = steps.indexOf(now);
   return (
     <nav aria-label="Steps">
@@ -51,6 +57,20 @@ function Tracker({ steps, now, onGo }: { steps: Step[]; now: Step; onGo: (step: 
         ))}
       </ol>
     </nav>
+  );
+}
+
+/** A use of the chart. Pressing it goes on at once. */
+function UseCard({ offer: { name, words, figure }, note, busy, disabled, onPick }: { offer: Offer; note: string; busy?: boolean; disabled?: boolean; onPick: () => void }): ReactElement {
+  return (
+    <button type="button" className="print-card" onClick={onPick} disabled={disabled} aria-busy={busy || undefined}>
+      <span className="print-figure">{figure}</span>
+      <span className="print-says">
+        <strong>{name}</strong>
+        <small>{busy && <LoaderCircle className="spin" />}{note}</small>
+        <span>{words}</span>
+      </span>
+    </button>
   );
 }
 
@@ -68,7 +88,7 @@ function Card({ kind, group, offer: { name, words, figure }, on, note, onChange 
   );
 }
 
-export function PrintDialog({ name, shown, onShow, presence, onClose }: { name: string; shown: ShownChart; onShow: OnShow; presence: PresenceState; onClose: () => void }): ReactElement {
+export function ExportDialog({ name, shown, onShow, onPicture, presence, onClose }: { name: string; shown: ShownChart; onShow: OnShow; /** Saves what is on show as a picture, and gives whether it was saved. Null while the positions’ pictures are on their way. */ onPicture: (() => Promise<boolean>) | null; presence: PresenceState; onClose: () => void }): ReactElement {
   useEscape(onClose, presence !== "exiting");
   const { part, loops } = onShow;
   const whole = useMemo(() => printable(shown, { of: "all" }, loops), [shown, loops]);
@@ -76,13 +96,14 @@ export function PrintDialog({ name, shown, onShow, presence, onClose }: { name: 
   // What is on show is what is printed, unless all of the chart is asked for.
   const [full, setFull] = useState(part.of === "all");
   const { graph, walk, about } = full ? whole : seen;
-  const steps: Step[] = [
+  const printing: PrintStep[] = [
     ...(part.of === "all" ? [] : ["scope" as const]),
     // A chart with one start has nothing to choose there.
     ...(full && walk.starts.length > 1 ? ["starts" as const] : []),
     "pictures", "layout",
   ];
-  const [step, setStep] = useState<Step>(steps[0]);
+  const steps: Step[] = ["use", ...printing];
+  const [step, setStep] = useState<Step>("use");
   const [starts, setStarts] = useState<ReadonlySet<string>>(() => new Set(whole.starts));
   const [pictured, setPictured] = useState(onShow.images);
   const [ways, setWays] = useState<ReadonlySet<PrintWay>>(() => new Set<PrintWay>(["linked", "tiled"]));
@@ -135,7 +156,13 @@ export function PrintDialog({ name, shown, onShow, presence, onClose }: { name: 
   const save = async () => {
     const wanted = (["linked", "tiled"] as const).filter((way) => ways.has(way));
     setSaving(true);
-    const saved = await reportPdfExport(title, async () => window.rolla.diagrams.exportChartPages(title, await drawPages(await lay(), wanted)), () => void save(), wanted.length);
+    const saved = await reportExport("PDF", title, async () => window.rolla.diagrams.exportChartPages(title, await drawPages(await lay(), wanted)), () => void save(), wanted.length);
+    setSaving(false);
+    if (saved) onClose();
+  };
+  const savePicture = async () => {
+    setSaving(true);
+    const saved = await onPicture!();
     setSaving(false);
     if (saved) onClose();
   };
@@ -147,16 +174,22 @@ export function PrintDialog({ name, shown, onShow, presence, onClose }: { name: 
   const next = () => { if (step === "layout") void save(); else setStep(steps[at + 1]); };
   const working = step === "layout" && error === null && !pages;
   const action = step !== "layout" ? "Next" : !ways.size ? "Pick at least one" : saving ? "Saving…" : ways.size > 1 ? `Save ${ways.size} PDFs` : "Save PDF";
+  const question = <h2 ref={heading} tabIndex={-1}>{QUESTIONS[step]}</h2>;
   const stateOf = (id: string) => shown.chart.states.find((state) => state.id === id);
 
   return createPortal(
     <div className="modal-backdrop chart-details-backdrop" data-presence={presence} onMouseDown={onClose} onKeyDown={(event) => event.stopPropagation()}>
-      <form className="modal print-dialog" role="dialog" aria-modal="true" aria-label={`Print ${name}`} tabIndex={-1} onMouseDown={(event) => event.stopPropagation()} onSubmit={(event) => { event.preventDefault(); if (on && !saving && !working && !error) next(); }}>
+      <form className="modal print-dialog" role="dialog" aria-modal="true" aria-label={`Export ${name}`} tabIndex={-1} onMouseDown={(event) => event.stopPropagation()} onSubmit={(event) => { event.preventDefault(); if (on && !saving && !working && !error) next(); }}>
         <header>
-          <Tracker steps={steps} now={step} onGo={setStep} />
+          {step === "use" ? question : <Tracker steps={printing} now={step} onGo={setStep} />}
           <button type="button" className="label-icon-button" aria-label="Close" onClick={onClose}><X size={16} /></button>
         </header>
-        <h2 ref={heading} tabIndex={-1}>{QUESTIONS[step]}</h2>
+        {step === "use" ? (
+          <div className="print-cards">
+            <UseCard offer={USES.share} note={!onPicture ? "Getting the pictures…" : saving ? "Saving…" : "PNG"} busy={!onPicture || saving} disabled={!onPicture || saving} onPick={() => void savePicture()} />
+            <UseCard offer={USES.print} note="PDF" disabled={saving} onPick={next} />
+          </div>
+        ) : question}
         {step === "scope" && part.of !== "all" && (
           <div className="print-starts">
             {[false, true].map((all) => {
@@ -200,12 +233,12 @@ export function PrintDialog({ name, shown, onShow, presence, onClose }: { name: 
           </div>
           {error !== null && <ErrorNotice compact title="The pages couldn’t be laid out" error={error} onRetry={() => setAttempt(attempt + 1)} />}
         </>}
-        <footer>
+        {step !== "use" && <footer>
           {step === "starts" && walk.starts.length > 3 && <button type="button" className="label-secondary print-all" onClick={() => setStarts(new Set(starts.size ? [] : walk.starts))}>{starts.size ? "Untick all" : "Tick all"}</button>}
           {working && <p role="status"><LoaderCircle className="spin" /> {waiting ? "Getting the pictures…" : "Working out the pages…"}</p>}
           {at > 0 && <button type="button" className="label-secondary" onClick={() => setStep(steps[at - 1])} disabled={saving}>Back</button>}
           <button type="submit" className="new" disabled={!on || saving || working || error !== null} aria-busy={saving || undefined}>{saving && <LoaderCircle className="spin" />} {action}</button>
-        </footer>
+        </footer>}
       </form>
     </div>,
     document.body,

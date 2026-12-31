@@ -11,11 +11,10 @@ export interface ChartPrintout { way: PrintWay; pages: ChartPage[] }
 /** What tells the two files of one chart apart. */
 export const PRINT_ENDING: Record<PrintWay, string> = { linked: 'linked pages', tiled: 'one big sheet' }
 
-/** The file's name, from a title that may hold what a file system does not allow. */
-export function printoutName(title: string, way: PrintWay): string {
-  const name = title.replace(/[\\/:*?"<>|\p{Cc}]+/gu, ' ').replace(/\s+/g, ' ').trim().replace(/^\.+|[. ]+$/g, '').slice(0, 120).trim()
-  return `${name || 'Flow chart'} - ${PRINT_ENDING[way]}`
-}
+/** A name for a chart's file, from a title that may hold what a file system does not allow. */
+export const exportName = (title: string): string =>
+  title.replace(/[\\/:*?"<>|\p{Cc}]+/gu, ' ').replace(/\s+/g, ' ').trim().replace(/^\.+|[. ]+$/g, '').slice(0, 120).trim() || 'Flow chart'
+export const printoutName = (title: string, way: PrintWay): string => `${exportName(title)} - ${PRINT_ENDING[way]}`
 
 /** The names with the same number after each, when one of them is taken already. */
 export function freeNames(names: string[], taken: (name: string) => boolean): string[] {

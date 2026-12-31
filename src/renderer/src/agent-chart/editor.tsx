@@ -14,7 +14,7 @@ import { addGroup, addNode, begun, connect, type History, moveBoxes, type Piece,
 import { EditCanvas, type EditKeys } from "./edit-canvas";
 import { EditPanel } from "./edit-panel";
 import { engine } from "./engine";
-import { ExportButtons } from "./export";
+import { ExportButton } from "./export";
 import { InsertDialog, type Inserted } from "./insert-dialog";
 import { extent, type Point } from "./layout";
 import { usePictures } from "./pictures";
@@ -235,7 +235,7 @@ export function ChartEditor({ id, name, shown, actions, onView, onClose }: {
           <button type="button" onClick={() => setInserting(true)} disabled={!now} title="Bring in the boxes and arrows of another chart"><Import /> Insert</button>
           <button type="button" onClick={() => void tidy()} disabled={!now || tidying} title="Lay the whole chart out afresh. Undo brings back where everything was"><Sparkles /> Tidy up</button>
           {actions}
-          <ExportButtons name={name} onShow={{ part: { of: "all" }, loops: true, images: true, title: name }} shown={now?.shown ?? shown} parts={parts} loading={loading} />
+          <ExportButton name={name} onShow={{ part: { of: "all" }, loops: true, images: true, title: name }} shown={now?.shown ?? shown} parts={parts} loading={loading} />
           <button type="button" onClick={() => void leave(onView)} title="See the chart as it is, and play its clips"><Eye /> View</button>
         </ChartFullBar>
         <div className="chart-editor-body">

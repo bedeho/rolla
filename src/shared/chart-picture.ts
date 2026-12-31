@@ -1,4 +1,4 @@
-// Lays a drawn chart out as one picture to paste somewhere else: all of the chart as it looks in the
+// Lays a drawn chart out as one picture to send or post: all of the chart as it looks in the
 // app, under a header with its title, the instructional it came from, and Rolla's logo and address.
 import lockupDark from "../../resources/brand/rolla-lockup-dark.svg?raw";
 import watermarkChart from "../../resources/brand/rolla-watermark-chart.svg?raw";
@@ -12,7 +12,7 @@ const WATERMARK_WIDTH = Number(watermarkChart.match(/width="(\d+)"/)![1]);
 const MIN_WIDTH = 720;
 /** Wider than this, the header grows with the picture: it is seen shrunk to fit a screen, and has to be read then. */
 const HEADER_FITS = 1_400;
-/** Sharp on a high-density screen, unless the chart is so large that the picture would be refused where it is pasted. */
+/** Sharp on a high-density screen, unless the chart is so large that the picture would be refused where it is posted. */
 const SHARPNESS = 2;
 const MAX_SIDE = 8_000;
 

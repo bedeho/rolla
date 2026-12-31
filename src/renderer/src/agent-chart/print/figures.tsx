@@ -1,7 +1,7 @@
-// The drawings in the print dialog: what each choice gives on paper. They show a small made-up chart, the
-// same whichever chart is printed.
+// The drawings in the export dialog: what each choice gives. They show a small made-up chart, the same
+// whichever chart is exported.
 import type { CSSProperties, ReactElement, ReactNode } from "react";
-import { INK } from "../colours";
+import { COLOURS, INK, type Palette } from "../colours";
 import type { Point } from "../layout";
 import { Arrow, Logo } from "./page-parts";
 import { Shape } from "./tiled-pages";
@@ -16,7 +16,7 @@ function Figure({ label, children }: { label: string; children: ReactNode }): Re
 function Paper({ w, h, at, children }: { w: number; h: number; at: string; children: ReactNode }): ReactElement {
   return <g transform={at}><rect x="4" y="6" width={w} height={h} rx="2" fill="#0b0f0b" opacity=".45" /><rect width={w} height={h} rx="2" fill="#fff" />{children}</g>;
 }
-const Way = ({ points, they }: { points: Point[]; they?: boolean }): ReactElement => <Arrow points={points} color={INK[they ? "they-line" : "you-line"]} head={6} />;
+const Way = ({ points, they, palette = "print" }: { points: Point[]; they?: boolean; palette?: Palette }): ReactElement => <Arrow points={points} color={COLOURS[palette][they ? "they-line" : "you-line"]} head={6} />;
 
 // ---------- With pictures, or names only ----------
 
@@ -73,14 +73,15 @@ export function ExampleFigure({ pictures }: { pictures: boolean }): ReactElement
   );
 }
 
-// ---------- Linked pages, or one big sheet ----------
+// ---------- The chart in small ----------
 
 /** A position in small: two people on the mat, and lines for its name. `code` puts the green strip on top. */
-function TinyCard({ x, y, code, w = 58, lean = 0 }: { x: number; y: number; code?: string; w?: number; lean?: number }): ReactElement {
+function TinyCard({ x, y, code, w = 58, lean = 0, palette = "print" }: { x: number; y: number; code?: string; w?: number; lean?: number; palette?: Palette }): ReactElement {
+  const colours = COLOURS[palette];
   const strip = code ? 13 : 0;
   return (
     <g transform={`translate(${x} ${y}) scale(${w / 58})`}>
-      <rect width="58" height={47 + strip} rx="5" fill="#fff" />
+      <rect width="58" height={47 + strip} rx="5" fill={colours.card} />
       {code && <><path d="M0 13V5a5 5 0 0 1 5-5H53a5 5 0 0 1 5 5V13z" fill={INK.lime} /><text x="6" y="10.2" fontSize="10" fontWeight="800" fill={INK.ink}>{code}</text></>}
       <g transform={`translate(0 ${strip})`}>
         <g className="print-shot">
@@ -90,16 +91,16 @@ function TinyCard({ x, y, code, w = 58, lean = 0 }: { x: number; y: number; code
             <path d="M11 14Q15 21 10 26H0" stroke={MAT.navy} /><circle cx="11" cy="8.5" r="3.4" fill={MAT.skin} strokeWidth="0" />
           </g>
         </g>
-        <path className="print-name" d="M6 37H44M6 42H32" stroke={INK.soft} strokeWidth="2.6" strokeLinecap="round" />
+        <path className="print-name" d="M6 37H44M6 42H32" stroke={colours.soft} strokeWidth="2.6" strokeLinecap="round" />
       </g>
-      <rect width="58" height={47 + strip} rx="5" fill="none" stroke={INK.edge} strokeWidth="1.2" />
+      <rect width="58" height={47 + strip} rx="5" fill="none" stroke={colours.edge} strokeWidth="1.2" />
     </g>
   );
 }
-const TinyStep = ({ x, y, they }: { x: number; y: number; they?: boolean }): ReactElement => (
+const TinyStep = ({ x, y, they, palette = "print" }: { x: number; y: number; they?: boolean; palette?: Palette }): ReactElement => (
   <g transform={`translate(${x} ${y})`} strokeLinecap="round">
-    <rect width="44" height="24" rx="4" fill={INK.action} stroke={INK["action-edge"]} />
-    <path d="M6 8H18" stroke={they ? INK.they : INK.you} strokeWidth="3" /><path d="M6 16H36" stroke={INK.soft} strokeWidth="2.4" />
+    <rect width="44" height="24" rx="4" fill={COLOURS[palette].action} stroke={COLOURS[palette]["action-edge"]} />
+    <path d="M6 8H18" stroke={COLOURS[palette][they ? "they" : "you"]} strokeWidth="3" /><path d="M6 16H36" stroke={COLOURS[palette].soft} strokeWidth="2.4" />
   </g>
 );
 const LINK = "M5 0H67L76 9V27a5 5 0 0 1-5 5H5a5 5 0 0 1-5-5V5a5 5 0 0 1 5-5z";
@@ -115,6 +116,49 @@ const TinyHead = ({ number, w }: { number: number; w: number }): ReactElement =>
   <rect x="10" y="10" width="21" height="21" rx="5" fill={INK.lime} /><text x="20.5" y="25.7" fontSize="15" fontWeight="800" textAnchor="middle" fill={INK.ink}>{number}</text>
   <path d="M39 17H84M39 25H112" stroke={INK["action-edge"]} strokeWidth="3.4" strokeLinecap="round" /><Logo x={w - 47} y={11} h={12.5} />
 </>;
+
+// ---------- A picture to share, or pages to print ----------
+
+/** The chart in the app's colours, sent in a message. */
+export function PictureFigure(): ReactElement {
+  const palette = "screen";
+  const [W, H] = [352, 190];
+  const rows = [66, 132];
+  return (
+    <Figure label="A message with a picture of the whole chart in it.">
+      <path d="M74 18H406a18 18 0 0 1 18 18V254q2 14 18 20H74a18 18 0 0 1-18-18V36a18 18 0 0 1 18-18z" fill={COLOURS.screen.junction} />
+      <path d="M72 238H262M72 254H176" stroke="#8d9989" strokeWidth="6" strokeLinecap="round" />
+      <defs><clipPath id="export-picture"><rect width={W} height={H} rx="11" /></clipPath></defs>
+      <g transform="translate(64 26)" clipPath="url(#export-picture)">
+        <rect width={W} height={H} fill={COLOURS.screen.ground} /><rect width={W} height="28" fill="#556858" />
+        <path d="M12 11H92M12 19H64" stroke={COLOURS.screen.soft} strokeWidth="3.4" strokeLinecap="round" /><Logo x={W - 54} y={7} h={14} onDark />
+        {rows.map((y, index) => <g key={y}>
+          <Way palette={palette} points={[[70, 109], [80, 109], [80, y + 23], [90, y + 23]]} they={index === 1} /><Way palette={palette} points={[[134, y + 23], [152, y + 23]]} they={index === 1} />
+          <Way palette={palette} points={[[210, y + 23], [226, y + 23]]} /><Way palette={palette} points={[[270, y + 23], [286, y + 23]]} />
+          <TinyStep palette={palette} x={90} y={y + 11} they={index === 1} /><TinyCard palette={palette} x={152} y={y} lean={index ? -12 : 14} />
+          <TinyStep palette={palette} x={226} y={y + 11} /><TinyCard palette={palette} x={286} y={y} w={54} lean={index ? 10 : -14} />
+        </g>)}
+        <TinyCard palette={palette} x={12} y={85} />
+      </g>
+    </Figure>
+  );
+}
+
+/** The same chart on paper. */
+export function PagesFigure(): ReactElement {
+  const [W, H] = [176, 240];
+  const page = (number: number, at: string) => (
+    <Paper w={W} h={H} at={at}>
+      <TinyHead number={number} w={W} />
+      <Way points={[[82, 93], [82, 105], [50, 105], [50, 116]]} /><Way points={[[94, 93], [94, 105], [126, 105], [126, 116]]} they />
+      <Way points={[[50, 140], [50, 156]]} /><Way points={[[126, 140], [126, 156]]} />
+      <TinyCard x={59} y={46} /><TinyStep x={28} y={116} /><TinyStep x={104} y={116} they /><TinyCard x={21} y={156} lean={14} /><TinyCard x={97} y={156} lean={-10} />
+    </Paper>
+  );
+  return <Figure label="The same chart on three sheets of paper.">{page(3, "translate(284 20) rotate(7) scale(.94)")}{page(2, "translate(32 40) rotate(-7) scale(.94)")}{page(1, "translate(152 22)")}</Figure>;
+}
+
+// ---------- Linked pages, or one big sheet ----------
 
 export function LinkedFigure(): ReactElement {
   return (

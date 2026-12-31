@@ -8,7 +8,7 @@ import { sheetRoom } from '../src/renderer/src/agent-chart/print/tiled'
 import { endsOf, type Walk } from '../src/renderer/src/agent-chart/print/walk'
 import { widthOf } from '../src/renderer/src/agent-chart/words'
 import type { AgentChart, ChartAction, ChartState } from '../src/shared/agent-chart'
-import { chartPagesHtml, chartPrintouts, freeNames, printoutName } from '../src/shared/chart-pages'
+import { chartPagesHtml, chartPrintouts, exportName, freeNames, printoutName } from '../src/shared/chart-pages'
 
 const clip = { video: 'v1', start: 10, duration: 5 }
 const state = (id: string, more: Partial<ChartState> = {}): ChartState => ({ id, name: `Position ${id}`, description: '', kind: 'middle', you: '', they: '', introduced: clip, picture: { video: 'v1', at: 12 }, places: [], ...more })
@@ -213,6 +213,9 @@ describe('the files', () => {
     expect(printoutName('Half guard', 'linked')).toBe('Half guard - linked pages')
     expect(printoutName('Half guard', 'tiled')).toBe('Half guard - one big sheet')
     expect(printoutName('a/b: c?', 'linked')).not.toMatch(/[/:?\\]/)
+    // A picture has the title alone.
+    expect(exportName('Half guard: in and out of "Z"')).toBe('Half guard in and out of Z')
+    expect(exportName(' ?. ')).toBe('Flow chart')
     expect(freeNames(['A', 'B'], () => false)).toEqual(['A', 'B'])
     expect(freeNames(['A', 'B'], name => name === 'B' || name === 'A 2')).toEqual(['A 3', 'B 3'])
   })

@@ -17,7 +17,7 @@ import { KEY } from "./colours";
 import { layOutWithDagre } from "./dagre";
 import { Detail } from "./detail";
 import { engine } from "./engine";
-import { ExportButtons } from "./export";
+import { ExportButton } from "./export";
 import { firstOf, type Graph, graphOf, groupsOf, isLoop, type Part, startsOf } from "./graph";
 import { layOut, moved, type Moves, type Placed, type Point } from "./layout";
 import { usePictures } from "./pictures";
@@ -326,7 +326,7 @@ export function ChartViewer({ shown, open: full, card: asCard = true, keptAs, no
     </>}
     {faded.size > 0 && <button type="button" onClick={() => setFaded(new Set())} title="Bring back every faded position"><Eye /> Show all</button>}
     {Object.keys(moves).length > 0 && <button type="button" onClick={putBack} title="Put every box back where it was"><Undo2 /> Undo moves</button>}
-    <ExportButtons name={chart.title} onShow={{ part, loops: look.loops || asPut, images: images || asPut, title }} shown={shown} parts={parts} loading={loading} />
+    <ExportButton name={chart.title} onShow={{ part, loops: look.loops || asPut, images: images || asPut, title }} shown={shown} parts={parts} loading={loading} />
   </>;
   const top = !choosing && (
     <div className="chart-top">

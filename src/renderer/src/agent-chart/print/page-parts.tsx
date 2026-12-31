@@ -1,5 +1,6 @@
 // What is on the pages of both printouts: the paper with its watermark, the top and the foot, and the drawing.
 import type { ReactElement, ReactNode } from "react";
+import lockupDark from "../../../../../resources/brand/rolla-lockup-dark.svg?raw";
 import lockup from "../../../../../resources/brand/rolla-lockup-light.svg?raw";
 import watermark from "../../../../../resources/brand/rolla-watermark-light.svg?raw";
 import { WEBSITE_NAME } from "../../../../shared/app-config";
@@ -42,8 +43,8 @@ export function Drawing({ placed, boxes, actions, area }: { placed: Placed; boxe
 
 /** What is inside an SVG file, to be drawn in another. */
 const inside = (svg: string) => ({ __html: svg.slice(svg.indexOf(">", svg.indexOf("<svg")) + 1, svg.lastIndexOf("</svg>")).replace(/<title>.*?<\/title>/, "") });
-const [LOGO, WATERMARK] = [inside(lockup), inside(watermark)];
-export const Logo = ({ x, y, h }: { x: number; y: number; h: number }): ReactElement => <svg x={x} y={y} width={h * 3} height={h} viewBox="0 0 300 100" dangerouslySetInnerHTML={LOGO} />;
+const [LOGO, ON_DARK, WATERMARK] = [inside(lockup), inside(lockupDark), inside(watermark)];
+export const Logo = ({ x, y, h, onDark }: { x: number; y: number; h: number; onDark?: boolean }): ReactElement => <svg x={x} y={y} width={h * 3} height={h} viewBox="0 0 300 100" dangerouslySetInnerHTML={onDark ? ON_DARK : LOGO} />;
 
 /** An A4 page as an SVG. `from` is where the watermark starts, so that it can run on over several sheets. */
 export function Sheet({ turn, name, from = [0, 0], children }: { turn: PageTurn; /** Its own in the file, for what is referred to in it. */ name: string; from?: Point; children: ReactNode }): ReactElement {

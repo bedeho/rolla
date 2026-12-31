@@ -30,7 +30,7 @@ describe("the picture of a chart", () => {
     expect(width).toBeGreaterThan(1000);
     expect(height).toBeGreaterThan(800);
   });
-  it("is sharp when small, and never larger than can be pasted", () => {
+  it("is sharp when small, and never larger than can be posted", () => {
     expect(chartPicture("Small", chart(900, 700)).scale).toBe(2);
     const large = chartPicture("Large", chart(12_000, 6_000));
     expect(Math.max(large.width, large.height) * large.scale).toBeCloseTo(8_000);

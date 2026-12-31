@@ -1,5 +1,5 @@
-// Takes the picture of a chart that "Copy picture" puts on the clipboard (laid out in
-// src/shared/chart-picture.ts), in a window that is never shown.
+// Takes the picture a chart is saved as (laid out in src/shared/chart-picture.ts), in a window
+// that is never shown.
 import { randomUUID } from 'node:crypto'
 import { rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'

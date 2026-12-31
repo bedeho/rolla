@@ -58,7 +58,7 @@ The assistant's own persona is set in [src/main/analysis.ts](../src/main/analysi
 - In the mark, lime is always the lead arm and bone (or ink) the partner. Don't swap them, recolour them outside the variants above, outline, stretch, rotate or add effects.
 - Don't put the mark in a container (circle, badge, rounded square) except the app and Discord icons, which already are one.
 - Leave space around the logo at least as wide as one arm of the mark.
-- Charts leave the app as screenshots, PDFs and copied pictures, so they carry the logo: in the box with the line key on screen, and with rolla.one at the top right of a PDF page or a copied picture. The PDF and the picture also name the instructional the chart came from. A printed page has more to carry, so there the logo stands alone at the top right, and rolla.one is with the page number.
+- Charts leave the app as screenshots, PDFs and saved pictures, so they carry the logo: in the box with the line key on screen, and with rolla.one at the top right of a PDF page or a saved picture. The PDF and the picture also name the instructional the chart came from. A printed page has more to carry, so there the logo stands alone at the top right, and rolla.one is with the page number.
 - The watermark is the one place the mark is repeated. It lies behind a chart, never over a picture, a card or text, and it stays this faint: if someone notices it while reading, it is too strong.
 
 ## 4. Colour
