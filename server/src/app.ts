@@ -8,7 +8,7 @@ import { download, forgetUse, oursLink, oursPage, recordUse } from './counts'
 import { accountById, HttpError, networkOf, readText, sha256, type Account, type Database } from './db'
 import { handleFree, readHandle, takeHandle } from './handles'
 import { listModels, openaiError, proxyResponses, type ProxyDeps } from './proxy'
-import { checkCode, sendCode, signOut, verifyCode, type SendEmail } from './sign-in'
+import { checkCode, endSession, sendCode, signOut, verifyCode, type SendEmail } from './sign-in'
 
 export interface Deps {
   db: Database
@@ -107,6 +107,11 @@ function noteOffer(deps: Deps, account: Account, freeCredit: FreeCredit, now: nu
   }
 }
 
+/** What the phone server calls an account and this session of it. */
+async function introduction(account: Account, request: Request, secret: string): Promise<{ account: string; session: string }> {
+  return { account: await sha256(`${secret}:phones:${account.id}`), session: (await requestTokenHash(request))! }
+}
+
 /** Errors use OpenAI's shape, so the app reads ours and OpenAI's the same way. */
 export async function handle(request: Request, deps: Deps): Promise<Response> {
   try {
@@ -162,7 +167,7 @@ async function route(request: Request, deps: Deps): Promise<Response> {
   }
 
   // Everything below needs a session.
-  const known = ['GET /session', 'GET /account', 'GET /handle', 'POST /account/handle', 'POST /account/delete', 'POST /sign-out', 'POST /plan/interest', 'GET /v1/models', 'POST /v1/responses']
+  const known = ['GET /session', 'GET /phone-session', 'POST /session/end', 'GET /account', 'GET /handle', 'POST /account/handle', 'POST /account/delete', 'POST /sign-out', 'POST /plan/interest', 'GET /v1/models', 'POST /v1/responses']
   if (!known.includes(at)) throw new HttpError(404, 'not_found', 'There is nothing at this address.')
   const account = await authenticate(db, request, config, now)
   /** The account as it is now. One that has not had its free credit gets it here, or is told when it will. */
@@ -181,6 +186,10 @@ async function route(request: Request, deps: Deps): Promise<Response> {
     await deleteAccount(db, account, deps.ipHashSecret, now)
     return json({ deleted: true })
   }
+  // For the phone server (phone/src/worker.ts), which brings an account's phones and computers together: a
+  // name for the account, which says nothing of whose it is, and the session's hash, by which a computer
+  // can end it below. A phone may ask before the account has a handle, which is chosen on the computer.
+  if (at === 'GET /phone-session') return json(await introduction(account, request, deps.ipHashSecret))
   // Whether a name is free, as it is typed.
   if (at === 'GET /handle') {
     const handle = readHandle(new URL(request.url).searchParams.get('name'))
@@ -199,8 +208,13 @@ async function route(request: Request, deps: Deps): Promise<Response> {
     return json({ ...view, ...(given ? { freeCreditGiven: true } : {}) })
   }
   if (account.handle === null) throw new HttpError(403, 'handle_required', 'Your Rolla account needs a handle. Update Rolla, then choose one.')
-  // For the phone server, which asks whether a computer's session may connect phones (phone/src/worker.ts).
-  if (at === 'GET /session') return json({ ok: true })
+  // The same for a computer, which may connect phones once the account is finished.
+  if (at === 'GET /session') return json({ ok: true, ...await introduction(account, request, deps.ipHashSecret) })
+  // A phone removed on the computer must not get back in with the sign-in it still has.
+  if (at === 'POST /session/end') {
+    await endSession(db, account.id, (await body(request, config.maxFormBytes)).session, now)
+    return json({ ended: true })
+  }
   if (at === 'POST /plan/interest') {
     await noteInterest(db, account, await ipHash(request, deps.ipHashSecret), config, deps.sendAlert, now)
     return json({ noted: true })

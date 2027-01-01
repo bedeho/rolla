@@ -5,19 +5,11 @@
 // It answers what a computer would (PhoneRpc in src/renderer/src/phone-link.ts), so every screen works as
 // it does with one. The instructor and his instructionals are made up; their texts and pictures are in
 // mobile/demo/, and mobile/build-demo.mjs makes the videos. Nothing leaves the phone, except a question someone reports (report.ts).
-import type { MediaRequest, PhoneCatalogue, PhoneEvent, PhoneInstructional, PhoneMark, PhonePlace, PhoneRpc, PhoneRpcMethod, PlayerPreferences } from '../../src/renderer/src/phone-link'
+import type { MediaRequest, PhoneCatalogue, PhoneEvent, PhoneInstructional, PhoneRpc, PhoneRpcMethod } from '../../src/renderer/src/phone-link'
 import { OLDEST_PHONE_PROTOCOL, PHONE_PROTOCOL } from '../../src/shared/phone-pairing'
-import { resumePoint } from '../../src/shared/watch-next'
-import { EARLY_MS, PASSED_MS } from '../../src/shared/watch-path'
-import {
-  DEFAULT_WATCH_QUIZ_MODE, quizResult, summariseQuiz, withAnswer,
-  type QuizAnswerRow, type WatchQuizMode, type WatchQuizQuestion,
-} from '../../src/shared/watch-quiz'
-import { addWatchRange, watchedTotal, type WatchRange } from '../../src/shared/watch-ranges'
+import { DEFAULT_WATCH_QUIZ_MODE, quizResult, summariseQuiz, withAnswer, type QuizAnswerRow, type WatchQuizMode, type WatchQuizQuestion } from '../../src/shared/watch-quiz'
 import type { LocalLibrary } from './connection'
-
-/** What a phone keeps in place of a pairing while the sample library is open. */
-export const DEMO = 'demo'
+import { watchState, type StateStorage } from './watch-state'
 
 /** As it is typed. No computer shows a code with an O or a 0 in it (newPairingCode), so this is never someone's own. */
 export const DEMO_CODE = 'DEMO-2026'
@@ -33,28 +25,15 @@ export interface DemoContent {
   instructionals: Array<{ id: string; title: string; labels: string[]; chapters: DemoChapter[] }>
 }
 
-/** What was done in it, kept on the phone until the sample library is left. */
-interface DemoState {
-  openedAt: number
-  favourites: string[]
-  watched: Record<string, WatchRange[]>
-  watchedAt: Record<string, number>
-  places: Record<string, PhonePlace>
-  /** Where each chapter was left, by its start. */
-  chapterPlaces: Record<string, Record<number, PhonePlace>>
-  /** The latest set last. */
-  marks: PhoneMark[]
-  preferences: PlayerPreferences
-  quiz: Record<string, { enabled: boolean; mode: WatchQuizMode }>
-  answers: QuizAnswerRow[]
-}
+/** What is kept on the phone until the sample library is left, besides what was watched (watch-state.ts). */
+interface DemoExtra { openedAt: number; quiz: Record<string, { enabled: boolean; mode: WatchQuizMode }>; answers: QuizAnswerRow[] }
 
 export interface DemoOptions {
   /** One of the files mobile/build-demo.mjs makes. */
   load(file: string): Promise<ArrayBuffer>
   /** Tells the screens what changed, as a computer does. */
   changed(event: PhoneEvent): void
-  storage: Pick<Storage, 'getItem' | 'setItem'>
+  storage: StateStorage
   now?(): number
 }
 
@@ -94,13 +73,11 @@ export function demoLibrary({ load, changed, storage, now = Date.now }: DemoOpti
       return found
     }
 
-    let state: DemoState = { openedAt: now(), favourites: [], watched: {}, watchedAt: {}, places: {}, chapterPlaces: {}, marks: [], preferences: { rate: 1, subtitles: true, subtitleSize: 'medium' }, quiz: {}, answers: [] }
-    try { state = { ...state, ...JSON.parse(storage.getItem(STATE_KEY) ?? '{}') as Partial<DemoState> } } catch { /* unreadable: start again */ }
-    const save = (patch: Partial<DemoState>, event: Omit<PhoneEvent, 'event'>) => {
-      state = { ...state, ...patch }
-      storage.setItem(STATE_KEY, JSON.stringify(state))
-      changed({ event: 'changed', ...event })
-    }
+    const own = watchState<DemoExtra>({
+      storage, key: STATE_KEY, changed, now, extra: { openedAt: now(), quiz: {}, answers: [] },
+      outline: id => { const { title, durationMs, chapters } = lesson(id); return { id, title, videos: [{ id, title, durationMs, volumeLabel: null, chapters }] } },
+      instructionalOf: videoId => lesson(videoId).id,
+    })
 
     const questions = (id: string): WatchQuizQuestion[] => {
       const written = lesson(id).chapters.map(({ title, startMs, endMs, question }): WatchQuizQuestion => ({
@@ -108,20 +85,14 @@ export function demoLibrary({ load, changed, storage, now = Date.now }: DemoOpti
         concept: question.concept, prompt: question.prompt, choices: question.choices, correctIndex: 0, explanation: question.explanation,
         evidenceMs: startMs + question.line * lineMs, stillMs: null, askedCount: 0, lastAskedAt: null, lastResult: null,
       }))
-      return state.answers.reduce((all, answer) => withAnswer(all, answer.questionId, answer.result, answer.answeredAt), written)
+      return own.state.answers.reduce((all, answer) => withAnswer(all, answer.questionId, answer.result, answer.answeredAt), written)
     }
-    const quizSetting = (id: string) => ({ ...(state.quiz[lesson(id).id] ?? { enabled: true, mode: DEFAULT_WATCH_QUIZ_MODE }), pictures: false })
-    const entry = ({ id, title, chapters, durationMs }: typeof lessons[number]): PhoneInstructional => {
-      const place = state.places[id] ?? null
-      const point = resumePoint([{ id, durationMs }], place)
-      return {
-        id, title, videoCount: 1, durationMs, hasCover: true, favourite: state.favourites.includes(id), watchedMs: watchedTotal(state.watched[id] ?? [], durationMs), place,
-        resume: point && { ...point, durationMs, number: 1, chapter: chapters.findLast(chapter => chapter.startMs <= point.positionMs)?.title ?? null },
-        lastWatchedAt: state.watchedAt[id] ?? null, addedAt: state.openedAt,
-      }
-    }
+    const quizSetting = (id: string) => ({ ...(own.state.quiz[lesson(id).id] ?? { enabled: true, mode: DEFAULT_WATCH_QUIZ_MODE }), pictures: false })
+    const entry = ({ id, title, chapters, durationMs }: typeof lessons[number]): PhoneInstructional =>
+      ({ id, title, videoCount: 1, durationMs, hasCover: true, addedAt: own.state.openedAt, ...own.entry(id, [{ id, title, durationMs, volumeLabel: null, chapters }]) })
 
     return {
+      ...own.handlers,
       hello: () => ({ protocol: PHONE_PROTOCOL, oldestPhone: OLDEST_PHONE_PROTOCOL, version: '', ...HOST }),
       unpair: () => ({ ok: true }),
       library: () => ({ instructionals: lessons.map(entry), ...HOST }),
@@ -129,52 +100,19 @@ export function demoLibrary({ load, changed, storage, now = Date.now }: DemoOpti
         labels: content.labels, areas: content.areas,
         applied: lessons.map(({ id, labels }) => ({ instructionalId: id, labels: labels.map((label): [number, number] => [content.labels.findIndex(item => item.id === label), 100]) })),
       }),
-      favouriteChapters: () => state.marks.filter(mark => mark.favourite).reverse().map(({ videoId, startMs }) => ({
-        instructionalId: videoId, videoId, startMs, title: lesson(videoId).chapters.find(chapter => chapter.startMs === startMs)?.title ?? lesson(videoId).title, volumeLabel: null,
-      })),
       instructional: ({ id }) => {
         const { title, chapters, durationMs } = lesson(id)
         return {
-          id, title, favourite: state.favourites.includes(id), marks: state.marks.filter(mark => mark.videoId === id), place: state.places[id] ?? null,
-          places: Object.values(state.chapterPlaces[id] ?? {}).sort((a, b) => a.updatedAt - b.updatedAt),
-          videos: [{ id, title, durationMs, volumeLabel: null, chapters: chapters.map(chapter => ({ title: chapter.title, startMs: chapter.startMs })), watched: state.watched[id] ?? [] }],
+          id, title, ...own.detail(id, [id]),
+          videos: [{ id, title, durationMs, volumeLabel: null, chapters: chapters.map(chapter => ({ title: chapter.title, startMs: chapter.startMs })), watched: own.state.watched[id] ?? [] }],
         }
       },
-      record: ({ videoId, startMs, endMs }) => {
-        const { id } = lesson(videoId)
-        save({ watched: { ...state.watched, [id]: addWatchRange(state.watched[id] ?? [], startMs, endMs) }, watchedAt: { ...state.watchedAt, [id]: now() } }, { what: 'watch', instructionalId: id })
-        return { ok: true }
-      },
-      place: ({ instructionalId, videoId, positionMs }) => {
-        const { id, durationMs, chapters } = lesson(instructionalId)
-        const place = { videoId, positionMs: Math.min(positionMs, durationMs), updatedAt: now() }
-        const { startMs } = chapters.findLast(chapter => chapter.startMs <= place.positionMs + EARLY_MS)!
-        const left = place.positionMs >= startMs + PASSED_MS ? { [startMs]: place } : {}
-        save({ places: { ...state.places, [id]: place }, chapterPlaces: { ...state.chapterPlaces, [id]: { ...state.chapterPlaces[id], ...left } } }, { what: 'place', instructionalId: id })
-        return { ok: true }
-      },
-      setFavourite: ({ instructionalId, favourite }) => {
-        const { id } = lesson(instructionalId)
-        const others = state.favourites.filter(other => other !== id)
-        save({ favourites: favourite ? [...others, id] : others }, { what: 'favourites', instructionalId: id })
-        return { ok: true }
-      },
-      setMark: ({ videoId, startMs, favourite, viewed }) => {
-        const { id } = lesson(videoId)
-        const same = (mark: PhoneMark) => mark.videoId === id && mark.startMs === startMs
-        const before = state.marks.find(same)
-        const mark = { videoId: id, startMs, favourite: favourite ?? before?.favourite ?? false, viewed: viewed === undefined ? before?.viewed ?? null : viewed }
-        save({ marks: [...state.marks.filter(other => !same(other)), mark] }, { what: 'marks', instructionalId: id })
-        return mark
-      },
       subtitles: ({ videoId }) => lesson(videoId).chapters.flatMap(chapter => chapter.lines.map((text, index) => ({ startMs: chapter.startMs + index * lineMs, endMs: chapter.startMs + (index + 1) * lineMs, text }))),
-      preferences: () => state.preferences,
-      setPreferences: patch => { save({ preferences: { ...state.preferences, ...patch } }, { what: 'preferences' }); return state.preferences },
       playback: () => ({ qualities: ['720p'], original: false, sourceHeight: 720, encoders: {} }),
       quizSetting: ({ instructionalId }) => quizSetting(instructionalId),
       setQuizSetting: ({ instructionalId, enabled, mode }) => {
         const before = quizSetting(instructionalId)
-        save({ quiz: { ...state.quiz, [instructionalId]: { enabled: enabled ?? before.enabled, mode: mode ?? before.mode } } }, { what: 'quiz', instructionalId })
+        own.save({ quiz: { ...own.state.quiz, [instructionalId]: { enabled: enabled ?? before.enabled, mode: mode ?? before.mode } } }, { what: 'quiz', instructionalId })
         return quizSetting(instructionalId)
       },
       quiz: ({ videoId }) => ({ videoId, status: 'ready', detail: null, questions: questions(videoId) }),
@@ -182,10 +120,10 @@ export function demoLibrary({ load, changed, storage, now = Date.now }: DemoOpti
         const question = lessons.flatMap(({ id }) => questions(id)).find(item => item.id === questionId)
         if (!question) throw new Error('That question is no longer there.')
         const result = quizResult(question, choice)
-        save({ answers: [...state.answers, { questionId, result, answeredAt: now() }] }, { what: 'quiz', instructionalId: question.videoId })
+        own.save({ answers: [...own.state.answers, { questionId, result, answeredAt: now() }] }, { what: 'quiz', instructionalId: question.videoId })
         return { result }
       },
-      quizResults: ({ instructionalId }) => summariseQuiz(questions(instructionalId), state.answers, [{ id: instructionalId, label: lesson(instructionalId).title }]),
+      quizResults: ({ instructionalId }) => summariseQuiz(questions(instructionalId), own.state.answers, [{ id: instructionalId, label: lesson(instructionalId).title }]),
     }
   }
 

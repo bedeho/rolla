@@ -212,7 +212,43 @@ describe('handles', () => {
       expect([path, response.status, await error(response)]).toEqual([path, 403, 'handle_required'])
     }
     await choose(server, token, 'ada')
-    expect(await (await server.call('GET', '/session', { token })).json()).toEqual({ ok: true })
+    expect(await (await server.call('GET', '/session', { token })).json()).toMatchObject({ ok: true })
+  })
+})
+
+describe('bringing an account\'s phones and computers together', () => {
+  const who = async (server: Server, path: string, token: string) => await (await server.call('GET', path, { token })).json() as { account: string; session: string }
+
+  it('names the account the same for each of its sessions, without saying whose it is', async () => {
+    const server = testServer()
+    const [computer, phone, other] = [await server.signUp('ada'), await server.signIn('ada'), await server.signUp('bo')]
+    const [a, b, c] = [await who(server, '/session', computer), await who(server, '/phone-session', phone), await who(server, '/phone-session', other)]
+    expect(a.account).toBe(b.account)
+    expect(a.session).not.toBe(b.session)
+    expect(c.account).not.toBe(a.account)
+    expect(JSON.stringify([a, b])).not.toContain(server.account('ada').id)
+    for (const token of [computer, phone]) expect(JSON.stringify([a, b])).not.toContain(token)
+  })
+
+  it('knows a phone before its account has a handle, and a computer only after', async () => {
+    const server = testServer()
+    const token = await server.signIn('ada')
+    expect((await server.call('GET', '/phone-session', { token })).status).toBe(200)
+    expect((await server.call('GET', '/session', { token })).status).toBe(403)
+    expect((await server.call('GET', '/phone-session', { token: 'rolla_wrong' })).status).toBe(401)
+  })
+
+  it('ends a phone\'s session from the computer, and nobody else\'s', async () => {
+    const server = testServer()
+    const [computer, phone, other] = [await server.signUp('ada'), await server.signIn('ada'), await server.signUp('bo')]
+    const end = (token: string, session: unknown) => server.call('POST', '/session/end', { token, body: { session } })
+    const { session } = await who(server, '/phone-session', phone)
+    expect((await end(other, session)).status).toBe(200)
+    expect((await server.call('GET', '/phone-session', { token: phone })).status).toBe(200)
+    expect((await end(computer, session)).status).toBe(200)
+    expect((await server.call('GET', '/phone-session', { token: phone })).status).toBe(401)
+    expect((await server.call('GET', '/session', { token: computer })).status).toBe(200)
+    expect((await end(computer, 'all of them')).status).toBe(400)
   })
 })
 

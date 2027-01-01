@@ -18,6 +18,22 @@ Nothing here is automated: accounts, agreements and submissions are the owner's 
    address or a phone number. It is privacy@rolla.one, under Community on rolla.one. Google
    Play shows an email address and sends it a code first. Check that mail to both arrives.
 
+**From the first version after 1.1.2, the app has accounts:** people sign in on the phone with their email address,
+which makes an account if the address has none. Before sending that version in:
+
+- The order: the credits server and the phone server deploy from `main`, then this app goes out, then Rolla for the
+  computer, whose Phone dialog tells people to sign in on the phone. Each works with an older one of the others, by code.
+- When it is out, say on the website and in the README that people sign in on the phone: until then they say to scan.
+- Build with both addresses, `ROLLA_PHONE_URL` and `ROLLA_CREDITS_URL`, or the app has no email sign-in.
+- Change the forms below. **Both stores want a way to delete the account in the app**
+  ([Apple, 5.1.1(v)](https://developer.apple.com/app-store/review/guidelines/#5.1.1),
+  [Google](https://support.google.com/googleplay/android-developer/answer/13327111)): Settings > Delete account. Google
+  also wants a web page to ask from, without the app: <https://rolla.one/privacy>, under "Deleting your account".
+- Apple wants [demo account details](https://developer.apple.com/app-store/review/guidelines/#2.1) when an app has a
+  login, and Google sign-in details that can be used again, without a code by email. An account alone shows nothing:
+  the library is on a computer. Android has the sample library for this. **The iPhone app has nothing like it yet**, and
+  its notes below ask the reviewer to install Rolla, as they did when Apple approved it without a login.
+
 The app asks before it counts a connection (Apple's guideline 5.1.1(ii)) and before a transcript goes to
 OpenAI (5.1.2(i)), and both can be changed in its Settings. Keep it so: nothing new may be sent without asking.
 
@@ -54,6 +70,8 @@ People see the company's legal name, D-U-N-S number, address, email and phone nu
 The simulator can't show these, so they are untested until someone does:
 
 - scanning the code with the camera, on both
+- signing in with an email address, and with the computer asleep: the phone should say so
+- a friend's invite, on a phone that is not on your Wi-Fi
 - the iPhone's question about devices on the local network: play over Wi-Fi with it allowed, then refused
 - mobile data at one end, and a network that allows no direct connection
 - a long video with the screen left alone, a phone call in the middle, and coming back an hour later
@@ -103,11 +121,12 @@ the Phone dialog and Get started in every Rolla that has them, without a new rel
 > Watch your own jiu-jitsu instructionals on your phone, straight from your computer.
 >
 > Rolla on your Mac, Windows or Linux computer keeps your library. This app plays it at the gym or on
-> the sofa: scan a code once and everything you own is there, with chapters, subtitles and the place
-> you stopped. Star a technique on your phone and it is starred on your computer.
+> the sofa: sign in with the email you use in Rolla, or scan a code, and everything you own is there,
+> with chapters, subtitles and the place you stopped. Star a technique on your phone and it is starred on
+> your computer. With an invite from a friend, you can watch their library too.
 >
-> Videos go directly from your computer to your phone, encrypted, and are never uploaded. The app itself
-> asks for no login: you sign up once, for free, in Rolla on the computer.
+> Videos go directly from your computer to your phone, encrypted, and are never uploaded. An account is free
+> and has no password.
 > Your computer must be on with Rolla open, and some networks don't allow a direct connection.
 >
 > Rolla is free and open source. You need Rolla on a computer, from rolla.one.
@@ -115,7 +134,7 @@ the Phone dialog and Get started in every Rolla that has them, without a new rel
 On Google Play, one more paragraph at the end, since only the Android app has
 [the sample library](README.md#the-sample-library). Keep it there: Google allows no hidden features.
 
-> Want to look around first? Tap "Type the code" and type DEMO-2026. A small sample library opens, no computer
+> Want to look around first? Tap "Type a code" and type DEMO-2026. A small sample library opens, no computer
 > needed.
 
 **Name on the App Store.** It can only change with a new version, under App Information, and whether a name is
@@ -158,15 +177,15 @@ too), and press Send for review, since nothing is sent by itself. Under Sign-in 
 
 > No computer, account or password is needed.
 >
-> 1. Open Rolla. 2. Tap "Type the code". 3. Type DEMO-2026 and tap Pair.
+> 1. Open Rolla. 2. Tap "Type a code". 3. Type DEMO-2026 and tap Continue.
 >
 > A sample library opens: two short drawn lessons (no sound), with search, stars, player, chapters, subtitles, full screen and quiz questions, the first after 20 seconds, each with "Report question".
 >
-> Only with a paired computer: pairing itself, and being asked before AI writes quizzes and before connections are counted.
+> Only with a computer: email sign-in, invites, and being asked before AI writes quizzes and before connections are counted.
 >
 > The code always works, any number of times, also offline.
 
-It may be 500 characters long. Say what the sample library leaves out: Google forbids misleading its reviewers.
+Version 1.1.2 went in with the buttons' old names, **Type the code** and **Pair**. It may be 500 characters long. Say what the sample library leaves out: Google forbids misleading its reviewers.
 
 **Apple** approved the iPhone app with these:
 
@@ -187,11 +206,16 @@ It may be 500 characters long. Say what the sample library leaves out: Google fo
 >
 > To try it: 1. Install Rolla on a Mac from https://rolla.one and open it. 2. Add any video file as an
 > instructional. 3. Click Phone in the top bar, then "Sign up": any email address works, a code arrives at once and
-> there is no password. Then click "Turn on phone viewing" if it is shown. 4. In this app, tap
-> "Scan the code" and scan the code on the Mac. Or tap "Type the code", type the one shown there, check that both
-> show the same number, and click "Yes, pair it" on the Mac. The video is in the library and plays.
+> there is no password. Then click "Turn on phone viewing" if it is shown. 4. In this app, type the same email
+> address and the code sent to it. Or tap "Scan a code" and scan the code on the Mac. Or tap "Type a code", type the
+> one shown there, check that both show the same number, and click "Yes, let it in" on the Mac. The video is in the
+> library and plays.
 >
-> The app has no login and asks for no personal data. The app sells nothing, downloads no videos and doesn't browse the web.
+> A friend can be invited to watch: in Phone on the Mac, click "Invite", then type that code in the app. They need no
+> account and can change nothing.
+>
+> Signing in asks for an email address only, and is not needed with a code. The account can be deleted in Settings.
+> The app sells nothing, downloads no videos and doesn't browse the web.
 > It asks before it counts how connecting went, and before a video's transcript goes to OpenAI for quizzes.
 > The camera is used only to scan that code. The local network is used to stream from the user's computer
 > when both are on the same Wi-Fi.
@@ -209,16 +233,17 @@ Apple also asks for a contact: name, email and phone number.
 
 **App Store Connect**
 
-- **App privacy:** two types, both not linked to the user, not used for tracking, for Analytics.
+- **App privacy:** four types, none used for tracking. With signing in, **linked to the user**, for App Functionality:
+  Contact Info > Email Address, and Identifiers > User ID, which is the handle. Not linked to the user, for Analytics:
   Diagnostics > Other Diagnostic Data is the daily count of how connections turn out. Usage Data > Product
   Interaction is the count of taps on "Tell me when this network works". `PrivacyInfo.xcprivacy` says the same.
   **Before a version from 1.1.2 on goes in**, add what **Report question** sends to both, with the type on Apple's list that
   fits, and tell Apple's reviewers of it.
 - **Encryption:** only the encryption in iOS itself (HTTPS and WebRTC), so `ITSAppUsesNonExemptEncryption`
   is false and nothing is asked.
-- **Age rating:** nothing on the list is in the app. No unrestricted web access, no content from other
-  users. Read the question about contests: it names trivia quizzes, and the watch quiz is one person's own check.
-- **Content rights:** the app shows the user's own videos and contains none. (The sample library is only in the Android app.)
+- **Age rating:** nothing on the list is in the app. No unrestricted web access. Read the question about content from
+  other users again: with an invite, a friend's library plays, which is videos they own. Read the question about contests: it names trivia quizzes, and the watch quiz is one person's own check.
+- **Content rights:** the app shows the user's own videos, and those of a friend who invited them, and contains none. (The sample library is only in the Android app.)
 - **Mac and Apple Vision Pro:** both are on until you turn them off, under Pricing and Availability. Turn them
   off: the app isn't tested there, and the Mac has its own Rolla. The iPad can't be turned off.
 - **Digital Services Act:** say whether you are a trader. A trader's address, phone and email are shown in the EU.
@@ -240,7 +265,7 @@ Under Monitor and improve > Policy and programs > App content:
 | Advertising ID | Not used |
 | Trader status | Confirm the account's answer for this app |
 
-**Data safety.** Collected: yes. Encrypted in transit: yes. A way to ask for deletion: yes, privacy@rolla.one. No accounts in the app: people sign up in Rolla on the computer.
+**Data safety.** Collected: yes. Encrypted in transit: yes. Accounts: yes, by email with a one-time code, and they can be deleted in the app. The link for asking to delete an account: https://rolla.one/privacy.
 
 | Data type | Collected | Shared | Required or optional | Purpose |
 |---|---|---|---|---|
@@ -248,6 +273,8 @@ Under Monitor and improve > Policy and programs > App content:
 | Device or other IDs | Yes | No | Required | Analytics; Fraud prevention, security, and compliance |
 | App activity > App interactions | Yes | No | Optional | Analytics |
 | App activity > Other actions | Yes | No | Optional | App functionality |
+| Personal info > Email address | Yes | No | Optional | Account management; App functionality |
+| Personal info > User IDs | Yes | No | Optional | Account management; App functionality |
 
 - **Diagnostics** is Google's scanner (the phone's model, speed, errors) and Rolla's count of how connecting went.
   Rolla asks before its own, but nothing turns the scanner's off, so the answer is Required.
@@ -256,6 +283,7 @@ Under Monitor and improve > Policy and programs > App content:
   address kept with a reported question, which limits how many come from one place.
 - **App interactions** is the count of taps on "Tell me when this network works".
 - **Other actions** is a reported quiz question.
+- **Email address** and **User IDs** are the account's address and handle. Optional, since a code opens a library without them.
 - **Left out:** videos, the library and the phone's name, which go encrypted from end to end between the phone and the
   person's own computer. Network addresses, which pass through to make the connection, are not kept then and are
   never used to tell where someone is.

@@ -1,112 +1,226 @@
-// The phone's half of pairing with a computer (src/shared/phone-pairing.ts says how it works).
-import { iceGatheringDone, PHONE_ICE_SERVERS, RPC_CHANNEL, sdpFingerprints, signalUrl, signDescription, verifyDescription, type PairingRpc, type PhoneRpcReply, type SignalMessage } from '../../src/renderer/src/phone-link'
+// The phone's half of being let into a library (src/shared/phone-pairing.ts says how it works): with a
+// code, from the person's computer or a friend's invite, or by being signed in to the computer's account.
+// Either way it is a connection to the computer that serves nothing but that.
+import {
+  iceGatheringDone, mediaLabel, PHONE_ICE_SERVERS, RPC_CHANNEL, sdpFingerprints, signalUrl, signDescription, verifyDescription,
+  type PairingRpc, type PhoneRpcReply, type SignalMessage,
+} from '../../src/renderer/src/phone-link'
 import { diagnoseFailure, failureAdvice, sdpCandidates, type HostPlatform, type OutcomeReport } from '../../src/shared/phone-outcome'
-import { commitmentTo, isKey, isPairingResult, matchingNumber, newKey, PAIRING_MINUTES, roomForCode, type PhonePairing } from '../../src/shared/phone-pairing'
+import { commitmentTo, isKey, isPairingResult, matchingNumber, newKey, PAIRING_MINUTES, readCodeOffer, roomForCode, type CodeOffer } from '../../src/shared/phone-pairing'
+import { readHostNotice, type AwayReason } from '../../src/shared/phone-signal'
 import { allowed } from './consent'
 import type { Platform } from './platform'
+import { libraryOf, type SavedLibrary } from './saved'
 
-export interface Paired { pairing: PhonePairing; hostName: string; platform: HostPlatform | null }
+export interface Code { server: string; code: string; /** From a scanned code; null for a typed one. */ token: string | null }
 
-const NO_SUCH_CODE = "No computer is showing that code. Check it, and that Rolla's Phone window is still open on your computer."
+const CODE_ENDED = 'This code no longer works. Codes work once, for 24 hours. Ask for a new one.'
+const AWAY: Record<AwayReason, string> = {
+  asleep: 'The computer with this library is asleep. Try again once it is awake.',
+  closed: 'Rolla is closed on the computer with this library. Try again once it is open.',
+  off: 'Phone viewing is turned off on the computer with this library.',
+  offline: 'The computer with this library can’t be reached. Try again once it is on.',
+}
+const TOO_LONG = 'The computer took too long to answer. Try again.'
+const NO_SERVER = 'Couldn’t reach Rolla’s server. Try again.'
+const NO_INTERNET = 'This phone has no internet. Check Wi-Fi or mobile data.'
+const MISMATCH = 'Couldn’t connect. Update Rolla on both, then try again.'
 
-/** Pairs with the computer showing a code. onNumber: the number to compare, for a typed code (no token). Aborting the signal gives up. */
-export async function pairWith(platform: Platform, target: { server: string; code: string; token: string | null }, onNumber: (number: string) => void, signal: AbortSignal): Promise<Paired> {
-  const { server, code, token } = target
-  const peer = new RTCPeerConnection({ iceServers: PHONE_ICE_SERVERS })
-  const channel = peer.createDataChannel(RPC_CHANNEL)
-  const socket = new WebSocket(signalUrl(server, await roomForCode(code), 'phone'))
-  let stop: (error: Error) => void = () => undefined
-  // Whatever ends pairing early rejects this, and with it whichever step is under way.
-  const ended = new Promise<never>((_, reject) => { stop = reject })
-  ended.catch(() => undefined)
-  const step = <T>(work: Promise<T>, ms: number, late: string): Promise<T> => {
-    const timer = setTimeout(() => stop(new Error(late)), ms)
-    return Promise.race([work, ended]).finally(() => clearTimeout(timer))
+/** How offers and answers get to the computer and back. */
+interface Signalling {
+  /** Resolves once the computer is there. */
+  there: Promise<void>
+  /** key: what both sides sign with, or null when there is nothing to. */
+  key: string | null
+  send(offer: SignalMessage): void
+  report?(outcome: OutcomeReport): void
+}
+interface Reached {
+  ask<M extends keyof PairingRpc>(method: M, params: PairingRpc[M]['params'], ms?: number): Promise<PairingRpc[M]['result']>
+  cover(instructionalId: string): Promise<Blob | null>
+  ends: { phone: string; computer: string }
+  platform: HostPlatform | null
+  closed: boolean
+}
+
+/** Connects to a computer that has no key for this phone yet. */
+class Introduction {
+  private readonly peer = new RTCPeerConnection({ iceServers: PHONE_ICE_SERVERS })
+  private readonly channel = this.peer.createDataChannel(RPC_CHANNEL)
+  private stopWith: (error: Error) => void = () => undefined
+  /** Whatever ends it early rejects this, and with it whichever step is under way. */
+  private readonly ended = new Promise<never>((_, reject) => { this.stopWith = reject })
+  private hostKind: HostPlatform | null = null
+  private readonly gotAnswer: (message: Extract<SignalMessage, { type: 'answer' }>) => void
+  private readonly answer: Promise<Extract<SignalMessage, { type: 'answer' }>>
+  closed = false
+
+  constructor(private readonly platform: Platform) {
+    this.ended.catch(() => undefined)
+    let got: typeof this.gotAnswer = () => undefined
+    this.answer = new Promise(resolve => { got = resolve })
+    this.gotAnswer = got
   }
-  signal.addEventListener('abort', () => stop(new Error('Stopped.')), { once: true })
-  let hostKind: HostPlatform | null = null
-  try {
-    let missing: ReturnType<typeof setTimeout> | undefined
-    const hostThere = new Promise<void>(resolve => {
-      const answered = new Promise<Extract<SignalMessage, { type: 'answer' }>>(answer => {
-        socket.onmessage = event => {
-          let message: { notice?: { type: string; online?: boolean }; data?: SignalMessage }
-          try { message = JSON.parse(String(event.data)) as typeof message } catch { return }
-          if (message.notice?.type === 'host') {
-            clearTimeout(missing)
-            // The computer joins the code's room as it shows the code: give it a moment.
-            if (message.notice.online) resolve()
-            else missing = setTimeout(() => stop(new Error(NO_SUCH_CODE)), 5000)
-          }
-          if (message.data?.type === 'refused') stop(new Error(message.data.reason))
-          if (message.data?.type === 'answer') answer(message.data)
-        }
-      })
-      void answered.then(async message => {
-        if (token !== null && !(await verifyDescription(token, 'host', message.sdp, message.proof))) { stop(new Error("Something that isn't your computer answered. Get a new code and try again.")); return }
-        hostKind = message.platform ?? null
-        await peer.setRemoteDescription({ type: 'answer', sdp: message.sdp })
-      })
-    })
-    socket.onclose = () => { if (channel.readyState !== 'open') stop(new Error(navigator.onLine ? "Couldn't reach Rolla's phone server. Try again." : "You're offline. Connect to Wi-Fi or mobile data first.")) }
+
+  stop(error: Error): void { this.stopWith(error) }
+  close(): void { this.closed = true; this.channel.onclose = null; this.peer.close(); this.stopWith(new Error('Stopped.')) }
+
+  step<T>(work: Promise<T>, ms: number, late: string): Promise<T> {
+    const timer = setTimeout(() => this.stop(new Error(late)), ms)
+    return Promise.race([work, this.ended]).finally(() => clearTimeout(timer))
+  }
+
+  heard(data: SignalMessage | undefined): void {
+    if (data?.type === 'refused') this.stop(new Error(data.reason))
+    if (data?.type === 'answer') this.gotAnswer(data)
+  }
+
+  async reach({ there, key, send, report }: Signalling): Promise<Reached> {
+    const { peer, channel } = this
+    void this.answer.then(async message => {
+      if (key !== null && !(await verifyDescription(key, 'host', message.sdp, message.proof))) { this.stop(new Error('Something that isn’t your computer answered. Get a new code and try again.')); return }
+      this.hostKind = message.platform ?? null
+      await peer.setRemoteDescription({ type: 'answer', sdp: message.sdp })
+    }).catch((error: Error) => this.stop(error))
     const open = new Promise<void>(resolve => { channel.onopen = () => resolve() })
     peer.onconnectionstatechange = () => {
       if (peer.connectionState !== 'failed') return
       const cause = diagnoseFailure(sdpCandidates(peer.localDescription?.sdp ?? ''), sdpCandidates(peer.remoteDescription?.sdp ?? ''))
-      void platform.network().catch(() => 'unknown' as const).then(network => {
-        const outcome: OutcomeReport = { outcome: 'failed', cause, host: hostKind ?? 'other', client: platform.kind, network }
-        if (allowed('count') && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ report: outcome }))
-        stop(new Error(failureAdvice(cause, 'your computer', hostKind)))
+      void this.platform.network().catch(() => 'unknown' as const).then(network => {
+        if (allowed('count')) report?.({ outcome: 'failed', cause, host: this.hostKind ?? 'other', client: this.platform.kind, network })
+        this.stop(new Error(failureAdvice(cause, 'the computer', this.hostKind)))
       })
     }
     await peer.setLocalDescription(await peer.createOffer())
-    await step(Promise.all([iceGatheringDone(peer), hostThere]), 20_000, "Couldn't reach Rolla's phone server. Try again.")
+    await this.step(Promise.all([iceGatheringDone(peer), there]), 20_000, NO_SERVER)
     const sdp = peer.localDescription!.sdp
-    socket.send(JSON.stringify({ data: { type: 'offer', sdp, proof: token === null ? null : await signDescription(token, 'phone', sdp) } satisfies SignalMessage }))
-    await step(open, 45_000, 'Your computer took too long to answer. Try again.')
-
-    const ask = requests(channel, () => stop(new Error('The connection to your computer closed. Try again.')))
-    const me = { name: platform.deviceName, kind: platform.kind }
-    let result: unknown
-    if (token !== null) result = await step(ask('scanned', me), 20_000, 'Your computer took too long to answer. Try again.')
-    else {
-      const nonce = newKey()
-      const { nonce: theirs } = await step(ask('start', { ...me, commitment: await commitmentTo(nonce) }), 20_000, 'Your computer took too long to answer. Try again.')
-      if (!isKey(theirs)) throw new Error("Couldn't pair. Update Rolla on both, then try again.")
-      const number = await matchingNumber(
-        { phone: sdpFingerprints(peer.localDescription!.sdp), computer: sdpFingerprints(peer.remoteDescription!.sdp) },
-        { phone: nonce, computer: theirs },
-      )
-      const answer = ask('reveal', { nonce })
-      onNumber(number)
-      result = await step(answer, PAIRING_MINUTES * 60_000, 'The code ran out. Get a new one in Rolla on your computer.')
+    send({ type: 'offer', sdp, proof: key === null ? null : await signDescription(key, 'phone', sdp) })
+    await this.step(open, 45_000, TOO_LONG)
+    const requests = this.requests()
+    const isClosed = () => this.closed
+    return {
+      ask: (method, params, ms = 20_000) => this.step(requests(method, params), ms, TOO_LONG),
+      cover: id => this.cover(id),
+      ends: { phone: sdpFingerprints(peer.localDescription!.sdp), computer: sdpFingerprints(peer.remoteDescription!.sdp) },
+      platform: this.hostKind,
+      get closed() { return isClosed() },
     }
-    if (!isPairingResult(result)) throw new Error("Couldn't pair. Update Rolla on both, then try again.")
-    return { pairing: { server, room: result.room, device: result.device, key: result.key }, hostName: result.hostName, platform: hostKind }
-  } finally {
-    socket.onclose = null
-    socket.close()
-    channel.onclose = null
-    peer.close()
+  }
+
+  private requests() {
+    const { channel } = this
+    const waiting = new Map<number, { resolve(value: unknown): void; reject(error: Error): void }>()
+    let next = 1
+    channel.onclose = () => { this.closed = true; this.stop(new Error('The connection to the computer closed. Try again.')) }
+    channel.onmessage = event => {
+      let reply: PhoneRpcReply
+      try { reply = JSON.parse(String(event.data)) as PhoneRpcReply } catch { return }
+      const request = waiting.get(reply.id)
+      waiting.delete(reply.id)
+      if ('error' in reply) request?.reject(new Error(reply.error))
+      else request?.resolve(reply.result)
+    }
+    return <M extends keyof PairingRpc>(method: M, params: PairingRpc[M]['params']) => new Promise<PairingRpc[M]['result']>((resolve, reject) => {
+      const id = next++
+      waiting.set(id, { resolve: resolve as (value: unknown) => void, reject })
+      channel.send(JSON.stringify({ id, method, params }))
+    })
+  }
+
+  /** The cover of an instructional in the library an invite is to, or null. */
+  private cover(instructionalId: string): Promise<Blob | null> {
+    return new Promise(resolve => {
+      const channel = this.peer.createDataChannel(mediaLabel({ kind: 'cover', instructionalId }))
+      channel.binaryType = 'arraybuffer'
+      const parts: ArrayBuffer[] = []
+      channel.onopen = () => channel.send(`credit:${8 * 1024 * 1024}`)
+      channel.onmessage = event => {
+        if (typeof event.data !== 'string') parts.push(event.data as ArrayBuffer)
+        else if (event.data === 'end') { resolve(new Blob(parts, { type: 'image/jpeg' })); channel.close() }
+        else if (event.data.startsWith('error:')) { resolve(null); channel.close() }
+      }
+      channel.onclose = () => resolve(null)
+    })
   }
 }
 
-/** Requests over the pairing connection. */
-function requests(channel: RTCDataChannel, closed: () => void) {
-  const waiting = new Map<number, { resolve(value: unknown): void; reject(error: Error): void }>()
-  let next = 1
-  channel.onclose = closed
-  channel.onmessage = event => {
-    let reply: PhoneRpcReply
-    try { reply = JSON.parse(String(event.data)) as PhoneRpcReply } catch { return }
-    const request = waiting.get(reply.id)
-    waiting.delete(reply.id)
-    if ('error' in reply) request?.reject(new Error(reply.error))
-    else request?.resolve(reply.result)
+/** A code that works, and the connection to its computer, which stays until it is used or closed. */
+export interface OpenedCode {
+  offer: CodeOffer
+  /** Whether the connection is gone, as after the phone slept: open the code again. */
+  readonly closed: boolean
+  cover(instructionalId: string): Promise<Blob | null>
+  /** Uses the code. onNumber: the number to compare, for a typed code from the person's own computer. */
+  take(onNumber: (number: string) => void): Promise<SavedLibrary>
+  close(): void
+}
+
+/** Looks up a code: what it is for. Aborting the signal gives up. Fails with a message for the person. */
+export async function openCode(platform: Platform, { server, code, token }: Code, signal: AbortSignal): Promise<OpenedCode> {
+  const introduction = new Introduction(platform)
+  const socket = new WebSocket(signalUrl(server, await roomForCode(code), 'phone'))
+  const close = () => { socket.onclose = null; socket.close(); introduction.close() }
+  signal.addEventListener('abort', close, { once: true })
+  try {
+    let missing: ReturnType<typeof setTimeout> | undefined
+    const there = new Promise<void>(resolve => {
+      socket.onmessage = event => {
+        let message: { notice?: unknown; data?: SignalMessage }
+        try { message = JSON.parse(String(event.data)) as typeof message } catch { return }
+        const notice = readHostNotice(message.notice)
+        if (notice) {
+          clearTimeout(missing)
+          // The computer joins the code's room as it shows the code: give it a moment.
+          if (notice.online) resolve()
+          else missing = setTimeout(() => introduction.stop(new Error(notice.away ? AWAY[notice.away.reason] : CODE_ENDED)), notice.away ? 0 : 4000)
+        }
+        introduction.heard(message.data)
+      }
+    })
+    socket.onclose = () => introduction.stop(new Error(navigator.onLine ? NO_SERVER : NO_INTERNET))
+    const reached = await introduction.reach({
+      there, key: token,
+      send: offer => socket.send(JSON.stringify({ data: offer })),
+      report: outcome => { if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ report: outcome })) },
+    })
+    // The code's room has done its part.
+    socket.onclose = null
+    socket.close()
+    // Rolla 0.3.19 and older don't know the question: all their codes are to pair with.
+    const offer = token !== null ? { kind: 'pair' as const } : await reached.ask('look', {}).then(readCodeOffer, (error: Error) => { if (reached.closed) throw error; return { kind: 'pair' as const } })
+    if (!offer) throw new Error(MISMATCH)
+    return { offer, get closed() { return reached.closed }, cover: reached.cover, take: onNumber => take(platform, reached, { server, offer, token }, onNumber), close }
+  } catch (error) { close(); throw error }
+}
+
+async function take(platform: Platform, { ask, ends, platform: hostKind }: Reached, { server, offer, token }: { server: string; offer: CodeOffer; token: string | null }, onNumber: (number: string) => void): Promise<SavedLibrary> {
+  const me = { name: platform.deviceName, kind: platform.kind }
+  let result: unknown
+  if (offer.kind === 'invite') result = await ask('accept', { kind: platform.kind })
+  else if (token !== null) result = await ask('scanned', me)
+  else {
+    const nonce = newKey()
+    const { nonce: theirs } = await ask('start', { ...me, commitment: await commitmentTo(nonce) })
+    if (!isKey(theirs)) throw new Error(MISMATCH)
+    const number = await matchingNumber(ends, { phone: nonce, computer: theirs })
+    const answer = ask('reveal', { nonce }, PAIRING_MINUTES * 60_000)
+    onNumber(number)
+    result = await answer
   }
-  return <M extends keyof PairingRpc>(method: M, params: PairingRpc[M]['params']) => new Promise<PairingRpc[M]['result']>((resolve, reject) => {
-    const id = next++
-    waiting.set(id, { resolve: resolve as (value: unknown) => void, reject })
-    channel.send(JSON.stringify({ id, method, params }))
-  })
+  if (!isPairingResult(result)) throw new Error(MISMATCH)
+  return libraryOf(server, result, hostKind)
+}
+
+/** Has one of the account's computers let this phone in. send: passes an offer on to it, in the account's room. */
+export function introduceTo(platform: Platform, server: string, send: (offer: SignalMessage) => void): { library: Promise<SavedLibrary>; heard(data: SignalMessage): void; stop(): void } {
+  const introduction = new Introduction(platform)
+  const library = (async () => {
+    try {
+      const reached = await introduction.reach({ there: Promise.resolve(), key: null, send })
+      const result = await reached.ask('signedIn', { name: platform.deviceName, kind: platform.kind })
+      if (!isPairingResult(result)) throw new Error(MISMATCH)
+      return libraryOf(server, result, reached.platform, true)
+    } finally { introduction.close() }
+  })()
+  return { library, heard: data => introduction.heard(data), stop: () => introduction.close() }
 }

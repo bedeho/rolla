@@ -25,7 +25,9 @@ not packaged with it.
 | `GET /account` | The email, the handle and the credit left, for the app's meter. Gives free credit someone missed to a daily limit, once there is room. |
 | `POST /account/delete` | Deletes the account (see below). |
 | `POST /sign-out` | Ends the session. |
-| `GET /session` | Whether a session is good: the phone server asks before it lets a computer connect phones. |
+| `GET /session` | Whether a session is good: the phone server asks before it lets a computer connect phones. Also gives it a name for the account, which says nothing of whose it is, and the session's hash. |
+| `GET /phone-session` | The same for a phone that signed in, which may come before the account has a handle. |
+| `POST /session/end` | Ends another session of the same account, named by its hash: a phone that was removed on the computer. |
 | `GET /health` | Says the server is up, and which deploy is answering. |
 | `POST /plan/interest` | Records that someone wants the paid plan, and alerts the owner. |
 | `POST /feedback` | Saves feedback written in the app and emails it to the owner, with replies going to the sender's email if they gave one. Needs no session; limited by `FEEDBACK_PER_IP_PER_DAY`. |
@@ -52,7 +54,7 @@ first time. There are no passwords and no other way in.
   ([src/handles.ts](src/handles.ts)). Names that would pass for Rolla itself are never free. An account
   without a handle is not finished: it has no credit, and every request that needs one is refused with
   HTTP 403 (`handle_required`).
-- **Each computer has its own session**, so one account works on several at once. A session not used for
+- **Each computer and each phone has its own session**, so one account works on several at once. A session not used for
   `SESSION_IDLE_DAYS` ends.
 - **Codes** are 6 digits, stored only as hashes, work once for `EMAIL_CODE_MINUTES`, and allow
   `EMAIL_CODE_ATTEMPTS` wrong tries. Asking for a new code cancels the old one.

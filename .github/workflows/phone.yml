@@ -20,6 +20,7 @@ on:
     branches: [main]
     paths:
       - phone/public/**
+      - phone/src/presence.ts
       - phone/src/worker.ts
       - phone/tsconfig.json
       - phone/wrangler.toml

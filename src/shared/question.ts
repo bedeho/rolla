@@ -12,6 +12,8 @@ export interface Question {
   cancel?: string | null
   /** Saying yes loses something: its button is red, and Enter says no. */
   danger?: boolean
+  /** Escape and a click outside say yes: the button that says no does what nobody should do by accident. */
+  yesWhenLeft?: boolean
 }
 
 /** A question from the main process, waiting for its answer. */

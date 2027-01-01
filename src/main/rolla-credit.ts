@@ -41,8 +41,11 @@ async function serverError(response: { status: number; json(): Promise<unknown> 
   return error
 }
 
-/** What the phone server is told of this computer's owner: null until the saved session has been read. */
-export type PhoneAccount = { needed: false } | { needed: true; session: string | null } | null
+/**
+ * What phone viewing knows of this computer's owner: null until the saved session has been read. The
+ * phone server is told the session. email and handle: once the accounts server has answered.
+ */
+export type PhoneAccount = { needed: false } | { needed: true; session: string | null; email?: string; handle?: string } | null
 
 /** The server's view of an account, which has no handle until its owner has chosen one. */
 type ServerAccount = Omit<CreditAccount, 'handle'> & { handle: string | null }
@@ -82,7 +85,14 @@ export class RollaCredit {
   phoneAccount(): PhoneAccount {
     if (!this.url) return { needed: false }
     if (this.status.state === 'signed-out' || this.status.state === 'needs-handle') return { needed: true, session: null }
-    return this.token ? { needed: true, session: this.token } : null
+    if (!this.token) return null
+    return { needed: true, session: this.token, ...(this.status.state === 'ready' ? { email: this.status.account.email, handle: this.status.account.handle } : {}) }
+  }
+
+  /** Ends another sign-in of this account, by what the server calls it. */
+  async endSession(session: string): Promise<void> {
+    const { token } = await this.session()
+    await this.answer(() => this.request('POST', '/session/end', { session }, token))
   }
 
   private async savedToken(): Promise<string | null> {

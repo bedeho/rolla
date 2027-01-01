@@ -8,7 +8,8 @@ import type { StoreCatalogStatus, StoreProductView } from './store-catalog'
 import type { LabelDefinition, LabelInput, LabelLibrary } from './labels'
 import type { PlaybackQuality } from './playback-quality'
 import type { FailureCause, HostPlatform } from './phone-outcome'
-import type { PairingResult, PhoneKind } from './phone-pairing'
+import type { CodeOffer, PairingResult, PhoneKind } from './phone-pairing'
+import type { AwayReason } from './phone-signal'
 import type { PhoneApps } from './phone-apps'
 import type { PlayerPreferences } from './player'
 import type { PendingQuestion } from './question'
@@ -226,7 +227,8 @@ export interface RollaApi {
   phone: {
     status(): Promise<PhoneViewerStatus>
     setEnabled(enabled: boolean): Promise<PhoneViewerStatus>
-    setKeepAwake(keepAwake: boolean): Promise<PhoneViewerStatus>
+    /** Opens Rolla as the person logs in and keeps the computer awake, or does neither. */
+    setAlwaysReachable(on: boolean): Promise<PhoneViewerStatus>
     /** Shows a new code to pair a phone with. */
     startPairing(): Promise<PhoneViewerStatus>
     /** Takes the code away: the dialog closed. */
@@ -234,6 +236,11 @@ export interface RollaApi {
     /** The person's answer to whether the phone shows the same number. */
     confirmPairing(accept: boolean): Promise<PhoneViewerStatus>
     removeDevice(id: string): Promise<PhoneViewerStatus>
+    /** The person saw that this phone signed in. */
+    noticed(id: string): Promise<PhoneViewerStatus>
+    /** Makes a code for a friend of this name, who can then watch and change nothing. */
+    invite(name: string): Promise<PhoneInvite>
+    cancelInvite(id: string): Promise<PhoneViewerStatus>
     /** Forgets every phone, those paired by an older Rolla's link too. */
     resetPairing(): Promise<PhoneViewerStatus>
     /** Asks the phone server which stores the phone app is in; a change comes through onStatus. */
@@ -246,10 +253,12 @@ export interface RollaApi {
 
 /** How a phone is connected to this computer: on the same network, directly over the internet, or through a relay. */
 export type PhoneRouteKind = 'local-network' | 'direct' | 'relay' | 'unknown'
-/** One phone's connection. device: which paired phone it is, or null for one paired by an older Rolla's link. cause: why it couldn't connect, once it has failed. */
-export interface PhoneConnection { id: string; device: string | null; state: string; route: PhoneRouteKind; rttMs: number | null; cause: FailureCause | null }
-/** A phone paired with this computer. Times in ms since 1970. */
-export interface PhoneDevice { id: string; name: string; kind: PhoneKind; pairedAt: number; lastSeenAt: number | null }
+/** One phone's connection. device: which phone it is, or null for one paired by an older Rolla's link. cause: why it couldn't connect, once it has failed. watching: a video is playing on it. */
+export interface PhoneConnection { id: string; device: string | null; state: string; route: PhoneRouteKind; rttMs: number | null; cause: FailureCause | null; watching: boolean }
+/** A phone that may connect to this computer. guest: a friend's, which can only watch. unseen: it signed in, and the person has not been shown that yet. Times in ms since 1970. */
+export interface PhoneDevice { id: string; name: string; kind: PhoneKind; pairedAt: number; lastSeenAt: number | null; guest: boolean; unseen: boolean }
+/** A code made for a friend, who hasn't used it yet. */
+export interface PhoneInvite { id: string; name: string; code: string; expiresAt: number }
 /** The code on show in the Phone dialog. request: a phone that typed the code, waiting for the person to compare numbers. */
 export interface PhonePairingStatus { code: string; link: string; expiresAt: number; request: { name: string; number: string } | null }
 /** What the hidden phone connection page reports. */
@@ -264,39 +273,55 @@ export interface PhoneViewerStatus {
   enabled: boolean
   /** Whether someone has to sign up, or in, before phones can connect. Paired phones are kept meanwhile. */
   needsAccount: boolean
-  /** Whether Rolla keeps the computer from sleeping while phone viewing is on. */
-  keepAwake: boolean
-  /** Whether the computer is being kept awake now. */
-  awake: boolean
-  /** The paired phones, the latest paired first. */
+  /** Whether Rolla opens as the person logs in, and keeps the computer from sleeping, while phone viewing is on. */
+  alwaysReachable: boolean
+  /** The email address a phone signs in with, or null while it isn't known. */
+  email: string | null
+  /** Whether this copy of Rolla can have the computer open it at login. The Microsoft Store's, and one run from source, can't. */
+  canOpenAtLogin: boolean
+  /** Whether the computer is kept awake the whole time phone viewing is on, and not only while a phone plays something. */
+  keepsAwake: boolean
+  /** The owner's phones and guests', the latest first. */
   devices: PhoneDevice[]
+  /** Codes made for friends who haven't used them yet. */
+  invites: PhoneInvite[]
   /** Whether phones paired by the link of Rolla 0.3.6 or older may still connect. */
   sharedLink: boolean
   pairing: PhonePairingStatus | null
-  /** The phone that was just paired, until the next code. */
-  paired: PhoneDevice | null
   signaling: PhoneHostReport['signaling'] | 'off'
   phones: PhoneConnection[]
   error: string | null
 }
-/** What the hidden phone connection page needs to start. secret names its room, and signs for phones paired by an older Rolla's link while sharedLink is on. session: the Rolla account's, or null while signed out. */
+/** What the hidden phone connection page needs to start. secret names its room, and signs for phones paired by an older Rolla's link while sharedLink is on. session: the Rolla account's, or null while signed out or where there are no accounts. */
 export interface PhoneHostConfig { phoneUrl: string; session: string | null; secret: string; sharedLink: boolean; platform: HostPlatform }
-/** The code a phone may pair with now. */
-export interface PhoneHostPairing { code: string; token: string }
+/** A code a phone may come with now: the one on show, to pair with, or an invite's. */
+export type PhoneHostCode = { kind: 'pair'; code: string; token: string; expiresAt: number } | { kind: 'invite'; code: string; expiresAt: number }
 /** The hidden phone connection page's bridge to Rolla (src/preload/phone-host.ts). */
 export interface PhoneHostApi {
   config(): Promise<PhoneHostConfig | null>
   report(report: PhoneHostReport): Promise<void>
   /** device: the paired phone that asks, or null. */
   rpc(device: string | null, method: string, params: unknown): Promise<unknown>
-  /** A paired phone's key, or null if this computer doesn't know the phone (any more). */
-  deviceKey(device: string): Promise<string | null>
-  pairing(): Promise<PhoneHostPairing | null>
-  onPairing(listener: (pairing: PhoneHostPairing | null) => void): () => void
+  /** A phone's key and whether it is a guest's, or null if this computer doesn't know the phone (any more). */
+  access(device: string): Promise<{ key: string; guest: boolean } | null>
+  codes(): Promise<PhoneHostCode[]>
+  onCodes(listener: (codes: PhoneHostCode[]) => void): () => void
   /** Pairs a phone. number null: it scanned the QR code. Otherwise the person is asked first, and the answer waits for them. */
   pair(phone: { name: string; kind: PhoneKind; number: string | null }): Promise<PairingResult>
   /** The phone that was waiting for an answer has gone. */
   pairLeft(): Promise<void>
+  /** Lets in a phone signed in to this computer's account. session: what the accounts server calls its sign-in, by the phone server's word. */
+  signedIn(phone: { name: string; kind: PhoneKind; session: string }): Promise<PairingResult>
+  /** What an invite is to, for the friend to see before they take it. */
+  offer(): Promise<CodeOffer>
+  /** Lets in a friend's phone with an invite's code. */
+  accept(phone: { code: string; kind: PhoneKind }): Promise<PairingResult>
+  /** A phone signed out of the account or deleted it: look what is left of it here. */
+  accountTouched(): Promise<void>
+  /** The computer goes to sleep, or Rolla closes, or is back (null): the phones' rooms are to be told. */
+  onAway(listener: (reason: Exclude<AwayReason, 'offline'> | 'signed-out' | null) => void): () => void
+  /** They were told. */
+  awayTold(): Promise<void>
   /** A phone was removed: end its connections. */
   onRemoved(listener: (device: string) => void): () => void
   /** Opens a video or cover. A video says where it really starts and at what quality, which may differ from what was asked. */

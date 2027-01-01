@@ -1,11 +1,20 @@
 // Rolla's phone server: runs the signaling rooms that introduce a phone to the computer running Rolla
-// (the host), and counts how those connections turn out. The page behind the QR code (public/) comes
-// from wrangler's assets.
+// (the host), tells phones whether that computer is there, and counts how the connections turn out. The
+// page behind the QR code (public/) comes from wrangler's assets.
 //
-// A room is named after a hash of a secret on that computer, or of a code while it pairs a phone
-// (src/shared/phone-pairing.ts). The host stays connected to its room while phone viewing is on. A
-// phone joins, and the room passes the two sides' WebRTC offer and answer between them. It never sees
-// video, the library or a key: both sides sign their descriptions and check each other's signature.
+// A computer stays connected to a room of its own while phone viewing is on, named after a hash of a
+// secret on it, and to one for each code it has given out, named after the code (src/shared/phone-pairing.ts).
+// A phone joins, and the room passes the two sides' WebRTC offer and answer between them. It never sees
+// video, the library or a key. In a computer's own room both sides sign their descriptions and check each
+// other's signature.
+//
+// The room of an account (/signal/account) is where a phone finds its owner's computers after signing in
+// with the same email address. Both sides say who they are with their session, which this asks the
+// credits server about. Nothing but that vouches for the phone, so this server is trusted there.
+//
+// Whether a computer is there (src/shared/phone-signal.ts): it says so itself when it goes to sleep or
+// Rolla is closed. One that goes quiet without a word counts as gone after HOST_SILENT_SECONDS. The room
+// remembers why and since when, for ROOM_MEMORY_DAYS or until its code ends.
 //
 // Counting (src/shared/phone-outcome.ts): a phone reports through its room how its connection turned
 // out, and can say once that a relay would help it. The count keeps only the day, the outcome, the
@@ -13,19 +22,20 @@
 // rooms or anything else that could tell one person from another. GET /stats, with the STATS_TOKEN
 // secret, shows the totals.
 //
-// Connecting phones needs a Rolla account (REQUIRE_ACCOUNT). The host says who it is with its session,
-// which this asks the credits server about and then forgets. A host without a good one is let in only to
-// wait: it is sent nothing of a phone's, and phones are told that it needs an account.
+// Connecting phones needs a Rolla account (REQUIRE_ACCOUNT). A computer without a good session is let in
+// only to wait: it is sent nothing of a phone's, and phones are told that it needs an account.
 //
 // GET /status tells anyone what there is: where to read about a relay, and the apps' store pages.
+// GET /status/<room> tells whoever knows a room's name whether its computer is there.
 //
 // Errors go to Sentry when SENTRY_DSN is set (src/shared/worker-sentry.ts), with each room's name
 // taken out of the path first.
 import * as Sentry from '@sentry/cloudflare'
 import { DurableObject } from 'cloudflare:workers'
 import { isOutcomeReport, type OutcomeReport } from '../../src/shared/phone-outcome'
-import { sessionIn, SIGNAL_PROTOCOL, type HostNotice } from '../../src/shared/phone-signal'
+import { ACCOUNT_ROOM, isRoom, sessionIn, SIGNAL_PROTOCOL, type AccountComputer, type AccountNotice, type AwayReason, type HostNotice } from '../../src/shared/phone-signal'
 import { workerSentryOptions } from '../../src/shared/worker-sentry'
+import { isLive, noticeOf, type Remembered } from './presence'
 
 interface Env {
   ROOMS: DurableObjectNamespace<SignalRoomObject>
@@ -35,7 +45,12 @@ interface Env {
   /** "true": a computer needs a Rolla account to connect phones. "false": anyone's may, for a server without accounts. */
   REQUIRE_ACCOUNT: string
   MAX_PHONES_PER_ROOM: string
+  MAX_COMPUTERS_PER_ACCOUNT: string
   MAX_MESSAGE_BYTES: string
+  /** How long a computer may be silent before it counts as gone. */
+  HOST_SILENT_SECONDS: string
+  /** How long a room remembers when its computer was last there. */
+  ROOM_MEMORY_DAYS: string
   /** Pages the phones are told of (GET /status). Empty: there is none yet. */
   RELAY_PAGE: string
   IOS_APP_PAGE: string
@@ -47,14 +62,18 @@ interface Env {
 }
 
 /** A room's name could let someone join it, so reports say only that a room was asked for. */
-const hideRoom = (path: string) => path.replace(/\/signal\/[^/?#\s]+/g, '/signal/:room')
+const hideRoom = (path: string) => path.replace(/\/(signal|status)\/[^/?#\s]+/g, '/$1/:room')
 const sentryOptions = (env: Env) => workerSentryOptions({ worker: 'phone', dsn: env.SENTRY_DSN, hidePath: hideRoom })
 
-const ROOM_PATTERN = /^\/signal\/([A-Za-z0-9_-]{32})$/
-/** How long the credits server gets to say whether a session is good. */
+/** How long the credits server gets to say whose a session is. */
 const ACCOUNT_CHECK_MS = 5000
+const DAY_MS = 24 * 3_600_000
 /** Outcome reports one phone connection may send: one per connection attempt, with room for retries. */
 const REPORTS_PER_SOCKET = 4
+/** Carries what the credits server calls the phone's session to the account's room. */
+const SESSION_HEADER = 'Rolla-Session'
+/** Close codes. Replaced: a newer connection of the same computer took its place, which it must not try to win back. */
+const REPLACED = 4000, SILENT = 4001, SIGNED_OUT = 4401
 
 function positive(value: string, name: string): number {
   const number = Number(value)
@@ -64,7 +83,14 @@ function positive(value: string, name: string): number {
 
 /** waiting: a computer without an account. */
 type Role = 'host' | 'waiting' | 'phone'
-type Attachment = { role: 'host' | 'waiting' } | { role: 'phone'; id: string; reports: number; interested?: boolean }
+type Attachment =
+  /** computer: which one it is in an account's room, by the name of its own room; '' elsewhere. until: when the code the room is for ends. over: it said the room is done with, or went silent. */
+  | { role: 'host' | 'waiting'; computer: string; joined: number; until: number | null; over?: boolean }
+  /** session: what the credits server calls the phone's session, in an account's room. */
+  | { role: 'phone'; id: string; reports: number; interested?: boolean; session: string | null }
+type HostAttachment = Extract<Attachment, { computer: string }>
+
+const AWAY = 'away:'
 
 class SignalRoomObject extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
@@ -75,86 +101,185 @@ class SignalRoomObject extends DurableObject<Env> {
 
   async fetch(request: Request): Promise<Response> {
     // Settled by the Worker below: a computer that asked to be the host may be one that waits.
-    const role = new URL(request.url).searchParams.get('role') as Role
+    const params = new URL(request.url).searchParams
+    const role = params.get('role') as Role
     const pair = new WebSocketPair()
     const [client, server] = [pair[0], pair[1]]
-    if (role === 'host') {
-      // One host per room: a reconnecting host replaces its old connection.
-      for (const socket of this.ctx.getWebSockets('host')) socket.close(4000, 'Replaced by a newer connection')
-      this.ctx.acceptWebSocket(server, ['host'])
-      server.serializeAttachment({ role: 'host' } satisfies Attachment)
-      this.toPhones()
-    } else if (role === 'waiting') {
-      this.ctx.acceptWebSocket(server, ['waiting'])
-      server.serializeAttachment({ role: 'waiting' } satisfies Attachment)
-      server.send(JSON.stringify({ notice: { type: 'needs-account' } }))
-      this.toPhones()
+    if (role === 'host' || role === 'waiting') {
+      const computer = params.get('computer') ?? ''
+      // One connection per computer: a reconnecting one replaces its old connection.
+      if (role === 'host') for (const socket of this.computers()) if (this.hostOf(socket).computer === computer) socket.close(REPLACED, 'Replaced by a newer connection')
+      if (computer && this.live().length >= positive(this.env.MAX_COMPUTERS_PER_ACCOUNT, 'MAX_COMPUTERS_PER_ACCOUNT')) return new Response('Too many computers in this room', { status: 429 })
+      this.ctx.acceptWebSocket(server, [role])
+      server.serializeAttachment({ role, computer, joined: Date.now(), until: Number(params.get('until')) || null } satisfies Attachment)
+      await this.ctx.storage.delete(AWAY + computer)
+      if (role === 'waiting') server.send(JSON.stringify({ notice: { type: 'needs-account' } }))
+      await this.toPhones()
     } else {
       if (this.ctx.getWebSockets('phone').length >= positive(this.env.MAX_PHONES_PER_ROOM, 'MAX_PHONES_PER_ROOM')) return new Response('Too many phones in this room', { status: 429 })
+      await this.dropSilent()
       const id = crypto.randomUUID()
       this.ctx.acceptWebSocket(server, ['phone', `phone:${id}`])
-      server.serializeAttachment({ role: 'phone', id, reports: 0 } satisfies Attachment)
-      server.send(JSON.stringify({ notice: this.hostNotice() }))
+      const session = request.headers.get(SESSION_HEADER)
+      server.serializeAttachment({ role: 'phone', id, reports: 0, session } satisfies Attachment)
+      server.send(JSON.stringify({ notice: await this.notice(session !== null) }))
     }
+    await this.schedule()
     // A browser that offers protocols hangs up unless one of them is taken.
     const headers = request.headers.has('Sec-WebSocket-Protocol') ? { 'Sec-WebSocket-Protocol': SIGNAL_PROTOCOL } : undefined
     return new Response(null, { status: 101, webSocket: client, headers })
   }
 
+  /** Whether the computer of this room is there, for a phone that is not. */
+  async look(): Promise<HostNotice> {
+    await this.dropSilent()
+    await this.schedule()
+    return noticeOf(this.live().map(socket => this.hostOf(socket)), await this.remembered(), Date.now())
+  }
+
   async webSocketMessage(socket: WebSocket, message: string | ArrayBuffer): Promise<void> {
     if (typeof message !== 'string' || message.length > positive(this.env.MAX_MESSAGE_BYTES, 'MAX_MESSAGE_BYTES')) return
-    let parsed: { to?: unknown; data?: unknown; report?: unknown; interest?: unknown }
+    let parsed: { to?: unknown; data?: unknown; report?: unknown; interest?: unknown; away?: unknown; done?: unknown; computer?: unknown; changed?: unknown }
     try { parsed = JSON.parse(message) as typeof parsed } catch { return }
     const from = socket.deserializeAttachment() as Attachment | null
-    if (!from || from.role === 'waiting') return
-    if (from.role === 'phone' && parsed.report !== undefined) {
+    if (!from) return
+    if (from.role === 'phone') { await this.fromPhone(socket, from, parsed); return }
+    if (parsed.done === true) {
+      socket.serializeAttachment({ ...from, over: true } satisfies Attachment)
+      await this.ctx.storage.delete(AWAY + from.computer)
+      await this.toPhones()
+      return
+    }
+    if (parsed.away !== undefined) {
+      if (parsed.away === null) await this.ctx.storage.delete(AWAY + from.computer)
+      else if (parsed.away === 'asleep' || parsed.away === 'closed' || parsed.away === 'off') await this.remember(from, parsed.away, Date.now())
+      else return
+      await this.toPhones()
+      await this.schedule()
+      return
+    }
+    if (from.role === 'host' && typeof parsed.data === 'object' && parsed.data !== null && typeof parsed.to === 'string') {
+      for (const phone of this.ctx.getWebSockets(`phone:${parsed.to}`)) phone.send(JSON.stringify({ data: parsed.data, ...(from.computer ? { computer: from.computer } : {}) }))
+    }
+  }
+
+  private async fromPhone(socket: WebSocket, from: Extract<Attachment, { role: 'phone' }>, parsed: { data?: unknown; report?: unknown; interest?: unknown; computer?: unknown; changed?: unknown }): Promise<void> {
+    if (parsed.report !== undefined) {
       if (!isOutcomeReport(parsed.report) || from.reports >= REPORTS_PER_SOCKET) return
       socket.serializeAttachment({ ...from, reports: from.reports + 1 } satisfies Attachment)
       await this.env.STATS.get(this.env.STATS.idFromName('all')).record(parsed.report)
       return
     }
-    if (from.role === 'phone' && parsed.interest !== undefined) {
+    if (parsed.interest !== undefined) {
       if (parsed.interest !== 'relay' || from.interested) return
       socket.serializeAttachment({ ...from, interested: true } satisfies Attachment)
       await this.env.STATS.get(this.env.STATS.idFromName('all')).recordInterest()
       return
     }
+    const hosts = this.ctx.getWebSockets('host')
+    if (from.session && parsed.changed === true) {
+      for (const host of hosts) host.send(JSON.stringify({ notice: { type: 'account-changed' } satisfies AccountNotice }))
+      return
+    }
     if (typeof parsed.data !== 'object' || parsed.data === null) return
-    if (from.role === 'phone') {
-      for (const host of this.ctx.getWebSockets('host')) host.send(JSON.stringify({ from: from.id, data: parsed.data }))
-    } else if (typeof parsed.to === 'string') {
-      for (const phone of this.ctx.getWebSockets(`phone:${parsed.to}`)) phone.send(JSON.stringify({ data: parsed.data }))
+    for (const host of hosts) {
+      const { computer } = this.hostOf(host)
+      // In an account's room the phone says which computer it means.
+      if (computer && parsed.computer !== computer) continue
+      host.send(JSON.stringify({ from: from.id, data: parsed.data, ...(from.session ? { session: from.session } : {}) }))
     }
   }
 
-  webSocketClose(socket: WebSocket): void { this.left(socket) }
-  webSocketError(socket: WebSocket): void { this.left(socket) }
+  async webSocketClose(socket: WebSocket): Promise<void> { await this.left(socket, Date.now()) }
+  async webSocketError(socket: WebSocket): Promise<void> { await this.left(socket, Date.now()) }
 
-  private left(socket: WebSocket): void {
+  private async left(socket: WebSocket, at: number): Promise<void> {
     const who = socket.deserializeAttachment() as Attachment | null
-    if (who?.role === 'host' || who?.role === 'waiting') {
-      // Replaced by a newer connection of the same computer: nothing has changed for the phones.
-      if (!this.here('host', socket)) this.toPhones(socket)
-    } else if (who?.role === 'phone') {
+    if (!who) return
+    if (who.role === 'phone') {
       for (const host of this.ctx.getWebSockets('host')) host.send(JSON.stringify({ notice: { type: 'phone-left', id: who.id } }))
+      await this.schedule()
+      return
+    }
+    // Replaced by a newer connection of the same computer: nothing has changed for the phones.
+    if (who.over || this.live(socket).some(other => this.hostOf(other).computer === who.computer)) return
+    // What the computer said of its leaving holds. Without a word, all there is to say is that it is gone.
+    if (!(await this.ctx.storage.get(AWAY + who.computer))) await this.remember(who, 'offline', at)
+    await this.toPhones(socket)
+    await this.schedule()
+  }
+
+  // ---------- The computers, and whether they are there ----------
+
+  private computers(): WebSocket[] { return [...this.ctx.getWebSockets('host'), ...this.ctx.getWebSockets('waiting')] }
+  private hostOf(socket: WebSocket): HostAttachment { return socket.deserializeAttachment() as HostAttachment }
+  /** The computers connected to the room, other than one that is leaving. */
+  private live(leaving?: WebSocket): WebSocket[] {
+    return this.computers().filter(socket => socket !== leaving && socket.readyState === WebSocket.OPEN && !this.hostOf(socket).over)
+  }
+
+  private async remember(host: HostAttachment, reason: AwayReason, since: number): Promise<void> {
+    await this.ctx.storage.put<Remembered>(AWAY + host.computer, { reason, since, until: host.until ?? since + positive(this.env.ROOM_MEMORY_DAYS, 'ROOM_MEMORY_DAYS') * DAY_MS })
+  }
+  /** Why each computer that left is away, by its room. */
+  private async remembered(): Promise<Map<string, Remembered>> {
+    const saved = await this.ctx.storage.list<Remembered>({ prefix: AWAY })
+    return new Map([...saved].map(([key, value]) => [key.slice(AWAY.length), value]))
+  }
+
+  /** Lets go of a computer that stopped answering: one that lost its power or its network never says so. */
+  private async dropSilent(): Promise<void> {
+    const silentMs = positive(this.env.HOST_SILENT_SECONDS, 'HOST_SILENT_SECONDS') * 1000
+    for (const socket of this.live()) {
+      const host = this.hostOf(socket)
+      const heard = Math.max(host.joined, this.ctx.getWebSocketAutoResponseTimestamp(socket)?.getTime() ?? 0)
+      if (isLive(heard, Date.now(), silentMs)) continue
+      await this.left(socket, heard)
+      socket.serializeAttachment({ ...host, over: true } satisfies Attachment)
+      socket.close(SILENT, 'Nothing was heard for too long')
     }
   }
 
-  /** Whether a computer is in the room in this role, other than the one that is leaving. */
-  private here(role: 'host' | 'waiting', leaving?: WebSocket): boolean {
-    return this.ctx.getWebSockets(role).some(socket => socket !== leaving && socket.readyState === WebSocket.OPEN)
+  /** Wakes the room to look for a computer gone silent, only while a phone would want to know, or to forget what it need not remember. */
+  private async schedule(): Promise<void> {
+    const silentMs = positive(this.env.HOST_SILENT_SECONDS, 'HOST_SILENT_SECONDS') * 1000
+    const away = [...(await this.remembered()).values()]
+    const times = away.map(item => item.until)
+    if (this.live().length && this.ctx.getWebSockets('phone').length) times.push(Date.now() + silentMs / 2)
+    if (times.length) await this.ctx.storage.setAlarm(Math.min(...times))
+    else await this.ctx.storage.deleteAlarm()
   }
 
-  private hostNotice(leaving?: WebSocket): HostNotice {
-    const online = this.here('host', leaving)
-    return { type: 'host', online, ...(!online && this.here('waiting', leaving) ? { needsAccount: true } : {}) }
+  async alarm(): Promise<void> {
+    await this.dropSilent()
+    for (const [computer, { until }] of await this.remembered()) if (until <= Date.now()) await this.ctx.storage.delete(AWAY + computer)
+    await this.schedule()
   }
 
-  private toPhones(leaving?: WebSocket): void {
-    const message = JSON.stringify({ notice: this.hostNotice(leaving) })
-    for (const phone of this.ctx.getWebSockets('phone')) phone.send(message)
+  /** What this room's phones are told of its computer, or of the account's computers. */
+  private async notice(ofAccount: boolean, leaving?: WebSocket): Promise<HostNotice | AccountNotice> {
+    const live = this.live(leaving).map(socket => this.hostOf(socket))
+    const away = await this.remembered()
+    if (!ofAccount) return noticeOf(live, away, Date.now())
+    const rooms = new Set([...live.map(host => host.computer), ...away.keys()])
+    const computers = [...rooms].map((room): AccountComputer => {
+      const { online, away: why } = noticeOf(live.filter(host => host.computer === room), new Map([...away].filter(([computer]) => computer === room).map(([, value]) => ['', value])), Date.now())
+      return { room, online, ...(why ? { away: why } : {}) }
+    })
+    return { type: 'computers', computers }
+  }
+
+  private async toPhones(leaving?: WebSocket): Promise<void> {
+    const phones = this.ctx.getWebSockets('phone')
+    if (!phones.length) return
+    const ofAccount = (phones[0].deserializeAttachment() as Extract<Attachment, { role: 'phone' }>).session !== null
+    const message = JSON.stringify({ notice: await this.notice(ofAccount, leaving) })
+    for (const phone of phones) phone.send(message)
   }
 }
+
+/** Before an account's name among the rooms'. No room asked for by name has a colon in it. */
+const ACCOUNT_PREFIX = 'account:'
 
 /** One row of the count: how many connections on a day turned out one way, between one kind of phone and of computer. client and network are '' where the phone didn't say. */
 interface CountRow { day: string; outcome: string; cause: string; host: string; client: string; network: string; count: number }
@@ -228,24 +353,34 @@ function hasStatsToken(request: Request, token: string | undefined): boolean {
   return given.byteLength === wanted.byteLength && crypto.subtle.timingSafeEqual(given, wanted)
 }
 
-/**
- * Whether the credits server knows this session, and so whether its computer may connect phones. When it
- * can't be asked, the computer is let in: an outage there should not take people's phones away.
- */
-async function hasAccount(session: string | null, env: Env): Promise<boolean> {
-  if (env.REQUIRE_ACCOUNT !== 'true') return true
-  if (!session) return false
+/** account, session: what the credits server calls them, which says nothing of whose they are. unknown: it couldn't be asked. */
+type Owner = { state: 'known'; account: string; session: string } | { state: 'refused' } | { state: 'unknown' }
+
+/** Asks the credits server whose session this is. path: /session, for a computer that connects phones, or /phone-session, for a phone. */
+async function ownerOf(session: string | null, path: '/session' | '/phone-session', env: Env): Promise<Owner> {
+  if (!session) return { state: 'refused' }
   try {
     if (!env.CREDITS) throw new Error('REQUIRE_ACCOUNT is "true", but there is no CREDITS binding.')
     // Sent to the bound Worker, whatever the host name says.
-    const answer = await env.CREDITS.fetch('https://credits/session', { headers: { Authorization: `Bearer ${session}` }, signal: AbortSignal.timeout(ACCOUNT_CHECK_MS) })
-    if (answer.ok) return true
-    if (answer.status === 401 || answer.status === 403) return false
-    throw new Error(`HTTP ${answer.status}`)
+    const answer = await env.CREDITS.fetch(`https://credits${path}`, { headers: { Authorization: `Bearer ${session}` }, signal: AbortSignal.timeout(ACCOUNT_CHECK_MS) })
+    if (answer.status === 401 || answer.status === 403) return { state: 'refused' }
+    if (!answer.ok) throw new Error(`HTTP ${answer.status}`)
+    const owner = await answer.json() as { account?: unknown; session?: unknown }
+    if (typeof owner.account !== 'string' || typeof owner.session !== 'string') throw new Error('The answer names no account.')
+    return { state: 'known', account: owner.account, session: owner.session }
   } catch (error) {
-    console.error('[account] A session could not be checked, so its computer was let in:', error instanceof Error ? error.message : error)
-    return true
+    console.error('[account] A session could not be checked:', error instanceof Error ? error.message : error)
+    return { state: 'unknown' }
   }
+}
+
+/** Tells whoever asked for an account's room that their session no longer works. A page can't read why a WebSocket was refused, so it is let in to hear it. */
+function signedOut(): Response {
+  const { 0: client, 1: server } = new WebSocketPair()
+  server.accept()
+  server.send(JSON.stringify({ notice: { type: 'signed-out' } satisfies AccountNotice }))
+  server.close(SIGNED_OUT, 'Signed out')
+  return new Response(null, { status: 101, webSocket: client, headers: { 'Sec-WebSocket-Protocol': SIGNAL_PROTOCOL } })
 }
 
 export const SignalRoom = Sentry.instrumentDurableObjectWithSentry(sentryOptions, SignalRoomObject)
@@ -265,17 +400,40 @@ const worker = {
       const status = { relay: env.RELAY_PAGE || null, app: { ios: env.IOS_APP_PAGE || null, android: env.ANDROID_APP_PAGE || null } }
       return Response.json(status, { headers: { 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'public, max-age=300' } })
     }
-    const room = ROOM_PATTERN.exec(url.pathname)?.[1]
-    if (!room) return new Response('Not found', { status: 404 })
+    const [, page, room, rest] = url.pathname.split('/')
+    if (page === 'status' && isRoom(room) && rest === undefined) {
+      return Response.json(await env.ROOMS.get(env.ROOMS.idFromName(room)).look(), { headers: { 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' } })
+    }
+    const needed = env.REQUIRE_ACCOUNT === 'true'
+    if (page !== 'signal' || rest !== undefined || !(isRoom(room) || (room === ACCOUNT_ROOM && needed))) return new Response('Not found', { status: 404 })
     if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') return new Response('Expected a WebSocket', { status: 426 })
     const role = url.searchParams.get('role')
     if (role !== 'host' && role !== 'phone') return new Response('Unknown role', { status: 400 })
     const offered = request.headers.get('Sec-WebSocket-Protocol')
-    // The room gets the role that was settled here, and never the session.
+    // The room gets what was settled here, and never the session.
     const headers = new Headers(request.headers)
+    headers.delete(SESSION_HEADER)
     if (offered) headers.set('Sec-WebSocket-Protocol', SIGNAL_PROTOCOL)
-    url.search = `?role=${role === 'host' && !await hasAccount(sessionIn(offered), env) ? 'waiting' : role}`
-    return env.ROOMS.get(env.ROOMS.idFromName(room)).fetch(new Request(url, { method: request.method, headers }))
+    const settled = new URLSearchParams({ role })
+    let name = room
+    if (room === ACCOUNT_ROOM) {
+      const computer = url.searchParams.get('computer')
+      if (role === 'host' && !isRoom(computer)) return new Response('Which computer?', { status: 400 })
+      const owner = await ownerOf(sessionIn(offered), role === 'host' ? '/session' : '/phone-session', env)
+      if (owner.state === 'refused') return signedOut()
+      // Without the credits server there is no telling whose room it is: the phone or computer tries again.
+      if (owner.state === 'unknown') return new Response('The account could not be checked', { status: 503 })
+      name = ACCOUNT_PREFIX + owner.account
+      if (role === 'host') settled.set('computer', computer!)
+      else headers.set(SESSION_HEADER, owner.session)
+    } else if (role === 'host') {
+      // An outage of the credits server should not take people's phones away: then the computer is let in.
+      if (needed && (await ownerOf(sessionIn(offered), '/session', env)).state === 'refused') settled.set('role', 'waiting')
+      const until = Number(url.searchParams.get('until'))
+      if (Number.isSafeInteger(until) && until > Date.now()) settled.set('until', String(Math.min(until, Date.now() + positive(env.ROOM_MEMORY_DAYS, 'ROOM_MEMORY_DAYS') * DAY_MS)))
+    }
+    url.search = settled.toString()
+    return env.ROOMS.get(env.ROOMS.idFromName(name)).fetch(new Request(url, { method: request.method, headers }))
   },
 } satisfies ExportedHandler<Env>
 

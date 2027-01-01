@@ -5,17 +5,18 @@
 // work, because Chromium has it built in; this module gives it the library, the bytes of videos and
 // covers, and the phones' keys (phone-devices.ts), and reports what it does to Rolla's window.
 //
-// The computer must be awake for a phone to reach it, so while phone viewing is on Rolla can keep
-// it from sleeping when idle (the display may still turn off). A laptop with its lid closed usually
-// still sleeps.
+// The computer must be awake and Rolla open for a phone to reach it. "Always reachable" keeps it from
+// sleeping when idle (the display may still turn off) and opens Rolla as the person logs in. A laptop
+// with its lid closed usually still sleeps. When it does, or Rolla closes, the phones' rooms are told
+// first, so that a phone can say which it was.
 //
 // Phones connect only while someone is signed in to a Rolla account on this computer. Signed out, the
-// paired phones are kept, and connect again by themselves after the next sign-in.
+// phones let in so far are kept, and connect again by themselves after the next sign-in.
 import { BrowserWindow, ipcMain, powerSaveBlocker, type IpcMainInvokeEvent, type WebContents } from 'electron'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
 import type { AppDatabase } from './database'
-import type { PhoneHostConfig, PhoneHostReport, PhoneViewerStatus, WatchChange } from '../shared/types'
+import type { PhoneHostConfig, PhoneHostReport, PhoneInvite, PhoneViewerStatus, WatchChange } from '../shared/types'
 import { phoneRpc } from './phone-rpc'
 import { PhoneDevices, readSavedPhones, type SavedPhones } from './phone-devices'
 import type { WatchQuizService } from './watch-quiz-service'
@@ -25,10 +26,22 @@ import { isPlaybackQuality, type PlaybackOptions, type PlaybackQuality } from '.
 import { readPreviewRequest, type PreviewRequest } from '../shared/timeline-preview'
 import { FAILURE_CAUSES, hostPlatform, type FailureCause } from '../shared/phone-outcome'
 import { NO_PHONE_APPS, readPhoneApps, type PhoneApps } from '../shared/phone-apps'
+import type { CodeOffer } from '../shared/phone-pairing'
+import type { AwayReason } from '../shared/phone-signal'
+import type { Question } from '../shared/question'
 import type { PhoneAccount } from './rolla-credit'
 
-/** What phone viewing keeps in Rolla's settings file. */
-interface PhoneSettings { enabled: boolean; keepAwake: boolean }
+/**
+ * What phone viewing keeps in Rolla's settings file. atLogin: whether Rolla opens as the person logs in;
+ * null until they have said, and then nothing is changed on the computer. owner: the account's handle,
+ * as last heard, which guests know the library by.
+ */
+interface PhoneSettings { enabled: boolean; keepAwake: boolean; atLogin: boolean | null; owner: string | null }
+
+/** Why the phones' rooms are left. signed-out: the computer no longer belongs to the account, whose room forgets it. */
+type Goodbye = Exclude<AwayReason, 'offline'> | 'signed-out'
+/** How long the page gets to tell the rooms. The computer may be about to sleep, or Rolla to quit. */
+const GOODBYE_MS = 1000
 
 export interface PhoneViewerOptions {
   db: AppDatabase
@@ -42,8 +55,12 @@ export interface PhoneViewerOptions {
   phoneUrl: string | null
   /** Whose computer this is, as far as is known. accountChanged() says when to ask again. */
   account(): PhoneAccount
-  /** The phone server refused the account's session, so what is known of it may be out of date. */
+  /** What is known of the account may be out of date: the phone server refused its session, or a phone signed out of it or deleted it. */
   onRefused(): void
+  /** Ends another sign-in of the account: that of a phone that was removed. */
+  endSession(session: string): Promise<void>
+  /** Whether Rolla opens as the person logs in. Null: it can't be set here, as when running from source. */
+  atLogin: { get(): boolean; set(on: boolean): void } | null
   /** Rolla's version, which phones are told. */
   version: string
   /**
@@ -89,28 +106,49 @@ export class PhoneViewer {
   private apps: PhoneApps = NO_PHONE_APPS
   private appsAt = 0
   private askingApps: Promise<void> | null = null
+  /** Whether Rolla opens as the person logs in, as last seen: they can also change it in the computer's own settings. */
+  private opensAtLogin: boolean
+  /** Pages that are telling the rooms goodbye, and what waits for them. */
+  private readonly goodbyes = new Map<WebContents, () => void>()
 
   constructor(private readonly options: PhoneViewerOptions) {
     const saved = options.readSettings().phoneViewer as (Partial<PhoneSettings> & Partial<SavedPhones>) | undefined
-    this.settings = { enabled: saved?.enabled === true, keepAwake: saved?.keepAwake !== false }
+    this.settings = {
+      enabled: saved?.enabled === true, keepAwake: saved?.keepAwake !== false, atLogin: typeof saved?.atLogin === 'boolean' ? saved.atLogin : null,
+      owner: typeof saved?.owner === 'string' ? saved.owner : null,
+    }
     this.phones = readSavedPhones(saved)
     this.account = options.account()
     this.devices = new PhoneDevices(this.phones, {
       phoneUrl: options.phoneUrl,
       hostName,
+      owner: () => this.owner(),
       save: () => this.save(),
       onChange: () => this.emit(),
-      onPairing: pairing => this.toHost('phone-host:pairing', pairing),
+      onCodes: codes => this.toHost('phone-host:codes', codes),
+      endSession: session => options.endSession(session),
       onRemoved: device => { if (device) this.toHost('phone-host:removed', device) },
     })
+    this.opensAtLogin = options.atLogin?.get() ?? false
     this.registerHostIpc()
     this.apply()
   }
 
+  /** Has the computer open Rolla at login while phones may always reach it, and no longer when they may not. */
+  private setAtLogin(): void {
+    const { atLogin } = this.options
+    if (!atLogin || this.settings.atLogin === null) return
+    const on = this.settings.atLogin && this.settings.enabled
+    if (atLogin.get() !== on) atLogin.set(on)
+    this.opensAtLogin = atLogin.get()
+  }
+
+  /** Whose library this is, as guests are told. */
+  private owner(): string { return this.settings.owner ?? hostName() }
   private get needsAccount(): boolean { return this.account?.needed === true && !this.account.session }
   /** Whether phones can connect: this build knows a server, phone viewing is on, and someone is signed in. */
   private get on(): boolean { return Boolean(this.options.phoneUrl && this.settings.enabled && this.account && !this.needsAccount) }
-  /** Nobody is signed in, and a phone is paired: the page goes to its room all the same, so that the phone can say why nothing plays. */
+  /** Nobody is signed in, and a phone was let in before: the page goes to its room all the same, so that the phone can say why nothing plays. */
   private get waiting(): boolean { return Boolean(this.options.phoneUrl && this.settings.enabled && this.needsAccount && (this.devices.list().length || this.devices.sharedLink)) }
 
   status(): PhoneViewerStatus {
@@ -121,12 +159,14 @@ export class PhoneViewer {
       apps: this.apps,
       enabled: this.settings.enabled,
       needsAccount: this.needsAccount,
-      keepAwake: this.settings.keepAwake,
-      awake: this.blocker !== null && powerSaveBlocker.isStarted(this.blocker),
+      alwaysReachable: this.settings.keepAwake && this.settings.atLogin === true && (this.opensAtLogin || !this.options.atLogin),
+      canOpenAtLogin: this.options.atLogin !== null,
+      keepsAwake: this.settings.keepAwake,
+      email: (this.account?.needed && this.account.email) || null,
       devices: this.devices.list(),
+      invites: this.devices.invites(),
       sharedLink: this.devices.sharedLink,
       pairing: on ? this.devices.status() : null,
-      paired: on ? this.devices.paired() : null,
       signaling: on ? this.report.signaling : 'off',
       phones: on ? this.report.phones : [],
       error: on ? this.report.error : null,
@@ -137,15 +177,34 @@ export class PhoneViewer {
     this.settings.enabled = enabled
     if (!enabled) this.devices.stopPairing()
     this.save()
+    this.setAtLogin()
     this.apply()
     return this.status()
   }
 
-  setKeepAwake(keepAwake: boolean): PhoneViewerStatus {
-    this.settings.keepAwake = keepAwake
+  setAlwaysReachable(on: boolean): PhoneViewerStatus {
+    this.settings.keepAwake = on
+    this.settings.atLogin = on
     this.save()
+    this.setAtLogin()
     this.apply()
+    if (on && this.options.atLogin && !this.opensAtLogin) throw new Error('This computer doesn’t let Rolla open when you log in. Allow it in its own settings for what opens at login, then try again.')
     return this.status()
+  }
+
+  /** What to ask before Rolla quits: null when no phone is connected and none counts on getting through. */
+  quitQuestion(): Question | null {
+    if (!this.on) return null
+    const connected = this.report.phones.filter(phone => phone.state === 'connected')
+    if (!connected.length && !this.status().alwaysReachable) return null
+    const playing = new Set(connected.filter(phone => phone.watching).map(phone => phone.device))
+    const [name, ...others] = this.devices.list().filter(device => playing.has(device.id)).sort((a, b) => Number(b.guest) - Number(a.guest)).map(device => device.name)
+    const watching = !name ? '' : !others.length ? `${name} is watching. ` : `${name} and ${others.length === 1 ? others[0] : `${others.length} others`} are watching. `
+    const guests = this.devices.list().some(device => device.guest)
+    return {
+      title: 'Quit Rolla?', detail: `${watching}Your phones${guests ? ' and guests' : ''} can’t connect until you open Rolla again.`,
+      confirm: 'Keep it open', cancel: 'Quit', yesWhenLeft: true,
+    }
   }
 
   /**
@@ -155,10 +214,14 @@ export class PhoneViewer {
   accountChanged(): void {
     const before = this.account, now = this.options.account()
     this.account = now
+    if (now?.needed && now.handle && now.handle !== this.settings.owner) { this.settings.owner = now.handle; this.save() }
     const session = (account: PhoneAccount) => (account?.needed ? account.session : null)
-    if (Boolean(before) === Boolean(now) && session(before) === session(now)) return
+    if (Boolean(before) === Boolean(now) && session(before) === session(now)) {
+      if (before?.needed && now?.needed && before.email !== now.email) this.emit()
+      return
+    }
     if (!this.on) this.devices.stopPairing()
-    this.closeHost()
+    void this.closeHost('signed-out')
     this.apply()
   }
 
@@ -171,20 +234,29 @@ export class PhoneViewer {
   confirmPairing(accept: boolean): PhoneViewerStatus { this.devices.confirm(accept); return this.status() }
   removeDevice(id: string): PhoneViewerStatus { this.devices.remove(id); this.apply(); return this.status() }
 
-  /** Forgets every paired phone. The room changes with the secret, so the page starts again. */
+  noticed(id: string): PhoneViewerStatus { this.devices.noticed(id); return this.status() }
+  invite(name: unknown): PhoneInvite {
+    if (!this.on) throw new Error('Turn on phone viewing first.')
+    return this.devices.invite(name)
+  }
+  cancelInvite(id: string): PhoneViewerStatus { this.devices.cancelInvite(id); return this.status() }
+
+  /** Forgets every phone and invite. The room changes with the secret, so the page starts again. */
   resetPairing(): PhoneViewerStatus {
     this.devices.removeAll()
-    this.closeHost()
+    void this.closeHost('signed-out')
     this.apply()
     return this.status()
   }
 
   /**
-   * Asks the phone server which stores the phone app is in. Only when Rolla is about to show it, and
-   * without anything about the person. With no answer, what was known stays.
+   * Asks the phone server which stores the phone app is in, and the computer whether Rolla still opens
+   * at login. Only when Rolla is about to show it, and the server is told nothing about the person. With no
+   * answer, what was known stays.
    */
   async refreshApps(): Promise<PhoneViewerStatus> {
-    const { phoneUrl } = this.options
+    const { phoneUrl, atLogin } = this.options
+    if (atLogin) this.opensAtLogin = atLogin.get()
     if (phoneUrl && Date.now() - this.appsAt > APPS_FRESH_MS) {
       this.askingApps ??= this.askApps(phoneUrl).finally(() => { this.askingApps = null })
       await this.askingApps
@@ -206,10 +278,14 @@ export class PhoneViewer {
     }
   }
 
-  stop(): void {
-    this.devices.stopPairing()
-    this.closeHost()
+  /** The computer is about to sleep, or has woken up. */
+  asleep(asleep: boolean): void { this.toHost('phone-host:away', asleep ? 'asleep' : null) }
+
+  /** Rolla is quitting. Resolves once the phones' rooms know. */
+  async stop(): Promise<void> {
+    this.devices.stop()
     this.setAwake(false)
+    await this.closeHost('closed')
   }
 
   private save(): void {
@@ -218,14 +294,17 @@ export class PhoneViewer {
 
   private apply(): void {
     const { on } = this
-    this.setAwake(on && this.settings.keepAwake)
+    this.stayAwake()
     if (on || this.waiting) this.openHost()
-    else this.closeHost()
+    else void this.closeHost('off')
+    if (on) void this.devices.endOldSessions()
     this.emit()
   }
 
   private emit(): void { this.options.onStatus(this.status()) }
 
+  /** Keeps the computer from sleeping if that was asked for, and while a phone plays something in any case. */
+  private stayAwake(): void { this.setAwake(this.on && (this.settings.keepAwake || this.report.phones.some(phone => phone.watching))) }
   private setAwake(awake: boolean): void {
     if (awake && this.blocker === null) this.blocker = powerSaveBlocker.start('prevent-app-suspension')
     if (!awake && this.blocker !== null) {
@@ -261,11 +340,20 @@ export class PhoneViewer {
     })
   }
 
-  private closeHost(): void {
+  /** Closes the page, once it has told the phones' rooms why. */
+  private async closeHost(reason: Goodbye): Promise<void> {
     const host = this.host
     this.host = null
     this.closeStreams()
-    if (host && !host.isDestroyed()) host.destroy()
+    if (!host || host.isDestroyed()) return
+    const page = host.webContents
+    await new Promise<void>(resolve => {
+      const timer = setTimeout(resolve, GOODBYE_MS)
+      this.goodbyes.set(page, () => { clearTimeout(timer); resolve() })
+      page.send('phone-host:away', reason)
+    })
+    this.goodbyes.delete(page)
+    if (!host.isDestroyed()) host.destroy()
   }
 
   private closeStreams(): void {
@@ -297,10 +385,16 @@ export class PhoneViewer {
       const changed = [...now, ...this.connected].filter(id => now.has(id) !== this.connected.has(id))
       this.connected = now
       if (changed.length) this.devices.seen(changed)
+      this.stayAwake()
       this.emit()
     })
-    handle('phone-host:device-key', (_, id) => this.devices.keyOf(String(id)))
-    handle('phone-host:current-pairing', () => this.devices.current())
+    ipcMain.handle('phone-host:away-told', event => this.goodbyes.get(event.sender)?.())
+    handle('phone-host:access', (_, id) => this.devices.access(String(id)))
+    handle('phone-host:codes', () => (this.on ? this.devices.codes() : []))
+    handle('phone-host:signed-in', (_, phone) => this.devices.signedIn({ name: null, kind: null, session: null, ...(phone as object) }))
+    handle('phone-host:offer', () => this.offer())
+    handle('phone-host:accept', (_, phone) => this.devices.accept({ code: null, kind: null, ...(phone as object) }))
+    handle('phone-host:account-touched', () => this.options.onRefused())
     handle('phone-host:pair', (_, phone) => this.devices.pair({ name: null, kind: null, number: null, ...(phone as object) }))
     handle('phone-host:pair-left', () => { this.devices.left() })
     handle('phone-host:rpc', (_, device, method, params) => this.rpc(typeof device === 'string' ? device : null, String(method), params))
@@ -309,16 +403,25 @@ export class PhoneViewer {
     handle('phone-host:close', (_, id) => { this.closeStream(Number(id)) })
   }
 
+  /** What an invite is to: how much there is, and a few covers of it. */
+  private offer(): CodeOffer {
+    const filled = new Set(this.options.db.listVideosInChapterOrder().map(video => video.instructionalId))
+    const instructionals = this.options.db.listInstructionals().filter(item => filled.has(item.id))
+    return { kind: 'invite', owner: this.owner(), instructionals: instructionals.length, covers: instructionals.filter(item => item.coverThumbnailPath ?? item.coverPath).slice(0, 3).map(item => item.id) }
+  }
+
   // ---------- Requests from a phone ----------
 
   private rpc(device: string | null, method: string, params: unknown): unknown {
     const { db, state } = this.options
     if (method === 'unpair') {
       // After the answer has gone out: removing a phone ends its connections.
-      if (device) setTimeout(() => this.devices.remove(device), 500)
+      if (device) setTimeout(() => this.devices.remove(device, true), 500)
       return { ok: true }
     }
-    return phoneRpc({ db, state, quiz: this.options.quiz(), labels: () => this.options.labels(), playbackOptions: videoId => this.options.playbackOptions(videoId), hostName: hostName(), platform: hostPlatform(process.platform), version: this.options.version }, method, params)
+    const access = device ? this.devices.access(device) : null
+    if (device && !access) throw new Error('This phone was removed on the computer.')
+    return phoneRpc({ ...(access?.guest ? { guest: { owner: this.owner() } } : {}), db, state, quiz: this.options.quiz(), labels: () => this.options.labels(), playbackOptions: videoId => this.options.playbackOptions(videoId), hostName: hostName(), platform: hostPlatform(process.platform), version: this.options.version }, method, params)
   }
 
   /** Tells every connected phone that the shared watch state changed (phone-host.ts passes it on). */
@@ -393,13 +496,14 @@ function hostName(): string { return hostname().replace(/\.local$/i, '') }
 function sanitizeReport(value: unknown): PhoneHostReport {
   const input = (value ?? {}) as Partial<PhoneHostReport>
   const signaling = input.signaling === 'online' || input.signaling === 'offline' || input.signaling === 'needs-account' ? input.signaling : 'connecting'
-  const phones = Array.isArray(input.phones) ? input.phones.slice(0, 16).map(phone => ({
+  const phones = Array.isArray(input.phones) ? input.phones.slice(0, 32).map(phone => ({
     id: String(phone?.id ?? '').slice(0, 64),
     device: typeof phone?.device === 'string' ? phone.device.slice(0, 64) : null,
     state: String(phone?.state ?? 'new').slice(0, 20),
     route: phone?.route === 'local-network' || phone?.route === 'direct' || phone?.route === 'relay' ? phone.route : 'unknown' as const,
     rttMs: typeof phone?.rttMs === 'number' && Number.isFinite(phone.rttMs) ? Math.round(phone.rttMs) : null,
     cause: FAILURE_CAUSES.includes(phone?.cause as FailureCause) ? phone.cause : null,
+    watching: phone?.watching === true,
   })) : []
   return { signaling, phones, error: typeof input.error === 'string' ? input.error.slice(0, 500) : null }
 }

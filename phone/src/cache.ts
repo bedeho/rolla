@@ -1,6 +1,6 @@
 // The phone app's copy of the library: its list, labels, starred chapters and covers, so it opens at
 // once and can be browsed while the computer is away. Only a copy: the computer has the real one, and
-// nothing is changed here. Forgotten when the phone is unpaired.
+// nothing is changed here. Each library has its own, forgotten when the library is left.
 
 export interface Cache {
   get<T>(key: string): Promise<T | null>
@@ -10,12 +10,16 @@ export interface Cache {
 
 const STORE = 'copy'
 
-/** Kept in IndexedDB. Any failure (a full phone, say) only means there is no copy. */
-export function indexedDbCache(name: string): Cache {
+/** The copies of every library, kept in IndexedDB. Any failure (a full phone, say) only means there is no copy. */
+export function indexedDbCaches(name: string): (library: string) => Cache {
   let opening: Promise<IDBDatabase> | null = null
   const open = () => opening ??= new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open(name, 1)
-    request.onupgradeneeded = () => { request.result.createObjectStore(STORE) }
+    const request = indexedDB.open(name, 2)
+    request.onupgradeneeded = () => {
+      // Version 1 had the one library a phone could open, which is soon copied again.
+      if (request.result.objectStoreNames.contains(STORE)) request.result.deleteObjectStore(STORE)
+      request.result.createObjectStore(STORE)
+    }
     request.onsuccess = () => {
       const database = request.result
       // iOS closes databases of apps left in the background: open it again when next needed.
@@ -35,9 +39,10 @@ export function indexedDbCache(name: string): Cache {
       })
     } catch { opening = null; return null }
   }
-  return {
-    get: key => run('readonly', store => store.get(key)),
-    set: async (key, value) => { await run('readwrite', store => store.put(value, key)) },
-    clear: async () => { await run('readwrite', store => store.clear()) },
-  }
+  return library => ({
+    get: key => run('readonly', store => store.get([library, key])),
+    set: async (key, value) => { await run('readwrite', store => store.put(value, [library, key])) },
+    // An array sorts after every text.
+    clear: async () => { await run('readwrite', store => store.delete(IDBKeyRange.bound([library], [library, []]))) },
+  })
 }

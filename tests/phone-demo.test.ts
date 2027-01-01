@@ -166,7 +166,7 @@ describe('the connection to a library on the phone', () => {
     const heard: PhoneEvent[] = []
     onEvent(event => heard.push(event))
     useLocal(tell => { changed = tell; return setUp() })
-    expect(connectionState()).toMatchObject({ stage: 'connected', paired: false, server: null })
+    expect(connectionState()).toMatchObject({ stage: 'connected', server: null })
     expect((await rpc('library', {})).instructionals).toHaveLength(2)
     changed({ event: 'changed', what: 'marks' })
     disconnect()

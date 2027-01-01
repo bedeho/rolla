@@ -1,5 +1,11 @@
-// Pairing a phone with the computer running Rolla. Each phone is paired once and gets a key of its
-// own, so there is no address to lose and one phone can be removed without touching the others.
+// Letting a phone into the library of the computer running Rolla. Each phone does this once and gets a
+// key of its own, so there is no address to lose and one phone can be removed without touching the others.
+//
+// There are three ways in. Signing in on the phone with the email address of the computer's Rolla
+// account: the phone server brings the two together in the account's room (phone-signal.ts), and its
+// word for the phone is all there is, which is why the computer shows each phone that came this way.
+// An invite: a code the owner sends to a friend, which works once, within a day, and only to watch.
+// It proves no more than that someone has it. And pairing, for a phone beside the computer:
 //
 // While its Phone dialog shows a code, the computer also waits in a pairing room, named after a hash
 // of that code. A phone gets there in one of two ways:
@@ -22,8 +28,9 @@
  * The version of what the two sides say to each other. The app and Rolla on the computer
  * are updated apart, so each says its version ("hello") and copes with the other's.
  * 1: Rolla 0.3.6 and older, which don't know "hello". 2: pairing by code, a key for each phone.
+ * 3: signing in by email, and invites.
  */
-export const PHONE_PROTOCOL = 2
+export const PHONE_PROTOCOL = 3
 /** The oldest phone this Rolla can serve. Raise it only for a change an older phone can't live with. */
 export const OLDEST_PHONE_PROTOCOL = 1
 
@@ -32,8 +39,12 @@ export type PhoneKind = 'ios' | 'android'
 export const PHONE_KINDS: readonly PhoneKind[] = ['ios', 'android']
 export const isPhoneKind = (value: unknown): value is PhoneKind => (PHONE_KINDS as readonly unknown[]).includes(value)
 
-/** How long a code works. */
+/** How long a code on the computer's screen works. */
 export const PAIRING_MINUTES = 10
+/** How long an invite's code works. */
+export const INVITE_HOURS = 24
+/** The most guests a library has, with the invites nobody has used yet. */
+export const MAX_GUESTS = 5
 /** Digits and capitals without the ones easily mistaken for another: 0 O, 1 I L, U. */
 const CODE_ALPHABET = '23456789ABCDEFGHJKMNPQRSTVWXYZ'
 export const CODE_LENGTH = 8
@@ -112,12 +123,22 @@ export const formatMatchingNumber = (number: string): string => `${number.slice(
 /** How a phone reaches its computer again. device null: paired through a link made by Rolla 0.3.6 or older, which every such phone shares. */
 export interface PhonePairing { server: string; room: string; device: string | null; key: string }
 
-/** What the computer sends a phone it has paired. */
-export interface PairingResult { room: string; device: string; key: string; hostName: string }
+/** What the computer sends a phone it has let in. guest: it came with an invite, and can only watch. owner: whose library it is, for a guest. */
+export interface PairingResult { room: string; device: string; key: string; hostName: string; guest?: boolean; owner?: string }
 
 export function isPairingResult(value: unknown): value is PairingResult {
   const result = value as Partial<PairingResult> | null
   return typeof result === 'object' && result !== null && typeof result.room === 'string' && ROOM.test(result.room) && isDeviceId(result.device) && isKey(result.key) && typeof result.hostName === 'string'
+}
+
+/** What a code is for, which the computer says before anything is decided. covers: instructionals whose cover may be asked for, to show what the invite is to. */
+export type CodeOffer = { kind: 'pair' } | { kind: 'invite'; owner: string; instructionals: number; covers: string[] }
+
+export function readCodeOffer(value: unknown): CodeOffer | null {
+  const offer = value as Partial<Extract<CodeOffer, { kind: 'invite' }>> | { kind: 'pair' } | null
+  if (offer?.kind === 'pair') return { kind: 'pair' }
+  if (offer?.kind !== 'invite' || typeof offer.owner !== 'string' || typeof offer.instructionals !== 'number') return null
+  return { kind: 'invite', owner: offer.owner.slice(0, 60), instructionals: offer.instructionals, covers: (Array.isArray(offer.covers) ? offer.covers : []).filter(id => typeof id === 'string').slice(0, 3) }
 }
 
 /** A saved pairing, checked, or null. */
@@ -166,11 +187,18 @@ export function readPairingLink(text: string): PairingLink | null {
   return isKey(secret) ? { kind: 'shared', server, secret } : null
 }
 
+/** A name as someone typed it or a phone said it, fit to show: one line, without anything that changes the text around it. */
+export const cleanName = (name: unknown): string =>
+  // eslint-disable-next-line no-control-regex
+  typeof name === 'string' ? name.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, '').replace(/\s+/g, ' ').trim().slice(0, 40) : ''
+
 /** A phone's name as the computer lists it: what the phone says, cleaned, or what kind it is. */
 export function phoneName(name: unknown, kind: PhoneKind, taken: readonly string[]): string {
-  // eslint-disable-next-line no-control-regex
-  const said = typeof name === 'string' ? name.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, '').replace(/\s+/g, ' ').trim().slice(0, 40) : ''
-  const base = said || { ios: 'iPhone', android: 'Android phone' }[kind]
+  return freeName(cleanName(name) || { ios: 'iPhone', android: 'Android phone' }[kind], taken)
+}
+
+/** The name, with a number after it if it is taken. */
+export function freeName(base: string, taken: readonly string[]): string {
   if (!taken.includes(base)) return base
   for (let number = 2; ; number++) if (!taken.includes(`${base} ${number}`)) return `${base} ${number}`
 }

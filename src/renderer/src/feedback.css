@@ -160,7 +160,7 @@
   background: #2a1d1a;
 }
 .toast.error .toast-icon { color: #ff9d8a; }
-.toast.success .toast-icon { color: #d6ff62; }
+.toast:is(.success, .phone) .toast-icon { color: #d6ff62; }
 .toast:is(.info, .progress) .toast-icon { color: #aeb7ad; }
 .toast-icon {
   flex: none;

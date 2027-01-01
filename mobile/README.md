@@ -4,10 +4,12 @@ The only way to watch on a phone. The interface is in [phone/src/](../phone/READ
 app with [Capacitor](https://capacitorjs.com). Videos come straight from the computer; everything that is
 remembered is remembered there.
 
-- It stays paired. There is no address to lose.
+- Sign in once with the email of your Rolla account, or scan or type a code from your computer.
+- It holds several libraries: your own, and those of friends who sent you an invite. It shows one at a time.
+- It says why a library can't be reached: the computer is asleep, Rolla is closed, or there is no network.
 - It opens at once with a copy of the library, and can be browsed while the computer is off.
 - On Android, the code DEMO-2026 opens a small sample library, without a computer.
-- It scans the pairing code itself, keeps its key in the Keychain or Keystore, turns the screen
+- It scans the code itself, keeps its sign-in and keys in the Keychain or Keystore, turns the screen
   sideways for full screen, and keeps it on while a video plays.
 
 | Part | Where |
@@ -32,9 +34,13 @@ npm run sync
 That builds `www/` and copies it into both projects. `www/`, the copies, the sample library's videos
 (`android/demo/`) and the iPhone icon are generated and never committed.
 
-For the **Type the code** button, the build needs the address of the phone server your Rolla uses. Put it
-in `.env`, at the top of the repository, once: `ROLLA_PHONE_URL=https://…`. Without it, the app only scans codes. `ROLLA_CREDITS_URL=https://…`, the credits server,
-adds **Report question** to the quiz, which sends the question to that server's owner by email.
+The build needs the addresses of the servers your Rolla uses. Put them in `.env`, at the top of the
+repository, once:
+
+- `ROLLA_PHONE_URL=https://…`, the phone server. Without it, the app only scans codes: **Type a code** and
+  signing in need it.
+- `ROLLA_CREDITS_URL=https://…`, the credits server, which has the accounts. Without it, nobody can sign in
+  with their email, and the quiz has no **Report question**, which sends the question to that server's owner.
 
 - **iPhone:** open `ios/App/App.xcodeproj` in Xcode, or build from a terminal. If Xcode waits on a
   Keychain question while fetching packages, add `-packageAuthorizationProvider netrc`: the packages are
@@ -42,14 +48,15 @@ adds **Report question** to the quiz, which sends the question to that server's 
 - **Android:** open `android/` in Android Studio, or `./gradlew :app:assembleDebug` with Java 21.
 
 To use a phone server on your own computer, start it as [phone/README.md](../phone/README.md#run-it-locally)
-says and build with `ROLLA_PHONE_URL=http://127.0.0.1:8787`. The simulator reaches it. It has no camera:
+says and build with `ROLLA_PHONE_URL=http://127.0.0.1:8787`. To sign in as well, run the credits server
+beside it and add its address: it writes the emailed codes to its log. The simulator reaches it. It has no camera:
 type the code, or open the link with `xcrun simctl openurl booted 'rolla://pair?server=…#pair=…'`.
 
 ### The sample library
 
 Google's reviewers must be able to use the whole app at any time, without a computer. So the Android app has
-two short drawn lessons inside it: tap **Type the code** and type `DEMO-2026`. No computer ever shows that
-code: it has an O and a 0 in it, which pairing codes leave out. The code is no secret, and Google Play's
+two short drawn lessons inside it: tap **Type a code** and type `DEMO-2026`. No computer ever shows that
+code: it has an O and a 0 in it, which a computer's codes leave out. The code is no secret, and Google Play's
 description gives it: Google allows no hidden features, and an app must work the same for its reviewers as for
 everyone.
 
@@ -64,8 +71,8 @@ npm run iphone
 ```
 
 From this folder, on a Mac with Xcode. It builds what is checked out, signs it with the Apple Development
-certificate in your Keychain, and installs it over the Rolla on your paired iPhone, which stays paired with
-the computer. Unlock the phone, and connect it with a cable or to the Mac's Wi-Fi: the command waits for it.
+certificate in your Keychain, and installs it over the Rolla on your iPhone, which stays signed in and keeps
+its libraries. Unlock the phone, and connect it with a cable or to the Mac's Wi-Fi: the command waits for it.
 With several iPhones, add the name: `npm run iphone -- "My iPhone"`.
 
 - It says which commit it installs, and warns when `main` has newer changes to the app. The version stays
@@ -79,7 +86,7 @@ With several iPhones, add the name: `npm run iphone -- "My iPhone"`.
 days: on GitHub, Actions > Mobile, open a run, then Artifacts.
 
 - **Android:** unzip it and open the `.apk` on the phone. Every run signs with a new throwaway key, so remove
-  the Rolla that is there first, and pair again.
+  the Rolla that is there first, and sign in again.
 - **iPhone:** the `.ipa` is unsigned, and an iPhone refuses it until it is signed with your own certificate.
   `npm run iphone` is simpler.
 

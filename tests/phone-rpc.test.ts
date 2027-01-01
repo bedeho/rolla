@@ -40,7 +40,8 @@ function setUp() {
   const labels = new LabelService(db, () => undefined)
   const context: PhoneRpcContext = { db, state, quiz, labels: () => labels.library(), playbackOptions: async () => ({ qualities: [], original: true, sourceHeight: null, encoders: {} }), hostName: 'Studio', platform: 'mac', version: '9.9.9' }
   const call = <M extends keyof PhoneRpc>(method: M, params: PhoneRpc[M]['params'] | unknown) => phoneRpc(context, method, params) as PhoneRpc[M]['result']
-  return { db, course, one, two, empty, call, toWindow, toPhones }
+  const asGuest = <M extends keyof PhoneRpc>(method: M, params: PhoneRpc[M]['params'] | unknown) => phoneRpc({ ...context, guest: { owner: 'ana' } }, method, params) as PhoneRpc[M]['result']
+  return { db, course, one, two, empty, call, asGuest, labels, toWindow, toPhones }
 }
 
 describe('the library on a phone', () => {
@@ -197,5 +198,38 @@ describe('changes from a phone', () => {
     expect(db.watchPlace(course.id)).toBeNull()
     expect(db.chapterMarks(course.id)).toEqual([])
     expect(call('preferences', {})).toEqual({ rate: 1, subtitles: true, subtitleSize: 'medium' })
+  })
+})
+
+describe('a guest’s phone', () => {
+  it('gets the library as if nobody had watched any of it', () => {
+    const { db, course, one, asGuest } = setUp()
+    const other = db.createInstructional('A leg lock course')
+    db.createVideo({ instructionalId: other.id, title: 'Heel hook', sourcePath: '/tmp/legs.mp4', sourceSize: 1, sourceMtimeMs: 1 })
+    db.setInstructionalFavourite(course.id, true)
+    db.recordWatched(one.id, 0, 30_000)
+    db.setWatchPlace(course.id, one.id, 30_000, 77)
+    const { instructionals } = asGuest('library', {})
+    // By title: the owner's favourites aren't first.
+    expect(instructionals.map((item: PhoneInstructional) => item.title)).toEqual(['A leg lock course', 'Half guard'])
+    for (const item of instructionals) expect(item).toMatchObject({ favourite: false, watchedMs: 0, place: null, resume: null, lastWatchedAt: null })
+    const detail = asGuest('instructional', { id: course.id }) as PhoneInstructionalDetail
+    expect(detail).toMatchObject({ favourite: false, marks: [], place: null, places: [] })
+    expect(detail.videos.every(video => video.watched.length === 0)).toBe(true)
+    expect(detail.videos[0].chapters).toHaveLength(3)
+  })
+
+  it('is told it is a guest, and whose', () => {
+    expect(setUp().asGuest('hello', {})).toMatchObject({ guest: true, owner: 'ana' })
+    expect(setUp().call('hello', {})).not.toHaveProperty('guest')
+  })
+
+  it('can change and ask for nothing else', () => {
+    const { db, course, one, asGuest, toWindow } = setUp()
+    for (const [method, params] of [
+      ['setFavourite', { instructionalId: course.id, favourite: true }], ['recordWatched', { videoId: one.id, startMs: 0, endMs: 30_000 }], ['preferences', {}], ['starred', {}], ['unpair', {}], ['anything', {}],
+    ] as const) expect(() => asGuest(method as keyof PhoneRpc, params)).toThrow('Only the owner')
+    expect(db.favouriteInstructionals()).toEqual([])
+    expect(toWindow).toEqual([])
   })
 })

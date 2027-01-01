@@ -15,6 +15,7 @@ function QuestionDialog({ question, presence }: { question: Asked; presence: Pre
   const cancelButton = useRef<HTMLButtonElement>(null);
   const confirmButton = useRef<HTMLButtonElement>(null);
   const answer = (yes: boolean) => answerQuestion(question.id, yes);
+  const leave = () => answer(question.yesWhenLeft === true);
   const cancel = question.cancel === undefined ? "Cancel" : question.cancel;
   useLayoutEffect(() => {
     const element = dialog.current;
@@ -30,9 +31,9 @@ function QuestionDialog({ question, presence }: { question: Asked; presence: Pre
       role="alertdialog"
       aria-labelledby={`${id}-title`}
       aria-describedby={question.detail ? `${id}-detail` : undefined}
-      onCancel={(event) => { event.preventDefault(); answer(false); }}
-      onClose={() => answer(false)}
-      onMouseDown={(event) => { if (event.target === event.currentTarget) answer(false); }}
+      onCancel={(event) => { event.preventDefault(); leave(); }}
+      onClose={leave}
+      onMouseDown={(event) => { if (event.target === event.currentTarget) leave(); }}
     >
       <div className="modal question-modal">
         <h2 id={`${id}-title`}>{question.title}</h2>

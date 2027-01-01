@@ -1,17 +1,17 @@
-// The phone's connection to the computer running Rolla: finding it through the phone server, the
-// WebRTC connection, requests and media over it, and one anonymous report of how it turned out.
+// The phone's connection to the computer of the library that is open: finding it through the phone server,
+// the WebRTC connection, requests and media over it, and one anonymous report of how it turned out.
 // Protocol: src/renderer/src/phone-link.ts.
 import {
   connectionRoute, iceGatheringDone, mediaLabel, PHONE_ICE_SERVERS, RPC_CHANNEL, signalUrl, signDescription, verifyDescription,
-  type MediaRequest, type PhoneEvent, type PhoneRoute, type PhoneRpc, type PhoneRpcMethod, type PhoneRpcReply, type ServerNotice, type SignalMessage, type StreamStart,
+  type MediaRequest, type PhoneEvent, type PhoneRoute, type PhoneRpc, type PhoneRpcMethod, type PhoneRpcReply, type SignalMessage, type StreamStart,
 } from '../../src/renderer/src/phone-link'
-import { diagnoseFailure, HOST_PLATFORMS, sdpCandidates, type FailureCause, type HostPlatform, type OutcomeReport } from '../../src/shared/phone-outcome'
+import { diagnoseFailure, sdpCandidates, type FailureCause, type HostPlatform, type OutcomeReport } from '../../src/shared/phone-outcome'
 import { PHONE_PROTOCOL, type PhonePairing } from '../../src/shared/phone-pairing'
+import { readHostNotice, type Away, type HostNotice } from '../../src/shared/phone-signal'
 import { allowed } from './consent'
+import type { Ask } from './guest'
 import type { Platform } from './platform'
-
-/** outdated: this client is too old for the Rolla on the computer. */
-export type Stage = 'signaling' | 'host-offline' | 'connecting' | 'connected' | 'failed' | 'refused' | 'outdated'
+import type { ConnectionState, Stage } from './status'
 
 export interface MediaHandlers { onBytes: (bytes: ArrayBuffer) => void; onEnd: () => void; onError: (message: string) => void; onStatus?: (status: string) => void; onStart?: (start: StreamStart) => void; initialCredit: number }
 export interface MediaChannel { grant(bytes: number): void; close(): void; received(): number }
@@ -23,8 +23,16 @@ export interface LocalLibrary {
   media(request: MediaRequest): Promise<ArrayBuffer>
 }
 
+/** The phone server didn't answer this many times in a row: said so, rather than connecting for ever. */
+const TRIES_BEFORE_LOST = 3
+
 let platform: Platform
 let pairing: PhonePairing | null = null
+/** Answers the screens' requests: the computer, or for a friend's library also the phone (guest.ts). */
+let answers: Ask = (method, params) => ask(method, params)
+/** The computer, in a sentence. */
+let computer: () => string = () => 'your computer'
+let hostKind: HostPlatform | null = null
 let local: LocalLibrary | null = null
 let stage: Stage = 'signaling'
 let stageDetail = ''
@@ -35,6 +43,10 @@ let route: Awaited<ReturnType<typeof connectionRoute>> | null = null
 let hostOnline = false
 /** The computer is there, but its owner has to sign up in Rolla before phones can reach it. */
 let hostNeedsAccount = false
+/** Why the computer isn't there, and since when, as far as the phone server knows. */
+let away: Away | null = null
+/** Times in a row that the phone server couldn't be reached. */
+let lostTries = 0
 let failureCause: FailureCause | null = null
 /** Counts the times a pairing was taken up, so what belongs to an earlier one stops. */
 let session = 0
@@ -56,28 +68,24 @@ const eventListeners = new Set<(event: PhoneEvent) => void>()
 export function onConnected(listener: () => void): void { connectedListeners.add(listener) }
 export function onEvent(listener: (event: PhoneEvent) => void): void { eventListeners.add(listener) }
 
-export const connectionState = () => ({ stage, detail: stageDetail, hostNeedsAccount, route, failureCause, paired: pairing !== null, server: pairing?.server ?? null })
+export const connectionState = (): ConnectionState & { server: string | null } => ({
+  stage, detail: stageDetail, hostNeedsAccount, away, failureCause, route: route?.route ?? null, server: pairing?.server ?? null,
+  // A connection over the home network lives on without the internet.
+  noInternet: stage !== 'connected' && !local && !navigator.onLine, serverLost: lostTries >= TRIES_BEFORE_LOST,
+})
 
-// ---------- The computer's name ----------
-
-// Kept once known, so the next visit can name it before connecting.
-const HOST_KEY = 'rolla-host'
-let hostName: string | null = null
-let hostKind: HostPlatform | null = null
-try {
-  const saved = JSON.parse(localStorage.getItem(HOST_KEY) ?? 'null') as { name?: unknown; platform?: unknown } | null
-  if (typeof saved?.name === 'string' && saved.name) hostName = saved.name
-  if (HOST_PLATFORMS.includes(saved?.platform as HostPlatform)) hostKind = saved!.platform as HostPlatform
-} catch { /* nothing saved */ }
-export function rememberHost(name: string | null, kind: HostPlatform | null): void {
-  if (name) hostName = name
+/** name and kind: the computer's own. owner: whose library it is, as a guest is told. */
+type HostListener = (name: string | null, kind: HostPlatform | null, owner: string | null) => void
+const hostListeners = new Set<HostListener>()
+/** Runs the listener each time the computer says what it is. */
+export function onHost(listener: HostListener): void { hostListeners.add(listener) }
+function heardHost(name: string | null, kind: HostPlatform | null, owner: string | null = null): void {
   if (kind) hostKind = kind
-  localStorage.setItem(HOST_KEY, JSON.stringify({ name: hostName, platform: hostKind }))
+  for (const listener of hostListeners) listener(name, kind, owner)
 }
-export function forgetHost(): void { hostName = hostKind = null; localStorage.removeItem(HOST_KEY) }
-/** "your computer", or its name once known. */
-export const computer = (): string => hostName ?? 'your computer'
-export const computerKind = (): HostPlatform | null => hostKind
+const refusedListeners = new Set<() => void>()
+/** Runs the listener when the computer turns this phone away. */
+export function onRefused(listener: () => void): void { refusedListeners.add(listener) }
 
 // ---------- Connecting ----------
 
@@ -88,6 +96,7 @@ function setStage(next: Stage, detail = ''): void {
   if (next === 'connected') { offlineSettledAt = Date.now(); clearTimeout(offlineTimer) }
   for (const listener of [...stageListeners]) listener()
   if (next === 'connected' && before !== 'connected') for (const listener of [...connectedListeners]) listener()
+  if (next === 'refused') for (const listener of refusedListeners) listener()
 }
 
 /** Sets the connection up, once. */
@@ -95,20 +104,38 @@ export function setUpConnection(on: Platform): void {
   platform = on
   setInterval(() => void refreshRoute(), 5000)
   platform.onReturn(() => void wake())
+  const tell = () => { for (const listener of [...stageListeners]) listener() }
+  addEventListener('offline', tell)
+  addEventListener('online', () => { tell(); void wake() })
 }
 
-/** Connects to the computer of a pairing, dropping any connection before it. */
-export function connectTo(next: PhonePairing): void {
+export interface ConnectOptions {
+  /** The computer, in a sentence. */
+  computer(): string
+  platform: HostPlatform | null
+  /** Stands between the screens and the computer. */
+  between?(ask: Ask, changed: (event: PhoneEvent) => void): Ask
+}
+
+/** Connects to a library's computer, dropping any connection before it. */
+export function connectTo(next: PhonePairing, options: ConnectOptions): void {
   disconnect()
+  const own = session
   pairing = next
+  computer = options.computer
+  hostKind = options.platform
+  const direct: Ask = (method, params) => ask(method, params)
+  answers = options.between?.(direct, event => { if (own === session) tellEvent(event) }) ?? direct
   connectSignaling(session)
 }
+const tellEvent = (event: PhoneEvent): void => { for (const listener of [...eventListeners]) listener(event) }
 
 /** Uses a library on the phone instead of a computer's, dropping any connection. It is there at once. */
 export function useLocal(open: (changed: (event: PhoneEvent) => void) => LocalLibrary): void {
   disconnect()
   const own = session
-  local = open(event => { if (own === session) for (const listener of [...eventListeners]) listener(event) })
+  local = open(event => { if (own === session) tellEvent(event) })
+  answers = local.request
   setStage('connected')
 }
 
@@ -122,6 +149,9 @@ export function disconnect(): void {
   pairing = null
   hostOnline = false
   hostNeedsAccount = false
+  away = null
+  lostTries = 0
+  answers = (method, params) => ask(method, params)
   retries = 0
   failureCause = null
   clearTimeout(offlineTimer)
@@ -146,8 +176,12 @@ async function wake(): Promise<void> {
   if (!peer) return
   if (['failed', 'closed', 'disconnected'].includes(peer.connectionState)) { void startPeer(); return }
   if (peer.connectionState !== 'connected') return
-  try { await request('preferences', {}, 4000) } catch { if (connection === peer) void startPeer() }
+  if (!(await answering(4000)) && connection === peer) void startPeer()
 }
+
+/** Whether the computer still answers, whatever it says: an older Rolla doesn't know this request. */
+const answering = (ms: number): Promise<boolean> =>
+  ask('hello', { protocol: PHONE_PROTOCOL, kind: platform.kind, version: platform.version }, ms).then(() => true, error => !(error instanceof NoAnswer))
 
 /**
  * Counts someone wanting to watch while the computer is off: only if it stays away, since a computer
@@ -166,9 +200,22 @@ function countOffline(): void {
 /** The computer left the phone server. Its connection can live on without it, or be gone with the browser not saying so for half a minute. */
 async function stillThere(): Promise<void> {
   const peer = connection
-  try { await request('preferences', {}, 3000) } catch {
-    if (connection === peer && !hostOnline) { closePeer(); setStage('host-offline') }
+  if (!(await answering(3000)) && connection === peer && !hostOnline) { closePeer(); setStage('host-offline') }
+}
+
+function heardNotice(notice: HostNotice): void {
+  hostOnline = notice.online
+  hostNeedsAccount = notice.needsAccount === true
+  away = notice.away ?? null
+  clearTimeout(offlineTimer)
+  if (!hostOnline) {
+    // Gone without a goodbye, its connection may live on over the home network. After one, it is gone whether or not the phone has noticed.
+    if (stage === 'connected' && (!away || away.reason === 'offline')) void stillThere()
+    else { closePeer(); setStage('host-offline') }
+    countOffline()
   }
+  // The computer is (back) in the room: connect unless a connection is alive, or one is being made.
+  else if (connection?.connectionState !== 'connected' && !(stage === 'connecting' && connection?.connectionState === 'new')) { retries = 0; void startPeer() }
 }
 
 function connectSignaling(own: number, attempt = 0): void {
@@ -176,30 +223,21 @@ function connectSignaling(own: number, attempt = 0): void {
   const opened = new WebSocket(signalUrl(pairing.server, pairing.room, 'phone'))
   socket = opened
   let ping: ReturnType<typeof setInterval> | undefined
-  opened.onopen = () => { attempt = 0; ping = setInterval(() => opened.readyState === WebSocket.OPEN && opened.send('ping'), 25_000) }
+  opened.onopen = () => { attempt = 0; lostTries = 0; ping = setInterval(() => opened.readyState === WebSocket.OPEN && opened.send('ping'), 25_000) }
   opened.onmessage = event => {
     if (own !== session || event.data === 'pong') return
-    let message: { notice?: ServerNotice; data?: SignalMessage }
+    let message: { notice?: unknown; data?: SignalMessage }
     try { message = JSON.parse(String(event.data)) as typeof message } catch { return }
-    if (message.notice?.type === 'host') {
-      hostOnline = message.notice.online === true
-      hostNeedsAccount = message.notice.needsAccount === true
-      clearTimeout(offlineTimer)
-      if (!hostOnline) {
-        if (stage === 'connected') void stillThere()
-        else setStage('host-offline')
-        countOffline()
-      }
-      // The computer is (back) in the room: connect unless a connection is alive, or one is being made.
-      else if (connection?.connectionState !== 'connected' && !(stage === 'connecting' && connection?.connectionState === 'new')) { retries = 0; void startPeer() }
-    }
+    const notice = readHostNotice(message.notice)
+    if (notice) heardNotice(notice)
     if (message.data?.type === 'answer') void acceptAnswer(message.data)
     if (message.data?.type === 'refused') { closePeer(); setStage('refused', message.data.reason) }
   }
   opened.onclose = () => {
     clearInterval(ping)
     if (own !== session) return
-    if (stage !== 'connected' && stage !== 'refused' && stage !== 'outdated') setStage('signaling', navigator.onLine ? 'Trying again…' : "You're offline.")
+    lostTries++
+    if (stage !== 'connected' && stage !== 'refused' && stage !== 'outdated') setStage('signaling')
     setTimeout(() => connectSignaling(own, attempt + 1), Math.min(20_000, 1000 * 2 ** attempt))
   }
 }
@@ -217,7 +255,7 @@ async function startPeer(): Promise<void> {
   channel.onmessage = event => {
     let message: PhoneRpcReply | PhoneEvent
     try { message = JSON.parse(String(event.data)) as PhoneRpcReply | PhoneEvent } catch { return }
-    if ('event' in message) { for (const listener of eventListeners) listener(message); return }
+    if ('event' in message) { tellEvent(message); return }
     const waiting = pending.get(message.id)
     if (!waiting) return
     pending.delete(message.id)
@@ -237,7 +275,7 @@ async function startPeer(): Promise<void> {
         setStage('failed')
       }
     }
-    if (peer.connectionState === 'disconnected') setStage('connecting', 'Reconnecting…')
+    if (peer.connectionState === 'disconnected') setStage('connecting')
     if (peer.connectionState === 'connected') {
       retries = 0
       // Back by itself after a short gap.
@@ -258,9 +296,9 @@ async function startPeer(): Promise<void> {
 /** The first request: whether the two versions can talk. Rolla 0.3.6 and older don't know it, and can. */
 async function greet(peer: RTCPeerConnection): Promise<void> {
   try {
-    const hello = await request('hello', { protocol: PHONE_PROTOCOL, kind: platform.kind, version: platform.version })
+    const hello = await ask('hello', { protocol: PHONE_PROTOCOL, kind: platform.kind, version: platform.version })
     if (connection !== peer) return
-    rememberHost(hello.hostName, hello.platform)
+    heardHost(hello.hostName, hello.platform, hello.owner)
     if (hello.oldestPhone > PHONE_PROTOCOL) { closePeer(); setStage('outdated'); return }
   } catch { /* an older Rolla */ }
   if (connection !== peer) return
@@ -271,13 +309,13 @@ async function greet(peer: RTCPeerConnection): Promise<void> {
 async function acceptAnswer(message: Extract<SignalMessage, { type: 'answer' }>): Promise<void> {
   const peer = connection
   if (!peer || !pairing || peer.remoteDescription) return
-  if (!(await verifyDescription(pairing.key, 'host', message.sdp, message.proof))) { closePeer(); setStage('refused', "Another computer answered. Pair again to be safe."); return }
-  if (message.platform) rememberHost(null, message.platform)
+  if (!(await verifyDescription(pairing.key, 'host', message.sdp, message.proof))) { closePeer(); setStage('refused', 'Another computer answered.'); return }
+  if (message.platform) heardHost(null, message.platform)
   await peer.setRemoteDescription({ type: 'answer', sdp: message.sdp })
 }
 
 function closePeer(): void {
-  for (const waiting of pending.values()) waiting.reject(new Error(`The connection to ${computer()} closed.`))
+  for (const waiting of pending.values()) waiting.reject(new NoAnswer(`The connection to ${computer()} closed.`))
   pending.clear()
   rpcChannel = null
   const peer = connection
@@ -336,18 +374,21 @@ export async function serverStatus(server: string): Promise<ServerStatus | null>
 
 // ---------- Requests and media ----------
 
-function request<M extends PhoneRpcMethod>(method: M, params: PhoneRpc[M]['params'], timeoutMs = 20_000): Promise<PhoneRpc[M]['result']> {
-  if (local) return local.request(method, params)
+/** The computer didn't answer at all. */
+class NoAnswer extends Error {}
+
+/** Asks the computer itself. */
+function ask<M extends PhoneRpcMethod>(method: M, params: PhoneRpc[M]['params'], timeoutMs = 20_000): Promise<PhoneRpc[M]['result']> {
   const channel = rpcChannel
-  if (!channel || channel.readyState !== 'open') return Promise.reject(new Error(`Not connected to ${computer()}.`))
+  if (!channel || channel.readyState !== 'open') return Promise.reject(new NoAnswer(`Not connected to ${computer()}.`))
   const id = nextRpc++
   return new Promise((resolve, reject) => {
     pending.set(id, { resolve: resolve as (value: unknown) => void, reject })
     channel.send(JSON.stringify({ id, method, params }))
-    setTimeout(() => { if (pending.delete(id)) reject(new Error(`${computer()} took too long to answer.`)) }, timeoutMs)
+    setTimeout(() => { if (pending.delete(id)) reject(new NoAnswer(`${computer()} took too long to answer.`)) }, timeoutMs)
   })
 }
-export const rpc = <M extends PhoneRpcMethod>(method: M, params: PhoneRpc[M]['params']): Promise<PhoneRpc[M]['result']> => request(method, params)
+export const rpc: Ask = (method, params) => answers(method, params)
 
 /** Opens a media channel. The computer sends only as many bytes as it is granted. */
 export function openMedia(media: MediaRequest, handlers: MediaHandlers): MediaChannel {

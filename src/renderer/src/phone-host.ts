@@ -2,16 +2,19 @@
 //
 // It stays in this computer's signaling room, answers each phone that proves it holds its key, and
 // then serves the phone over WebRTC data channels: library requests on the "rpc" channel, and videos
-// and covers on a channel each (protocol in phone-link.ts). While Rolla shows a pairing code it also
-// waits in that code's room, where a phone can do nothing but pair (src/shared/phone-pairing.ts).
-import type { PhoneConnection, PhoneHostApi, PhoneHostConfig, PhoneHostPairing, PhoneHostReport } from "../../shared/types";
+// and covers on a channel each (protocol in phone-link.ts).
+//
+// It also waits wherever a new phone may come from: the room of the account, for phones signed in to it,
+// and the room of each code given out, on the screen or in an invite. There a phone can do nothing but
+// be let in (src/shared/phone-pairing.ts).
+import type { PhoneConnection, PhoneHostApi, PhoneHostCode, PhoneHostConfig, PhoneHostReport } from "../../shared/types";
 import {
   connectionRoute, iceGatheringDone, MEDIA_CHUNK_BYTES, parseMediaLabel, PHONE_ICE_SERVERS, RPC_CHANNEL,
   sdpFingerprints, signalUrl, signDescription, verifyDescription, type MediaRequest, type PhoneEvent, type PhoneRpcRequest, type ServerNotice, type SignalMessage, type StreamStart,
 } from "./phone-link";
 import { diagnoseFailure, sdpCandidates } from "../../shared/phone-outcome";
-import { commitmentTo, isKey, isPhoneKind, matchingNumber, newKey, roomForCode, roomForSecret, type PhoneKind } from "../../shared/phone-pairing";
-import { hostProtocols } from "../../shared/phone-signal";
+import { commitmentTo, isKey, isPhoneKind, matchingNumber, newKey, roomForCode, roomForSecret, type CodeOffer, type PhoneKind } from "../../shared/phone-pairing";
+import { ACCOUNT_ROOM, sessionProtocols, type AccountNotice, type HostMessage } from "../../shared/phone-signal";
 
 declare global { interface Window { rollaHost: PhoneHostApi } }
 const host = window.rollaHost;
@@ -19,13 +22,17 @@ const host = window.rollaHost;
 /** Keep at most this much waiting in a data channel's send buffer. */
 const MAX_BUFFERED = 1024 * 1024;
 const PING_MS = 25_000;
+/** How long the server gets to answer after the computer slept, before the connection to it is made again. */
+const PONG_MS = 5000;
+/** How long a phone counts as watching once it has been sent a whole video, which it may still be playing. */
+const PLAYED_OUT_MS = 90_000;
 /** How long a phone that couldn't connect stays listed, with the reason, in Rolla's window. */
 const FAILED_SHOWN_MS = 120_000;
 
-interface Phone { id: string; connection: RTCPeerConnection; info: PhoneConnection }
+interface Phone { id: string; connection: RTCPeerConnection; info: PhoneConnection; guest: boolean; playing: number }
 const phones = new Map<string, Phone>();
-/** Every phone's open rpc channel, to tell them when the shared watch state changes. */
-const rpcChannels = new Set<RTCDataChannel>();
+/** Every phone's open rpc channel, and whether it is a guest's, to tell them when the shared watch state changes. */
+const rpcChannels = new Map<RTCDataChannel, { guest: boolean }>();
 let signaling: PhoneHostReport["signaling"] = "connecting";
 let lastError: string | null = null;
 
@@ -33,26 +40,129 @@ function report(): void {
   void host.report({ signaling, phones: [...phones.values()].map((phone) => phone.info), error: lastError });
 }
 
+// ---------- Rooms ----------
+
+/** Why the computer is about to be out of reach, which every room is told, also one that is entered meanwhile. */
+let away: "asleep" | "closed" | "off" | null = null;
+const rooms = new Set<Room>();
+
+type FromServer = { from?: string; session?: string; data?: SignalMessage; notice?: ServerNotice | AccountNotice };
+interface RoomEvents { message(message: FromServer, reply: (to: string, data: SignalMessage) => void): void; open?(): void; closed?(event: CloseEvent): void }
+
+/** A place on the phone server where this computer waits for phones. It comes back by itself when the connection is lost. */
+class Room {
+  private socket: WebSocket | null = null;
+  private left = false;
+  private attempt = 0;
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  private waitingForPong: ReturnType<typeof setTimeout> | undefined;
+
+  /** query: what else the server is told of this computer as it enters. */
+  constructor(private readonly config: PhoneHostConfig, private readonly name: string, private readonly query: Record<string, string>, private readonly events: RoomEvents) {
+    rooms.add(this);
+    this.enter();
+  }
+
+  tell(message: HostMessage): void {
+    if (this.socket?.readyState === WebSocket.OPEN) this.socket.send(JSON.stringify(message));
+  }
+
+  /** Leaves for good. done: what the room was for has ended, so that it forgets this computer. */
+  leave(done: boolean): void {
+    if (done) this.tell({ done: true });
+    this.left = true;
+    rooms.delete(this);
+    clearTimeout(this.timer);
+    this.socket?.close();
+  }
+
+  /** The computer woke up: the connection may be gone without the browser having noticed. */
+  check(): void {
+    const { socket } = this;
+    if (socket?.readyState !== WebSocket.OPEN) { clearTimeout(this.timer); this.enter(); return; }
+    socket.send("ping");
+    clearTimeout(this.waitingForPong);
+    this.waitingForPong = setTimeout(() => { if (this.socket === socket) { this.detach(socket); this.enter(); } }, PONG_MS);
+  }
+
+  /** Whether everything sent has gone out. */
+  get flushed(): boolean { return this.socket?.readyState !== WebSocket.OPEN || this.socket.bufferedAmount === 0; }
+
+  /** Lets go of a dead connection, whose close event may come minutes later. */
+  private detach(socket: WebSocket): void {
+    socket.onopen = socket.onmessage = socket.onclose = null;
+    socket.close();
+  }
+
+  private enter(): void {
+    if (this.left) return;
+    if (this.socket) this.detach(this.socket);
+    const address = new URL(signalUrl(this.config.phoneUrl, this.name, "host"));
+    for (const [key, value] of Object.entries(this.query)) address.searchParams.set(key, value);
+    const socket = new WebSocket(address, sessionProtocols(this.config.session));
+    this.socket = socket;
+    let ping: ReturnType<typeof setInterval> | undefined;
+    socket.onopen = () => {
+      this.attempt = 0;
+      if (away) this.tell({ away });
+      ping = setInterval(() => (socket.readyState === WebSocket.OPEN ? socket.send("ping") : clearInterval(ping)), PING_MS);
+      this.events.open?.();
+    };
+    socket.onmessage = (event) => {
+      if (event.data === "pong") { clearTimeout(this.waitingForPong); return; }
+      let message: FromServer;
+      try { message = JSON.parse(String(event.data)) as FromServer; } catch { return; }
+      this.events.message(message, (to, data) => { if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ to, data })); });
+    };
+    socket.onclose = (event) => {
+      clearInterval(ping);
+      clearTimeout(this.waitingForPong);
+      if (this.left) return;
+      this.events.closed?.(event);
+      // A newer connection from this computer replaced this one: leave it be.
+      if (event.code === 4000) return;
+      this.timer = setTimeout(() => this.enter(), Math.min(30_000, 1000 * 2 ** this.attempt++));
+    };
+  }
+}
+
 async function start(): Promise<void> {
   const config = await host.config();
   if (!config) return;
   const room = await roomForSecret(config.secret);
-  // The shared watch state changed, in Rolla's window or on a phone: every phone reloads what it shows of it.
+  // The shared watch state changed, in Rolla's window or on a phone: every phone reloads what it shows of
+  // it. A guest's is told only of what is in the library.
   host.onChanged((change) => {
     const event: PhoneEvent = { event: "changed", what: change.what, ...(change.instructionalId ? { instructionalId: change.instructionalId } : {}) };
     const message = JSON.stringify(event);
-    for (const channel of rpcChannels) if (channel.readyState === "open") channel.send(message);
+    const forGuests = change.what === "library" || change.what === "labels";
+    for (const [channel, { guest }] of rpcChannels) if (channel.readyState === "open" && (!guest || forGuests)) channel.send(message);
   });
   host.onRemoved((device) => {
     // Closing here fires no event of its own.
     for (const phone of [...phones.values()]) if (phone.info.device === device) { phone.connection.close(); phones.delete(phone.id); }
     report();
   });
-  connectSignaling(config, room, 0);
-  let pairing: PairingRoom | null = null;
-  const pair = (next: PhoneHostPairing | null) => { pairing?.leave(); pairing = next && new PairingRoom(config, next); };
-  host.onPairing(pair);
-  void host.pairing().then((current) => { if (current && !pairing) pair(current); });
+  own(config, room);
+  const account = config.session ? accountRoom(config, room) : null;
+  let codes: CodeRoom[] = [];
+  const setCodes = (next: PhoneHostCode[]) => {
+    const kept = codes.filter((item) => next.some((code) => code.code === item.code));
+    for (const item of codes) if (!kept.includes(item)) item.leave();
+    codes = [...kept, ...next.filter((code) => !kept.some((item) => item.code === code.code)).map((code) => new CodeRoom(config, code))];
+  };
+  let told = false;
+  host.onCodes((next) => { told = true; setCodes(next); });
+  void host.codes().then((current) => { if (!told) setCodes(current); });
+  host.onAway((reason) => {
+    if (reason === "signed-out") account?.leave(true);
+    else {
+      away = reason;
+      for (const item of rooms) item.tell({ away });
+      if (reason === null) for (const item of rooms) item.check();
+    }
+    void whenFlushed().then(() => host.awayTold());
+  });
   // Keep each phone's route and round-trip time current for Rolla's window.
   setInterval(() => {
     for (const phone of phones.values()) {
@@ -65,39 +175,49 @@ async function start(): Promise<void> {
   }, 5000);
 }
 
-function connectSignaling(config: PhoneHostConfig, room: string, attempt: number): void {
-  const socket = new WebSocket(signalUrl(config.phoneUrl, room, "host"), hostProtocols(config.session));
-  let ping: ReturnType<typeof setInterval> | undefined;
-  socket.onopen = () => {
-    attempt = 0;
-    signaling = "online";
-    lastError = null;
-    report();
-    ping = setInterval(() => socket.readyState === WebSocket.OPEN && socket.send("ping"), PING_MS);
-  };
-  socket.onmessage = (event) => {
-    if (event.data === "pong") return;
-    let message: { from?: string; data?: SignalMessage; notice?: ServerNotice };
-    try { message = JSON.parse(String(event.data)) as typeof message; } catch { return; }
-    if (message.notice?.type === "needs-account") { signaling = "needs-account"; report(); return; }
-    if (message.from && message.data?.type === "offer") {
-      const from = message.from;
-      void answer(config, from, message.data).then(
-        (reply) => socket.send(JSON.stringify({ to: from, data: reply })),
+/** Once what the rooms were told has left this computer, or a moment later if the network takes nothing. */
+async function whenFlushed(): Promise<void> {
+  for (let tries = 0; tries < 20 && ![...rooms].every((room) => room.flushed); tries++) await new Promise((resolve) => setTimeout(resolve, 25));
+}
+
+/** This computer's own room, where the phones it knows find it. */
+function own(config: PhoneHostConfig, name: string): void {
+  new Room(config, name, {}, {
+    open: () => { signaling = "online"; lastError = null; report(); },
+    message: (message, reply) => {
+      const { from, data, notice } = message;
+      if (notice?.type === "needs-account") { signaling = "needs-account"; report(); return; }
+      if (!from || data?.type !== "offer") return;
+      void answer(config, from, data).then(
+        (answered) => reply(from, answered),
         (error: unknown) => { lastError = `A phone couldn't connect: ${error instanceof Error ? error.message : String(error)}`; report(); },
       );
-    }
-  };
-  socket.onclose = (event) => {
-    clearInterval(ping);
-    signaling = "offline";
-    if (event.code !== 4000) lastError = navigator.onLine ? "Can't reach the phone server. Trying again…" : "This computer is offline. Trying again…";
-    report();
-    // A newer connection from this computer replaced this one: leave it be.
-    if (event.code === 4000) return;
-    const delay = Math.min(30_000, 1000 * 2 ** attempt);
-    setTimeout(() => connectSignaling(config, room, attempt + 1), delay);
-  };
+    },
+    closed: (event) => {
+      signaling = "offline";
+      if (event.code !== 4000) lastError = navigator.onLine ? "Can't reach the phone server. Trying again…" : "This computer is offline. Trying again…";
+      report();
+    },
+  });
+}
+
+/** The room of the account, where phones signed in to it come to be let in. */
+function accountRoom(config: PhoneHostConfig, own: string): Room {
+  return new Room(config, ACCOUNT_ROOM, { computer: own }, {
+    message: (message, reply) => {
+      const { from, session, data, notice } = message;
+      // A phone signed out of the account or deleted it, or this computer's own session ended.
+      if (notice?.type === "account-changed" || notice?.type === "signed-out") { void host.accountTouched(); return; }
+      if (!from || !session || data?.type !== "offer") return;
+      void introduce(config, data, null, (channel) => serveOnce(channel, async (method, params) => {
+        if (method !== "signedIn" || !isPhoneKind(params.kind)) throw new Error("Only signing in is possible here.");
+        return host.signedIn({ name: nameIn(params), kind: params.kind, session });
+      })).then(
+        (answered) => reply(from, answered),
+        (error: unknown) => { lastError = `A phone couldn't be let in: ${reasonOf(error)}`; report(); },
+      );
+    },
+  });
 }
 
 /** Why a remote method failed, without what Electron puts around it. */
@@ -108,13 +228,14 @@ type Offer = Extract<SignalMessage, { type: "offer" }>;
 async function answer(config: PhoneHostConfig, from: string, offer: Offer): Promise<SignalMessage> {
   // A phone with a key of its own says which it is. One without was paired by an older Rolla's link.
   const device = offer.device ?? null;
-  const key = device ? await host.deviceKey(device) : config.sharedLink ? config.secret : null;
-  if (!key || !(await verifyDescription(key, "phone", offer.sdp, offer.proof))) {
+  const access = device ? await host.access(device) : config.sharedLink ? { key: config.secret, guest: false } : null;
+  const key = access?.key;
+  if (!access || !key || !(await verifyDescription(key, "phone", offer.sdp, offer.proof))) {
     return { type: "refused", reason: "This phone isn't paired with this computer. Click Phone in Rolla on the computer to pair it." };
   }
   phones.get(from)?.connection.close();
   const connection = new RTCPeerConnection({ iceServers: PHONE_ICE_SERVERS });
-  const phone: Phone = { id: from, connection, info: { id: from, device, state: "new", route: "unknown", rttMs: null, cause: null } };
+  const phone: Phone = { id: from, connection, info: { id: from, device, state: "new", route: "unknown", rttMs: null, cause: null, watching: false }, guest: access.guest, playing: 0 };
   phones.set(from, phone);
   connection.onconnectionstatechange = () => {
     const state = connection.connectionState;
@@ -130,16 +251,26 @@ async function answer(config: PhoneHostConfig, from: string, offer: Offer): Prom
     report();
   };
   connection.ondatachannel = ({ channel }) => {
-    if (channel.label === RPC_CHANNEL) serveRpc(channel, device);
+    if (channel.label === RPC_CHANNEL) serveRpc(channel, phone);
     else {
       const request = parseMediaLabel(channel.label);
-      if (request) void serveMedia(channel, request);
-      else channel.close();
+      if (!request) channel.close();
+      else if (request.kind === "play") { playing(phone, 1); void serveMedia(channel, request).then((sent) => (sent ? setTimeout(() => playing(phone, -1), PLAYED_OUT_MS) : playing(phone, -1))); }
+      else void serveMedia(channel, request);
     }
   };
   const sdp = await describe(connection, offer);
   report();
   return { type: "answer", sdp, proof: await signDescription(key, "host", sdp), platform: config.platform };
+}
+
+/** Counts the videos a phone is being sent, or was just sent the last of. */
+function playing(phone: Phone, change: 1 | -1): void {
+  phone.playing += change;
+  const watching = phone.playing > 0;
+  if (watching === phone.info.watching) return;
+  phone.info = { ...phone.info, watching };
+  report();
 }
 
 /** Takes the phone's offer and makes this side's answer, with its network addresses in it. */
@@ -150,77 +281,119 @@ async function describe(connection: RTCPeerConnection, offer: Offer): Promise<st
   return connection.localDescription!.sdp;
 }
 
-// ---------- Pairing ----------
+// ---------- Letting in a new phone ----------
+
+const nameIn = (params: Record<string, unknown>) => (typeof params.name === "string" ? params.name : "");
+
+/** A connection with a phone that has no key yet. key: what both sides sign with, or null when there is nothing to. serve: gets its request channel. media: gets its others. */
+async function introduce(config: PhoneHostConfig, offer: Offer, key: string | null, serve: (channel: RTCDataChannel, connection: RTCPeerConnection) => void, media?: (channel: RTCDataChannel) => void): Promise<SignalMessage> {
+  const connection = new RTCPeerConnection({ iceServers: PHONE_ICE_SERVERS });
+  connection.ondatachannel = ({ channel }) => {
+    if (channel.label !== RPC_CHANNEL) { if (media) media(channel); else channel.close(); return; }
+    // The phone closes it once it has its key, or gives up.
+    channel.addEventListener("close", () => connection.close());
+    serve(channel, connection);
+  };
+  // Long enough for the person to compare the numbers; a phone that was let in leaves by itself.
+  setTimeout(() => connection.close(), 11 * 60_000);
+  const sdp = await describe(connection, offer);
+  return { type: "answer", sdp, proof: key ? await signDescription(key, "host", sdp) : null, platform: config.platform };
+}
+
+/** Answers a phone's requests, one reply to each. */
+function serveRequests(channel: RTCDataChannel, handle: (method: string, params: Record<string, unknown>) => Promise<unknown>): void {
+  channel.onmessage = (event) => {
+    let request: { id?: unknown; method?: unknown; params?: unknown };
+    try { request = JSON.parse(String(event.data)) as typeof request; } catch { return; }
+    const reply = (answer: object) => { if (channel.readyState === "open") channel.send(JSON.stringify({ id: request.id, ...answer })); };
+    handle(String(request.method), (request.params ?? {}) as Record<string, unknown>).then((result) => reply({ result }), (error: unknown) => reply({ error: reasonOf(error) }));
+  };
+}
+
+/** The same for a request that can be made once. */
+function serveOnce(channel: RTCDataChannel, handle: (method: string, params: Record<string, unknown>) => Promise<unknown>): void {
+  let done = false;
+  serveRequests(channel, async (method, params) => {
+    if (done) throw new Error("This already happened. Start again.");
+    done = true;
+    return handle(method, params);
+  });
+}
 
 /** Connections one code may start: enough for a few tries, too few to be worth guessing with. */
-const PAIRING_TRIES = 10;
+const CODE_TRIES = 20;
 
-/** The room of the code on show. A connection made here can only pair. */
-class PairingRoom {
-  private socket: WebSocket | null = null;
+/** The room of a code given out: the one on show, to pair with, or an invite's. A connection made here can only let a phone in. */
+class CodeRoom {
+  private room: Room | null = null;
   private left = false;
   private tries = 0;
 
-  constructor(private readonly config: PhoneHostConfig, private readonly pairing: PhoneHostPairing) {
-    void roomForCode(pairing.code).then((room) => this.enter(room, 0));
+  constructor(private readonly config: PhoneHostConfig, private readonly given: PhoneHostCode) {
+    void roomForCode(given.code).then((name) => {
+      if (this.left) return;
+      this.room = new Room(config, name, { until: String(given.expiresAt) }, {
+        message: ({ from, data }, reply) => {
+          if (!from || data?.type !== "offer") return;
+          void this.answer(data).then(
+            (answered) => reply(from, answered),
+            (error: unknown) => { lastError = `A phone couldn't be let in: ${reasonOf(error)}`; report(); },
+          );
+        },
+      });
+    });
   }
 
-  /** The code ended. Connections made with it stay a moment, so a paired phone gets its key. */
+  get code(): string { return this.given.code; }
+
+  /** The code ended. Connections made with it stay a moment, so a phone that was let in gets its key. */
   leave(): void {
     this.left = true;
-    this.socket?.close();
-  }
-
-  private enter(room: string, attempt: number): void {
-    if (this.left) return;
-    const socket = new WebSocket(signalUrl(this.config.phoneUrl, room, "host"), hostProtocols(this.config.session));
-    this.socket = socket;
-    let ping: ReturnType<typeof setInterval> | undefined;
-    socket.onopen = () => { attempt = 0; ping = setInterval(() => socket.readyState === WebSocket.OPEN && socket.send("ping"), PING_MS); };
-    socket.onmessage = (event) => {
-      let message: { from?: string; data?: SignalMessage };
-      try { message = JSON.parse(String(event.data)) as typeof message; } catch { return; }
-      const { from, data } = message;
-      if (!from || data?.type !== "offer") return;
-      void this.answer(data).then(
-        (reply) => socket.readyState === WebSocket.OPEN && socket.send(JSON.stringify({ to: from, data: reply })),
-        (error: unknown) => { lastError = `A phone couldn't be paired: ${reasonOf(error)}`; report(); },
-      );
-    };
-    socket.onclose = () => {
-      clearInterval(ping);
-      if (!this.left) setTimeout(() => this.enter(room, attempt + 1), Math.min(30_000, 1000 * 2 ** attempt));
-    };
+    this.room?.leave(true);
   }
 
   private async answer(offer: Offer): Promise<SignalMessage> {
-    if (++this.tries > PAIRING_TRIES) return { type: "refused", reason: "This code was tried too often. Get a new one in Rolla on your computer." };
+    const { given, config } = this;
+    if (++this.tries > CODE_TRIES) return { type: "refused", reason: "This code was tried too often. Ask for a new one." };
+    if (given.kind === "invite") {
+      const invitation = await host.offer();
+      const covers = invitation.kind === "invite" ? invitation.covers : [];
+      return introduce(config, offer, null, (channel) => serveInvite(channel, given.code, invitation), (channel) => {
+        const request = parseMediaLabel(channel.label);
+        if (request?.kind === "cover" && covers.includes(request.instructionalId)) void serveMedia(channel, request);
+        else channel.close();
+      });
+    }
     // A phone that scanned the code signs with its token. One that typed it has nothing to sign with, and is confirmed by the person.
     const scanned = offer.proof !== null;
-    if (scanned && !(await verifyDescription(this.pairing.token, "phone", offer.sdp, offer.proof))) return { type: "refused", reason: "That code no longer works. Scan the one Rolla shows now." };
-    const connection = new RTCPeerConnection({ iceServers: PHONE_ICE_SERVERS });
-    let waiting = false;
-    const gone = () => { if (waiting) { waiting = false; void host.pairLeft(); } };
-    connection.onconnectionstatechange = () => { if (["failed", "closed", "disconnected"].includes(connection.connectionState)) gone(); };
-    connection.ondatachannel = ({ channel }) => {
-      if (channel.label !== RPC_CHANNEL) { channel.close(); return; }
-      // The phone closes it once it has its key, or gives up.
-      channel.addEventListener("close", () => { gone(); connection.close(); });
+    if (scanned && !(await verifyDescription(given.token, "phone", offer.sdp, offer.proof))) return { type: "refused", reason: "That code no longer works. Scan the one Rolla shows now." };
+    return introduce(config, offer, scanned ? given.token : null, (channel, connection) => {
+      let waiting = false;
+      const gone = () => { if (waiting) { waiting = false; void host.pairLeft(); } };
+      connection.onconnectionstatechange = () => { if (["failed", "closed", "disconnected"].includes(connection.connectionState)) gone(); };
+      channel.addEventListener("close", gone);
       servePairing(channel, connection, scanned, (value) => { waiting = value; });
-    };
-    // Long enough for the person to compare the numbers; a paired phone leaves by itself.
-    setTimeout(() => connection.close(), 11 * 60_000);
-    const sdp = await describe(connection, offer);
-    return { type: "answer", sdp, proof: scanned ? await signDescription(this.pairing.token, "host", sdp) : null, platform: this.config.platform };
+    });
   }
 }
 
-/** The requests of PairingRpc (phone-link.ts), each allowed once and in order. */
+/** An invite: what it is to, and then the key for whoever takes it. */
+function serveInvite(channel: RTCDataChannel, code: string, offer: CodeOffer): void {
+  serveRequests(channel, async (method, params) => {
+    if (method === "look") return offer;
+    if (method === "accept" && isPhoneKind(params.kind)) return host.accept({ code, kind: params.kind });
+    // An app from before invites asks to pair.
+    throw new Error(method === "start" ? "Update the Rolla app to use this invite." : "Only this invite can be used here.");
+  });
+}
+
+/** The requests of PairingRpc (phone-link.ts) for a phone beside the computer, each allowed once and in order. */
 function servePairing(channel: RTCDataChannel, connection: RTCPeerConnection, scanned: boolean, setWaiting: (waiting: boolean) => void): void {
   let phone: { name: string; kind: PhoneKind; commitment: string; nonce: string } | null = null;
   let done = false;
-  const handle = async (method: string, params: Record<string, unknown>): Promise<unknown> => {
-    const name = typeof params.name === "string" ? params.name : "";
+  serveRequests(channel, async (method, params) => {
+    const name = nameIn(params);
+    if (method === "look") return { kind: "pair" } satisfies CodeOffer;
     if (done) throw new Error("Pairing already ended. Start again.");
     if (method === "scanned" && scanned && isPhoneKind(params.kind)) {
       done = true;
@@ -241,19 +414,13 @@ function servePairing(channel: RTCDataChannel, connection: RTCPeerConnection, sc
       try { return await host.pair({ name: phone.name, kind: phone.kind, number }); } finally { setWaiting(false); }
     }
     throw new Error("Only pairing is possible here.");
-  };
-  channel.onmessage = (event) => {
-    let request: { id?: unknown; method?: unknown; params?: unknown };
-    try { request = JSON.parse(String(event.data)) as typeof request; } catch { return; }
-    const reply = (answer: object) => { if (channel.readyState === "open") channel.send(JSON.stringify({ id: request.id, ...answer })); };
-    handle(String(request.method), (request.params ?? {}) as Record<string, unknown>).then((result) => reply({ result }), (error: unknown) => reply({ error: reasonOf(error) }));
-  };
+  });
 }
 
 // ---------- Serving a paired phone ----------
 
-function serveRpc(channel: RTCDataChannel, device: string | null): void {
-  rpcChannels.add(channel);
+function serveRpc(channel: RTCDataChannel, { info: { device }, guest }: Phone): void {
+  rpcChannels.set(channel, { guest });
   channel.addEventListener("close", () => rpcChannels.delete(channel));
   channel.onmessage = (event) => {
     let request: PhoneRpcRequest;
@@ -268,8 +435,9 @@ function serveRpc(channel: RTCDataChannel, device: string | null): void {
 /**
  * Sends a video or cover down its channel. The phone grants bytes ("credit:<n>") as it plays, so
  * the conversion here only runs as far ahead as the phone wants; closing the channel stops it.
+ * Resolves to whether all of it was sent.
  */
-async function serveMedia(channel: RTCDataChannel, request: MediaRequest): Promise<void> {
+async function serveMedia(channel: RTCDataChannel, request: MediaRequest): Promise<boolean> {
   channel.binaryType = "arraybuffer";
   channel.bufferedAmountLowThreshold = MAX_BUFFERED / 2;
   let credit = 0;
@@ -320,9 +488,12 @@ async function serveMedia(channel: RTCDataChannel, request: MediaRequest): Promi
         credit -= slice.byteLength;
       }
     }
-    if (!closed && channel.readyState === "open") channel.send("end");
+    if (closed || channel.readyState !== "open") return false;
+    channel.send("end");
+    return true;
   } catch (error) {
     if (!closed && channel.readyState === "open") channel.send(`error:${reasonOf(error)}`);
+    return false;
   } finally {
     if (stream !== null) void host.close(stream);
     // The phone closes the channel once it has everything; don't hold it open forever if it doesn't.

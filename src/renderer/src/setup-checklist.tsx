@@ -127,7 +127,7 @@ export type PhoneSetup = {
   /** The page that sends a phone to its store. */
   page: string;
   apps: PhoneApps;
-  /** The name of a phone that is paired. */
+  /** The name of a phone that was added. */
   paired: string | null;
   /** "Not now" was chosen. */
   putOff: boolean;
@@ -280,7 +280,7 @@ export function SetupChecklist({
             locked: pay.state === "sign-up",
             title: "Get Rolla on your phone",
             detail: phone.paired !== null
-              ? `${phone.paired} is paired`
+              ? `${phone.paired} is added`
               : phone.putOff
                 ? "Whenever you like. It is also under Phone at the top."
                 : "Watch at the gym or on the sofa. Nothing is uploaded.",
@@ -293,7 +293,7 @@ export function SetupChecklist({
                 </div>
               </div>
             ),
-            action: phone.paired !== null ? undefined : { label: "Pair your phone", icon: <Smartphone />, onClick: onPairPhone },
+            action: phone.paired !== null ? undefined : { label: "Add your phone", icon: <Smartphone />, onClick: onPairPhone },
             asideAction: pay.state === "sign-up" ? null : { label: "Set up", onClick: () => { setPhoneOpen(true); onPutOffPhone(false); } },
             dismiss: { label: "Not now", onClick: () => { setPhoneOpen(false); onPutOffPhone(true); } },
           },

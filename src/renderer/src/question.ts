@@ -17,7 +17,7 @@ export function addQuestion(question: Asked): void {
   emit();
 }
 
-/** Asks, and resolves to whether the answer was yes. Escape and a click outside the dialog are a no. */
+/** Asks, and resolves to whether the answer was yes. Escape and a click outside the dialog are a no, unless the question says otherwise. */
 export const askPerson = (question: Question): Promise<boolean> =>
   new Promise((resolve) => addQuestion({ ...question, id: `page-${nextId++}`, resolve }));
 

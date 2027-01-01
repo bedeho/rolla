@@ -2,7 +2,7 @@
 // retry, the toast stack, and a boundary that keeps one broken view from blanking the window.
 // Helpers and hooks are in feedback.ts; styles in feedback.css.
 import { Component, useSyncExternalStore, type CSSProperties, type ErrorInfo, type ReactElement, type ReactNode } from "react";
-import { AlertTriangle, CheckCircle2, Info, LoaderCircle, RefreshCw, X } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Info, LoaderCircle, RefreshCw, Smartphone, X } from "lucide-react";
 import { captureException } from "@sentry/electron/renderer";
 import { currentToasts, dismissToast, errorText, scheduleDismiss, subscribeToasts, toastTimers } from "./feedback";
 
@@ -112,7 +112,7 @@ export function Toaster(): ReactElement {
   return (
     <div className="toaster" aria-live="polite" aria-relevant="additions">
       {items.map((toast) => {
-        const Icon = toast.tone === "error" ? AlertTriangle : toast.tone === "success" ? CheckCircle2 : toast.tone === "progress" ? LoaderCircle : Info;
+        const Icon = toast.tone === "error" ? AlertTriangle : toast.tone === "success" ? CheckCircle2 : toast.tone === "progress" ? LoaderCircle : toast.tone === "phone" ? Smartphone : Info;
         return (
           <div
             key={toast.id}
@@ -146,7 +146,7 @@ export function Toaster(): ReactElement {
                 </div>
               )}
             </div>
-            <button type="button" className="toast-close" aria-label="Dismiss" onClick={() => dismissToast(toast.id)}>
+            <button type="button" className="toast-close" aria-label="Dismiss" onClick={() => { toast.onClose?.(); dismissToast(toast.id); }}>
               <X size={14} />
             </button>
           </div>

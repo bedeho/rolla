@@ -20,7 +20,7 @@ import type { LabelKind } from '../../shared/labels'
 import type { ResumePlace } from '../../shared/types'
 import { readPreviewRequest, type PreviewRequest } from '../../shared/timeline-preview'
 import { networkOf, sdpCandidates, type HostPlatform } from '../../shared/phone-outcome'
-import { base64Url, fromBase64Url, type PairingResult, type PhoneKind } from '../../shared/phone-pairing'
+import { base64Url, fromBase64Url, type CodeOffer, type PairingResult, type PhoneKind } from '../../shared/phone-pairing'
 import type { HostNotice } from '../../shared/phone-signal'
 import type { WatchQuizMode, WatchQuizResult, WatchQuizResults, WatchQuizSetting, WatchQuizVideo } from '../../shared/watch-quiz'
 
@@ -88,7 +88,7 @@ export type SignalMessage =
   | { type: 'answer'; sdp: string; proof: string | null; platform?: HostPlatform }
   | { type: 'refused'; reason: string }
 
-/** From the server: to a phone, whether the host is connected to the room; to the host, that a phone left, or that it needs a Rolla account before any phone can reach it. */
+/** From the server: to a phone, whether the host is in the room; to the host, that a phone left, or that it needs a Rolla account before any phone can reach it. */
 export type ServerNotice = HostNotice | { type: 'phone-left'; id: string } | { type: 'needs-account' }
 
 /** How the two ended up connected. */
@@ -219,10 +219,14 @@ export interface PhoneSubtitle { startMs: number; endMs: number; text: string }
 /** The player's settings, shared by Rolla's window and every phone. */
 export interface PlayerPreferences { rate: number; subtitles: boolean; subtitleSize: 'small' | 'medium' | 'large' }
 
-/** Requests on the rpc channel, and what each returns. */
+/**
+ * Requests on the rpc channel, and what each returns. A guest's phone may ask only for what is in the
+ * library (hello, library, catalogue, instructional, subtitles and playback), and is told nothing of what
+ * the owner watched: it keeps its own (phone/src/guest.ts).
+ */
 export interface PhoneRpc {
   /** The first request: which versions the two sides are. Unknown to Rolla 0.3.6 and older (protocol 1). */
-  hello: { params: { protocol: number; kind: PhoneKind; version: string }; result: { protocol: number; oldestPhone: number; version: string; hostName: string; platform: HostPlatform } }
+  hello: { params: { protocol: number; kind: PhoneKind; version: string }; result: { protocol: number; oldestPhone: number; version: string; hostName: string; platform: HostPlatform; guest?: boolean; owner?: string } }
   /** The person unpaired this phone on the phone: the computer forgets it. */
   unpair: { params: Record<string, never>; result: { ok: true } }
   library: { params: Record<string, never>; result: { instructionals: PhoneInstructional[]; hostName: string; platform: HostPlatform } }
@@ -258,11 +262,16 @@ export interface PhoneRpc {
  */
 export type PhoneEvent = { event: 'changed'; what: 'library' | 'labels' | 'watch' | 'favourites' | 'marks' | 'place' | 'preferences' | 'quiz'; instructionalId?: string }
 /**
- * The requests on the rpc channel of a connection made in a pairing room, which serves nothing else.
- * After scanning: "scanned". After typing the code: "start", then "reveal", whose answer comes once
- * the person has confirmed the number on the computer.
+ * The requests on the rpc channel of a connection with a phone that has no key yet, which serves nothing
+ * else. In the account's room: "signedIn". In a code's: "look" says what the code is for, which Rolla
+ * 0.3.19 and older don't know; those only pair. An invite is taken with "accept". Pairing, after scanning:
+ * "scanned". After typing the code: "start", then "reveal", whose answer comes once the person has
+ * confirmed the number on the computer.
  */
 export interface PairingRpc {
+  signedIn: { params: { name: string; kind: PhoneKind }; result: PairingResult }
+  look: { params: Record<string, never>; result: CodeOffer }
+  accept: { params: { kind: PhoneKind }; result: PairingResult }
   scanned: { params: { name: string; kind: PhoneKind }; result: PairingResult }
   start: { params: { commitment: string; name: string; kind: PhoneKind }; result: { nonce: string } }
   reveal: { params: { nonce: string }; result: PairingResult }

@@ -373,7 +373,7 @@ export function App(): ReactElement {
   const [phonePutOff, setPhonePutOff] = useState(phoneStepPutOff);
   const phoneSetup = useMemo((): PhoneSetup | null => {
     if (!phoneStatus?.page || !inAnyStore(phoneStatus.apps)) return null;
-    const paired = phoneStatus.devices[0]?.name ?? (phoneStatus.sharedLink ? "Your phone" : null);
+    const paired = phoneStatus.devices.find((device) => !device.guest)?.name ?? (phoneStatus.sharedLink ? "Your phone" : null);
     return { page: phoneStatus.page, apps: phoneStatus.apps, paired, putOff: phonePutOff };
   }, [phoneStatus, phonePutOff]);
   const [firstQuestion, skipFirstQuestion] = useFirstQuestion();

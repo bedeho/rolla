@@ -13,10 +13,12 @@ export const errorText = (error: unknown): string => {
 
 /* ---------- Toasts ---------- */
 
-/** "progress" stays, with a spinner, until updateToast says how the work ended. */
-export type ToastTone = "error" | "success" | "info" | "progress";
+/** "progress" stays, with a spinner, until updateToast says how the work ended. "phone" stays until it is closed: a phone signed in. */
+export type ToastTone = "error" | "success" | "info" | "progress" | "phone";
+/** The tones whose toasts go away by themselves. */
+type PassingTone = Exclude<ToastTone, "progress" | "phone">;
 export type ToastAction = { label: string; onAction: () => void };
-type ToastOptions = { detail?: string; actions?: ToastAction[]; lifetimeMs?: number };
+type ToastOptions = { detail?: string; actions?: ToastAction[]; lifetimeMs?: number; /** The person closed it, having read it. */ onClose?: () => void };
 export type Toast = {
   id: number;
   tone: ToastTone;
@@ -27,10 +29,11 @@ export type Toast = {
   actions?: ToastAction[];
   /** How long it shows, when not as long as others of its tone. */
   lifetimeMs?: number;
+  onClose?: () => void;
   leaving?: boolean;
 };
 
-const TOAST_LIFETIME_MS: Record<Exclude<ToastTone, "progress">, number> = { error: 8000, success: 3500, info: 5000 };
+const TOAST_LIFETIME_MS: Record<PassingTone, number> = { error: 8000, success: 3500, info: 5000 };
 const TOAST_EXIT_MS = 200;
 const MAX_TOASTS = 4;
 let toasts: Toast[] = [];
@@ -41,7 +44,7 @@ const emitToasts = () => toastListeners.forEach((listener) => listener());
 
 export const scheduleDismiss = ({ id, tone, lifetimeMs }: Pick<Toast, "id" | "tone" | "lifetimeMs">) => {
   window.clearTimeout(toastTimers.get(id));
-  if (tone === "progress") return;
+  if (tone === "progress" || tone === "phone") return;
   toastTimers.set(id, window.setTimeout(() => dismissToast(id), lifetimeMs ?? TOAST_LIFETIME_MS[tone]));
 };
 
@@ -70,7 +73,8 @@ export function showToast(tone: ToastTone, title: string, options: ToastOptions 
   const id = nextToastId++;
   toasts = [...toasts, { id, tone, title, count: 1, ...options }];
   const visible = toasts.filter((toast) => !toast.leaving);
-  if (visible.length > MAX_TOASTS) dismissToast(visible[0].id);
+  // A notice that waits to be read stays, and another makes room.
+  if (visible.length > MAX_TOASTS) dismissToast((visible.find((toast) => toast.tone !== "phone") ?? visible[0]).id);
   scheduleDismiss({ id, tone, lifetimeMs: options.lifetimeMs });
   emitToasts();
   return id;

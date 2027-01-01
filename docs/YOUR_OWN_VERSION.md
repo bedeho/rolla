@@ -53,7 +53,7 @@ Their addresses are [settings](CONFIGURATION.md) too. The `Server` and `Phone` w
 
 ## The phone app
 
-It works with your version as it is: a scanned code says which server to use. For **Type the code** as well, build it with `ROLLA_PHONE_URL` set to your phone server's address; on GitHub that is the repository variable of the same name. `ROLLA_CREDITS_URL`, your credits server, adds the **Report question** button in the same way. Google Play asks for one in apps whose content an AI writes.
+It works with your version as it is: a scanned code says which server to use. For **Type a code** as well, build it with `ROLLA_PHONE_URL` set to your phone server's address; on GitHub that is the repository variable of the same name. `ROLLA_CREDITS_URL`, your credits server, adds signing in by email and the **Report question** button in the same way. Google Play asks for one in apps whose content an AI writes.
 
 To put it in a store, or on a phone beside the original, it needs its own id in place of `one.rolla.app`:
 

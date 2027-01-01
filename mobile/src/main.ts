@@ -4,17 +4,19 @@
 import { App } from '@capacitor/app'
 import { Capacitor, CapacitorHttp, registerPlugin, SystemBars } from '@capacitor/core'
 import { Network } from '@capacitor/network'
-import { openLink, start } from '../../phone/src/app'
-import { indexedDbCache } from '../../phone/src/cache'
-import { DEMO, demoLibrary } from '../../phone/src/demo'
+import type { CreditsRequest } from '../../phone/src/account'
+import { openCodeLink, start } from '../../phone/src/app'
+import { indexedDbCaches } from '../../phone/src/cache'
+import { demoLibrary } from '../../phone/src/demo'
 import { h, problem, show, toast } from '../../phone/src/dom'
-import type { Pairing, Platform, ScanResult } from '../../phone/src/platform'
-import { readPairing, readPairingLink } from '../../src/shared/phone-pairing'
+import type { Platform, ScanResult } from '../../phone/src/platform'
+import { readSaved } from '../../phone/src/saved'
+import { readPairingLink } from '../../src/shared/phone-pairing'
 
 /** This app's own native code: ios/App/App/RollaNative.swift and android/…/RollaNativePlugin.java. */
 interface RollaNative {
   deviceName(): Promise<{ name: string }>
-  /** The pairing, in the iPhone's Keychain or encrypted with a key in Android's Keystore. */
+  /** The account and the libraries (saved.ts), in the iPhone's Keychain or encrypted with a key in Android's Keystore. Both are named after the one pairing that apps before 1.2 kept there. */
   loadPairing(): Promise<{ value: string | null }>
   savePairing(options: { value: string | null }): Promise<void>
   scan(): Promise<ScanResult>
@@ -40,6 +42,15 @@ async function sendReport(server: string, message: string, platform: string): Pr
   if (answer.status !== 200) throw new Error((answer.data as { error?: { message?: string } } | null)?.error?.message ?? "Couldn't send it. Try again later.")
 }
 
+/** The credits server, asked by the phone itself for the same reason. */
+const askCredits = (server: string): CreditsRequest => async (method, path, { body, session } = {}) => {
+  const { status, data } = await CapacitorHttp.request({
+    method, url: `${server}${path}`, connectTimeout: 15_000, readTimeout: 15_000, ...(body ? { data: body } : {}),
+    headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...(session ? { Authorization: `Bearer ${session}` } : {}) },
+  })
+  return { status, data: data as unknown }
+}
+
 const native = registerPlugin<RollaNative>('RollaNative')
 
 async function open(): Promise<void> {
@@ -52,7 +63,8 @@ async function open(): Promise<void> {
     server: ROLLA_PHONE_URL,
     demo: kind === 'android' ? changed => demoLibrary({ load: demoFile, changed, storage: localStorage }) : null,
     report: ROLLA_CREDITS_URL === null ? null : message => sendReport(ROLLA_CREDITS_URL, message, kind === 'android' ? 'Android phone' : 'iPhone'),
-    save: pairing => native.savePairing({ value: pairing && JSON.stringify(pairing) }),
+    credits: ROLLA_CREDITS_URL === null ? null : askCredits(ROLLA_CREDITS_URL),
+    save: saved => native.savePairing({ value: saved.account || saved.libraries.length ? JSON.stringify(saved) : null }),
     network: async () => {
       const { connectionType } = await Network.getStatus()
       return connectionType === 'wifi' ? 'wifi' : connectionType === 'cellular' ? 'mobile' : 'unknown'
@@ -67,12 +79,11 @@ async function open(): Promise<void> {
       void native.fullScreen({ on })
       void (on ? SystemBars.hide() : SystemBars.show())
     },
-    cache: indexedDbCache('rolla'),
+    cacheOf: indexedDbCaches('rolla'),
   }
-  // Only links that pair: anything else that opens the app just opens it.
+  // Only links with a code: anything else that opens the app just opens it.
   const pairs = (url: string | undefined): url is string => url !== undefined && readPairingLink(url)?.kind === 'pair'
-  let saved: Pairing | null = null
-  try { const kept: unknown = JSON.parse(value ?? 'null'); saved = kept === DEMO ? DEMO : readPairing(kept) } catch { /* unreadable: pair again */ }
+  const saved = readSaved(value, platform.demo !== null, localStorage.getItem('rolla-host'))
   // A reload of the page (iOS ends the page of an app in the background when memory runs low) keeps
   // the launch link, whose code was used: it is acted on once.
   const usedLink = sessionStorage.getItem('rolla-launch-link')
@@ -82,7 +93,7 @@ async function open(): Promise<void> {
   void App.addListener('appUrlOpen', ({ url }) => {
     if (!pairs(url) || sessionStorage.getItem('rolla-launch-link') === url) return
     sessionStorage.setItem('rolla-launch-link', url)
-    openLink(url)
+    openCodeLink(url)
   })
   // Android's back button.
   void App.addListener('backButton', ({ canGoBack }) => { if (canGoBack) history.back(); else void App.minimizeApp() })

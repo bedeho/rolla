@@ -1,6 +1,7 @@
-// Rolla on a phone: browse the library of a paired computer and watch it, streamed straight from
-// that computer over WebRTC. The same code is the phone page (web.ts) and the interface of the phone
-// app (mobile/src/main.ts), which start it with what they run in (platform.ts).
+// Rolla on a phone: browse the library of a computer and watch it, streamed straight from that computer
+// over WebRTC. The person's own library, or a friend's that an invite let them into: one is open at a
+// time (libraries.ts). This is the interface of the phone app (mobile/src/main.ts), which starts it with
+// what it runs in (platform.ts).
 import {
   PLAYBACK_MIME,
   type PhoneCatalogue, type PhoneEvent, type PhoneFavouriteChapter, type PhoneInstructional, type PhoneInstructionalDetail, type PhoneMark, type PhoneSubtitle, type PhoneVideo, type PlayerPreferences,
@@ -21,40 +22,47 @@ import {
   type PartResult, type PathGroup, type PathPart,
 } from '../../src/shared/watch-path'
 import { recommended } from '../../src/shared/recommend'
-import { failureAdvice } from '../../src/shared/phone-outcome'
 import {
   quizClock, quizNeedsAttention, quizResult, QuizScheduler, quizStuckLabel, rewatchMs, shuffledChoices, withAnswer, withSegmentAnswer,
   type QuizSegmentResult, type WatchQuizMode, type WatchQuizQuestion, type WatchQuizSetting, type WatchQuizVideo,
 } from '../../src/shared/watch-quiz'
 import { scrubPreview } from './scrub'
-import { allow, allowed, answered, type Consent } from './consent'
+import { allow, allowed, answered } from './consent'
 import {
-  askForRelay, computer, computerKind, connectionState, connectTo, disconnect, forgetHost, onConnected, onEvent, openMedia, rememberHost, rpc,
-  serverStatus, setUpConnection, stageListeners, tryAgain, useLocal, wantsRelay, type Stage,
+  askForRelay, connectionState, connectTo, disconnect, onConnected, onEvent, onHost, onRefused, openMedia, rpc,
+  serverStatus, setUpConnection, stageListeners, tryAgain, useLocal, wantsRelay,
 } from './connection'
-import { DEMO, forgetDemo } from './demo'
 import { app, calm, enterAs, fill, h, icon, leave, link, problem, show, skeletonCards, skeletonRows, slide, smoothly, spinner, toast, type Child } from './dom'
 import { pastGap } from './buffer-gap'
-import { openPairingLink, pairScreen, stopPairing, type PairScreens } from './pair'
+import { guestRequests } from './guest'
+import {
+  account, accountComputers, added, askAccountAgain, checkComputers, choose, computerOf, current as openLibrary, deleteAccount, heard, leaveLibrary, libraries, openDemo, signedIn, signInServer, signOut, startLibraries, wasRefused,
+} from './libraries'
+import type { Code } from './pair-link'
 import { blocksRow, countdownRing, finishPage, nextLabel, nextUp, progressLine, statusMark, still } from './path'
-import type { Pairing, Platform } from './platform'
+import type { Platform } from './platform'
 import { questionReport, type ReportReason } from './report'
+import { computerName, libraryName, type Saved, type SavedLibrary } from './saved'
+import { codeScreen, emailCodeScreen, firstScreen, readCode, scanCode, stopCode, waitingScreen, type CodeActions } from './sign-in'
+import { libraryState, lostOf, statusOf, type Status } from './status'
 import { swipeable } from './swipe'
+import { DEFAULT_PREFERENCES } from './watch-state'
 
 let platform: Platform
-let pairing: Pairing | null = null
 const connected = () => connectionState().stage === 'connected'
-/** Shows the library of a computer, or the sample one. */
-function connect(to: Pairing): void { if (to !== DEMO) connectTo(to); else if (platform.demo) useLocal(platform.demo) }
+/** The open library's computer, in a sentence. */
+const computer = () => computerName(openLibrary())
+const inDemo = () => openLibrary()?.kind === 'demo'
+/** A friend's library is only to watch: it has no quizzes. */
+const isGuest = () => openLibrary()?.kind === 'friend'
 /** Whether quizzes may be asked. Those of the sample library come with it: nothing is sent to anyone for them. */
-const quizAllowed = () => pairing === DEMO || allowed('quiz')
+const quizAllowed = () => inDemo() || allowed('quiz')
 
 function formatDuration(ms: number | null): string {
   if (!ms) return ''
   const minutes = Math.round(ms / 60_000)
   return minutes >= 60 ? `${Math.floor(minutes / 60)} h ${minutes % 60} min` : `${minutes} min`
 }
-function capitalised(text: string): string { return text.charAt(0).toUpperCase() + text.slice(1) }
 function clock(seconds: number): string {
   const s = Math.max(0, Math.floor(seconds))
   const hh = Math.floor(s / 3600), mm = Math.floor((s % 3600) / 60), ss = s % 60
@@ -63,8 +71,9 @@ function clock(seconds: number): string {
 
 // ---------- The phone's copy of the library (cache.ts) ----------
 
-function keep(key: string, value: unknown): void { void platform.cache.set(key, value) }
-async function kept<T>(key: string): Promise<T | null> { return (await platform.cache.get<T>(key)) ?? null }
+const cache = () => { const library = openLibrary(); return library && platform.cacheOf(library.id) }
+function keep(key: string, value: unknown): void { void cache()?.set(key, value) }
+async function kept<T>(key: string): Promise<T | null> { return (await cache()?.get<T>(key)) ?? null }
 
 // ---------- Covers ----------
 
@@ -136,12 +145,13 @@ function loadCover(image: HTMLImageElement): void {
 
 // ---------- Shared state ----------
 //
-// The computer's database is the one state that Rolla's window and every phone share: what was
+// The computer's database is the one state that Rolla's window and its owner's phones share: what was
 // watched, where each instructional was left off, favourites, chapter marks and the player's
 // settings (phone-link.ts). The phone keeps copies of what it shows, changes them through the
-// computer, and reloads them when the computer says they changed, on any device.
+// computer, and reloads them when the computer says they changed, on any device. In a friend's library
+// this phone has that state itself, and answers for the computer (guest.ts): nothing here differs.
 
-let preferences: PlayerPreferences = { rate: 1, subtitles: true, subtitleSize: 'medium' }
+let preferences: PlayerPreferences = DEFAULT_PREFERENCES
 const preferenceListeners = new Set<() => void>()
 /** What the screen on show wants to hear of changes; cleared with each new screen. */
 const changeListeners = new Set<(event: PhoneEvent) => void>()
@@ -168,7 +178,7 @@ function setPreference(patch: Partial<PlayerPreferences>): void {
   preferences = { ...preferences, ...patch }
   for (const listener of [...preferenceListeners]) listener()
   // It holds here until the player asks the computer again.
-  void rpc('setPreferences', patch).then(saved => { preferences = saved }, () => toast(`That wasn't saved on ${computer()}.`))
+  void rpc('setPreferences', patch).then(saved => { preferences = saved }, () => toast(isGuest() ? "That wasn't saved." : `That wasn't saved on ${computer()}.`))
 }
 
 /**
@@ -381,7 +391,7 @@ type Tab = 'home' | 'library' | 'favourites'
 /** Instructionals picked out of the library: by a label or technique area, those without either, or by when they were added or watched. */
 type ListRef = { kind: 'label' | 'area'; id: string } | { kind: 'without'; id: Grouping } | { kind: 'added' | 'watched'; id: '' }
 /** videoId null: where the instructional was left off, or its first unwatched video. */
-type Screen = { name: Tab } | { name: 'settings' } | { name: 'list'; list: ListRef } | { name: 'player'; instructionalId: string; videoId: string | null; startMs: number | null }
+type Screen = { name: Tab } | { name: 'settings' } | { name: 'about' } | { name: 'email' } | { name: 'email-code'; email: string } | { name: 'code' } | { name: 'list'; list: ListRef } | { name: 'player'; instructionalId: string; videoId: string | null; startMs: number | null }
 let screen: Screen = { name: 'home' }
 let library: PhoneInstructional[] | null = null
 let player: StreamPlayer | null = null
@@ -421,100 +431,100 @@ window.addEventListener('popstate', event => {
 /** Opens an instructional: its video at the top, where it was left off, with its chapters below. */
 const openInstructional = (id: string) => go({ name: 'player', instructionalId: id, videoId: null, startMs: null })
 
-/** Said at the top of every page, only while there is something to say. What it means is in Settings. */
-function connectionLabel(): string {
-  if (pairing === DEMO) return 'Demo'
-  const { stage } = connectionState()
-  if (stage === 'connected') return ''
-  return stage === 'connecting' || stage === 'signaling' ? 'Connecting…' : 'Offline'
+/** How the open library's connection is doing, in words (status.ts). */
+function status(): Status {
+  const library = openLibrary()
+  return library ? statusOf(library, connectionState(), platform.kind) : { word: '', problem: null }
 }
 
-function header(title: string, back?: () => void, action?: HTMLElement): HTMLElement {
-  const badge = h('button', { class: 'connection', onclick: () => go({ name: 'settings' }) })
+/** One or two words at the top of a page. well: also when all is well, as on the library's pages. */
+function signalWord(well: boolean): HTMLElement {
+  const word = h('span', { class: 'signal', role: 'status' })
   const draw = () => {
-    const label = connectionLabel()
-    badge.hidden = !label
-    badge.textContent = label
+    const good = connected()
+    word.textContent = good && !well && !inDemo() ? '' : status().word
+    word.classList.toggle('good', good)
   }
   stageListeners.add(draw)
   draw()
+  return word
+}
+
+function header(title: string, back: () => void, action?: HTMLElement): HTMLElement {
   return h('header', { class: 'bar' },
-    back && h('button', { class: 'back', onclick: back, 'aria-label': 'Back' }, '‹'),
+    h('button', { class: 'back', onclick: back, 'aria-label': 'Back' }, icon('back')),
     h('h1', {}, title),
-    screen.name !== 'settings' && badge,
+    screen.name !== 'settings' && screen.name !== 'about' && signalWord(false),
     action,
-    !back && h('button', { class: 'gear', 'aria-label': 'Settings', onclick: () => go({ name: 'settings' }) }, icon('settings')),
   )
 }
 
-/** How the connection is doing, in words. */
-function stageText(): [title: string, detail: string] {
-  if (pairing === DEMO) return ['This is the demo', 'Its instructor and videos are made up. To watch your own, pair with your computer.']
-  const { stage, detail, failureCause, hostNeedsAccount } = connectionState()
-  const messages: Record<Stage, [string, string]> = {
-    signaling: [`Connecting to ${computer()}…`, detail],
-    'host-offline': hostNeedsAccount
-      ? [`Sign up on ${computer()}`, 'Rolla on your phone now needs a free account. Open Rolla there and sign up. You won\'t have to pair again.']
-      : [`${capitalised(computer())} isn't reachable`, `Open Rolla on ${computer()} and keep it awake.`],
-    connecting: [`Connecting to ${computer()}…`, detail],
-    connected: [`Connected to ${computer()}`, ''],
-    failed: [`Couldn't connect to ${computer()}`, failureAdvice(failureCause ?? 'unknown', computer(), computerKind())
-      // Refused, the iPhone keeps Rolla from computers on the same Wi-Fi, and doesn't say so.
-      + (platform.kind === 'ios' && ['same-network-isolated', 'no-reply', 'unknown'].includes(failureCause ?? 'unknown') ? ' Also allow Local Network for Rolla in your iPhone\'s Settings.' : '')],
-    refused: ["This phone isn't paired", detail],
-    outdated: ['Update this app', `Rolla on ${computer()} is newer.`],
+/** On the library's own pages: which library it is, and the way to the others. */
+function libraryHeader(): HTMLElement {
+  const name = h('span', {})
+  const button = h('button', { class: 'library-name', 'aria-haspopup': 'dialog', onclick: openLibraries }, h('h1', {}, name), icon('down'))
+  const draw = () => {
+    const library = openLibrary()
+    name.textContent = library ? libraryName(library, libraries()) : 'Rolla'
+    button.setAttribute('aria-label', `${name.textContent}, choose another library`)
   }
-  return messages[stage]
+  libraryListeners.add(draw)
+  draw()
+  return h('header', { class: 'bar' },
+    button,
+    signalWord(true),
+    h('button', { class: 'gear', 'aria-label': 'Settings', onclick: () => go({ name: 'settings' }) }, icon('settings')),
+  )
 }
 
-/** What the person can do about it. */
-function stageActions(): Child[] {
-  const { stage, server, hostNeedsAccount } = connectionState()
-  return [
-    (stage === 'failed' || stage === 'host-offline') && h('button', { class: 'primary', onclick: tryAgain }, 'Try again'),
-    (stage === 'refused' || (stage === 'host-offline' && !hostNeedsAccount)) && h('button', { class: stage === 'refused' ? 'primary' : 'quiet', onclick: () => startPairing() }, 'Pair again'),
-    stage === 'failed' && relayOffer(server),
-  ]
+/** What the person can do about a connection that failed. The rest mends itself once the computer is back. */
+function failedActions(): HTMLElement[] {
+  const { stage, server } = connectionState()
+  return stage === 'failed' ? [h('button', { class: 'text-button', onclick: tryAgain }, 'Try again'), relayOffer(server)] : []
 }
 
 /** For networks that allow no direct connection: whether a relay would be wanted, or where to read about one once there is. */
 function relayOffer(server: string | null): HTMLElement {
-  const box = h('div', { class: 'relay' })
+  const box = h('span', { class: 'relay' })
   const draw = () => fill(box, ...(wantsRelay()
-    ? [h('p', {}, "We'll tell you here.")]
-    : [h('button', { class: 'quiet', onclick: () => { if (askForRelay()) draw(); else toast("Couldn't send that. Try again in a moment.") } }, 'Tell me when this network works')]))
+    ? ["We'll tell you here."]
+    : [h('button', { class: 'text-button', onclick: () => { if (askForRelay()) draw(); else toast("Couldn't send that. Try again in a moment.") } }, 'Tell me when this network works')]))
   draw()
-  if (server) void serverStatus(server).then(status => { if (status?.relay) fill(box, h('p', {}, link('Rolla can now connect on this network', status.relay))) })
+  if (server) void serverStatus(server).then(status => { if (status?.relay) fill(box, link('Rolla can now connect on this network', status.relay)) })
   return box
 }
 
+/** In place of a page that needs the computer: what keeps it. */
 function statusScreen(): HTMLElement {
-  const [title, detail] = stageText()
-  return h('div', { class: 'status' },
-    h('img', { class: 'status-mark', src: 'icon.svg', alt: '' }),
-    h('h2', {}, title),
-    detail && h('p', {}, detail),
-    ['signaling', 'connecting'].includes(connectionState().stage) && spinner(),
-    ...stageActions(),
-    library ? h('button', { class: 'quiet', onclick: () => go({ name: 'home' }, true) }, 'Back to your library') : h('button', { class: 'quiet', onclick: () => go({ name: 'settings' }) }, 'Settings'),
+  const { problem } = status()
+  return h('main', { class: 'status' },
+    problem ? h('span', { class: 'entry-icon' }, icon(problem.icon)) : spinner(),
+    h('h2', {}, problem?.title ?? `Connecting to ${computer()}…`),
+    problem && h('p', {}, problem.detail),
+    ...failedActions(),
   )
 }
 
-/** Over the library while it is only this phone's copy. */
-function offlineNotice(): HTMLElement {
-  const notice = h('button', { class: 'offline', onclick: () => go({ name: 'settings' }) })
+/** Over the library while it is only this phone's copy: why videos don't play. */
+function statusStrip(): HTMLElement {
+  const strip = h('div', { class: 'strip', role: 'status' })
+  let shown = ''
   const draw = () => {
-    const { stage, hostNeedsAccount } = connectionState()
-    notice.hidden = stage === 'connected'
-    fill(notice, h('strong', {}, stageText()[0]), h('span', {}, hostNeedsAccount ? 'Your phone now needs a free Rolla account.' : 'Videos play once connected.'))
+    const { problem } = status()
+    strip.hidden = !problem
+    const text = problem ? `${problem.title}|${problem.detail}|${connectionState().stage}` : ''
+    if (text === shown) return
+    shown = text
+    const actions = failedActions()
+    if (problem) fill(strip, h('strong', {}, icon(problem.icon), problem.title), h('span', {}, problem.detail), actions.length > 0 && h('span', { class: 'strip-actions' }, ...actions))
   }
   stageListeners.add(draw)
   draw()
-  return notice
+  return strip
 }
 
 function render(next: Screen): void {
-  stopPairing()
+  stopCode()
   player?.stop()
   player = null
   // From one video to the next, full screen stays.
@@ -524,24 +534,32 @@ function render(next: Screen): void {
   document.body.dataset.screen = next.name
   stageListeners.clear()
   changeListeners.clear()
+  libraryListeners.clear()
   coversMissing.clear()
-  if (!pairing) { pairScreen(platform, pairScreens()); return }
-  if (next.name === 'settings') { renderSettings(); return }
+  // Signed in by now, or an app without accounts.
+  if ((next.name === 'email' || next.name === 'email-code') && (account() || !signInServer())) { history.replaceState({ name: 'home' }, ''); render({ name: 'home' }); return }
+  if (next.name === 'email' || next.name === 'email-code') { renderSignIn(next); return }
+  if (next.name === 'code') { const given = pendingCode; pendingCode = null; codeScreen(platform, codeActions(), given); return }
+  if (next.name === 'about') { renderAbout(); return }
+  if (next.name === 'settings' && (openLibrary() || account())) { renderSettings(); return }
+  if (!openLibrary()) { renderEntry(); return }
   // A list can be shown from the phone's copy; a video needs the computer.
   if (!connected() && (next.name === 'player' || !library)) {
-    show(statusScreen())
+    const back = next.name === 'player' || next.name === 'list'
+    const draw = () => show(back ? header(entryOf(next.name === 'player' ? next.instructionalId : '')?.title ?? '', goBack) : libraryHeader(), statusScreen(), ...(back ? [] : [tabBar()]))
+    draw()
     // Drawn again only when it says something else: the connection is measured every few seconds.
-    let shown = stageText().join()
+    const said = () => JSON.stringify(status().problem)
+    let shown = said()
     stageListeners.add(() => {
       // Back in touch: carry on where the player was, not where it was opened.
       if (connected()) { render(screen.name === 'player' ? { ...screen, startMs: null } : screen); return }
-      if (stageText().join() !== shown) { shown = stageText().join(); show(statusScreen()) }
+      if (said() !== shown) { shown = said(); app.querySelector('.status')?.replaceWith(statusScreen()) }
     })
     return
   }
   if (next.name === 'player') {
-    // A short gap is bridged by what is buffered (StreamPlayer.reconnect); anything longer is explained.
-    stageListeners.add(() => { const { stage } = connectionState(); if (stage !== 'connected' && stage !== 'connecting' && stage !== 'signaling') render(screen) })
+    // What is buffered plays on while the computer is away (StreamPlayer.reconnect); after that the player says why.
     void renderPlayer(next).catch((error: unknown) => {
       console.error(error)
       if (screen !== next) return
@@ -549,51 +567,89 @@ function render(next: Screen): void {
       show(header('Rolla', goBack), h('main', { class: 'page' }, problem("Couldn't play this video.", () => render(next))))
     })
   } else if (next.name === 'list') renderList(next.list)
-  else ({ home: renderHome, library: renderLibrary, favourites: renderFavourites })[next.name]()
+  else ({ home: renderHome, library: renderLibrary, favourites: renderFavourites })[next.name as Tab]()
   if (next.name !== 'player') askToCount()
 }
 
-/** Asks once, on the first page after pairing, whether connections may be counted. It stays until it is answered. */
+/** Asks once, on the first page of a library, whether connections may be counted. It stays until it is answered. */
 function askToCount(): void {
-  if (pairing === DEMO || answered('count') !== null || document.querySelector('.consent')) return
-  const answer = (yes: boolean) => { allow('count', yes); leave(sheet) }
+  if (inDemo() || answered('count') !== null || document.querySelector('.consent')) return
+  consentSheet('Help more phones connect?', `${COUNT_NOTE} You can change this in Settings.`, "Don't share", 'Share', yes => allow('count', yes))
+}
+/** A question about sending something, whose answers look the same. */
+function consentSheet(title: string, note: string, no: string, yes: string, answer: (yes: boolean) => void): void {
+  const done = (value: boolean) => { answer(value); leave(sheet) }
   const sheet = h('div', { class: 'guide-backdrop consent' },
-    h('div', { class: 'sheet guide', role: 'alertdialog', 'aria-modal': 'true', 'aria-label': 'Help more phones connect?' },
-      h('div', { class: 'sheet-head' }, h('span', {}, 'Help more phones connect?')),
-      h('p', { class: 'consent-text' }, `${COUNT_NOTE} You can change this in Settings.`),
+    h('div', { class: 'sheet guide', role: 'alertdialog', 'aria-modal': 'true', 'aria-label': title },
+      h('div', { class: 'sheet-head' }, h('span', {}, title)),
+      h('p', { class: 'consent-text' }, note),
       h('div', { class: 'consent-actions' },
-        h('button', { class: 'quiet', onclick: () => answer(false) }, "Don't share"),
-        h('button', { class: 'quiet', onclick: () => answer(true) }, 'Share'))))
+        h('button', { class: 'quiet', onclick: () => done(false) }, no),
+        h('button', { class: 'quiet', onclick: () => done(true) }, yes))))
   // Over the page, not in it: the page is drawn again when the computer answers.
   document.body.append(sheet)
 }
 
-// ---------- Pairing and settings ----------
+// ---------- Before there is a library ----------
 
-function pairScreens(): PairScreens {
-  return {
-    onPaired: paired => {
-      void platform.save(paired.pairing).catch(() => toast("Couldn't save the pairing. You'll have to pair again next time."))
-      forgetLibrary()
-      forgetHost()
-      if (paired.hostName || paired.platform) rememberHost(paired.hostName || null, paired.platform)
-      pairing = paired.pairing
-      connect(pairing)
-      startAtHome()
-    },
-    onDemo: () => {
-      void platform.save(DEMO).catch(() => undefined)
-      forgetLibrary()
-      forgetHost()
-      pairing = DEMO
-      connect(pairing)
-      startAtHome()
-    },
-    onCancel: pairing ? () => startAtHome() : undefined,
-  }
+/** A scanned code, or one from a link, on its way to the code screen. */
+let pendingCode: Code | null = null
+function useCode(code: Code | null): void { if (!code) return; pendingCode = code; go({ name: 'code' }, screen.name === 'code') }
+const back = () => { if (history.length > 1) goBack(); else startAtHome() }
+
+function codeActions(): CodeActions {
+  return { onLibrary: added, onDemo: openDemo, onBack: back }
 }
-/** Pairs with this or another computer. The pairing there is stays until a new one is made. */
-function startPairing(): void { stageListeners.clear(); changeListeners.clear(); pairScreen(platform, pairScreens()) }
+
+/** The first screen, or, signed in, waiting for the computer to let the phone in. */
+function renderEntry(): void {
+  const who = account()
+  if (!who) { firstScreen(signInServer(), { onCodeSent: codeSent, onScan: () => void scanCode(platform).then(useCode), onType: () => go({ name: 'code' }) }); return }
+  let shown = ''
+  const draw = () => {
+    const room = accountComputers()
+    const text = JSON.stringify([room, navigator.onLine])
+    if (text === shown) return
+    shown = text
+    waitingScreen(who, room, { onType: () => go({ name: 'code' }), onSignOut: () => void signOut(), onTryAgain: askAccountAgain })
+  }
+  libraryListeners.add(draw)
+  draw()
+}
+const codeSent = (email: string) => go({ name: 'email-code', email })
+function renderSignIn(next: Extract<Screen, { name: 'email' | 'email-code' }>): void {
+  const server = signInServer()!
+  if (next.name === 'email-code') emailCodeScreen(server, next.email, { onSignedIn: signedIn, onBack: back })
+  else firstScreen(server, { onCodeSent: codeSent, onBack: back })
+}
+
+// ---------- The libraries ----------
+
+/** What the screen on show wants to hear of the libraries and their computers; cleared with each new screen. */
+const libraryListeners = new Set<() => void>()
+
+/** Another library is open now, or none: everything shown of the one before goes. */
+function opened(): void {
+  const id = openLibrary()?.id ?? null
+  disconnect()
+  forgetShown()
+  stageListeners.clear()
+  libraryListeners.clear()
+  connectToOpen()
+  void readCopy().then(() => { if (id === (openLibrary()?.id ?? null)) startAtHome() })
+}
+function connectToOpen(): void {
+  const library = openLibrary()
+  if (library?.kind === 'demo') { if (platform.demo) useLocal(platform.demo); return }
+  if (library?.pairing) connectTo(library.pairing, {
+    computer, platform: library.platform,
+    ...(library.kind === 'friend' ? { between: (ask, tell) => guestRequests(ask, { library: library.id, storage: localStorage, changed: tell }) } : {}),
+  })
+}
+/** The phone's copy of the open library, to show at once. */
+async function readCopy(): Promise<void> {
+  ;[library, catalogue, starredChapters] = await Promise.all([kept<PhoneInstructional[]>('library'), kept<PhoneCatalogue>('catalogue'), kept<PhoneFavouriteChapter[]>('starred')])
+}
 
 function startAtHome(): void {
   scrolls.clear()
@@ -601,43 +657,88 @@ function startAtHome(): void {
   render({ name: 'home' })
 }
 
-/** Drops what is shown of a library, and the phone's copy of it. */
-function forgetLibrary(): void {
+/** Drops what is shown of a library. The phone's copy of it stays (cache.ts). */
+function forgetShown(): void {
   library = null
   catalogue = null
   starredChapters = null
   catalogueStale = true
+  search = ''
+  listChoices.clear()
+  preferences = DEFAULT_PREFERENCES
   details.clear()
   unsent = []
   coverCache.clear()
   for (const url of coverUrls.values()) URL.revokeObjectURL(url)
   coverUrls.clear()
   answersOf.clear()
-  forgetDemo()
-  void platform.cache.clear()
 }
 
-async function unpair(): Promise<void> {
-  // Tells the computer while it can. If it is away, it keeps this phone in its list until removed there.
-  if (connected() && pairing !== DEMO && pairing?.device) await Promise.race([rpc('unpair', {}).catch(() => undefined), new Promise(resolve => setTimeout(resolve, 2000))])
-  disconnect()
-  pairing = null
-  await platform.save(null).catch(() => toast("Couldn't remove the pairing from this phone. Try again."))
-  forgetLibrary()
-  forgetHost()
-  startAtHome()
+function stateOf(library: SavedLibrary): ReturnType<typeof libraryState> {
+  if (library.kind === 'demo') return { tone: 'on', text: 'In this app' }
+  if (library.id === openLibrary()?.id && connectionState().stage === 'refused') return { tone: 'off', text: 'You can’t open it any more' }
+  return libraryState(computerOf(library))
+}
+/** A dot, a moon or a ring, and what it means. */
+function stateLine(library: SavedLibrary, before = ''): HTMLElement {
+  const { tone, text } = stateOf(library)
+  return h('span', { class: `state ${tone}` }, tone === 'asleep' ? icon('moon') : h('i', { 'aria-hidden': 'true' }), before && h('span', { class: 'state-of' }, before), h('span', {}, before ? `· ${text}` : text))
+}
+/** What a list of the libraries says. It is drawn again only when that changes, or a tap under way would be lost. */
+const librariesSay = (): string => JSON.stringify([openLibrary()?.id, libraries().map(library => [libraryName(library, libraries()), library.computer, stateOf(library)])])
+
+/** Asks about the computers now and then while they are on show, until the element is gone. */
+function keepChecking(element: HTMLElement): void {
+  void checkComputers()
+  const timer = setInterval(() => { if (element.isConnected) void checkComputers(); else clearInterval(timer) }, 15_000)
 }
 
-/** Asks before something that can't be undone. */
-function confirmSheet(title: string, detail: string, action: string, run: () => void): void {
-  const close = () => leave(backdrop)
-  const no = h('button', { class: 'chip', onclick: close }, 'Cancel')
+/** Every library, to switch between. */
+function openLibraries(): void {
+  const close = () => { libraryListeners.delete(draw); stageListeners.delete(draw); leave(backdrop) }
+  const list = h('ul', { class: 'library-list' })
+  let shown = ''
+  const draw = () => {
+    const now = librariesSay()
+    if (now === shown) return
+    shown = now
+    list.replaceChildren(...libraries().map(library => {
+      const on = library.id === openLibrary()?.id
+      return h('li', {}, h('button', { 'aria-current': on ? 'true' : undefined, onclick: () => { close(); choose(library.id) } },
+        h('span', { class: 'library-text' }, h('strong', {}, libraryName(library, libraries())), stateLine(library)),
+        on && icon('check')))
+    }))
+  }
+  const closing = h('button', { class: 'icon-button', 'aria-label': 'Close', onclick: close }, icon('close'))
   const backdrop = h('div', { class: 'guide-backdrop', onclick: (event: Event) => { if (event.target === backdrop) close() } },
-    h('div', { class: 'sheet guide', role: 'alertdialog', 'aria-modal': 'true', 'aria-label': title, onkeydown: (event: KeyboardEvent) => { if (event.key === 'Escape') close() } },
-      h('div', { class: 'sheet-head' }, h('span', {}, title), no),
-      h('p', { class: 'guide-hint' }, detail),
-      h('button', { class: 'primary', onclick: () => { close(); run() } }, action)))
+    h('div', { class: 'sheet libraries', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Libraries', onkeydown: (event: KeyboardEvent) => { if (event.key === 'Escape') close() } },
+      h('div', { class: 'sheet-head' }, h('h2', {}, 'Libraries'), closing),
+      list,
+      h('button', { class: 'add-library', onclick: () => { close(); go({ name: 'code' }) } }, icon('plus'), 'Add a library with a code')))
+  libraryListeners.add(draw)
+  stageListeners.add(draw)
+  draw()
   app.append(backdrop)
+  closing.focus({ preventScroll: true })
+  keepChecking(backdrop)
+}
+
+/** Asks before something that can't be undone. run may take a moment; what goes wrong is said. */
+function confirmDanger(title: string, detail: string, action: string, run: () => Promise<void>): void {
+  const close = () => leave(backdrop)
+  const no = h('button', { class: 'wide-quiet', onclick: close }, 'Cancel')
+  const yes = h('button', { class: 'wide-danger', onclick: () => {
+    no.disabled = yes.disabled = true
+    yes.replaceChildren(spinner())
+    void run().then(close, (error: Error) => { close(); toast(error.message) })
+  } }, action)
+  const backdrop = h('div', { class: 'guide-backdrop centred', onclick: (event: Event) => { if (event.target === backdrop && !no.disabled) close() } },
+    h('div', { class: 'dialog', role: 'alertdialog', 'aria-modal': 'true', 'aria-label': title, onkeydown: (event: KeyboardEvent) => { if (event.key === 'Escape' && !no.disabled) close() } },
+      h('h2', {}, title),
+      h('p', {}, detail),
+      h('div', { class: 'dialog-actions' }, no, yes)))
+  // Over the page, not in it: the page may be drawn again meanwhile.
+  document.body.append(backdrop)
   no.focus({ preventScroll: true })
 }
 
@@ -645,50 +746,87 @@ const COUNT_NOTE = 'Shares whether connecting worked, on Wi-Fi or mobile data, a
 const QUIZ_NOTE = 'To write the questions, your computer sends the transcript and chapter titles of videos you play here to OpenAI.'
 const VIDEOS_NOTE = 'Rolla doesn’t supply, host or sell videos. You are responsible for having the right to use any video you add. Rolla is not intended for use with infringing copies.'
 
+/** Leaves a library, after asking. Null: it can't be left, only signed out of. */
+function leaveRow(library: SavedLibrary): { text: string; ask(): void } | null {
+  const name = libraryName(library, libraries())
+  const run = () => leaveLibrary(library.id)
+  if (library.kind === 'demo') return { text: 'Leave', ask: () => void run() }
+  if (library.kind === 'friend') return { text: 'Leave', ask: () => confirmDanger(`Leave ${name}?`, 'You need a new invite to come back. Your progress in it is removed from this phone.', 'Leave', run) }
+  // A computer of the account's comes back by itself as long as it is there.
+  if (library.byAccount && (library.id !== openLibrary()?.id || connectionState().stage !== 'refused') && computerOf(library)?.online !== false) return null
+  return { text: 'Remove', ask: () => confirmDanger(`Remove ${library.computer ?? 'your library'} from this phone?`, 'Your instructionals and progress stay on the computer. You can add it again at any time.', 'Remove', run) }
+}
+
 function renderSettings(): void {
-  const status = h('section', { class: 'settings-box' })
-  let shown = ''
-  const draw = () => {
-    const [title, detail] = stageText()
-    const { route, stage } = connectionState()
-    const how = stage === 'connected' && route
-      ? { 'local-network': 'On the same network', direct: 'Over the internet', relay: 'Over the internet', unknown: '' }[route.route] : ''
-    const text = [title, detail, how].join()
-    if (text === shown) return
-    shown = text
-    fill(status, h('strong', {}, title), (detail || how) && h('p', {}, detail || how), ...stageActions())
-  }
-  stageListeners.add(draw)
-  draw()
-  const row = (text: string, action: () => void) => h('button', { class: 'settings-row', onclick: action }, text)
-  // It waits a moment for the computer to answer.
-  const unpairRow = row('Unpair this phone', () => confirmSheet('Unpair this phone?', 'You can pair it again at any time.', 'Unpair', () => {
-    unpairRow.disabled = true
-    fill(unpairRow, 'Unpairing…', spinner())
-    void unpair()
-  }))
-  const demo = pairing === DEMO
-  const permission = (what: Consent, text: string, note: string) => {
+  const page = h('main', { class: 'page settings' })
+  const heading = (text: string) => h('h2', {}, text)
+  const row = (text: string, name: 'onward' | 'plus', onclick: () => void) => h('button', { class: 'settings-row', onclick }, h('span', {}, text), icon(name))
+  const toggle = (text: string, what: 'count' | 'quiz', ask: () => void) => {
     const value = h('span', { class: 'settings-value' })
-    const button = h('button', { class: 'settings-row settings-switch', role: 'switch', onclick: () => { allow(what, !allowed(what)); say() } }, h('span', {}, text), value)
+    const button = h('button', { class: 'settings-row', role: 'switch', onclick: () => { if (allowed(what)) { allow(what, false); say() } else ask() } }, h('span', {}, text), value)
     const say = () => { value.textContent = allowed(what) ? 'On' : 'Off'; button.setAttribute('aria-checked', String(allowed(what))) }
     say()
-    return [button, h('p', { class: 'settings-note' }, note)]
+    return { button, answer: (yes: boolean) => { allow(what, yes); say() } }
   }
-  show(header('Settings', () => (history.length > 1 ? goBack() : startAtHome())), h('main', { class: 'page settings' },
-    status,
+  // Turned on here, each says what is sent first, as when it is first asked for.
+  const quizzes = toggle('Quizzes', 'quiz', () => consentSheet('Quizzes while you watch?', QUIZ_NOTE, 'No quizzes', 'Allow quizzes', quizzes.answer))
+  const count = toggle('Share how connecting went', 'count', () => consentSheet('Help more phones connect?', COUNT_NOTE, "Don't share", 'Share', count.answer))
+  const accountBox = (): HTMLElement | null => {
+    const who = account()
+    if (who) return h('section', { class: 'account-box' }, icon('person'),
+      h('span', { class: 'library-text' }, h('strong', {}, who.handle ? `@${who.handle}` : who.email), who.handle !== null && h('span', {}, who.email)),
+      h('button', { class: 'text-button', onclick: (event: Event) => { (event.currentTarget as HTMLButtonElement).replaceChildren(spinner()); void signOut() } }, 'Sign out'))
+    return signInServer() && h('section', { class: 'account-box' }, icon('person'),
+      h('span', { class: 'library-text' }, h('strong', {}, 'Open your own library'), h('span', {}, 'With the email you have in Rolla')),
+      h('button', { class: 'text-button', onclick: () => go({ name: 'email' }) }, 'Sign in'))
+  }
+  let shown = ''
+  const draw = () => {
+    const now = JSON.stringify([account(), librariesSay()])
+    if (now === shown) return
+    shown = now
+    const own = libraries().some(library => library.kind === 'own')
+    fill(page,
+      accountBox(),
+      h('section', {},
+        heading('Libraries'),
+        // Signed in, and no computer has let the phone in yet.
+        account() && !own && h('div', { class: 'settings-library' }, h('span', { class: 'library-text' }, h('strong', {}, 'Your library'), h('span', { class: 'state off' }, h('i'), 'Sign in to Rolla on your computer'))),
+        ...libraries().map(library => {
+          const leaving = leaveRow(library)
+          const name = libraryName(library, libraries())
+          const computerBefore = library.kind === 'own' && library.computer && name !== library.computer ? library.computer : ''
+          return h('div', { class: 'settings-library' },
+            h('span', { class: 'library-text' }, h('strong', {}, name), stateLine(library, computerBefore)),
+            leaving && h('button', { class: 'text-button', 'aria-label': `${leaving.text} ${name}`, onclick: leaving.ask }, leaving.text))
+        }),
+        row('Add a library with a code', 'plus', () => go({ name: 'code' }))),
+      h('section', {},
+        heading('Watching'),
+        own && quizzes.button,
+        count.button),
+      h('section', {},
+        heading('About'),
+        row('Help and privacy', 'onward', () => go({ name: 'about' })),
+        account() && h('button', { class: 'settings-row danger', onclick: () => confirmDanger('Delete your Rolla account?', 'Your handle, your email and the credit you have left are gone for good, and your phones disconnect. Your instructionals stay on your computer.', 'Delete account', deleteAccount) }, 'Delete account')),
+    )
+  }
+  libraryListeners.add(draw)
+  stageListeners.add(draw)
+  show(header('Settings', back), page)
+  draw()
+  keepChecking(page)
+}
+
+function renderAbout(): void {
+  const row = (text: string, href: string) => h('a', { class: 'settings-row', href, target: '_blank', rel: 'noreferrer' }, h('span', {}, text), icon('onward'))
+  show(header('Help and privacy', back), h('main', { class: 'page settings' },
     h('section', {},
-      row(demo ? 'Pair with your computer' : 'Pair with another computer', startPairing),
-      demo ? row('Leave the demo', () => void unpair()) : unpairRow),
-    // The demo sends nothing to anyone.
-    !demo && h('section', {},
-      ...permission('quiz', 'Quizzes', QUIZ_NOTE),
-      ...permission('count', 'Share how connecting went', COUNT_NOTE)),
-    h('section', { class: 'settings-about' },
-      h('p', {}, link('Help', WEBSITE_URL)),
-      h('p', {}, link('Privacy', `${REPOSITORY_URL}/blob/main/docs/PRIVACY.md`)),
-      h('p', {}, link('Open source', REPOSITORY_URL)),
-      h('p', {}, link('Disclaimer', `${REPOSITORY_URL}/blob/main/DISCLAIMER.md`)),
+      row('Help', WEBSITE_URL),
+      row('Privacy', `${REPOSITORY_URL}/blob/main/docs/PRIVACY.md`),
+      row('Disclaimer', `${REPOSITORY_URL}/blob/main/DISCLAIMER.md`),
+      row('Open source', REPOSITORY_URL)),
+    h('section', {},
       h('p', { class: 'meta' }, VIDEOS_NOTE),
       h('p', { class: 'meta' }, `Rolla ${platform.version}`)),
   ))
@@ -936,13 +1074,12 @@ function libraryPage(title: string, back: (() => void) | undefined, page: HTMLEl
     if (body.firstChild !== page[0]) body.replaceChildren(...page)
     draw()
   }
-  show(header(title, back), offlineNotice(), h('main', { class: 'page' }, body), tabBar())
+  show(back ? header(title, back) : libraryHeader(), statusStrip(), h('main', { class: 'page' }, body), tabBar())
   update()
   const load = async (asked = false) => {
     if (!library) fill(notice, skeletonCards())
     try {
       const result = await rpc('library', {})
-      rememberHost(result.hostName, result.platform)
       if (sameData(library, result.instructionals)) return
       library = result.instructionals
       keep('library', library)
@@ -1206,7 +1343,9 @@ class StreamPlayer {
 
   async start(startMs: number): Promise<void> {
     if (this.source.readyState !== 'open') await new Promise(resolve => this.source.addEventListener('sourceopen', resolve, { once: true }))
-    if (this.info.durationMs) this.source.duration = this.info.durationMs / 1000
+    // Not known while the computer still reads the file: then a length that surely covers the start, since
+    // a position past the end is ignored. The end of the stream brings the real one.
+    this.source.duration = this.info.durationMs ? this.info.durationMs / 1000 : startMs / 1000 + 6 * 3600
     this.buffer = this.source.addSourceBuffer(PLAYBACK_MIME)
     this.buffer.mode = 'segments'
     this.buffer.addEventListener('updateend', () => { this.crossGap(); this.pump() })
@@ -1366,7 +1505,8 @@ class StreamPlayer {
         if (generation !== this.generation || this.stopped) return
         this.cut = true
         if (connected()) this.handlers.onProblem(message)
-        else this.handlers.onStatus('Reconnecting…')
+        // Gone for good, it is said over the picture (drawWaiting).
+        else this.handlers.onStatus('')
       },
       onStatus: status => { if (status === 'downloading') this.handlers.onStatus(`Downloading to ${computer()}…`) },
     })
@@ -1598,13 +1738,21 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
   // ----- Waiting for video, and what went wrong with it -----
   let trouble = ''
   let waitTimer: ReturnType<typeof setTimeout> | undefined
+  /** The computer went away, as it is said over the picture. It goes by itself once the computer is back. */
+  const lost = () => (connected() ? null : lostOf(openLibrary()!, connectionState(), platform.kind, clock(video.readyState === HTMLMediaElement.HAVE_NOTHING ? startMs / 1000 : video.currentTime)))
+  let stuckOn = ''
   const drawWaiting = () => {
     const starved = !video.ended && (video.seeking || video.readyState < HTMLMediaElement.HAVE_FUTURE_DATA)
     // What has arrived plays on; the problem shows once it runs out.
-    const stuck = starved && trouble !== ''
-    if (problemBox.hidden === stuck) {
+    const gone = starved ? lost() : null
+    const stuck = gone !== null || (starved && trouble !== '')
+    const text = stuck ? gone ? JSON.stringify(gone) : trouble : ''
+    if (text !== stuckOn) {
+      stuckOn = text
       problemBox.hidden = !stuck
-      if (stuck) fill(problemBox, problem(trouble, () => go({ ...target, startMs: Math.round((video.readyState === HTMLMediaElement.HAVE_NOTHING ? startMs / 1000 : video.currentTime) * 1000) }, true)))
+      problemBox.classList.toggle('lost', gone !== null)
+      if (gone) fill(problemBox, h('div', { role: 'status' }, icon(gone.icon), h('strong', {}, gone.title), h('span', {}, gone.detail)))
+      else if (stuck) fill(problemBox, problem(trouble, () => go({ ...target, startMs: Math.round((video.readyState === HTMLMediaElement.HAVE_NOTHING ? startMs / 1000 : video.currentTime) * 1000) }, true)))
     }
     if (!starved || stuck) { clearTimeout(waitTimer); waitTimer = undefined; playerBox.classList.remove('waiting') }
     // Most waits are over before anyone would notice.
@@ -1933,13 +2081,13 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
         if (wanted() !== current.requested) current.switchTo(wanted(), 'soon')
       }),
       chips<PlayerPreferences['subtitleSize']>('Subtitles', [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']], preferences.subtitleSize, size => setPreference({ subtitleSize: size })),
-      // Questions while watching, for this instructional: off, or one of the two modes.
-      chips<'off' | WatchQuizMode>('Quiz', [['off', 'Off'], ['chapter', 'After chapters'], ['random', 'At random']], !quizSetting ? null as never : quizSetting.enabled && (quizAllowed() || answered('quiz') === null) ? quizSetting.mode : 'off', setQuiz),
+      // Questions while watching, for this instructional: off, or one of the two modes. A friend's library has none.
+      ...(isGuest() ? [] : [chips<'off' | WatchQuizMode>('Quiz', [['off', 'Off'], ['chapter', 'After chapters'], ['random', 'At random']], !quizSetting ? null as never : quizSetting.enabled && (quizAllowed() || answered('quiz') === null) ? quizSetting.mode : 'off', setQuiz),
       h('div', { class: 'sheet-row' }, h('span', { class: 'sheet-label' }),
         h('div', { class: 'sheet-note' },
           // Only when there will be no questions: otherwise they simply come.
           quizSetting?.enabled && quizAllowed() && quizAsked && quizNeedsAttention(quizVideo) && h('span', { class: 'quiz-stuck' }, quizStuckLabel(quizVideo)),
-          h('button', { class: 'chip', onclick: (event: Event) => { event.stopPropagation(); showResults() } }, 'Quiz results'))),
+          h('button', { class: 'chip', onclick: (event: Event) => { event.stopPropagation(); showResults() } }, 'Quiz results')))]),
     )
   }
   settingsButton.addEventListener('click', event => { event.stopPropagation(); sheet.hidden = !sheet.hidden; if (!sheet.hidden) drawSheet(); showControls() })
@@ -2073,7 +2221,7 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
     const askWhatIsWrong = () => {
       const reason = (label: string, value: ReportReason) => h('button', { class: 'quiet', onclick: () => {
         for (const button of card.querySelectorAll('button')) button.disabled = true
-        void platform.report!(questionReport(question, value, pairing === DEMO)).then(
+        void platform.report!(questionReport(question, value, inDemo())).then(
           () => { reported = true; draw(); toast('Sent to the Rolla team. Thank you.') },
           (error: Error) => { draw(); toast(error.message) })
       } }, label)
@@ -2230,7 +2378,7 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
   video.addEventListener('error', () => { if (player === current) { trouble = "Couldn't play this video."; drawWaiting() } })
   drawWaiting()
   reveal()
-  stageListeners.add(() => { if (connected()) current.reconnect() })
+  stageListeners.add(() => { if (connected()) current.reconnect(); drawWaiting() })
   const applyRate = () => { video.playbackRate = preferences.rate; video.defaultPlaybackRate = preferences.rate }
   applyRate()
   // Settings changed here or on another device.
@@ -2351,26 +2499,27 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
 
 // ---------- Start ----------
 
-/** A pairing link opened while Rolla is running, or that opened it. */
-export function openLink(text: string): void { stageListeners.clear(); changeListeners.clear(); openPairingLink(platform, pairScreens(), text) }
+/** A link with a code opened while Rolla is running, or opened it. */
+export function openCodeLink(text: string): void { useCode(readCode(text)) }
 
-/** Starts Rolla, with this phone's pairing if it has one. linkOpened: a pairing link opened it. */
-export async function start(on: Platform, saved: Pairing | null, linkOpened: string | null = null): Promise<void> {
+/** Starts Rolla with what this phone has saved. linkOpened: a link with a code opened it. */
+export async function start(on: Platform, saved: Saved, linkOpened: string | null = null): Promise<void> {
   platform = on
-  // An app without the sample library can't show it.
-  pairing = saved === DEMO && !on.demo ? null : saved
   setUpConnection(platform)
   onConnected(() => { catalogueStale = true; void loadPreferences(); sendUnsent() })
   onEvent(changed)
+  onHost(heard)
+  onRefused(wasRefused)
+  startLibraries(platform, saved, { opened, changed: () => { for (const listener of [...libraryListeners]) listener() } })
   // After a reload (phones reload pages left in the background), the screen it was on, and the
   // player where the instructional was left off rather than where it was opened.
   const before = screenFrom(history.state)
   screen = before.name === 'player' ? { ...before, startMs: null } : before
   history.replaceState(screen, '')
-  if (pairing) {
-    connect(pairing)
-    ;[library, catalogue, starredChapters] = await Promise.all([kept<PhoneInstructional[]>('library'), kept<PhoneCatalogue>('catalogue'), kept<PhoneFavouriteChapter[]>('starred')])
+  if (openLibrary()) {
+    connectToOpen()
+    await readCopy()
   }
-  if (linkOpened) openLink(linkOpened)
-  else render(screen)
+  render(screen)
+  if (linkOpened) openCodeLink(linkOpened)
 }

@@ -25,8 +25,10 @@ on:
       - src/shared/library-view.ts
       - src/shared/phone-outcome.ts
       - src/shared/phone-pairing.ts
+      - src/shared/phone-signal.ts
       - src/shared/playback-quality.ts
       - src/shared/player.ts
+      - src/shared/recommend.ts
       - src/shared/timeline-preview.ts
       - src/shared/watch-next.ts
       - src/shared/watch-path.ts

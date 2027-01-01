@@ -5,11 +5,12 @@ import { PhoneViewer, type PhoneViewerOptions } from '../src/main/phone-viewer'
 import type { PhoneAccount } from '../src/main/rolla-credit'
 import type { PhoneHostConfig } from '../src/shared/types'
 
-const electron = vi.hoisted(() => ({ windows: [] as Array<{ webContents: object; gone: boolean }>, handlers: new Map<string, (event: object, ...args: unknown[]) => unknown>(), awake: false }))
+const electron = vi.hoisted(() => ({ windows: [] as Array<{ webContents: object; gone: boolean; sent: Array<[string, unknown]> }>, handlers: new Map<string, (event: object, ...args: unknown[]) => unknown>(), awake: false }))
 vi.mock('electron', () => ({
   BrowserWindow: class {
     gone = false
-    webContents = { on: () => undefined, send: () => undefined, isDestroyed: () => this.gone }
+    webContents = { on: () => undefined, send: (channel: string, value: unknown) => { this.sent.push([channel, value]) }, isDestroyed: () => this.gone }
+    sent: Array<[string, unknown]> = []
     constructor() { electron.windows.push(this) }
     on(): void { /* nothing here closes it but destroy() */ }
     isDestroyed(): boolean { return this.gone }
@@ -26,18 +27,20 @@ const phone = { id: '90426f88-8aed-4c37-8e33-de42ff43ad62', key: 'b'.repeat(43),
 const signedOut: PhoneAccount = { needed: true, session: null }
 const signedIn: PhoneAccount = { needed: true, session: 'rolla_ada' }
 
-function viewer(account: PhoneAccount, devices: object[], enabled = true) {
-  const world = { account }
+function viewer(account: PhoneAccount, devices: object[], enabled = true, saved: object = { keepAwake: true }) {
+  const world = { account, atLogin: false }
   const onRefused = vi.fn()
   const options = {
-    phoneUrl: 'https://phone.test', account: () => world.account, onRefused, version: '1',
-    readSettings: () => ({ phoneViewer: { enabled, keepAwake: true, secret: SECRET, sharedLink: false, devices } }),
+    phoneUrl: 'https://phone.test', account: () => world.account, onRefused, endSession: async () => undefined, version: '1',
+    atLogin: { get: () => world.atLogin, set: (on: boolean) => { world.atLogin = on } },
+    readSettings: () => ({ phoneViewer: { enabled, ...saved, secret: SECRET, sharedLink: false, devices } }),
     writeSettings: () => undefined, onStatus: () => undefined, hostPage: { file: 'phone-host.html' }, preloadPath: 'preload.js',
   }
   const instance = new PhoneViewer(options as unknown as PhoneViewerOptions)
-  const page = () => electron.windows.find(window => !window.gone) ?? null
+  // The newest: one that is saying goodbye is still there for a moment.
+  const page = () => electron.windows.filter(window => !window.gone && !window.sent.some(([channel, reason]) => channel === 'phone-host:away' && reason !== 'asleep' && reason !== null)).at(-1) ?? null
   const ask = <T>(channel: string, ...args: unknown[]) => electron.handlers.get(channel)!({ sender: page()!.webContents }, ...args) as T
-  return { instance, page, ask, onRefused, become: (next: PhoneAccount) => { world.account = next; instance.accountChanged() } }
+  return { instance, page, ask, onRefused, world, become: (next: PhoneAccount) => { world.account = next; instance.accountChanged() } }
 }
 
 describe('phones and the account on the computer', () => {
@@ -45,7 +48,8 @@ describe('phones and the account on the computer', () => {
     const { instance, page, ask } = viewer(signedIn, [phone])
     expect(page()).not.toBeNull()
     expect(ask<PhoneHostConfig>('phone-host:config')).toMatchObject({ session: 'rolla_ada' })
-    expect(instance.status()).toMatchObject({ needsAccount: false, signaling: 'connecting', awake: true })
+    expect(instance.status()).toMatchObject({ needsAccount: false, signaling: 'connecting' })
+    expect(electron.awake).toBe(true)
   })
 
   it('waits where paired phones look for it when nobody is, so that they can say why, and keeps nothing awake for that', () => {
@@ -53,7 +57,8 @@ describe('phones and the account on the computer', () => {
     expect(page()).not.toBeNull()
     expect(ask<PhoneHostConfig>('phone-host:config')).toMatchObject({ session: null })
     ask('phone-host:report', { signaling: 'needs-account', phones: [], error: null })
-    expect(instance.status()).toMatchObject({ needsAccount: true, signaling: 'off', awake: false, pairing: null })
+    expect(instance.status()).toMatchObject({ needsAccount: true, signaling: 'off', pairing: null })
+    expect(electron.awake).toBe(false)
     // It was refused for having no session, which says nothing new about an account.
     expect(onRefused).not.toHaveBeenCalled()
     expect(instance.startPairing().pairing).toBeNull()
@@ -98,5 +103,76 @@ describe('phones and the account on the computer', () => {
     expect(page()).toBeNull()
     become(signedIn)
     expect(page()).not.toBeNull()
+  })
+})
+
+describe('a computer that phones can always reach', () => {
+  const connected = (watching: boolean) => ({ signaling: 'online', error: null, phones: [{ id: 'p1', device: phone.id, state: 'connected', route: 'direct', rttMs: 20, cause: null, watching }] })
+
+  it('opens Rolla at login and stays awake, until that or phone viewing is turned off', () => {
+    const { instance, world } = viewer(signedIn, [phone], true, { keepAwake: false, atLogin: false })
+    expect(instance.status()).toMatchObject({ alwaysReachable: false, keepsAwake: false })
+    expect(electron.awake).toBe(false)
+    expect(instance.setAlwaysReachable(true)).toMatchObject({ alwaysReachable: true, keepsAwake: true })
+    expect([world.atLogin, electron.awake]).toEqual([true, true])
+    instance.setEnabled(false)
+    expect([world.atLogin, electron.awake]).toEqual([false, false])
+    instance.setEnabled(true)
+    expect([world.atLogin, electron.awake]).toEqual([true, true])
+    instance.setAlwaysReachable(false)
+    expect([world.atLogin, electron.awake]).toEqual([false, false])
+  })
+
+  it('leaves the computer\'s list of programs alone until it was asked for', () => {
+    const { world, instance } = viewer(signedIn, [phone])
+    world.atLogin = true
+    instance.setEnabled(false)
+    expect(world.atLogin).toBe(true)
+  })
+
+  it('says it is off when the person took Rolla off that list themselves', async () => {
+    const { instance, world } = viewer(signedIn, [phone], true, { keepAwake: true, atLogin: true })
+    world.atLogin = false
+    vi.stubGlobal('fetch', async () => new Response('{}'))
+    expect(await instance.refreshApps()).toMatchObject({ alwaysReachable: false })
+    vi.unstubAllGlobals()
+    expect(world.atLogin).toBe(false)
+  })
+
+  it('stays awake while a phone plays something in any case', () => {
+    const { ask } = viewer(signedIn, [phone], true, { keepAwake: false })
+    ask('phone-host:report', connected(true))
+    expect(electron.awake).toBe(true)
+    ask('phone-host:report', connected(false))
+    expect(electron.awake).toBe(false)
+  })
+
+  it('asks before Rolla quits under a phone, naming who watches', () => {
+    const { instance, ask } = viewer(signedIn, [{ ...phone, name: 'Mia', guest: true }], true, { keepAwake: false })
+    expect(instance.quitQuestion()).toBeNull()
+    ask('phone-host:report', connected(false))
+    expect(instance.quitQuestion()).toMatchObject({ detail: 'Your phones and guests can’t connect until you open Rolla again.', confirm: 'Keep it open', yesWhenLeft: true })
+    ask('phone-host:report', connected(true))
+    expect(instance.quitQuestion()?.detail).toBe('Mia is watching. Your phones and guests can’t connect until you open Rolla again.')
+  })
+
+  it('tells the phones\' rooms before it sleeps, quits or is turned off', async () => {
+    const { instance, page, ask } = viewer(signedIn, [phone])
+    const first = page()!
+    instance.asleep(true)
+    instance.asleep(false)
+    expect(first.sent).toEqual([['phone-host:away', 'asleep'], ['phone-host:away', null]])
+    instance.setEnabled(false)
+    expect(first.sent.at(-1)).toEqual(['phone-host:away', 'off'])
+    instance.setEnabled(true)
+    const second = page()!
+    expect(second).not.toBe(first)
+    const stopped = instance.stop()
+    expect(second.sent.at(-1)).toEqual(['phone-host:away', 'closed'])
+    // The page says when it has; without that, Rolla waits a moment and no longer.
+    void (electron.handlers.get('phone-host:away-told')!({ sender: second.webContents }))
+    await stopped
+    expect(second.gone).toBe(true)
+    expect(() => ask('phone-host:codes')).toThrow()
   })
 })

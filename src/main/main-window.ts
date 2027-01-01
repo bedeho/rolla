@@ -9,6 +9,8 @@ export interface MainWindowOptions {
   devTools: boolean
   /** Never on screen, for a test copy driven by a script (ROLLA_HIDE_WINDOW). The page runs and draws as if it were. */
   hidden?: boolean
+  /** Not on screen until showMainWindow, as if it had been closed. */
+  startClosed?: boolean
   /** Opens a web or mail address in the person's own browser or mail program. */
   openExternal: (url: string) => void
   /** Anything else a new window needs before it loads, such as its menu and shortcuts. */
@@ -71,7 +73,7 @@ function hiddenWindowOptions(options: Electron.BrowserWindowConstructorOptions):
 
 /** Opens Rolla's window and wires its events. */
 export function createMainWindow(options: MainWindowOptions): BrowserWindow {
-  const window = new BrowserWindow(options.hidden ? hiddenWindowOptions(options.constructorOptions) : options.constructorOptions)
+  const window = new BrowserWindow(options.hidden ? hiddenWindowOptions(options.constructorOptions) : { ...options.constructorOptions, ...(options.startClosed ? { show: false } : {}) })
   // Nobody could tell where the sound of a video came from.
   if (options.hidden) window.webContents.setAudioMuted(true)
   window.webContents.on('console-message', event => console.error(`[renderer:${event.level}] ${event.sourceId}:${event.lineNumber} ${event.message}`))

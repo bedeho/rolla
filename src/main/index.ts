@@ -6,6 +6,7 @@ import { readFile } from 'node:fs/promises'
 import { extname, isAbsolute, join, relative, resolve } from 'node:path'
 import { AppDatabase } from './database'
 import { mediaResponse } from './media-response'
+import { loginItem, openedAtLogin } from './login-item'
 import { PhoneViewer, phoneHostPage } from './phone-viewer'
 import { ChangeThrottle, WatchState } from './watch-state'
 import { servableMediaPath } from './media-access'
@@ -314,6 +315,8 @@ function createWindow(): void {
     page: process.env.ELECTRON_RENDERER_URL ? { url: process.env.ELECTRON_RENDERER_URL } : { file: join(__dirname, '../renderer/index.html') },
     devTools: Boolean(process.env.ELECTRON_RENDERER_URL),
     hidden: HIDE_WINDOW,
+    // Opened by the login, for the phones: the window comes when someone wants it.
+    startClosed: openedAtLogin(app, process.platform, process.argv),
     openExternal: url => void shell.openExternal(url),
     setUp: setUpWindowFrame,
     onFullScreen: fullScreen => sendToRenderer('window:full-screen', fullScreen),
@@ -539,6 +542,9 @@ async function bootstrap(): Promise<void> {
     phoneUrl: PHONE_URL,
     account: () => credit.phoneAccount(),
     onRefused: () => void credit.refresh(),
+    endSession: session => credit.endSession(session),
+    // Windows keeps what a Store app puts in the list of programs to open to itself, where nothing reads it.
+    atLogin: app.isPackaged && !storeFamily ? loginItem(app, { platform: process.platform, name: APP_NAME }) : null,
     version: app.getVersion(),
     playback: playbackResponse,
     playbackOptions: async videoId => {
@@ -560,11 +566,14 @@ async function bootstrap(): Promise<void> {
   if (viewer.status().enabled) setTimeout(() => void qualities.encoders(), 20_000)
   ipcMain.handle('phone:status', () => viewer.status())
   ipcMain.handle('phone:set-enabled', (_, enabled: unknown) => viewer.setEnabled(enabled === true))
-  ipcMain.handle('phone:set-keep-awake', (_, keepAwake: unknown) => viewer.setKeepAwake(keepAwake === true))
+  ipcMain.handle('phone:set-always-reachable', (_, on: unknown) => viewer.setAlwaysReachable(on === true))
   ipcMain.handle('phone:start-pairing', () => viewer.startPairing())
   ipcMain.handle('phone:stop-pairing', () => viewer.stopPairing())
   ipcMain.handle('phone:confirm-pairing', (_, accept: unknown) => viewer.confirmPairing(accept === true))
   ipcMain.handle('phone:remove-device', (_, id: unknown) => viewer.removeDevice(String(id)))
+  ipcMain.handle('phone:noticed', (_, id: unknown) => viewer.noticed(String(id)))
+  ipcMain.handle('phone:invite', (_, name: unknown) => viewer.invite(name))
+  ipcMain.handle('phone:cancel-invite', (_, id: unknown) => viewer.cancelInvite(String(id)))
   ipcMain.handle('phone:reset-pairing', () => viewer.resetPairing())
   ipcMain.handle('phone:refresh-apps', () => viewer.refreshApps())
   fanatics = new FanaticsService({ db, downloadsRoot: () => join(dataRoot(), 'bjjfanatics'), ffmpeg: ffmpegPath, appVersion: app.getVersion(), parentWindow: () => window, log, emit: download => sendToRenderer('fanatics:download', download), importDownload: importFanaticsDownload })
@@ -586,7 +595,10 @@ async function bootstrap(): Promise<void> {
     log,
     report: problem => youtubeReporter.report(problem),
   })
-  powerMonitor.on('resume', () => { downloads.connectionMayBeBack(); chapterMaker?.connectionMayBeBack(); chartMaker?.connectionMayBeBack() })
+  powerMonitor.on('suspend', () => viewer.asleep(true))
+  // The computer shuts down, and waits for no answer. Windows doesn't ask Rolla to quit then.
+  if (process.platform !== 'win32') powerMonitor.on('shutdown', () => { quitAgreed = true })
+  powerMonitor.on('resume', () => { viewer.asleep(false); downloads.connectionMayBeBack(); chapterMaker?.connectionMayBeBack(); chartMaker?.connectionMayBeBack() })
   // A moment after opening: a download that outlived a crash of Rolla ends by itself first.
   setTimeout(() => { downloads.recover(); chapterMaker?.recover(); chartMaker?.recover() }, 3000)
   const youtubeSource = (value: unknown): YouTubeSource => { if (value !== 'playlist' && value !== 'video') throw new Error('Unknown kind of YouTube link.'); return value }
@@ -825,6 +837,19 @@ else {
   app.whenReady().then(async () => { const icon = appIconPath(); if (icon && process.platform === 'darwin') app.dock?.setIcon(icon); await bootstrap(); const rootArg = process.argv.find(value => value.startsWith('--import-instructionals-root=')); if (rootArg) { const root = rootArg.slice('--import-instructionals-root='.length); const imports = await importInstructionalRoot(root); console.info(`[import] Imported ${imports.length} instructionals from ${root}.`); app.quit(); return } createWindow(); if (process.platform !== 'darwin') { addTray(appIconPath(), showWindow); refreshMenus() } backfillCoverThumbnails(); startPackagedServices(); labels.schedule(3000); const thumbnailRetry = setInterval(backfillCoverThumbnails, 5 * 60_000); thumbnailRetry.unref(); app.on('activate', () => { if (!window?.isVisible()) showWindow() }) }).catch(error => { console.error('[import] Failed:', error instanceof Error ? error.message : error); app.exit(1) })
 }
 let quitting = false
+// Whether quitting is settled: the person was asked, or the computer shuts down and waits for nobody.
+let quitAgreed = false
+// Told to stop by the system or a terminal, where a question in the window would go unanswered.
+for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) process.on(signal, () => { quitAgreed = true; app.quit() })
+/** Asks before quitting cuts off phones that are connected, or that should always get through. */
+async function mayQuit(): Promise<boolean> {
+  const question = quitAgreed || HIDE_WINDOW || !window ? null : phone?.quitQuestion()
+  // Asked to quit once more while the question is open: that is the answer.
+  quitAgreed = true
+  if (!question || !(await askPerson(question))) return true
+  quitAgreed = false
+  return false
+}
 let stopping: Promise<void> | null = null
 const STOP_WORK_TIMEOUT_MS = 20_000
 /** Ends background work, saving what the next start continues. Runs once, whether for quitting or for an update. */
@@ -836,7 +861,7 @@ function stopWork(): Promise<void> {
     updater?.stop()
     chapterMaker?.shutdown()
     chartMaker?.shutdown()
-    const stopped = Promise.all([processor.shutdown(), folderImporter.shutdown(), youtube?.shutdown()]).then(() => true)
+    const stopped = Promise.all([phone?.stop(), processor.shutdown(), folderImporter.shutdown(), youtube?.shutdown()]).then(() => true)
     // Something that never ends must not keep Rolla from quitting, or an update from installing.
     const finished = await Promise.race([stopped, new Promise<false>(resolve => setTimeout(() => resolve(false), STOP_WORK_TIMEOUT_MS))])
     if (!finished) console.error('[shutdown] Background work did not stop in time; quitting anyway.')
@@ -845,11 +870,14 @@ function stopWork(): Promise<void> {
 app.on('before-quit', event => {
   if (quitting) return
   event.preventDefault()
+  void mayQuit().then(may => { if (may) quitNow() })
+})
+function quitNow(): void {
   void stopWork()
     // Quit again on a later task. After SIGTERM or SIGINT, Electron emits before-quit from native code and runs promise
     // callbacks before its own quit returns; a quit started then is undone when the cancelled one finishes, leaving the app
     // running with no window.
     .finally(() => { quitting = true; setImmediate(() => app.quit()) })
-})
+}
 // Rolla runs until it is told to quit, window or not. Without a listener Electron would quit.
 app.on('window-all-closed', () => undefined)

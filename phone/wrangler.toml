@@ -23,9 +23,9 @@ invocation_logs = false
 # The page a phone's own camera opens from the QR code: it opens the app, or says where to get it.
 [assets]
 directory = "./public"
-run_worker_first = ["/signal/*", "/stats", "/status"]
+run_worker_first = ["/signal/*", "/stats", "/status", "/status/*"]
 
-# One room per pairing. Free plans need SQLite-backed Durable Objects.
+# One room per computer, per code given out and per account. Free plans need SQLite-backed Durable Objects.
 [[durable_objects.bindings]]
 name = "ROOMS"
 class_name = "SignalRoom"
@@ -39,7 +39,7 @@ class_name = "ConnectionStats"
 tag = "v1"
 new_sqlite_classes = ["SignalRoom", "ConnectionStats"]
 
-# The credits server, which holds the Rolla accounts: asked whether a computer's session is good.
+# The credits server, which holds the Rolla accounts: asked whose a computer's or phone's session is.
 # A server of your own without accounts: take this out, and set REQUIRE_ACCOUNT to "false".
 [[services]]
 binding = "CREDITS"
@@ -48,8 +48,15 @@ service = "rolla-credits"
 [vars]
 # "true": a computer needs a Rolla account to connect phones. "false": any computer may.
 REQUIRE_ACCOUNT = "true"
-# Phones one room lets in at once.
-MAX_PHONES_PER_ROOM = "4"
+# Phones one room lets in at once: the owner's own and up to five guests, some of them about to reconnect.
+MAX_PHONES_PER_ROOM = "16"
+# Computers signed in to one account that wait for its phones at once.
+MAX_COMPUTERS_PER_ACCOUNT = "10"
+# A computer says it is there every 25 seconds. Silent for this long, phones are told it can't be reached.
+HOST_SILENT_SECONDS = "60"
+# How long a room remembers why its computer left, and when. docs/PRIVACY.md tells people how long:
+# change the two together.
+ROOM_MEMORY_DAYS = "30"
 # The largest signaling message accepted, in bytes. An offer or answer is a few kilobytes.
 MAX_MESSAGE_BYTES = "65536"
 # What phones are told (GET /status), as https:// addresses. Empty until there is one.

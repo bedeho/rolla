@@ -57,7 +57,7 @@ describe('signing up', () => {
     expect(instance.phoneAccount()).toEqual({ needed: true, session: null })
     expect(await instance.handleFree('ada')).toBe(true)
     expect(await instance.setHandle('ada')).toMatchObject({ state: 'ready', account: { handle: 'ada', usable: true } })
-    expect(instance.phoneAccount()).toEqual({ needed: true, session: 'rolla_new' })
+    expect(instance.phoneAccount()).toMatchObject({ needed: true, session: 'rolla_new', handle: 'ada' })
     expect(sent).toEqual([
       { path: '/sign-in/code', auth: undefined, body: { email: 'ada@example.com' } },
       { path: '/sign-in/verify', auth: undefined, body: { email: 'ada@example.com', code: '123456' } },

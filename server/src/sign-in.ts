@@ -1,6 +1,6 @@
 // Signing up and signing in, which are the same thing: a one-time code sent to an email address. The
 // first time an address is proved it gets an account (accounts.ts), and after that the code opens it,
-// from any computer. There are no passwords, and no other way in.
+// from any computer or phone. There are no passwords, and no other way in.
 import { issueSession } from './accounts'
 import type { Config } from './config'
 import { ACCOUNT_COLUMNS, HttpError, newId, sha256, type Account, type Database } from './db'
@@ -115,4 +115,10 @@ export async function verifyCode(db: Database, tokenHash: string | null, input: 
 /** Ends this session. */
 export async function signOut(db: Database, tokenHash: string, now: number): Promise<void> {
   await db.prepare('UPDATE sessions SET revoked_at = ? WHERE token_hash = ? AND revoked_at IS NULL').bind(now, tokenHash).run()
+}
+
+/** Ends another session of the same account, named by its hash: a phone that was removed on the computer. */
+export async function endSession(db: Database, accountId: string, tokenHash: unknown, now: number): Promise<void> {
+  if (typeof tokenHash !== 'string' || !/^[0-9a-f]{64}$/.test(tokenHash)) throw new HttpError(400, 'invalid_request_error', 'Say which session to end.')
+  await db.prepare('UPDATE sessions SET revoked_at = ? WHERE token_hash = ? AND account_id = ? AND revoked_at IS NULL').bind(now, tokenHash, accountId).run()
 }
