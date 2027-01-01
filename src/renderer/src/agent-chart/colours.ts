@@ -4,6 +4,8 @@
 // were tried, and their words, as pale as the ground, looked like holes. `ink` is for words on the ground,
 // `mark` for the outline of a box that is a start, won, picked or pointed at, and the `-lit` ones for the
 // lines from a box pointed at.
+import { HEAD_FONTS } from "./layout";
+
 export type Palette = "screen" | "print";
 
 export const COLOURS = {
@@ -51,6 +53,8 @@ export const sceneStyle = (palette: Palette): string => `
 .ac .line{fill:none;stroke-width:calc(2px*var(--thick,1))}.ac .you .line{stroke:var(--you-line)}.ac .they .line{stroke:var(--they-line)}.ac .many .line{stroke:var(--many)}
 .ac .head{stroke:var(--ground);stroke-width:1;paint-order:stroke;transform:scale(var(--thick,1))}.ac .head.along{transform:scale(calc(var(--thick,1)*.5))}.ac .you .head{fill:var(--you-line)}.ac .they .head{fill:var(--they-line)}.ac .many .head{fill:var(--many)}
 .ac .you .pill{fill:var(--you-line)}.ac .they .pill{fill:var(--they-line)}.ac .many .pill{fill:var(--many)}.ac .action.default .pill{fill:var(--by)}
+.ac .topic .name{fill:var(--ink);font-size:calc(${HEAD_FONTS.name.size}px*var(--thick,1));font-weight:${HEAD_FONTS.name.weight};letter-spacing:-.02em;transform:translateY(calc(-64px*var(--thick,1)))}.ac .topic .note{fill:var(--ink);fill-opacity:.7;font-size:calc(${HEAD_FONTS.note.size}px*var(--thick,1));font-weight:${HEAD_FONTS.note.weight};letter-spacing:0}
+.ac .topic .under{stroke:var(--rule);stroke-width:calc(2.4px*var(--thick,1));transform:translateY(calc(-38px*var(--thick,1)))}
 .ac .veil{fill:var(--card);fill-opacity:.7}
 .ac .flow,.ac .far,.ac .head.on-far{display:none}
 `;

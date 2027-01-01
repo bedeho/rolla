@@ -70,18 +70,23 @@ function stretched(line: Point[], by: Point, a: Point, b: Point): Point[] {
   return next;
 }
 
-/** The drawing spread out, in the direction that has room to spare, until it fills this room. */
-export function spread(laid: Placed, graph: Graph, room: Room | null): Placed {
-  if (!room || room.w <= 0 || room.h <= 0 || !laid.boxes.size) return laid;
-  const now = extent(laid);
-  const z = Math.min(LARGEST, room.w / now.w, room.h / now.h);
+/** The drawing spread out until it is this wide and this high, where it is smaller. */
+export function filled(laid: Placed, graph: Graph, size: Point): Placed {
   const by = ([0, 1] as const).map((k) => {
-    const wanted = (k ? room.h : room.w) / z;
-    const size = (times: number) => { const { w, h } = extent(apart(laid, graph, k ? [1, times] : [times, 1])); return k ? h : w; };
-    if (size(1) >= wanted - 1) return 1;
+    const wanted = size[k];
+    const sizeAt = (times: number) => { const { w, h } = extent(apart(laid, graph, k ? [1, times] : [times, 1])); return k ? h : w; };
+    if (sizeAt(1) >= wanted - 1) return 1;
     let [low, high] = [1, MOST];
-    for (let step = 0; step < 14; step++) { const middle = (low + high) / 2; if (size(middle) > wanted) high = middle; else low = middle; }
+    for (let step = 0; step < 14; step++) { const middle = (low + high) / 2; if (sizeAt(middle) > wanted) high = middle; else low = middle; }
     return low;
   }) as Point;
   return by[0] === 1 && by[1] === 1 ? laid : apart(laid, graph, by);
+}
+
+/** The drawing spread out, in the direction that has room to spare, until it fills this room. */
+export function spread(laid: Placed, graph: Graph, room: Room | null): Placed {
+  if (!room || room.w <= 0 || room.h <= 0 || !laid.boxes.size) return laid;
+  const { w, h } = extent(laid);
+  const z = Math.min(LARGEST, room.w / w, room.h / h);
+  return filled(laid, graph, [room.w / z, room.h / z]);
 }

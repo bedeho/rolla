@@ -2,7 +2,8 @@
 import { createElement, type ReactElement } from "react";
 import type { ShownChart } from "../../../../shared/agent-chart";
 import type { ChartPrintout, PageTurn, PrintWay } from "../../../../shared/chart-pages";
-import { firstOf, type Graph, graphOf, type Part } from "../graph";
+import { firstOf, type Graph, graphOf } from "../graph";
+import { scopeOf, type View } from "../topics";
 import type { Tag } from "./boxes";
 import { layLinked, type LinkedLayout } from "./linked";
 import { LinkedPage, MapPage } from "./linked-pages";
@@ -28,7 +29,8 @@ export interface PrintChoice {
 }
 
 /** What is printed of a part of the chart, with everywhere it can start. Its groups are open: a box on paper can't be opened. */
-export function printable({ chart }: ShownChart, part: Part = { of: "all" }, loops = true): Pick<PrintChoice, "graph" | "walk" | "starts" | "about"> {
+export function printable({ chart: all }: ShownChart, view: View = { of: "all" }, loops = true): Pick<PrintChoice, "graph" | "walk" | "starts" | "about"> {
+  const { chart, part } = scopeOf(all, view);
   const around = part.of === "around";
   const graph = graphOf(chart, { part, closed: false, turned: new Set(), loops: loops || around });
   const walk = walkOf(graph);

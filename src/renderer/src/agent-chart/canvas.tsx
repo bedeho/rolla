@@ -15,6 +15,8 @@ export interface ChartEvents {
   onPlay: (id: string, card: Element) => void;
   onTurn: (group: string) => void;
   onFade: (id: string) => void;
+  /** The name over a topic, in a chart that has several. */
+  onTopic?: (id: string) => void;
   /** Without it boxes stay where they are. */
   onMove?: (id: string, by: Point, from: Point | null) => void;
 }
@@ -145,13 +147,15 @@ export function ChartCanvas({ view, parts, laid, moves, faded, playing, open, wh
   /** The press now ending moved something, so it is not a click. */
   const dragged = useRef(false);
   const lineAt = (event: React.MouseEvent, reach: number): string | null => {
-    if ((event.target as Element).closest("[data-box], [data-frame] .tab")) return null;
+    if ((event.target as Element).closest("[data-box], [data-frame] .tab, [data-topic]")) return null;
     const bounds = root.current!.getBoundingClientRect();
     const { x, y, z } = camera.current;
     return nearestLine(placed.lines, (event.clientX - bounds.left - x) / z, (event.clientY - bounds.top - y) / z, reach / z);
   };
 
   const act = (target: Element, alone: boolean): boolean => {
+    const topic = target.closest<SVGGElement>("[data-topic]")?.dataset.topic;
+    if (topic) { events.onTopic?.(topic); return true; }
     const owner = target.closest<SVGGElement>("[data-k]");
     const id = owner?.dataset.k;
     if (!owner || !id) return false;
@@ -240,10 +244,10 @@ export function ChartCanvas({ view, parts, laid, moves, faded, playing, open, wh
         light(null, line);
         glideTo({ x, y, w: Math.max(to.x + to.w, ...xs) - x, h: Math.max(to.y + to.h, ...ys) - y });
       }}
-      onDoubleClick={still ? undefined : (event) => { if (!(event.target as Element).closest("[data-k]")) fit(); }}
+      onDoubleClick={still ? undefined : (event) => { if (!(event.target as Element).closest("[data-k], [data-topic]")) fit(); }}
       onKeyDown={still ? undefined : (event) => {
         const target = event.target as Element;
-        if ((event.key === "Enter" || event.key === " ") && target.closest("[data-k]")) {
+        if ((event.key === "Enter" || event.key === " ") && target.closest("[data-k], [data-topic]")) {
           event.preventDefault();
           act(target, event.metaKey || event.ctrlKey);
         }

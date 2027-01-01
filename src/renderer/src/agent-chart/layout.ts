@@ -4,6 +4,7 @@ import type { ELK, ElkExtendedEdge, ElkNode } from "elkjs/lib/elk-api";
 import type { Contents, Size } from "./boxes";
 import type { Graph } from "./graph";
 import { clearTabPlace } from "./tab-place";
+import type { Font } from "./words";
 
 export type Point = [x: number, y: number];
 export interface Box { x: number; y: number; w: number; h: number }
@@ -13,7 +14,18 @@ export interface Placed {
   boxes: Map<string, Box>;
   /** Two for each action: "a-1:in" leads to its words, "a-1:out" on to where it ends. */
   lines: Map<string, Point[]>;
+  /** Over each topic, when there are several. */
+  heads?: Head[];
 }
+/** A topic's name and how much is in it, along the bottom of this box and right over the topic. */
+export interface Head extends Box { id: string; name: string; note: string }
+
+/** How much thicker lines are drawn from this far away, so that they can still be seen. */
+export const thickness = (z: number): number => Math.max(1, 0.55 / z);
+/** Names of topics grow with the lines, so that they can be read from any distance. */
+export const HEAD_FONTS = { name: { size: 47, weight: 800, line: 58 }, note: { size: 27, weight: 600, line: 34 } } satisfies Record<string, Font>;
+/** The room for one over its topic, at the same size. */
+export const HEAD_ROOM = 112;
 
 export const SETTINGS = {
   "elk.algorithm": "layered",
@@ -102,7 +114,7 @@ export function moved(laid: Placed, graph: Graph, moves: Moves): Placed {
     const top = Math.min(y, ...held.map((box) => box.y - FRAME_ROOM.top));
     boxes.set(frame.id, { x: left, y: top, w: Math.max(x + w, ...held.map((box) => box.x + box.w + FRAME_ROOM.side)) - left, h: Math.max(y + h, ...held.map((box) => box.y + box.h + FRAME_ROOM.side)) - top });
   }
-  return { boxes, lines };
+  return { ...laid, boxes, lines };
 }
 
 /** A line between two boxes that moved. It keeps its shape while it can, and is drawn afresh once a box has passed its last bend. */
@@ -147,8 +159,8 @@ function bent(line: Point[], wasA: Box, wasB: Box, a: Box, b: Box): Point[] {
 }
 
 /** The room the whole drawing takes. */
-export function extent({ boxes, lines }: Placed): Box {
-  const all = [...boxes.values(), ...[...lines.values()].flat().map(([x, y]) => ({ x, y, w: 0, h: 0 }))];
+export function extent({ boxes, lines, heads = [] }: Placed): Box {
+  const all: Box[] = [...boxes.values(), ...heads, ...[...lines.values()].flat().map(([x, y]) => ({ x, y, w: 0, h: 0 }))];
   if (!all.length) return { x: 0, y: 0, w: 1, h: 1 };
   const edge = (of: (box: Box) => number, pick: typeof Math.min) => all.reduce((so, box) => pick(so, of(box)), of(all[0]));
   const [x, y] = [edge((box) => box.x, Math.min), edge((box) => box.y, Math.min)];

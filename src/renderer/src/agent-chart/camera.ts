@@ -1,7 +1,7 @@
 // Moving and zooming a chart's drawing, the same where it is looked at and where it is edited.
 import { type RefObject, useCallback, useEffect, useRef } from "react";
 import { onPinch } from "../pinch";
-import type { Box } from "./layout";
+import { type Box, thickness } from "./layout";
 import { EDGES, LARGEST, roomIn, STILL_EDGES } from "./spread";
 
 export interface Camera { z: number; x: number; y: number }
@@ -33,7 +33,7 @@ export function useCamera(root: RefObject<HTMLDivElement | null>, drawing: RefOb
     if (!svg) return;
     svg.style.transform = `translate(${next.x}px, ${next.y}px) scale(${next.z})`;
     // Lines keep a width that can be seen, however far away the chart is.
-    svg.style.setProperty("--thick", String(Math.max(1, 0.55 / next.z)));
+    svg.style.setProperty("--thick", String(thickness(next.z)));
     svg.classList.toggle("from-far", next.z < FAR);
     root.current?.dispatchEvent(new CustomEvent("chart-moved", { bubbles: true }));
   }, []);

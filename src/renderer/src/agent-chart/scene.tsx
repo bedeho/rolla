@@ -5,7 +5,7 @@ import { type CSSProperties, memo, type ReactElement, type ReactNode } from "rea
 import { type ActionBox, type Contents, FONTS, GROUP_PICTURE, type NodeBox, PICTURE, actionWordsAt, wordsAt } from "./boxes";
 import { KEY, type Palette, sceneStyle } from "./colours";
 import { type DrawnAction, type DrawnNode, type Graph, isDefault } from "./graph";
-import { type Box, extent, heads, type Placed, pathOf, type Point, TAB, tabPlaces } from "./layout";
+import { type Box, extent, type Head, HEAD_ROOM, heads, type Placed, pathOf, type Point, TAB, tabPlaces } from "./layout";
 import { type Font, wrapInto } from "./words";
 
 /** A position's picture, by its id: null when there is none, and missing while it is on its way. */
@@ -148,6 +148,19 @@ function Line({ id, action, by, points, through }: { id: string; action: string;
   );
 }
 
+/** A topic's name over its part of the chart. Pressing it shows that topic alone. */
+function TopicHead({ head: { id, name, note, x, y, w, h }, live }: { head: Head; live: boolean }): ReactElement {
+  // Nothing says how far away a picture is looked at from: its names have the size they were given room for.
+  const size = live ? undefined : { "--thick": h / HEAD_ROOM } as CSSProperties;
+  return (
+    <g className="topic" data-topic={id} transform={`translate(${x} ${y + h})`} style={size} {...(live ? { role: "button", tabIndex: 0, "aria-label": `Show only ${name}` } : {})}>
+      {live && <rect className="over" width={w} fill="transparent" />}
+      <text className="name">{name}<tspan className="note" dx="0.6em">{note}</tspan></text>
+      <path className="under" d={`M0 0H${w}`} />
+    </g>
+  );
+}
+
 // Each keeps its element while its own place and words stay the same, so dragging one box is cheap.
 const [StillNode, StillAction, StillLine] = [memo(Node), memo(Action), memo(Line)];
 
@@ -182,6 +195,7 @@ export const Scene = memo(function Scene({ graph, contents, placed, pictures, li
         </g>
       );
     })}
+    {placed.heads?.map((head) => <TopicHead key={head.id} head={head} live={live} />)}
     {graph.actions.map((action) => <StillAction key={action.id} action={action} box={placed.boxes.get(action.id)!} content={contents.actions.get(action.id)!} live={live} />)}
     {graph.nodes.map((node) => <StillNode key={node.id} node={node} box={placed.boxes.get(node.id)!} content={contents.nodes.get(node.id)!} pictures={pictures} live={live} />)}
   </>;

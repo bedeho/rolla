@@ -13,15 +13,15 @@ import { ErrorNotice } from "../feedback-ui";
 import { reportExport } from "../file-export";
 import { useEscape } from "../use-escape";
 import { engine } from "./engine";
-import type { Part } from "./graph";
 import { usePictures } from "./pictures";
 import { ExampleFigure, LinkedFigure, PagesFigure, PictureFigure, SheetFigure } from "./print/figures";
 import { drawPages, layPages, pagesOf, printable, type Printed } from "./print/pages";
 import "./print/print.css";
+import { type View, viewName } from "./topics";
 import { fontsReady } from "./words";
 
 /** What of the chart is on show where it is exported from. */
-export interface OnShow { part: Part; loops: boolean; images: boolean; /** The chart's name with the part's. */ title: string }
+export interface OnShow { part: View; loops: boolean; images: boolean; /** The chart's name with the part's. */ title: string }
 
 type PrintStep = "scope" | "starts" | "pictures" | "layout";
 type Step = "use" | PrintStep;
@@ -120,7 +120,8 @@ export function ExportDialog({ name, shown, onShow, onPicture, presence, onClose
   const waiting = pictured && loading;
   const chosen = full ? whole.starts.filter((id) => starts.has(id)) : seen.starts;
   const title = full ? name : onShow.title;
-  const seenName = part.of === "all" ? null : `${part.of === "after" ? "Everything from" : "In and out of"} ${seen.walk.nodes.get(part.id)!.name || "a position"}`;
+  const named = part.of === "all" ? null : viewName(shown.chart, part);
+  const seenName = named && `${named[0]} ${named[1] || "a position"}`;
   const key = JSON.stringify([full, chosen, pictured]);
   // Kept, so that going back and forth costs nothing.
   const laid = useRef(new Map<string, Promise<Printed>>());
