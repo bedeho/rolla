@@ -136,6 +136,14 @@ export function Videos({
   onProcessingOpenChange: (open: boolean) => void;
 }): ReactElement {
   const [dragging, setDragging] = useState(false);
+  // The page is not told that a drag has left if what was under it went away meanwhile. The pointer
+  // only moves again once the drag is over.
+  useEffect(() => {
+    if (!dragging) return;
+    const over = () => setDragging(false);
+    window.addEventListener("pointermove", over);
+    return () => window.removeEventListener("pointermove", over);
+  }, [dragging]);
   // The label manager, over the page.
   const [labelsOpen, setLabelsOpen] = useState(false);
   const labelManager = usePresence(labelsOpen);
@@ -477,7 +485,8 @@ export function Videos({
         setDragging(true);
       }}
       onDragLeave={(event) => {
-        if (event.currentTarget === event.target) setDragging(false);
+        // Also sent from one thing on the page to the next; out of the page, or the window, is what counts.
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false);
       }}
       onDrop={(event) => {
         if (!event.dataTransfer.types.includes("Files")) return;
