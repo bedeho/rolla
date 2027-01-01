@@ -40,11 +40,13 @@ import { useLabels } from "./label-state";
 import { AccessDialog } from "./access-dialog";
 import { askPerson } from "./question";
 import { CreditArrivedNotice, LowCreditNotice } from "./ai-access";
+import { signUp } from "./sign-up";
+import { SignUpHost } from "./sign-up-dialog";
 import { CreditMeter } from "./credit-meter";
 import { CommunityButtons } from "./community";
 import { AppStatusPill } from "./app-status";
 import { useFitTopbar } from "./topbar-fit";
-import { creditReturn, creditWait, type CreditStatus } from "../../shared/credit";
+import { creditReturn, creditWait, needsSignUp, type CreditStatus } from "../../shared/credit";
 import { followLibrary, type LibraryFeed } from "./library-feed";
 import { ipcErrorMessage, libraryChanges } from "./ui-helpers";
 import { SetupChecklist, type PhoneSetup, type SetupQuestion, type SetupState } from "./setup-checklist";
@@ -87,6 +89,7 @@ function creditWaitHint(status: CreditStatus | null): string | undefined {
 
 const KEY_FIX_LABELS: Record<ApiKeyFix, string> = {
   "set-up-access": "Set up AI access",
+  "sign-up": "Sign up",
   "replace-key": "Replace API key",
   "add-credit": "Add credit at OpenAI",
   "check-again": "Check again",
@@ -161,7 +164,7 @@ export function App(): ReactElement {
   // What the main process knows about the saved OpenAI key; null until it has answered.
   const [keyStatus, setKeyStatus] = useState<ApiKeyStatus | null>(null);
   const [recheckingKey, setRecheckingKey] = useState(false);
-  // Free Rolla credit, which pays for answers while no key is saved; null until the main process has answered.
+  // The Rolla account, whose free credit pays for answers while no key is saved; null until the main process has answered.
   const [creditStatus, setCreditStatus] = useState<CreditStatus | null>(null);
   const [lowCreditDismissed, setLowCreditDismissed] = useState(false);
   // The "free credit is here" notice was closed; shown again only for a later arrival.
@@ -395,7 +398,7 @@ export function App(): ReactElement {
       firstQuestion: firstQuestion ?? null,
     };
   }, [videos, libraryLoaded, availability, keyStatus, creditStatus, phoneSetup, firstQuestion]);
-  const openKeyDialog = () => setKeyOpen(true);
+  const openKeyDialog = useCallback(() => setKeyOpen(true), []);
   const closeKeyDialog = useCallback(() => setKeyOpen(false), []);
   const openImport = () => {
     showView("videos");
@@ -417,12 +420,14 @@ export function App(): ReactElement {
               void window.rolla.settings
                 .openBilling()
                 .catch((error) => notifyError("Couldn’t open the OpenAI billing page", error))
-          : openKeyDialog,
+          : keyFix === "sign-up"
+            ? () => void signUp()
+            : openKeyDialog,
   };
   // A button in the setup step where answers get paid for.
   const payAction = (action: PayAction) => {
     if (action === "try-again") void recheckKey();
-    else if (action === "add-credit") keyAction.onAction();
+    else if (action === "add-credit" || action === "sign-up") keyAction.onAction();
     else openKeyDialog();
   };
   // Credit is added in the browser. Coming back to Rolla checks the account again, so the
@@ -438,6 +443,13 @@ export function App(): ReactElement {
   // AI access was never set up (not a key that stopped working). Finish setup in the top bar asks
   // for it, so the pages lock their controls without each adding a bar that says the same.
   const needsAiSetup = setup.known && !setup.hasKey && setup.keyProblem === null;
+  // Only an account is missing. Questions can be typed then, and sending one asks for the account.
+  const mustSignUp = keyFix === "sign-up";
+  const beforeAsking = useCallback(async (question: string) => {
+    if (!mustSignUp) return true;
+    const status = await signUp({ question });
+    return status?.state === "ready" && status.account.usable;
+  }, [mustSignUp]);
   // Why the chat can't be used yet, in the order a new user meets the steps.
   // Null while the library and key status are still loading, so nothing flashes.
   const chatBlocker: ChatBlocker | null = !setup.known
@@ -448,7 +460,7 @@ export function App(): ReactElement {
           action: "Add instructional",
           onAction: openImport,
         }
-      : !setup.hasKey
+      : !setup.hasKey && !mustSignUp
         ? {
             message:
               setup.keyProblem ?? "Set up AI access to ask questions.",
@@ -477,15 +489,15 @@ export function App(): ReactElement {
   // What each instructional's own conversation on the Watch page shares with this one.
   const watchChat = useMemo(
     (): WatchChatSettings => ({
-      blocker: chatBlocker, instructionals, onOpenInstructional: openWatch,
+      blocker: chatBlocker, beforeAsking, instructionals, onOpenInstructional: openWatch,
       access: {
         // Not being able to ask right now passes by itself, so it is no reason to explain or set up anything.
         ready: !availability || availability.usable || availability.fix === "check-again",
         payer: availability?.source === "own-key" ? { kind: "own-key" } : creditAccount ? { kind: "credit", account: creditAccount } : null,
-        onSetUp: openKeyDialog,
+        onSetUp: mustSignUp ? () => void signUp() : openKeyDialog,
       },
     }),
-    [availability, creditAccount, chatBlocker?.message, chatBlocker?.action, chatBlocker?.quiet, chatBlocker?.tone, chatBlocker?.hint, instructionals],
+    [availability, creditAccount, beforeAsking, chatBlocker?.message, chatBlocker?.action, chatBlocker?.quiet, chatBlocker?.tone, chatBlocker?.hint, instructionals],
   );
   // A question with no answer after it: the request failed, or the app closed while it ran.
   // Error notes are shown as system messages and are not answers.
@@ -495,16 +507,17 @@ export function App(): ReactElement {
     setup.known && !availability?.usable
       ? {
           message:
-            setup.keyProblem ?? "Set up AI access to make quizzes.",
+            mustSignUp ? "Sign up to make quizzes. Free credit pays for the first ones." : setup.keyProblem ?? "Set up AI access to make quizzes.",
           action: keyAction.label,
           onAction: keyAction.onAction,
           quiet: needsAiSetup,
         }
       : null;
-  const setupSteps = [setup.total > 0, setup.ready > 0, ...(setup.phone ? [setup.phone.paired !== null] : []), setup.pay.state === "paid", setup.firstQuestion === "asked"];
+  const setupSteps = [setup.total > 0, setup.ready > 0, setup.pay.state === "paid", ...(setup.phone ? [setup.phone.paired !== null] : []), setup.firstQuestion === "asked"];
   const setupStepsDone = setupSteps.filter(Boolean).length;
   // Only setup shows the phone app by itself, so only then is its server asked about the stores.
-  const settingUp = chatLocked || setupOpen;
+  const unfinished = chatLocked || (setup.known && mustSignUp);
+  const settingUp = unfinished || setupOpen;
   useEffect(() => { if (settingUp) refreshPhoneApps(); }, [settingUp]);
   // Open Get started when the app starts with setup unfinished. Decided once, when the library
   // and key status have loaded, so finishing a step never moves the user to another page.
@@ -512,8 +525,8 @@ export function App(): ReactElement {
   useEffect(() => {
     if (!setup.known || startPageDecidedRef.current) return;
     startPageDecidedRef.current = true;
-    if (chatLocked) setSetupOpen(true);
-  }, [setup.known, chatLocked]);
+    if (unfinished) setSetupOpen(true);
+  }, [setup.known, unfinished]);
   const { examplePrompts, setupQuestion } = useMemo(() => {
     const ready = videos.filter((video) => video.stage === "ready");
     const instructional = instructionals.find((item) =>
@@ -573,7 +586,7 @@ export function App(): ReactElement {
   const send = useCallback(
     async (textOverride?: string, retry = false) => {
       const text = (textOverride ?? prompt).trim();
-      if (!text || busy || chatLocked) return;
+      if (!text || busy || chatLocked || !(await beforeAsking(text))) return;
       if (!textOverride) setPrompt("");
       setStartError("");
       if (active) {
@@ -604,7 +617,7 @@ export function App(): ReactElement {
       setEnteringAnalysis(true);
       await ask(session.id, text, { fresh: true });
     },
-    [abandon, active, ask, busy, chatLocked, prepare, prompt],
+    [abandon, active, ask, beforeAsking, busy, chatLocked, prepare, prompt],
   );
   const copySessionId = async () => {
     if (!active) return;
@@ -677,7 +690,7 @@ export function App(): ReactElement {
         {/* Until a first question is asked or skipped, and whenever something keeps questions from being
             asked. Shown on the setup page too, as its selected tab: if it came and went with that page,
             the top bar would refit and every tab would shift whenever you left or opened it. */}
-        {(chatLocked || setupOpen || (setup.known && firstQuestion === null)) && (
+        {(unfinished || setupOpen || (setup.known && firstQuestion === null)) && (
           <button
             type="button"
             className={setupOpen ? "nav setup-pill selected" : "nav setup-pill"}
@@ -696,7 +709,9 @@ export function App(): ReactElement {
         )}
         <CommunityButtons>
           {/* Only while free credit pays: with a key saved there is nothing of Rolla's to run out. */}
-          {availability?.source === "credit" && creditStatus && creditStatus.state !== "off" && (
+          {availability?.source !== "credit" || !creditStatus || creditStatus.state === "off" ? null : needsSignUp(creditStatus) ? (
+            <button type="button" className="nav sign-up-button" onClick={() => void signUp()}>Sign up</button>
+          ) : (
             <CreditMeter status={creditStatus} checking={recheckingKey} onCheckAgain={() => void recheckKey()} onManageAccess={openKeyDialog} />
           )}
         </CommunityButtons>
@@ -1021,6 +1036,7 @@ export function App(): ReactElement {
       {accessModal.mounted && (
         <AccessDialog presence={accessModal.state} keyStatus={keyStatus} creditStatus={creditStatus} onClose={closeKeyDialog} />
       )}
+      <SignUpHost status={creditStatus} ownKey={availability?.source === "own-key"} onUseOwnKey={openKeyDialog} />
       {copyDialog.mounted && copied && (
         <ChartDetailsDialog
           key={copied.moves}

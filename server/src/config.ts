@@ -22,7 +22,7 @@ export interface Config {
   maxOutputTokens: number
   /** The largest request body accepted. */
   maxRequestBytes: number
-  /** The largest body accepted by the small requests: starting, signing in, feedback. */
+  /** The largest body accepted by the small requests: signing in, the account, feedback. */
   maxFormBytes: number
   /** How long a running request holds its place if it never finishes. */
   requestHoldMs: number
@@ -32,8 +32,6 @@ export interface Config {
   estimateBytesPerToken: number
   /** Input tokens counted for each picture in the request then. */
   estimateTokensPerImage: number
-  /** Times one network address may start a session, per hour. */
-  startsPerIpPerHour: number
   /** Accounts from one network address that may ask for the paid plan, per day. */
   planInterestPerIpPerDay: number
   /** All the feedback accepted in a day, from everyone. Each one is an email to the owner. */
@@ -62,6 +60,8 @@ export interface Config {
   requestContentMaxChars: number
   /** This server's own address, for the links in the owner's emails. */
   serverUrl: string
+  /** The address the check after a deploy signs in with (checkCode in sign-in.ts). Empty: there is no such check. */
+  checkEmail: string
   /** Computers whose shared use is recorded in a day, across everyone. */
   sharedUsePerDay: number
   /** Days a shared day is kept. */
@@ -94,11 +94,11 @@ export const EFFORTS: readonly string[] = ['none', 'minimal', 'low', 'medium', '
 export const CONFIG_VARIABLES = [
   'FREE_CREDIT_USD', 'FREE_CREDIT_PER_IP_PER_DAY', 'FREE_CREDIT_DAILY_BUDGET_USD', 'LOW_CREDIT_PERCENT', 'MARKUP_PERCENT',
   'MIN_BALANCE_USD', 'MAX_CONCURRENT_REQUESTS', 'MAX_OUTPUT_TOKENS', 'MAX_REQUEST_BYTES', 'REQUEST_HOLD_SECONDS', 'DISCONNECT_WAIT_SECONDS',
-  'ESTIMATE_BYTES_PER_TOKEN', 'ESTIMATE_TOKENS_PER_IMAGE', 'STARTS_PER_IP_PER_HOUR', 'PLAN_INTEREST_PER_IP_PER_DAY', 'FEEDBACK_PER_IP_PER_DAY', 'FEEDBACK_MAX_CHARS',
+  'ESTIMATE_BYTES_PER_TOKEN', 'ESTIMATE_TOKENS_PER_IMAGE', 'PLAN_INTEREST_PER_IP_PER_DAY', 'FEEDBACK_PER_IP_PER_DAY', 'FEEDBACK_MAX_CHARS',
   'EMAIL_CODE_MINUTES', 'EMAIL_CODE_ATTEMPTS', 'EMAIL_CODES_PER_ADDRESS_PER_HOUR', 'EMAIL_CODES_PER_IP_PER_HOUR', 'SESSION_TOUCH_SECONDS',
   'MAX_FORM_BYTES', 'FEEDBACK_PER_DAY', 'EMAIL_CODES_PER_DAY', 'SESSION_IDLE_DAYS', 'MODEL_PRICES_USD_PER_MTOK',
   'CREDIT_MODEL', 'CREDIT_CHAT_MODEL', 'CREDIT_CHART_MODEL', 'REQUEST_CONTENT_DAYS', 'REQUEST_CONTENT_MAX_CHARS', 'ONLY_APP_REQUESTS',
-  'SERVER_URL', 'SHARED_USE_PER_DAY', 'SHARED_USE_KEPT_DAYS'
+  'SERVER_URL', 'CHECK_EMAIL', 'SHARED_USE_PER_DAY', 'SHARED_USE_KEPT_DAYS'
 ] as const
 
 export type ConfigEnv = Partial<Record<(typeof CONFIG_VARIABLES)[number], unknown>>
@@ -129,6 +129,12 @@ export function loadConfig(env: ConfigEnv): Config {
     problems.push(`${name} must be an address without a path, such as https://example.com`)
     return ''
   }
+  const optionalEmail = (name: (typeof CONFIG_VARIABLES)[number]): string => {
+    const raw = env[name]
+    if (raw === '' || (typeof raw === 'string' && /^[^\s@A-Z]+@[^\s@A-Z]+$/.test(raw))) return raw
+    problems.push(`${name} must be an email address in lower case, or empty`)
+    return ''
+  }
   const usd = (name: (typeof CONFIG_VARIABLES)[number]) => Math.round(number(name, { min: 0 }) * MICROS_PER_USD)
 
   const priced = prices(env.MODEL_PRICES_USD_PER_MTOK, problems)
@@ -146,7 +152,6 @@ export function loadConfig(env: ConfigEnv): Config {
     disconnectWaitMs: number('DISCONNECT_WAIT_SECONDS', { min: 0 }) * 1000,
     estimateBytesPerToken: number('ESTIMATE_BYTES_PER_TOKEN', { min: 1 }),
     estimateTokensPerImage: number('ESTIMATE_TOKENS_PER_IMAGE', { min: 1, whole: true }),
-    startsPerIpPerHour: number('STARTS_PER_IP_PER_HOUR', { min: 1, whole: true }),
     planInterestPerIpPerDay: number('PLAN_INTEREST_PER_IP_PER_DAY', { min: 1, whole: true }),
     feedbackPerIpPerDay: number('FEEDBACK_PER_IP_PER_DAY', { min: 1, whole: true }),
     feedbackMaxChars: number('FEEDBACK_MAX_CHARS', { min: 1, whole: true }),
@@ -163,6 +168,7 @@ export function loadConfig(env: ConfigEnv): Config {
     requestContentMaxChars: number('REQUEST_CONTENT_MAX_CHARS', { min: 1, whole: true }),
     onlyAppRequests: flag('ONLY_APP_REQUESTS'),
     serverUrl: address('SERVER_URL'),
+    checkEmail: optionalEmail('CHECK_EMAIL'),
     sharedUsePerDay: number('SHARED_USE_PER_DAY', { min: 1, whole: true }),
     sharedUseKeptDays: number('SHARED_USE_KEPT_DAYS', { min: 1, whole: true }),
     prices: priced,

@@ -1,5 +1,9 @@
 # The phone viewer's secret for `npx wrangler dev`. Copy this file to `.dev.vars` (git-ignored).
 # See docs/CONFIGURATION.md.
 
+# Lets a computer connect phones without a Rolla account, so no credits server has to run beside this one.
+# Take it out to try accounts: start the credits server first (README.md, Run it locally).
+REQUIRE_ACCOUNT="false"
+
 # Optional. The bearer token GET /stats asks for: any long random text. Without it, /stats is not served.
 STATS_TOKEN=""

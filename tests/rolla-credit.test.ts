@@ -7,7 +7,7 @@ import { apiAvailability, usableModel } from '../src/shared/api-key'
 import { DEFAULT_ANALYSIS_MODEL, QUIZ_MODEL, WATCH_QUIZ_MODEL } from '../src/shared/models'
 import { creditPercent, creditReturn, creditSummary, creditWaitText, type FreeCreditWait } from '../src/shared/credit'
 
-const account = (remaining: number, extra: Partial<{ usable: boolean; low: boolean; grantedMicros: number; email: string | null; freeCreditWait: FreeCreditWait | null }> = {}) => ({ remainingMicros: remaining, grantedMicros: 500_000, usable: remaining > 0, low: remaining <= 100_000, email: null, ...extra })
+const account = (remaining: number, extra: Partial<{ usable: boolean; low: boolean; grantedMicros: number; freeCreditWait: FreeCreditWait | null }> = {}) => ({ remainingMicros: remaining, grantedMicros: 500_000, usable: remaining > 0, low: remaining <= 100_000, email: 'ada@example.com', handle: 'ada', freeCreditWait: null, ...extra })
 const json = (status: number, body: unknown) => ({ ok: status >= 200 && status < 300, status, json: async () => body })
 
 /** A fake Rolla server: answers each path from a list, and records what it was sent. */
@@ -29,7 +29,7 @@ function credit(routes: Parameters<typeof server>[0], saved: string | null = nul
   const statuses: CreditStatus[] = []
   const tokens: Array<string | null> = []
   const instance = new RollaCredit({
-    url: 'https://credits.test/', device: async () => 'f'.repeat(64),
+    url: 'https://credits.test/',
     loadToken: async () => saved, saveToken: async token => { tokens.push(token) },
     onChange: status => statuses.push(status), fetch: fake.fetch
   })
@@ -38,40 +38,25 @@ function credit(routes: Parameters<typeof server>[0], saved: string | null = nul
 
 describe('RollaCredit', () => {
   it('is off without a server, and asks nothing', async () => {
-    const instance = new RollaCredit({ url: null, device: async () => '', loadToken: async () => null, saveToken: async () => undefined, onChange: () => undefined, fetch: async () => { throw new Error('no') } })
+    const instance = new RollaCredit({ url: null, loadToken: async () => null, saveToken: async () => undefined, onChange: () => undefined, fetch: async () => { throw new Error('no') } })
     expect(instance.enabled()).toBe(false)
     expect(await instance.refresh()).toEqual({ state: 'off' })
   })
 
-  it('starts a session on first use, saves its token, and reports the credit', async () => {
-    const { instance, sent, tokens } = credit({ '/start': [json(200, { token: 'rolla_new', freeCredit: 'granted', account: account(500_000) })], '/account': [json(200, account(500_000))] })
-    expect(await instance.session()).toEqual({ baseURL: 'https://credits.test/v1', token: 'rolla_new' })
-    expect(sent[0]).toEqual({ method: 'POST', path: '/start', auth: undefined, body: { device: 'f'.repeat(64) } })
-    expect(tokens).toEqual(['rolla_new'])
-    expect(instance.current()).toMatchObject({ state: 'ready', account: { remainingMicros: 500_000 } })
-  })
-
-  it('uses a saved token without starting again', async () => {
+  it('asks with the saved session', async () => {
     const { instance, sent } = credit({ '/account': [json(200, account(300_000))] }, 'rolla_saved')
     await instance.refresh()
     expect(sent).toEqual([{ method: 'GET', path: '/account', auth: 'Bearer rolla_saved', body: undefined }])
     expect(instance.current()).toMatchObject({ state: 'ready', account: { remainingMicros: 300_000 } })
   })
 
-  it('starts a new session when the saved token is refused', async () => {
-    const { instance, sent, tokens } = credit({ '/account': [json(401, { error: { code: 'invalid_api_key' } }), json(200, account(200_000))], '/start': [json(200, { token: 'rolla_new', account: account(200_000) })] }, 'rolla_old')
-    await instance.refresh()
-    expect(sent.map(request => `${request.method} ${request.path} ${request.auth ?? ''}`.trim())).toEqual(['GET /account Bearer rolla_old', 'POST /start', 'GET /account Bearer rolla_new'])
-    expect(tokens).toEqual(['rolla_new'])
-  })
-
   it('reports a server it cannot reach, and one that refuses, with its reason', async () => {
-    const offline = credit({})
+    const offline = credit({}, 'rolla_saved')
     await offline.instance.refresh()
     expect(offline.instance.current()).toEqual({ state: 'unreachable', message: expect.stringContaining('could not reach its server'), retrying: true })
-    const limited = credit({ '/start': [json(429, { error: { code: 'rate_limit_exceeded', message: 'Too many sessions were started from this network.' } })] })
+    const limited = credit({ '/account': [json(503, { error: { code: 'unavailable', message: 'Rolla is being updated.' } })] }, 'rolla_saved')
     await limited.instance.refresh()
-    expect(limited.instance.current()).toEqual({ state: 'unreachable', message: 'Too many sessions were started from this network.', refused: true })
+    expect(limited.instance.current()).toEqual({ state: 'unreachable', message: 'Rolla is being updated.', refused: true })
   })
 
   it('shows the credit as used up at once when a request says so', async () => {
@@ -89,11 +74,11 @@ describe('RollaCredit', () => {
       const world = { up: false, tries: 0 }
       const statuses: CreditStatus[] = []
       const instance = new RollaCredit({
-        url: 'https://credits.test', device: async () => 'd', loadToken: async () => null, saveToken: async () => undefined, wanted,
+        url: 'https://credits.test', loadToken: async () => 'rolla_saved', saveToken: async () => undefined, wanted,
         onChange: status => statuses.push(status),
-        fetch: async url => {
+        fetch: async () => {
           if (!world.up) { world.tries++; throw failure() }
-          return json(200, url.endsWith('/start') ? { token: 'rolla_new', account: account(500_000) } : account(500_000))
+          return json(200, account(500_000))
         }
       })
       return { instance, statuses, world }
@@ -191,13 +176,13 @@ describe('RollaCredit', () => {
     })
   })
 
-  it('sends a request for the paid plan with the email given', async () => {
+  it('sends a request for the paid plan', async () => {
     const { instance, sent } = credit({ '/plan/interest': [json(200, { noted: true })] }, 'rolla_saved')
-    await instance.askForPlan(' ada@example.com ')
-    expect(sent).toEqual([{ method: 'POST', path: '/plan/interest', auth: 'Bearer rolla_saved', body: { email: 'ada@example.com' } }])
+    await instance.askForPlan()
+    expect(sent).toEqual([{ method: 'POST', path: '/plan/interest', auth: 'Bearer rolla_saved', body: {} }])
   })
 
-  it('sends feedback without starting a session', async () => {
+  it('sends feedback without an account', async () => {
     const { instance, sent } = credit({ '/feedback': [json(200, { sent: true })] })
     await instance.sendFeedback({ message: ' Love it ', email: ' ada@example.com ', appVersion: '0.1.0', platform: 'darwin arm64' })
     expect(sent).toEqual([{ method: 'POST', path: '/feedback', auth: undefined, body: { message: 'Love it', email: 'ada@example.com', appVersion: '0.1.0', platform: 'darwin arm64' } }])
@@ -224,7 +209,13 @@ describe('free credit in what the app offers', () => {
 
   it('asks how to pay when the credit is used up, or was never given', () => {
     expect(apiAvailability(noKey, ready(0))).toMatchObject({ usable: false, fix: 'set-up-access', message: expect.stringContaining('free credit is used up') })
-    expect(apiAvailability(noKey, ready(0, { grantedMicros: 0 }))).toMatchObject({ usable: false, fix: 'set-up-access', message: expect.stringContaining('not available on this Mac') })
+    expect(apiAvailability(noKey, ready(0, { grantedMicros: 0 }))).toMatchObject({ usable: false, fix: 'set-up-access', message: expect.stringContaining('has had its free credit') })
+  })
+
+  it('asks someone signed out to sign up, or to finish it', () => {
+    expect(apiAvailability(noKey, { state: 'signed-out' })).toMatchObject({ usable: false, source: 'credit', fix: 'sign-up', message: expect.stringContaining('need a Rolla account') })
+    expect(apiAvailability(noKey, { state: 'needs-handle', email: 'ada@example.com' })).toMatchObject({ usable: false, fix: 'sign-up', message: expect.stringContaining('Choose your handle') })
+    expect(apiAvailability({ state: 'checking' }, { state: 'signed-out' })).toMatchObject({ usable: true, source: 'own-key' })
   })
 
   it('says when free credit that is on its way arrives, and offers the own key meanwhile', () => {
@@ -235,30 +226,29 @@ describe('free credit in what the app offers', () => {
     const wait = (reason: FreeCreditWait['reason'], at: number) => ready(0, { grantedMicros: 0, usable: false, freeCreditWait: { reason, at } })
     const tomorrow = new Date(2026, 11, 22, 14, 17).getTime()
     expect(apiAvailability(noKey, wait('daily-budget', tomorrow))).toMatchObject({ usable: false, source: 'credit', fix: 'wait-for-credit', message: expect.stringContaining('Today’s free credit has all been given out. Yours arrives by itself after') })
-    expect(creditWaitText({ reason: 'network-limit', at: tomorrow }, now)).toMatch(/^Free credit has already gone to several new computers on your network today\. Yours arrives by itself after .+ tomorrow\.$/)
+    expect(creditWaitText({ reason: 'network-limit', at: tomorrow }, now)).toMatch(/^Free credit has already gone to several new accounts on your network today\. Yours arrives by itself after .+ tomorrow\.$/)
     // Rounded up to five minutes, and named by day.
     expect(creditReturn(new Date(2026, 11, 21, 18, 1).getTime(), now).short).toBe('later today')
     expect(creditReturn(tomorrow, now)).toEqual({ short: 'tomorrow', long: `after ${new Date(2026, 11, 22, 14, 20).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} tomorrow` })
     expect(creditReturn(new Date(2026, 11, 23, 9, 0).getTime(), now)).toMatchObject({ short: 'Wednesday' })
     expect(creditReturn(now + 60_000, now)).toEqual({ short: 'soon', long: 'in a few minutes' })
-    // A server older than the wait, or credit that is off, still reads as before.
+    // An address that has had its credit has nothing on its way.
     expect(apiAvailability(noKey, ready(0, { grantedMicros: 0, freeCreditWait: null })).fix).toBe('set-up-access')
   })
 
   it('sums the credit up for the top bar, whatever state it is in', () => {
     const now = new Date(2026, 11, 21, 15, 0).getTime()
-    expect(creditSummary(ready(312_400), now)).toMatchObject({ tone: 'plain', short: '62%', long: '62% left', text: expect.stringContaining('does not refill'), fix: null })
+    expect(creditSummary(ready(312_400), now)).toMatchObject({ tone: 'plain', short: '62%', long: '62% left', text: expect.stringContaining('does not refill') })
     expect(creditSummary(ready(60_000), now)).toMatchObject({ tone: 'low', short: '12%', long: '12% left', text: expect.stringContaining('Running low') })
     // What is left can be too little for another request: that is used up, not "1% left".
     expect(creditSummary(ready(6_000, { usable: false }), now)).toMatchObject({ tone: 'empty', short: 'Used up', long: 'Used up', text: expect.stringContaining('Add your own OpenAI key') })
     // Never given is not the same as used up.
     expect(creditSummary(ready(0, { grantedMicros: 0 }), now)).toMatchObject({ tone: 'empty', short: 'Not available' })
     const wait = { reason: 'daily-budget' as const, at: new Date(2026, 11, 22, 14, 17).getTime() }
-    expect(creditSummary(ready(0, { grantedMicros: 0, freeCreditWait: wait }), now)).toEqual({ tone: 'wait', short: 'Arrives tomorrow', long: 'Arrives tomorrow', text: creditWaitText(wait, now), fix: null })
+    expect(creditSummary(ready(0, { grantedMicros: 0, freeCreditWait: wait }), now)).toEqual({ tone: 'wait', short: 'Arrives tomorrow', long: 'Arrives tomorrow', text: creditWaitText(wait, now) })
     // No amount is known in these, so none is shown.
-    expect(creditSummary({ state: 'starting' }, now)).toMatchObject({ tone: 'plain', short: '', long: '', fix: null })
-    expect(creditSummary({ state: 'unreachable', message: 'No server.' }, now)).toMatchObject({ short: 'Offline', text: 'No server.', fix: 'check-again' })
-    expect(creditSummary({ state: 'sign-in-required', message: 'Linked to an email.' }, now)).toMatchObject({ short: 'Sign in', text: 'Linked to an email.', fix: 'sign-in' })
+    expect(creditSummary({ state: 'starting' }, now)).toMatchObject({ tone: 'plain', short: '', long: '' })
+    expect(creditSummary({ state: 'unreachable', message: 'No server.' }, now)).toMatchObject({ short: 'Offline', text: 'No server.', checkAgain: true })
   })
 
   it('offers to check again when the server cannot be reached', () => {
@@ -308,6 +298,6 @@ describe('creditsServerUrl', () => {
   it('turns credit off with "off", even when an address is built in', () => {
     expect(creditsServerUrl('off', 'https://credits.example', false)).toBeNull()
     expect(creditsServerUrl(' OFF ', 'https://credits.example', false)).toBeNull()
-    expect(new RollaCredit({ url: creditsServerUrl('off', 'https://credits.example', false), device: async () => 'd', loadToken: async () => null, saveToken: async () => {}, onChange: () => {} }).enabled()).toBe(false)
+    expect(new RollaCredit({ url: creditsServerUrl('off', 'https://credits.example', false), loadToken: async () => null, saveToken: async () => {}, onChange: () => {} }).enabled()).toBe(false)
   })
 })

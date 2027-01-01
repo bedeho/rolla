@@ -1,5 +1,3 @@
-import { execFile } from 'node:child_process'
-import { createHash } from 'node:crypto'
 import { creditWait, type CreditAccount, type CreditStatus } from '../shared/credit'
 import { classifyOpenAIError } from '../shared/openai-failure'
 
@@ -7,11 +5,12 @@ type Fetch = (url: string, init: { method?: string; headers?: Record<string, str
 
 export interface CreditSession { baseURL: string; token: string }
 
+/** What someone is told who asks for something free credit pays for, without an account to pay with. */
+export const SIGNED_OUT = 'You are signed out of Rolla. Sign up or in to use free credit, or add your own API key.'
+
 export interface RollaCreditOptions {
-  /** The Rolla credits server. Null turns free credit off. */
+  /** The Rolla credits server. Null: this copy of Rolla has no accounts, and so no free credit. */
   url: string | null
-  /** A hash that names this Mac, the same after a reinstall. */
-  device: () => Promise<string>
   /** The saved session token, kept encrypted by the caller. */
   loadToken: () => Promise<string | null>
   saveToken: (token: string | null) => Promise<void>
@@ -42,16 +41,24 @@ async function serverError(response: { status: number; json(): Promise<unknown> 
   return error
 }
 
+/** What the phone server is told of this computer's owner: null until the saved session has been read. */
+export type PhoneAccount = { needed: false } | { needed: true; session: string | null } | null
+
+/** The server's view of an account, which has no handle until its owner has chosen one. */
+type ServerAccount = Omit<CreditAccount, 'handle'> & { handle: string | null }
+
+const NOT_UNDERSTOOD = 'The Rolla server sent an answer the app does not understand.'
+
 /**
- * Free Rolla credit for this Mac: starts a session with the Rolla server, keeps its token, and
- * keeps the credit left up to date for the meter. The model requests themselves go through
- * OpenAIAccess, which asks session() where to send them. It has no Electron imports.
+ * The person's Rolla account on this computer, and the free credit that comes with it: signs them up
+ * and in with a code sent by email, keeps the session's token, and keeps the credit left up to date
+ * for the meter. The model requests themselves go through OpenAIAccess, which asks session() where to
+ * send them. It has no Electron imports.
  */
 export class RollaCredit {
   private status: CreditStatus
   private token: string | null = null
   private tokenLoaded = false
-  private starting: Promise<CreditSession> | null = null
   private refreshing: Promise<CreditStatus> | null = null
   private waitTimer: ReturnType<typeof setTimeout> | null = null
   /** Tries in a row that got no credit status from the server. */
@@ -70,64 +77,57 @@ export class RollaCredit {
   enabled(): boolean { return this.url !== null }
   current(): CreditStatus { return this.status }
 
-  /** Where model requests go and the token to send, starting a session the first time. */
+  phoneAccount(): PhoneAccount {
+    if (!this.url) return { needed: false }
+    if (this.status.state === 'signed-out' || this.status.state === 'needs-handle') return { needed: true, session: null }
+    return this.token ? { needed: true, session: this.token } : null
+  }
+
+  private async savedToken(): Promise<string | null> {
+    if (!this.tokenLoaded) {
+      const token = await this.options.loadToken()
+      if (!this.tokenLoaded) {
+        this.token = token; this.tokenLoaded = true
+        // Phones can connect from here on, also when the server takes long to answer.
+        if (token) this.onChangeSafe(this.status)
+      }
+    }
+    return this.token
+  }
+  private async keepToken(token: string | null): Promise<void> {
+    this.token = token; this.tokenLoaded = true
+    await this.options.saveToken(token)
+  }
+
+  /** Where model requests go and the token to send. Throws while signed out. */
   async session(): Promise<CreditSession> {
     if (!this.url) throw new Error('This copy of Rolla has no free credit.')
-    if (!this.tokenLoaded) { this.token = await this.options.loadToken(); this.tokenLoaded = true }
-    if (this.token) return { baseURL: `${this.url}/v1`, token: this.token }
-    // Asking again would be refused the same way until the person signs in.
-    if (this.status.state === 'sign-in-required') throw new Error(this.status.message)
-    return this.start()
+    const token = await this.savedToken()
+    if (!token) throw new Error(SIGNED_OUT)
+    return { baseURL: `${this.url}/v1`, token }
   }
 
-  /** Starts a new session, replacing a token the server no longer accepts. */
-  restart(): Promise<CreditSession> {
-    this.token = null; this.tokenLoaded = true
-    return this.start()
-  }
-
-  private start(): Promise<CreditSession> {
-    if (this.starting) return this.starting
-    this.starting = (async () => {
-      // Another try after one that failed goes on quietly, so what the app offers doesn't flicker.
-      if (this.status.state !== 'ready' && this.status.state !== 'unreachable') this.set({ state: 'starting' })
-      try {
-        const response = await this.request('POST', '/start', { device: await this.options.device() })
-        if (!response.ok) {
-          const error = await serverError(response)
-          if (error.code === 'sign_in_required') this.set({ state: 'sign-in-required', message: error.message })
-          throw error
-        }
-        const body = await response.json() as { token?: unknown; account?: CreditAccount }
-        if (typeof body.token !== 'string' || !body.account) throw new Error('The Rolla server sent an answer the app does not understand.')
-        this.token = body.token
-        await this.options.saveToken(body.token)
-        this.ready(body.account)
-        return { baseURL: `${this.url}/v1`, token: body.token }
-      } catch (error) {
-        if (this.status.state !== 'sign-in-required') this.unreachable(error)
-        throw error
-      }
-    })().finally(() => { this.starting = null })
-    return this.starting
-  }
-
-  /** Asks the server how much credit is left. Calls made while one runs share it. */
+  /**
+   * Asks the server about the account and how much credit is left. Signed out, it asks nothing. Calls
+   * made while one runs share it.
+   */
   refresh(): Promise<CreditStatus> {
     if (!this.url) return Promise.resolve(this.status)
     if (this.refreshing) return this.refreshing
     this.refreshing = (async () => {
-      const failuresBefore = this.failures
+      const token = await this.savedToken()
+      if (!token) { this.signedOut(); return this.status }
       try {
-        const { token } = await this.session()
-        let response = await this.request('GET', '/account', undefined, token)
-        if (response.status === 401) response = await this.request('GET', '/account', undefined, (await this.restart()).token)
+        const response = await this.request('GET', '/account', undefined, token)
+        // Signed out, or in to another account, while this was being asked.
+        if (token !== this.token) return this.status
+        // The session has ended: it was not used for months, or the account was deleted on another computer.
+        if (response.status === 401) { await this.keepToken(null); this.signedOut(); return this.status }
         if (!response.ok) throw await serverError(response)
-        const { freeCreditGiven, ...account } = await response.json() as CreditAccount & { freeCreditGiven?: boolean }
-        this.ready(account, freeCreditGiven === true)
+        const { freeCreditGiven, ...account } = await response.json() as ServerAccount & { freeCreditGiven?: boolean }
+        this.signedIn(account, freeCreditGiven === true)
       } catch (error) {
-        // A session that failed to start has already said why.
-        if (this.failures === failuresBefore && this.status.state !== 'sign-in-required') this.unreachable(error)
+        if (token === this.token) this.unreachable(error)
       }
       return this.status
     })().finally(() => { this.refreshing = null })
@@ -140,53 +140,67 @@ export class RollaCredit {
   /** After a failed model request: a used-up credit becomes the status at once. */
   noteFailure(error: unknown): void {
     if (this.status.state === 'ready' && classifyOpenAIError(error).kind === 'credit-used-up') {
-      this.ready({ ...this.status.account, remainingMicros: 0, usable: false, low: true })
+      this.signedIn({ ...this.status.account, remainingMicros: 0, usable: false, low: true })
     }
     this.noteRequest()
   }
 
-  /** Emails a sign-in code to an address. Sent with the current session if there is one. */
+  /** Emails a code to an address, to sign up or in with. */
   async requestSignInCode(email: string): Promise<void> {
-    if (!this.url) throw new Error('This copy of Rolla cannot sign in.')
-    const response = await this.reach(() => this.request('POST', '/sign-in/code', { email: email.trim() }, this.token ?? undefined))
-    if (!response.ok) throw await serverError(response)
+    await this.answer(() => this.request('POST', '/sign-in/code', { email: email.trim() }))
   }
 
   /**
-   * Signs this Mac in with the code from the email. The server links its account to the address,
-   * or moves it onto the account the address is linked to, and returns a new session.
+   * Signs in with the code from the email, to the account of the address. Someone new gets one that
+   * needs a handle next.
    */
   async signIn(email: string, code: string): Promise<CreditStatus> {
-    if (!this.url) throw new Error('This copy of Rolla cannot sign in.')
-    if (!this.tokenLoaded) { this.token = await this.options.loadToken(); this.tokenLoaded = true }
-    const response = await this.reach(() => this.request('POST', '/sign-in/verify', { email: email.trim(), code: code.trim() }, this.token ?? undefined))
-    if (!response.ok) throw await serverError(response)
-    const body = await response.json() as { token?: unknown; account?: CreditAccount }
-    if (typeof body.token !== 'string' || !body.account) throw new Error('The Rolla server sent an answer the app does not understand.')
-    this.token = body.token
-    await this.options.saveToken(body.token)
-    this.ready(body.account)
-    return this.status
+    const before = await this.savedToken()
+    const body = await this.answer<{ token?: unknown; account?: ServerAccount }>(() => this.request('POST', '/sign-in/verify', { email: email.trim(), code: code.trim() }, before ?? undefined))
+    if (typeof body.token !== 'string' || !body.account) throw new Error(NOT_UNDERSTOOD)
+    await this.keepToken(body.token)
+    this.signedIn(body.account)
+    // Signing in says nothing of credit that is on its way: ask.
+    return this.status.state === 'ready' && !this.status.account.usable ? this.refresh() : this.status
   }
 
-  /** Signs this Mac out. It goes back to its own account, or must sign in if that is linked to an email. */
-  async signOut(): Promise<CreditStatus> {
-    if (!this.url || !this.token) return this.status
-    // Ended on the server if it can be reached; forgotten here either way.
-    await this.request('POST', '/sign-out', undefined, this.token).catch(() => null)
-    this.token = null; this.tokenLoaded = true
-    await this.options.saveToken(null)
-    this.set({ state: 'starting' })
-    await this.start().catch(() => null)
-    return this.status
-  }
-
-  /** Tells the server this person wants the paid plan, with an email address if they gave one. */
-  async askForPlan(email: string): Promise<void> {
+  /** Whether nobody else has this handle. */
+  async handleFree(handle: string): Promise<boolean> {
     const { token } = await this.session()
-    let response = await this.request('POST', '/plan/interest', { email: email.trim() }, token)
-    if (response.status === 401) response = await this.request('POST', '/plan/interest', { email: email.trim() }, (await this.restart()).token)
-    if (!response.ok) throw await serverError(response)
+    return (await this.answer<{ free?: unknown }>(() => this.request('GET', `/handle?name=${encodeURIComponent(handle)}`, undefined, token))).free === true
+  }
+
+  /** Sets or changes the handle. The first one finishes signing up, and brings the free credit. */
+  async setHandle(handle: string): Promise<CreditStatus> {
+    const { token } = await this.session()
+    this.signedIn(await this.answer<ServerAccount>(() => this.request('POST', '/account/handle', { handle }, token)))
+    return this.status
+  }
+
+  /** Signs out on this computer. */
+  async signOut(): Promise<CreditStatus> {
+    const token = await this.savedToken()
+    if (!this.url || !token) return this.status
+    await this.keepToken(null)
+    this.signedOut()
+    // Ended on the server if it can be reached; it is forgotten here either way.
+    await this.request('POST', '/sign-out', undefined, token).catch(() => null)
+    return this.status
+  }
+
+  /** Deletes the account for good, on every computer. Throws, with nothing deleted, when the server can't. */
+  async deleteAccount(): Promise<CreditStatus> {
+    const { token } = await this.session()
+    await this.answer(() => this.request('POST', '/account/delete', {}, token))
+    await this.keepToken(null)
+    this.signedOut()
+    return this.status
+  }
+
+  /** Tells the server this person wants the paid plan. */
+  async askForPlan(): Promise<void> {
+    const { token } = await this.session()
+    await this.answer(() => this.request('POST', '/plan/interest', {}, token))
   }
 
   /** Sends feedback written in the app to the Rolla team. Needs no session. */
@@ -201,11 +215,15 @@ export class RollaCredit {
     if (!response.ok) throw await serverError(response)
   }
 
-  /** A request whose failure to connect gets a plain message. */
-  private async reach<T>(send: () => Promise<T>): Promise<T> {
-    try { return await send() } catch {
+  /** What the server answers to something the person asked for. Throws in words they can be shown. */
+  private async answer<T = unknown>(send: () => ReturnType<Fetch>): Promise<T> {
+    if (!this.url) throw new Error('This copy of Rolla has no accounts.')
+    let response: Awaited<ReturnType<Fetch>>
+    try { response = await send() } catch {
       throw new Error('Rolla could not reach its server. Check your internet connection and try again.')
     }
+    if (!response.ok) throw await serverError(response)
+    return await response.json() as T
   }
 
   private request(method: string, path: string, body?: unknown, token?: string) {
@@ -217,16 +235,24 @@ export class RollaCredit {
     })
   }
 
+  private signedOut(): void {
+    this.failures = 0
+    this.checkAgainIn(null)
+    this.set({ state: 'signed-out' })
+  }
+
   /**
-   * A new answer from the server. Credit this Mac was waiting for counts as arrived when the
+   * A new answer from the server. Credit this account was waiting for counts as arrived when the
    * server says it just gave it, or when an account seen waiting now has some.
    */
-  private ready(account: CreditAccount, given = false): void {
-    const before = this.status.state === 'ready' ? this.status.account : null
-    const arrived = account.grantedMicros > 0 && (given || (before !== null && creditWait(before) !== null))
+  private signedIn(account: ServerAccount, given = false): void {
     this.failures = 0
-    this.set({ state: 'ready', account, checkedAt: new Date().toISOString(), ...(arrived ? { arrived: true } : {}) })
-    const wait = creditWait(account)
+    const { handle } = account
+    if (!handle) { this.checkAgainIn(null); this.set({ state: 'needs-handle', email: account.email }); return }
+    const before = this.status.state === 'ready' && this.status.account.email === account.email ? this.status.account : null
+    const arrived = account.grantedMicros > 0 && (given || (before !== null && creditWait(before) !== null))
+    this.set({ state: 'ready', account: { ...account, handle }, checkedAt: new Date().toISOString(), ...(arrived ? { arrived: true } : {}) })
+    const wait = creditWait({ ...account, handle })
     this.checkAgainIn(wait ? Math.min(WAIT_CHECK_MAX_MS, Math.max(WAIT_CHECK_MIN_MS, wait.at - Date.now() + WAIT_CHECK_SLACK_MS)) : null)
   }
 
@@ -272,24 +298,10 @@ export function isTestCopy(packaged: boolean, env: NodeJS.ProcessEnv): boolean {
 
 /**
  * The credits server the app uses: ROLLA_CREDITS_URL when set, else the address built into the app.
- * "off" means none. A test copy never uses the built-in address, which is the live server: each
- * would make an account there, and count as someone installing Rolla.
+ * "off" means none. A test copy never uses the built-in address, which is the live server: an
+ * account made by a test would be one there, and count as someone signing up.
  */
 export function creditsServerUrl(override: string | undefined, builtIn: string | undefined, testCopy: boolean): string | null {
   if (override?.trim().toLowerCase() === 'off') return null
   return override || (testCopy ? null : builtIn) || null
-}
-
-/**
- * A hash that names this Mac: its hardware UUID on macOS, else an id saved on first run. Only the
- * hash leaves the Mac, mixed with Rolla's name so it matches no other app's.
- */
-export async function deviceHash(fallbackId: () => string): Promise<string> {
-  const uuid = await new Promise<string | null>(resolve => {
-    if (process.platform !== 'darwin') { resolve(null); return }
-    execFile('/usr/sbin/ioreg', ['-rd1', '-c', 'IOPlatformExpertDevice'], { timeout: 5000 }, (error, stdout) => {
-      resolve(error ? null : /"IOPlatformUUID" = "([0-9A-Fa-f-]{36})"/.exec(stdout)?.[1] ?? null)
-    })
-  })
-  return createHash('sha256').update(`rolla-device:${uuid ?? fallbackId()}`).digest('hex')
 }

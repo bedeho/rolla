@@ -1,14 +1,14 @@
-// Accounts need no sign-up: the app sends a hash that names the Mac it runs on and gets a session
-// token back. A new device gets free credit, within limits that cap what giving it away can cost.
-// Once an account is linked to an email address (sign-in.ts), the device hash alone no longer opens it.
+// An account is an email address, proved with a code (sign-in.ts), and a handle (handles.ts). Once it
+// has both it gets free credit, within limits that cap what giving it away can cost. Each computer
+// signed in to it holds a session token of its own.
 import { ACCOUNT_COLUMNS, HttpError, newId, sha256, type Account, type Database } from './db'
 import type { Config } from './config'
 
-const HOUR_MS = 3_600_000
-const DAY_MS = 24 * HOUR_MS
+const DAY_MS = 24 * 3_600_000
 
 /**
- * granted: this call gave the account its free credit. already-given: it had it before.
+ * granted: this call gave the account its free credit. already-given: the account, or an earlier one
+ * with the same email address, had it before.
  * unavailable: too many new accounts came from this network address today.
  * budget-reached: the day's free credit for everyone has been handed out.
  */
@@ -26,28 +26,46 @@ function randomToken(): string {
   return `rolla_${[...bytes].map(byte => byte.toString(16).padStart(2, '0')).join('')}`
 }
 
-async function grantFreeCredit(db: Database, accountId: string, ipHash: string | null, config: Config, now: number): Promise<FreeCredit> {
+/** Who free credit is offered to, and what the limits on it count. */
+export interface CreditClaim { accountId: string; emailHash: string; ipHash: string | null }
+
+/**
+ * An email address as free credit counts it, scrambled with the server's secret. Every spelling that
+ * reaches one inbox counts as one: what follows a + is left out, and so are the dots of a Gmail address.
+ */
+export function creditEmailHash(secret: string, email: string): Promise<string> {
+  const at = email.lastIndexOf('@')
+  const name = email.slice(0, at).split('+')[0]
+  const domain = email.slice(at + 1).replace(/^googlemail\.com$/, 'gmail.com')
+  return sha256(`${secret}:email:${domain === 'gmail.com' ? name.replaceAll('.', '') : name}@${domain}`)
+}
+
+async function grantFreeCredit(db: Database, { accountId, emailHash, ipHash }: CreditClaim, config: Config, now: number): Promise<FreeCredit> {
   if (config.freeCreditMicros <= 0) return 'unavailable'
   const ref = `signup:${accountId}`
   const id = newId('led')
   const fromAddress = 'SELECT COUNT(*) FROM accounts o WHERE o.ip_hash = ? AND o.granted_at > ?'
   const givenToday = "SELECT COALESCE(SUM(delta_micros), 0) FROM ledger WHERE kind = 'signup_grant' AND created_at > ?"
+  const hadIt = 'SELECT 1 FROM free_credit_emails WHERE email_hash = ?'
   // The limits are checked by the statement that writes the grant, and the batch is one
   // transaction, so requests arriving together cannot all pass a check made before any of them
   // wrote. The budget caps what free credit can cost in a day, however many accounts someone
-  // makes; the ref gives each account its free credit at most once.
+  // makes; the ref gives each account its free credit at most once, and free_credit_emails each
+  // email address.
   await db.batch([
     db.prepare(`INSERT OR IGNORE INTO ledger (id, account_id, created_at, kind, delta_micros, ref, note)
-      SELECT ?, a.id, ?, 'signup_grant', ?, ?, 'Free credit for a new device' FROM accounts a
-      WHERE a.id = ? AND (? IS NULL OR (${fromAddress}) < ?) AND (${givenToday}) + ? <= ?`)
-      .bind(id, now, config.freeCreditMicros, ref, accountId, ipHash, ipHash, now - DAY_MS, config.freeCreditPerIpPerDay, now - DAY_MS, config.freeCreditMicros, config.freeCreditDailyBudgetMicros),
-    // Applies only when the grant above was written.
+      SELECT ?, a.id, ?, 'signup_grant', ?, ?, 'Free credit for a new account' FROM accounts a
+      WHERE a.id = ? AND NOT EXISTS (${hadIt}) AND (? IS NULL OR (${fromAddress}) < ?) AND (${givenToday}) + ? <= ?`)
+      .bind(id, now, config.freeCreditMicros, ref, accountId, emailHash, ipHash, ipHash, now - DAY_MS, config.freeCreditPerIpPerDay, now - DAY_MS, config.freeCreditMicros, config.freeCreditDailyBudgetMicros),
+    // These apply only when the grant above was written.
     db.prepare('UPDATE accounts SET credit_micros = credit_micros + ?, granted_micros = granted_micros + ?, granted_at = ?, ip_hash = ? WHERE id = ? AND EXISTS (SELECT 1 FROM ledger WHERE id = ?)')
-      .bind(config.freeCreditMicros, config.freeCreditMicros, now, ipHash, accountId, id)
+      .bind(config.freeCreditMicros, config.freeCreditMicros, now, ipHash, accountId, id),
+    db.prepare('INSERT OR IGNORE INTO free_credit_emails (email_hash, given_at) SELECT ?, ? WHERE EXISTS (SELECT 1 FROM ledger WHERE id = ?)').bind(emailHash, now, id)
   ])
   if (await db.prepare('SELECT 1 AS found FROM ledger WHERE id = ?').bind(id).first()) return 'granted'
   // Not given: say why.
   if (await db.prepare('SELECT 1 AS found FROM ledger WHERE ref = ?').bind(ref).first()) return 'already-given'
+  if (await db.prepare(hadIt.replace('SELECT 1', 'SELECT 1 AS found')).bind(emailHash).first()) return 'already-given'
   if (ipHash) {
     const count = await db.prepare(`${fromAddress.replace('COUNT(*)', 'COUNT(*) AS count')}`).bind(ipHash, now - DAY_MS).first<{ count: number }>()
     if ((count?.count ?? 0) >= config.freeCreditPerIpPerDay) return 'unavailable'
@@ -89,63 +107,53 @@ export async function freeCreditWait(db: Database, ipHash: string | null, config
  * For an account that has had no free credit yet, tries to give it, and when it still cannot be
  * given, says when it could be. An account that had it gets 'already-given' and no wait.
  */
-export async function offerFreeCredit(db: Database, accountId: string, ipHash: string | null, config: Config, now: number): Promise<{ freeCredit: FreeCredit; wait: FreeCreditWait | null }> {
-  const row = await db.prepare('SELECT granted_at FROM accounts WHERE id = ?').bind(accountId).first<{ granted_at: number | null }>()
+export async function offerFreeCredit(db: Database, claim: CreditClaim, config: Config, now: number): Promise<{ freeCredit: FreeCredit; wait: FreeCreditWait | null }> {
+  const row = await db.prepare('SELECT granted_at FROM accounts WHERE id = ?').bind(claim.accountId).first<{ granted_at: number | null }>()
   if (!row || row.granted_at !== null) return { freeCredit: 'already-given', wait: null }
-  const freeCredit = await grantFreeCredit(db, accountId, ipHash, config, now)
+  const freeCredit = await grantFreeCredit(db, claim, config, now)
   const waiting = freeCredit === 'unavailable' || freeCredit === 'budget-reached'
-  return { freeCredit, wait: waiting ? await freeCreditWait(db, ipHash, config, now) : null }
+  return { freeCredit, wait: waiting ? await freeCreditWait(db, claim.ipHash, config, now) : null }
 }
 
 /** Creates a session for an account and returns its token. The token is shown once: only its hash is stored. */
 export async function issueSession(db: Database, accountId: string, ipHash: string | null, now: number): Promise<string> {
-  return (await issueLimitedSession(db, accountId, ipHash, now, null))!
-}
-
-/**
- * issueSession, within a limit on sessions per network address in an hour, or null when the limit
- * is reached. The statement that writes the session counts them, so requests arriving together
- * cannot all pass a count made before any of them wrote.
- */
-async function issueLimitedSession(db: Database, accountId: string, ipHash: string | null, now: number, perHour: number | null): Promise<string | null> {
   const token = randomToken()
-  const limited = perHour !== null && ipHash !== null
-  const written = await db.prepare(`INSERT INTO sessions (token_hash, account_id, created_at, last_used_at, ip_hash) SELECT ?, ?, ?, ?, ?
-    WHERE ? = 0 OR (SELECT COUNT(*) FROM sessions WHERE ip_hash = ? AND created_at > ?) < ?`)
-    .bind(await sha256(token), accountId, now, now, ipHash, limited ? 1 : 0, ipHash, now - HOUR_MS, perHour ?? 0).run()
-  return written.meta.changes === 1 ? token : null
+  await db.prepare('INSERT INTO sessions (token_hash, account_id, created_at, last_used_at, ip_hash) VALUES (?, ?, ?, ?, ?)').bind(await sha256(token), accountId, now, now, ipHash).run()
+  return token
 }
 
 /**
- * Starts a session for a device, creating its account the first time, and returns a new token.
- * An account that got no free credit before, because a limit was reached that day, is offered it
- * again. An account linked to an email address is refused: the Mac has to sign in with the email.
+ * Deletes an account: its email address, its handle, the credit left on it, its sessions, and the
+ * text of its requests. What stays names nobody: the row, for what its requests cost, and that the
+ * address has had its free credit, as a hash. The hash of the network it signed up from goes a day
+ * later (forgetOld), so deleting accounts is no way around the day's limit for one network.
  */
-export async function start(db: Database, input: { device: unknown; ipHash: string | null }, config: Config, now: number): Promise<{ token: string; account: Account; freeCredit: FreeCredit; wait: FreeCreditWait | null }> {
-  const device = typeof input.device === 'string' ? input.device : ''
-  const tooManyStarts = new HttpError(429, 'rate_limit_exceeded', 'Too many sessions were started from this network. Try again in an hour.')
-  if (!/^[0-9a-f]{64}$/.test(device)) throw new HttpError(400, 'invalid_device', 'The device id is not valid.')
-  if (input.ipHash) {
-    const recent = await db.prepare('SELECT COUNT(*) AS count FROM sessions WHERE ip_hash = ? AND created_at > ?').bind(input.ipHash, now - HOUR_MS).first<{ count: number }>()
-    if ((recent?.count ?? 0) >= config.startsPerIpPerHour) throw tooManyStarts
-  }
-  const select = `SELECT ${ACCOUNT_COLUMNS} FROM accounts WHERE device_hash = ?`
-  let row = await db.prepare(select).bind(device).first<Account>()
-  if (!row) {
-    await db.prepare('INSERT OR IGNORE INTO accounts (id, device_hash, created_at, ip_hash) VALUES (?, ?, ?, ?)').bind(newId('acct'), device, now, input.ipHash).run()
-    row = await db.prepare(select).bind(device).first<Account>()
-    if (!row) throw new HttpError(500, 'server_error', 'The account could not be created. Try again.')
-  }
-  // Otherwise anyone who learned the device hash could take over an account someone signed in to.
-  if (row.email) throw new HttpError(403, 'sign_in_required', 'This Mac\'s Rolla account is linked to an email address. Sign in with it to keep using Rolla credit.')
-  const { freeCredit, wait } = await offerFreeCredit(db, row.id, input.ipHash, config, now)
-  const account = (await db.prepare(`SELECT ${ACCOUNT_COLUMNS} FROM accounts WHERE id = ?`).bind(row.id).first<Account>())!
+export async function deleteAccount(db: Database, account: Account, emailHash: string, now: number): Promise<void> {
+  const { id, email } = account
+  await db.batch([
+    db.prepare('INSERT OR IGNORE INTO free_credit_emails (email_hash, given_at) SELECT ?, granted_at FROM accounts WHERE id = ? AND granted_at IS NOT NULL').bind(emailHash, id),
+    db.prepare(`INSERT INTO ledger (id, account_id, created_at, kind, delta_micros, ref, note)
+      SELECT ?, id, ?, 'account_deleted', -credit_micros, NULL, 'Credit left when the account was deleted' FROM accounts WHERE id = ? AND credit_micros != 0`).bind(newId('led'), now, id),
+    db.prepare('UPDATE accounts SET email = NULL, email_verified_at = NULL, handle = NULL, credit_micros = 0, deleted_at = ? WHERE id = ?').bind(now, id),
+    db.prepare('DELETE FROM sessions WHERE account_id = ?').bind(id),
+    db.prepare('DELETE FROM plan_interest WHERE account_id = ?').bind(id),
+    // The rows stay for a day, without the address: they are what the limits on emails count.
+    db.prepare("UPDATE email_codes SET email = '', code_hash = '', used_at = COALESCE(used_at, ?) WHERE email = ?").bind(now, email),
+    db.prepare('UPDATE requests SET request_text = NULL, response_text = NULL WHERE account_id = ?').bind(id)
+  ])
+}
 
-  const token = await issueLimitedSession(db, account.id, input.ipHash, now, config.startsPerIpPerHour)
-  if (!token) throw tooManyStarts
-  // One session per device: an older token, from before a reinstall, stops working.
-  await db.prepare('UPDATE sessions SET revoked_at = ? WHERE account_id = ? AND revoked_at IS NULL AND token_hash != ?').bind(now, account.id, await sha256(token)).run()
-  return { token, account, freeCredit, wait }
+/**
+ * Run once a day: forgets what only the day's limits needed (the sign-in codes sent, and the networks
+ * that deleted accounts signed up from), and any text of an answer that was still running when its
+ * account was deleted.
+ */
+export async function forgetOld(db: Database, now: number): Promise<void> {
+  await db.batch([
+    db.prepare('DELETE FROM email_codes WHERE created_at <= ?').bind(now - DAY_MS),
+    db.prepare('UPDATE accounts SET ip_hash = NULL WHERE ip_hash IS NOT NULL AND deleted_at IS NOT NULL AND (granted_at IS NULL OR granted_at <= ?)').bind(now - DAY_MS),
+    db.prepare('UPDATE requests SET request_text = NULL, response_text = NULL WHERE (request_text IS NOT NULL OR response_text IS NOT NULL) AND account_id IN (SELECT id FROM accounts WHERE deleted_at IS NOT NULL)')
+  ])
 }
 
 /** The hash of the session token in a request's "Authorization: Bearer" header, or null. */

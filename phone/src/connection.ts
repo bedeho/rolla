@@ -3,7 +3,7 @@
 // Protocol: src/renderer/src/phone-link.ts.
 import {
   connectionRoute, iceGatheringDone, mediaLabel, PHONE_ICE_SERVERS, RPC_CHANNEL, signalUrl, signDescription, verifyDescription,
-  type MediaRequest, type PhoneEvent, type PhoneRoute, type PhoneRpc, type PhoneRpcMethod, type PhoneRpcReply, type SignalMessage, type StreamStart,
+  type MediaRequest, type PhoneEvent, type PhoneRoute, type PhoneRpc, type PhoneRpcMethod, type PhoneRpcReply, type ServerNotice, type SignalMessage, type StreamStart,
 } from '../../src/renderer/src/phone-link'
 import { diagnoseFailure, HOST_PLATFORMS, sdpCandidates, type FailureCause, type HostPlatform, type OutcomeReport } from '../../src/shared/phone-outcome'
 import { PHONE_PROTOCOL, type PhonePairing } from '../../src/shared/phone-pairing'
@@ -33,6 +33,8 @@ let connection: RTCPeerConnection | null = null
 let rpcChannel: RTCDataChannel | null = null
 let route: Awaited<ReturnType<typeof connectionRoute>> | null = null
 let hostOnline = false
+/** The computer is there, but its owner has to sign up in Rolla before phones can reach it. */
+let hostNeedsAccount = false
 let failureCause: FailureCause | null = null
 /** Counts the times a pairing was taken up, so what belongs to an earlier one stops. */
 let session = 0
@@ -54,7 +56,7 @@ const eventListeners = new Set<(event: PhoneEvent) => void>()
 export function onConnected(listener: () => void): void { connectedListeners.add(listener) }
 export function onEvent(listener: (event: PhoneEvent) => void): void { eventListeners.add(listener) }
 
-export const connectionState = () => ({ stage, detail: stageDetail, route, failureCause, paired: pairing !== null, server: pairing?.server ?? null })
+export const connectionState = () => ({ stage, detail: stageDetail, hostNeedsAccount, route, failureCause, paired: pairing !== null, server: pairing?.server ?? null })
 
 // ---------- The computer's name ----------
 
@@ -119,6 +121,7 @@ export function disconnect(): void {
   old?.close()
   pairing = null
   hostOnline = false
+  hostNeedsAccount = false
   retries = 0
   failureCause = null
   clearTimeout(offlineTimer)
@@ -154,7 +157,7 @@ function countOffline(): void {
   const own = session
   clearTimeout(offlineTimer)
   offlineTimer = setTimeout(() => {
-    if (!allowed('count') || own !== session || hostOnline || stage === 'connected' || Date.now() - offlineSettledAt < 3600_000) return
+    if (!allowed('count') || own !== session || hostOnline || hostNeedsAccount || stage === 'connected' || Date.now() - offlineSettledAt < 3600_000) return
     offlineSettledAt = Date.now()
     void sendReport({ outcome: 'computer-offline', cause: null, host: hostKind ?? 'other' })
   }, 15_000)
@@ -176,10 +179,11 @@ function connectSignaling(own: number, attempt = 0): void {
   opened.onopen = () => { attempt = 0; ping = setInterval(() => opened.readyState === WebSocket.OPEN && opened.send('ping'), 25_000) }
   opened.onmessage = event => {
     if (own !== session || event.data === 'pong') return
-    let message: { notice?: { type: string; online?: boolean }; data?: SignalMessage }
+    let message: { notice?: ServerNotice; data?: SignalMessage }
     try { message = JSON.parse(String(event.data)) as typeof message } catch { return }
     if (message.notice?.type === 'host') {
       hostOnline = message.notice.online === true
+      hostNeedsAccount = message.notice.needsAccount === true
       clearTimeout(offlineTimer)
       if (!hostOnline) {
         if (stage === 'connected') void stillThere()

@@ -1,6 +1,7 @@
-// Counts the people who download Rolla, install it and keep using it, and emails the owner the
-// numbers once a week. An install is an account (accounts.ts), less the owner's own computers. Test
-// copies of the app never call this server, so they are in none of the numbers (src/main/rolla-credit.ts).
+// Counts the people who download Rolla, sign up and keep using it, and emails the owner the numbers
+// once a week. A sign-up is an account that got as far as a handle, less the owner's own, and it still
+// counts when it was deleted later. Test copies of the app never call this server, so they are in none
+// of the numbers (src/main/rolla-credit.ts).
 import { APP_NAME, REPOSITORY_URL } from '../../src/shared/app-config'
 import { alertOnce, type SendAlert } from './alerts'
 import type { Config } from './config'
@@ -72,13 +73,13 @@ export async function forgetUse(db: Database, input: { id: unknown }): Promise<v
   await db.prepare('DELETE FROM shared_days WHERE id = ?').bind(sharedId(input.id)).run()
 }
 
-// ---------- The owner's own computers ----------
+// ---------- The owner's own accounts ----------
 
 const oursKey = (secret: string, accountId: string) => sha256(`${secret}:ours:${accountId}`)
 
-/** The page where the owner says whether a computer is their own. Only the owner's emails hold its address, which the key keeps from being guessed. */
+/** The page where the owner says whether an account is their own. Only the owner's emails hold its address, which the key keeps from being guessed. */
 export async function oursLink(serverUrl: string, secret: string, accountId: string): Promise<string> {
-  return `${serverUrl}/computer?account=${accountId}&key=${await oursKey(secret, accountId)}`
+  return `${serverUrl}/ours?account=${accountId}&key=${await oursKey(secret, accountId)}`
 }
 
 const PAGE_HEADERS = {
@@ -103,10 +104,10 @@ export async function oursPage(request: Request, db: Database, secret: string): 
     await db.prepare('UPDATE accounts SET ours = ? WHERE id = ?').bind(ours ? 1 : 0, id).run()
   }
   return new Response(`<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Rolla: a computer</title>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Rolla: an account</title>
 <style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#111512;color:#eff1ed;font:16px/1.6 system-ui,sans-serif}main{max-width:420px;padding:24px}h1{margin:0 0 8px;font-size:22px}p{margin:0 0 20px;color:#aeb7ad}button{padding:11px 16px;border:1px solid #4a5747;border-radius:9px;background:none;color:#dfe7dc;font:700 15px system-ui,sans-serif;cursor:pointer}</style></head>
-<body><main><h1>${ours ? 'This computer is yours' : 'This computer counts as an install'}</h1>
-<p>It first opened Rolla on ${stamp(row.created_at)} UTC. ${ours ? 'It is left out of the count of installs.' : 'If it is yours or a tester\'s, leave it out of the count.'}</p>
+<body><main><h1>${ours ? 'This account is yours' : 'This account counts as a sign-up'}</h1>
+<p>It was made on ${stamp(row.created_at)} UTC. ${ours ? 'It is left out of the count of sign-ups.' : 'If it is yours or a tester\'s, leave it out of the count.'}</p>
 <form method="post"><button>${ours ? 'Count it after all' : 'It\'s mine, leave it out'}</button></form></main></body></html>`, { headers: PAGE_HEADERS })
 }
 
@@ -119,7 +120,7 @@ const stamp = (ms: number) => `${date(ms)} at ${new Date(ms).toISOString().slice
 const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`
 /** The last Monday at 00:00 UTC, today's included. */
 const monday = (now: number) => { const today = Math.floor(now / DAY_MS) * DAY_MS; return today - ((new Date(today).getUTCDay() + 6) % 7) * DAY_MS }
-/** New computers listed one by one in the email. */
+/** New accounts listed one by one in the email. */
 const LISTED = 25
 
 /** The numbers of the week that ended at `end`, a Monday at 00:00 UTC. */
@@ -132,13 +133,14 @@ export async function weeklyNumbers(db: Database, end: number, link: (accountId:
   const downloaded = downloads.reduce((sum, row) => sum + row.count, 0)
   const downloadedBefore = await count('SELECT COALESCE(SUM(count), 0) AS count FROM downloads WHERE day >= ? AND day < ?', dayOf(before), dayOf(start))
 
-  const installs = 'SELECT COUNT(*) AS count FROM accounts WHERE ours = 0 AND created_at >= ? AND created_at < ?'
-  const installed = await count(installs, start, end)
-  const installedBefore = await count(installs, before, start)
-  const installedEver = await count(installs, 0, end)
-  const own = await count('SELECT COUNT(*) AS count FROM accounts WHERE ours = 1')
-  const computers = (await db.prepare(`SELECT a.id, a.created_at, (SELECT COUNT(*) FROM requests r WHERE r.account_id = a.id) AS asked
-    FROM accounts a WHERE a.ours = 0 AND a.created_at >= ? AND a.created_at < ? ORDER BY a.created_at DESC LIMIT ?`).bind(start, end, LISTED).all<{ id: string; created_at: number; asked: number }>()).results
+  const person = '(handle IS NOT NULL OR deleted_at IS NOT NULL)'
+  const signUps = `SELECT COUNT(*) AS count FROM accounts WHERE ours = 0 AND ${person} AND created_at >= ? AND created_at < ?`
+  const signedUp = await count(signUps, start, end)
+  const signedUpBefore = await count(signUps, before, start)
+  const signedUpEver = await count(signUps, 0, end)
+  const own = await count(`SELECT COUNT(*) AS count FROM accounts WHERE ours = 1 AND ${person}`)
+  const accounts = (await db.prepare(`SELECT id, created_at, handle, (SELECT COUNT(*) FROM requests r WHERE r.account_id = accounts.id) AS asked
+    FROM accounts WHERE ours = 0 AND ${person} AND created_at >= ? AND created_at < ? ORDER BY created_at DESC LIMIT ?`).bind(start, end, LISTED).all<{ id: string; created_at: number; handle: string | null; asked: number }>()).results
 
   // One row per computer that shared this week, with whether it had shared an earlier day too.
   const sharing = (await db.prepare(`SELECT platform, MAX(day) AS day, (SELECT COUNT(*) FROM shared_days e WHERE e.id = s.id AND e.day < ?) AS days
@@ -152,18 +154,18 @@ export async function weeklyNumbers(db: Database, end: number, link: (accountId:
     `Downloads from the website: ${downloaded} (the week before: ${downloadedBefore})`,
     ...downloads.map(row => `  ${INSTALLERS[row.kind] ?? row.kind}: ${row.count}`),
     '',
-    `New installs: ${installed} (the week before: ${installedBefore}). ${installedEver} so far.`,
-    ...(own ? [`  Left out: ${plural(own, 'computer')} of yours.`] : []),
+    `New sign-ups: ${signedUp} (the week before: ${signedUpBefore}). ${signedUpEver} so far.`,
+    ...(own ? [`  Left out: ${plural(own, 'account')} of yours.`] : []),
     '',
     `Opened Rolla, of the people who share it: ${plural(sharing.length, 'computer')}${platforms.length ? ` (${platforms.map(row => `${row.name} ${row.count}`).join(', ')})` : ''}`,
     `  Came back, having opened it on more than one day: ${cameBack}`
   ]
-  if (computers.length) {
-    lines.push('', 'The new computers, by when they first opened Rolla (UTC). Open the address of one that is yours to leave it out.')
-    for (const row of computers) lines.push(`  ${stamp(row.created_at)}, ${row.asked ? plural(row.asked, 'AI request') : 'no AI requests'}`, `    ${await link(row.id)}`)
-    if (installed > computers.length) lines.push(`  And ${installed - computers.length} more.`)
+  if (accounts.length) {
+    lines.push('', 'The new accounts, by when they signed up (UTC). Open the address of one that is yours to leave it out.')
+    for (const row of accounts) lines.push(`  ${row.handle ? `@${row.handle}` : 'Deleted since'}, ${stamp(row.created_at)}, ${row.asked ? plural(row.asked, 'AI request') : 'no AI requests'}`, `    ${await link(row.id)}`)
+    if (signedUp > accounts.length) lines.push(`  And ${signedUp - accounts.length} more.`)
   }
-  return { subject: `Rolla: ${plural(downloaded, 'download')} and ${plural(installed, 'new install')} last week`, text: lines.join('\n') }
+  return { subject: `Rolla: ${plural(downloaded, 'download')} and ${plural(signedUp, 'new sign-up')} last week`, text: lines.join('\n') }
 }
 
 /** Run once a day by the Worker's cron trigger: deletes shared days kept long enough, and on Mondays emails last week's numbers. */

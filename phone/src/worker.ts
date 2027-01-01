@@ -13,6 +13,10 @@
 // rooms or anything else that could tell one person from another. GET /stats, with the STATS_TOKEN
 // secret, shows the totals.
 //
+// Connecting phones needs a Rolla account (REQUIRE_ACCOUNT). The host says who it is with its session,
+// which this asks the credits server about and then forgets. A host without a good one is let in only to
+// wait: it is sent nothing of a phone's, and phones are told that it needs an account.
+//
 // GET /status tells anyone what there is: where to read about a relay, and the apps' store pages.
 //
 // Errors go to Sentry when SENTRY_DSN is set (src/shared/worker-sentry.ts), with each room's name
@@ -20,11 +24,16 @@
 import * as Sentry from '@sentry/cloudflare'
 import { DurableObject } from 'cloudflare:workers'
 import { isOutcomeReport, type OutcomeReport } from '../../src/shared/phone-outcome'
+import { sessionIn, SIGNAL_PROTOCOL, type HostNotice } from '../../src/shared/phone-signal'
 import { workerSentryOptions } from '../../src/shared/worker-sentry'
 
 interface Env {
   ROOMS: DurableObjectNamespace<SignalRoomObject>
   STATS: DurableObjectNamespace<ConnectionStatsObject>
+  /** The credits server (server/), which holds the accounts. */
+  CREDITS?: Fetcher
+  /** "true": a computer needs a Rolla account to connect phones. "false": anyone's may, for a server without accounts. */
+  REQUIRE_ACCOUNT: string
   MAX_PHONES_PER_ROOM: string
   MAX_MESSAGE_BYTES: string
   /** Pages the phones are told of (GET /status). Empty: there is none yet. */
@@ -42,6 +51,8 @@ const hideRoom = (path: string) => path.replace(/\/signal\/[^/?#\s]+/g, '/signal
 const sentryOptions = (env: Env) => workerSentryOptions({ worker: 'phone', dsn: env.SENTRY_DSN, hidePath: hideRoom })
 
 const ROOM_PATTERN = /^\/signal\/([A-Za-z0-9_-]{32})$/
+/** How long the credits server gets to say whether a session is good. */
+const ACCOUNT_CHECK_MS = 5000
 /** Outcome reports one phone connection may send: one per connection attempt, with room for retries. */
 const REPORTS_PER_SOCKET = 4
 
@@ -51,7 +62,9 @@ function positive(value: string, name: string): number {
   return number
 }
 
-type Attachment = { role: 'host' } | { role: 'phone'; id: string; reports: number; interested?: boolean }
+/** waiting: a computer without an account. */
+type Role = 'host' | 'waiting' | 'phone'
+type Attachment = { role: 'host' | 'waiting' } | { role: 'phone'; id: string; reports: number; interested?: boolean }
 
 class SignalRoomObject extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
@@ -61,8 +74,8 @@ class SignalRoomObject extends DurableObject<Env> {
   }
 
   async fetch(request: Request): Promise<Response> {
-    const role = new URL(request.url).searchParams.get('role')
-    if (role !== 'host' && role !== 'phone') return new Response('Unknown role', { status: 400 })
+    // Settled by the Worker below: a computer that asked to be the host may be one that waits.
+    const role = new URL(request.url).searchParams.get('role') as Role
     const pair = new WebSocketPair()
     const [client, server] = [pair[0], pair[1]]
     if (role === 'host') {
@@ -70,15 +83,22 @@ class SignalRoomObject extends DurableObject<Env> {
       for (const socket of this.ctx.getWebSockets('host')) socket.close(4000, 'Replaced by a newer connection')
       this.ctx.acceptWebSocket(server, ['host'])
       server.serializeAttachment({ role: 'host' } satisfies Attachment)
-      this.toPhones({ type: 'host', online: true })
+      this.toPhones()
+    } else if (role === 'waiting') {
+      this.ctx.acceptWebSocket(server, ['waiting'])
+      server.serializeAttachment({ role: 'waiting' } satisfies Attachment)
+      server.send(JSON.stringify({ notice: { type: 'needs-account' } }))
+      this.toPhones()
     } else {
       if (this.ctx.getWebSockets('phone').length >= positive(this.env.MAX_PHONES_PER_ROOM, 'MAX_PHONES_PER_ROOM')) return new Response('Too many phones in this room', { status: 429 })
       const id = crypto.randomUUID()
       this.ctx.acceptWebSocket(server, ['phone', `phone:${id}`])
       server.serializeAttachment({ role: 'phone', id, reports: 0 } satisfies Attachment)
-      server.send(JSON.stringify({ notice: { type: 'host', online: this.ctx.getWebSockets('host').length > 0 } }))
+      server.send(JSON.stringify({ notice: this.hostNotice() }))
     }
-    return new Response(null, { status: 101, webSocket: client })
+    // A browser that offers protocols hangs up unless one of them is taken.
+    const headers = request.headers.has('Sec-WebSocket-Protocol') ? { 'Sec-WebSocket-Protocol': SIGNAL_PROTOCOL } : undefined
+    return new Response(null, { status: 101, webSocket: client, headers })
   }
 
   async webSocketMessage(socket: WebSocket, message: string | ArrayBuffer): Promise<void> {
@@ -86,7 +106,7 @@ class SignalRoomObject extends DurableObject<Env> {
     let parsed: { to?: unknown; data?: unknown; report?: unknown; interest?: unknown }
     try { parsed = JSON.parse(message) as typeof parsed } catch { return }
     const from = socket.deserializeAttachment() as Attachment | null
-    if (!from) return
+    if (!from || from.role === 'waiting') return
     if (from.role === 'phone' && parsed.report !== undefined) {
       if (!isOutcomeReport(parsed.report) || from.reports >= REPORTS_PER_SOCKET) return
       socket.serializeAttachment({ ...from, reports: from.reports + 1 } satisfies Attachment)
@@ -112,15 +132,27 @@ class SignalRoomObject extends DurableObject<Env> {
 
   private left(socket: WebSocket): void {
     const who = socket.deserializeAttachment() as Attachment | null
-    if (who?.role === 'host') {
-      if (!this.ctx.getWebSockets('host').some(other => other !== socket && other.readyState === WebSocket.OPEN)) this.toPhones({ type: 'host', online: false })
+    if (who?.role === 'host' || who?.role === 'waiting') {
+      // Replaced by a newer connection of the same computer: nothing has changed for the phones.
+      if (!this.here('host', socket)) this.toPhones(socket)
     } else if (who?.role === 'phone') {
       for (const host of this.ctx.getWebSockets('host')) host.send(JSON.stringify({ notice: { type: 'phone-left', id: who.id } }))
     }
   }
 
-  private toPhones(notice: unknown): void {
-    for (const phone of this.ctx.getWebSockets('phone')) phone.send(JSON.stringify({ notice }))
+  /** Whether a computer is in the room in this role, other than the one that is leaving. */
+  private here(role: 'host' | 'waiting', leaving?: WebSocket): boolean {
+    return this.ctx.getWebSockets(role).some(socket => socket !== leaving && socket.readyState === WebSocket.OPEN)
+  }
+
+  private hostNotice(leaving?: WebSocket): HostNotice {
+    const online = this.here('host', leaving)
+    return { type: 'host', online, ...(!online && this.here('waiting', leaving) ? { needsAccount: true } : {}) }
+  }
+
+  private toPhones(leaving?: WebSocket): void {
+    const message = JSON.stringify({ notice: this.hostNotice(leaving) })
+    for (const phone of this.ctx.getWebSockets('phone')) phone.send(message)
   }
 }
 
@@ -196,6 +228,26 @@ function hasStatsToken(request: Request, token: string | undefined): boolean {
   return given.byteLength === wanted.byteLength && crypto.subtle.timingSafeEqual(given, wanted)
 }
 
+/**
+ * Whether the credits server knows this session, and so whether its computer may connect phones. When it
+ * can't be asked, the computer is let in: an outage there should not take people's phones away.
+ */
+async function hasAccount(session: string | null, env: Env): Promise<boolean> {
+  if (env.REQUIRE_ACCOUNT !== 'true') return true
+  if (!session) return false
+  try {
+    if (!env.CREDITS) throw new Error('REQUIRE_ACCOUNT is "true", but there is no CREDITS binding.')
+    // Sent to the bound Worker, whatever the host name says.
+    const answer = await env.CREDITS.fetch('https://credits/session', { headers: { Authorization: `Bearer ${session}` }, signal: AbortSignal.timeout(ACCOUNT_CHECK_MS) })
+    if (answer.ok) return true
+    if (answer.status === 401 || answer.status === 403) return false
+    throw new Error(`HTTP ${answer.status}`)
+  } catch (error) {
+    console.error('[account] A session could not be checked, so its computer was let in:', error instanceof Error ? error.message : error)
+    return true
+  }
+}
+
 export const SignalRoom = Sentry.instrumentDurableObjectWithSentry(sentryOptions, SignalRoomObject)
 export const ConnectionStats = Sentry.instrumentDurableObjectWithSentry(sentryOptions, ConnectionStatsObject)
 
@@ -216,7 +268,14 @@ const worker = {
     const room = ROOM_PATTERN.exec(url.pathname)?.[1]
     if (!room) return new Response('Not found', { status: 404 })
     if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') return new Response('Expected a WebSocket', { status: 426 })
-    return env.ROOMS.get(env.ROOMS.idFromName(room)).fetch(request)
+    const role = url.searchParams.get('role')
+    if (role !== 'host' && role !== 'phone') return new Response('Unknown role', { status: 400 })
+    const offered = request.headers.get('Sec-WebSocket-Protocol')
+    // The room gets the role that was settled here, and never the session.
+    const headers = new Headers(request.headers)
+    if (offered) headers.set('Sec-WebSocket-Protocol', SIGNAL_PROTOCOL)
+    url.search = `?role=${role === 'host' && !await hasAccount(sessionIn(offered), env) ? 'waiting' : role}`
+    return env.ROOMS.get(env.ROOMS.idFromName(room)).fetch(new Request(url, { method: request.method, headers }))
   },
 } satisfies ExportedHandler<Env>
 

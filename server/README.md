@@ -1,8 +1,9 @@
 # Rolla credits server
 
-A small server that lets people try Rolla's AI features without an API key of their own. Each new
-Mac gets some free credit. The server forwards its requests to OpenAI with our key and
-takes the cost from that credit. When the credit runs out, people add their own key in the app.
+A small server that holds people's Rolla accounts and lets them try the AI features without an API key
+of their own. Each new account gets some free credit. The server forwards its requests to OpenAI with
+our key and takes the cost from that credit. When the credit runs out, people add their own key in the
+app. Connecting a phone needs an account too (see [phone/README.md](../phone/README.md)).
 
 The app works without this server: with no server address built in, or with the server down, it
 uses the key people saved, and everything that does not need a model works as before.
@@ -17,59 +18,67 @@ not packaged with it.
 
 | Address | What it does |
 |---|---|
-| `POST /start` | Starts a session for a Mac, creating its account and free credit the first time. |
-| `GET /account` | The credit left, for the app's meter, and the email the account is linked to. Gives free credit a Mac missed to a daily limit, once there is room. |
-| `POST /sign-in/code` | Emails a 6-digit sign-in code to an address. Works with or without a session. |
-| `POST /sign-in/verify` | Checks the code and signs the Mac in (see below). Returns a new session token. |
+| `POST /sign-in/code` | Emails a 6-digit code to an address, whether or not it has an account. |
+| `POST /sign-in/verify` | Checks the code, makes the address's account if it has none, and returns a session token. |
+| `GET /handle?name=` | Whether a handle is free. |
+| `POST /account/handle` | Sets or changes the account's handle. The first time, it gives the free credit. |
+| `GET /account` | The email, the handle and the credit left, for the app's meter. Gives free credit someone missed to a daily limit, once there is room. |
+| `POST /account/delete` | Deletes the account (see below). |
 | `POST /sign-out` | Ends the session. |
+| `GET /session` | Whether a session is good: the phone server asks before it lets a computer connect phones. |
 | `GET /health` | Says the server is up, and which deploy is answering. |
-| `POST /plan/interest` | Records that someone wants the paid plan, with an optional email, and alerts the owner. |
+| `POST /plan/interest` | Records that someone wants the paid plan, and alerts the owner. |
 | `POST /feedback` | Saves feedback written in the app and emails it to the owner, with replies going to the sender's email if they gave one. Needs no session; limited by `FEEDBACK_PER_IP_PER_DAY`. |
 | `POST /v1/responses` | OpenAI's Responses API, paid from the account's credit. Streaming works. |
 | `GET /v1/models` | The model Rolla credit uses, in OpenAI's format. |
 | `GET /download/<file>` | The website's download buttons: counts the click and sends the browser on to that file on GitHub. |
 | `POST /usage` | Records that Rolla was opened today, from people who chose to share that. |
 | `POST /usage/stop` | Deletes every day someone shared, when they stop. |
-| `GET /computer` | The page where the owner says a computer is their own, opened from the links in the owner's emails. |
+| `GET /ours` | The page where the owner says an account is their own, opened from the links in the owner's emails. |
+| `POST /start` | Always refused: Rolla 0.3.17 and older start here, and are told to update. |
 
 Feedback is kept in the `feedback` table even when the email cannot be sent.
 
 `/v1/responses` and `/v1/models` look like OpenAI's own, and every error uses OpenAI's shape. The
 app points its OpenAI clients at this server and sends the session token as a bearer token.
 
-There is no sign-up. The app sends a hash that identifies the Mac it runs on, so a reinstall finds
-the same account and does not get new credit. Starting again ends the old session.
+## Accounts
 
-## Signing in with email
+An account is an email address and a handle. Signing up and signing in are the same thing: the app asks
+for an address, the server emails it a code, and the code opens the address's account, which is made the
+first time. There are no passwords and no other way in.
 
-People can sign in with an email address and a one-time code, from the AI access dialog in the app.
-Signing in is optional for free credit. It exists so that a balance and a future paid plan follow
-the person from Mac to Mac, so the account can't be taken over by someone who learns the Mac's
-hash, and so the owner has a verified address for billing and support.
-
-- **The first address verified on a Mac** is linked to that Mac's account, which keeps its credit.
-- **Signing in on another Mac with an address that is already linked** moves that Mac onto the
-  linked account. Its own account, and its free credit, stay untouched for if it signs out.
-- **Once an account is linked, `POST /start` refuses it** (HTTP 403, `sign_in_required`): the device
-  hash alone no longer opens it, so a Mac that signs out must sign in again to use it.
+- **The handle** is 3 to 20 letters, numbers or underscores, unique whatever its case
+  ([src/handles.ts](src/handles.ts)). Names that would pass for Rolla itself are never free. An account
+  without a handle is not finished: it has no credit, and every request that needs one is refused with
+  HTTP 403 (`handle_required`).
+- **Each computer has its own session**, so one account works on several at once. A session not used for
+  `SESSION_IDLE_DAYS` ends.
 - **Codes** are 6 digits, stored only as hashes, work once for `EMAIL_CODE_MINUTES`, and allow
   `EMAIL_CODE_ATTEMPTS` wrong tries. Asking for a new code cancels the old one.
-  `EMAIL_CODES_PER_ADDRESS_PER_HOUR` and `EMAIL_CODES_PER_IP_PER_HOUR` limit how many are sent.
+  `EMAIL_CODES_PER_ADDRESS_PER_HOUR`, `EMAIL_CODES_PER_IP_PER_HOUR` and `EMAIL_CODES_PER_DAY` limit how
+  many are sent. The last one is also the most people who can sign up in a day. They are deleted after a
+  day, and with them the address of anyone who never typed the code.
 - **Codes are emailed through Resend** with `RESEND_API_KEY` and `EMAIL_FROM`. Without those, they
   are only written to the log, which is handy locally but means no one can sign in on a live server.
+- **Deleting an account** (`deleteAccount` in [src/accounts.ts](src/accounts.ts)) removes its address,
+  handle, sessions, plan request and the text of its requests. The row stays without them, for what its
+  requests cost. So does a hash of the address, made with `IP_HASH_SECRET`, which says only that it has
+  had its free credit: signing up again with it works, and gives none.
 
-To list everyone signed in, for billing or to write to them:
+Before this, an account belonged to a computer, named by a hash the app sent. Those accounts are closed:
+their rows stay for what they cost, and nothing opens them (`migrations/0007_accounts_by_email.sql`).
+
+To list everyone who has signed up, for billing or to write to them:
 
 ```bash
-npx wrangler d1 execute rolla-credits --remote --command "SELECT email, created_at, credit_micros FROM accounts WHERE email IS NOT NULL"
+npx wrangler d1 execute rolla-credits --remote --command "SELECT handle, email, created_at, credit_micros FROM accounts WHERE email IS NOT NULL"
 ```
-
-A plan request from a signed-in account uses its verified address when the person gives none.
 
 ## How credit works
 
-- A new Mac gets `FREE_CREDIT_USD` of model cost, unless one of the limits below was reached that
-  day. Then the account's `freeCreditWait` says why (`daily-budget` or `network-limit`) and when
+- A new account gets `FREE_CREDIT_USD` of model cost with its handle, unless one of the limits below was
+  reached that day. Then the account's `freeCreditWait` says why (`daily-budget` or `network-limit`) and when
   there will be room (`at`, ms since the epoch: when enough of the last 24 hours' grants are older
   than that). The app shows the person when to expect it and asks `GET /account` again then, which
   gives the credit and answers `freeCreditGiven: true` that once.
@@ -124,7 +133,7 @@ charged.
 Once a day, at 06:00 UTC, a cron trigger emails the owner the last 24 hours: spend, requests by
 outcome, failures by error code, latency, cost by system prompt, the accounts and requests that
 cost the most, and the free credit given and still unused. No email is sent on a day without
-requests. The same job removes old request text.
+requests. The same job removes old request text and sign-in codes.
 
 The server also prints one line of JSON per finished request, without its text, and Cloudflare
 keeps what the server prints (`[observability]` in `wrangler.toml`): search it in the dashboard
@@ -150,7 +159,7 @@ npx wrangler d1 execute rolla-credits --remote --command "SELECT id, account_id,
 npx wrangler d1 execute rolla-credits --remote --command "SELECT p.hash, p.uses, COUNT(*) AS requests, SUM(r.cost_micros) / 1e6 AS usd, substr(p.text, 1, 200) AS prompt FROM requests r JOIN prompts p ON p.hash = r.prompt_hash GROUP BY p.hash ORDER BY usd DESC"
 ```
 
-### Counting downloads, installs and returning users
+### Counting downloads, sign-ups and returning users
 
 Every Monday the same job emails the owner last week's numbers, each beside the week before
 ([src/counts.ts](src/counts.ts)):
@@ -158,26 +167,28 @@ Every Monday the same job emails the owner last week's numbers, each beside the 
 - **Downloads:** clicks on the website's download buttons, by kind of installer. Only the number for
   each day is kept (`downloads`). Browsers alone are counted: not crawlers, scripts, or a download
   picking up where it stopped. Downloads straight from GitHub, such as CI's, don't come through here.
-- **New installs:** accounts created, less the owner's own computers (`accounts.ours`). Someone who
-  uninstalls and comes back counts once on a Mac. Test copies of the app never use the live server
-  (`isTestCopy` in [src/main/rolla-credit.ts](../src/main/rolla-credit.ts)).
+- **New sign-ups:** accounts that got as far as a handle, less the owner's own (`accounts.ours`). People who
+  use Rolla without an account are not in it: the downloads are the only sign of them. Test copies of the
+  app never use the live server (`isTestCopy` in [src/main/rolla-credit.ts](../src/main/rolla-credit.ts)).
 - **People who keep using it:** computers that share which days they open Rolla (`shared_days`), and
   how many of them opened it on more than one day. The app asks first, and shares nothing without a
   yes, so this is a part of everyone, not everyone.
 
-To leave a computer out, open the link beside it in the email about a new computer or in Monday's
+To leave an account out, open the link beside it in the email about a new sign-up or in Monday's
 email. The link holds a key made with `IP_HASH_SECRET`, so changing that secret ends older links.
 
 ### What limits the cost of free credit
 
-- `FREE_CREDIT_PER_IP_PER_DAY`: new Macs from one network address that get credit, per day.
+- Each email address gets free credit once. A "+something" in it, and the dots of a Gmail address, don't make
+  it another one (`creditEmailHash` in [src/accounts.ts](src/accounts.ts)).
+- `FREE_CREDIT_PER_IP_PER_DAY`: new accounts from one network address that get credit, per day.
 - `FREE_CREDIT_DAILY_BUDGET_USD`: the most free credit handed out in any 24 hours, across everyone.
   The worst a day of abuse can cost is this amount. When it is reached, the owner gets one email
   that day.
 - `MAX_CONCURRENT_REQUESTS` and `MAX_OUTPUT_TOKENS` bound how far one request can overshoot.
 
-The Mac hash comes from the app, so someone determined can fake new Macs. The per-address and
-daily limits are what stop that from costing much.
+Someone with several inboxes can still sign up with each. The per-network and daily limits are what stop
+that from costing much.
 
 ## Settings
 
@@ -224,7 +235,7 @@ account to email sign-in codes and alerts. Run the commands in this folder.
    | `CLOUDFLARE_API_TOKEN` | A Cloudflare API token that may edit Workers Scripts and D1 on the account. |
    | `CLOUDFLARE_ACCOUNT_ID` | The Cloudflare account's id. |
    | `OPENAI_API_KEY` | The OpenAI key that pays for everyone's requests. Give its OpenAI project a monthly budget limit too. |
-   | `IP_HASH_SECRET` | Any long random text. Changing it resets the per-address limits once. |
+   | `IP_HASH_SECRET` | Any long random text. Don't change it: the limits per network start over, and every address that has had its free credit could delete its account and have it again. |
    | `ALERT_EMAIL` | Where alerts go: your own address. |
    | `EMAIL_FROM` | The sender of sign-in codes and alerts, such as `Rolla <hello@yourdomain.com>`, on a domain verified in Resend. |
    | `RESEND_API_KEY` | Resend's API key. |
@@ -243,15 +254,17 @@ account to email sign-in codes and alerts. Run the commands in this folder.
 
 ## The check after a deploy
 
-Each deploy ends by using the live server the way a new copy of Rolla does
+Each deploy ends by using the live server the way someone new to Rolla does
 ([scripts/check-server.mjs](../scripts/check-server.mjs)). It waits until the version just deployed is
-the one that answers `GET /health`, starts a computer, has a sign-in code emailed, asks each of the
-three models one tiny question, and sees that the answers were charged for.
+the one that answers `GET /health`, signs in with an emailed code, asks each of the three models one tiny
+question, and sees that the answers were charged for.
 
-- **It has an account of its own.** The first check takes the free credit once, like any new computer,
-  so you get the usual email: open its link to leave the check out of the install count. Every later
+- **It has an account of its own.** The first check takes the free credit once, like anyone who signs up,
+  so you get the usual email: open its link to leave the check out of the count. Every later
   check uses the same account, and about a twentieth of a cent of its credit.
-- **Nobody gets the code.** It goes to `delivered+…@resend.dev`, Resend's address for tests.
+- **Nobody reads the code.** It goes to `CHECK_EMAIL`, one of Resend's addresses for tests. For that address
+  alone the server makes its codes from `IP_HASH_SECRET` and the deployed version, so the check, which has
+  both, can work out the one just sent.
 - **A limit of the day is a warning.** If the day's free credit or emails have run out, the check says
   what it could not try, and passes.
 - **A failure undoes nothing.** The new version stays live: put the problem right on `main`, or revert
@@ -297,8 +310,7 @@ npm test -- tests/server
   is, and refuses `previous_response_id`, `conversation`, `prompt`, and files or images given by
   id or address.
 - **No admin page.** Accounts and credit are changed with SQL (`npx wrangler d1 execute`).
-- **An account has one email address.** Verifying a new address on a signed-in Mac replaces it.
-  There is no way to merge two linked accounts.
+- **An account keeps its email address.** There is no way to change it, or to merge two accounts.
 - **Built-in OpenAI tools and background requests are refused**, because they are not billed by
   tokens alone. Rolla uses only function tools.
 - **Nothing checks what people ask the models.**

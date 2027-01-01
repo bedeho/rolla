@@ -25,6 +25,7 @@ on:
       - phone/wrangler.toml
       - src/shared/phone-outcome.ts
       - src/shared/phone-pairing.ts
+      - src/shared/phone-signal.ts
       - src/shared/worker-sentry.ts
       - .github/workflows/phone.yml
   workflow_dispatch:
@@ -67,7 +68,7 @@ jobs:
           npx tsc -p tsconfig.json --noEmit
 
       - name: Tests
-        run: npm test -- tests/phone-link.test.ts tests/phone-outcome.test.ts tests/phone-pairing.test.ts
+        run: npm test -- tests/phone-link.test.ts tests/phone-outcome.test.ts tests/phone-pairing.test.ts tests/phone-signal.test.ts
 
   deploy:
     name: Deploy to Cloudflare

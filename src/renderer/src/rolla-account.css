@@ -1,47 +1,64 @@
-/* Signing in to Rolla, in the AI access dialog (rolla-account.tsx). */
-.rolla-account {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 18px 0;
-  border-top: 1px solid #323c31;
-}
-.rolla-account h3 {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0;
-  font-size: 15px;
-  color: #f2f5ef;
-}
-.rolla-account svg { width: 16px; height: 16px; flex: none; color: #9aa697; }
-.modal .rolla-account p { margin: 0; }
-/* Signed in: one line, with sign-out at its end. */
-.rolla-account.signed-in {
-  flex-direction: row;
-  flex-wrap: wrap;
-  align-items: center;
-  padding: 14px 0;
-}
-.rolla-account.signed-in > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.rolla-account-form {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 10px;
-  width: 100%;
-}
-.rolla-account-form input { width: min(320px, 100%); }
-.rolla-account-links { display: flex; flex-wrap: wrap; gap: 12px; }
-.rolla-account button.quiet {
-  padding: 0;
+/* The Rolla account: signing up (sign-up-dialog.tsx), the handle's field, and "Your account" in the AI
+   access dialog (rolla-account.tsx). */
+
+/* ---------- A field, and the line under it ---------- */
+.account-field { display: flex; flex-direction: column; gap: 7px; }
+.account-field label { color: #c8d3c6; font-size: 13px; font-weight: 700; }
+.account-input { display: flex; align-items: center; border: 1px solid #4a5747; border-radius: 8px; background: #151a16; }
+.account-input:focus-within { border-color: #93a37f; }
+.account-input.bad { border-color: #b5685a; }
+.account-input > span { padding-left: 13px; color: #8e9b8c; font-size: 16px; font-weight: 600; }
+.modal .account-input input {
+  flex: 1;
+  min-width: 0;
+  padding: 12px 13px;
   border: 0;
-  background: none;
-  color: #b9cdf5;
-  font: inherit;
-  font-size: 13px;
+  outline: none;
+  background: transparent;
+  color: #eff1ed;
+  font: 600 16px Manrope, sans-serif;
 }
-.rolla-account button.quiet:disabled { opacity: 0.6; cursor: default; }
-/* The email and code steps rise in as they replace each other (rise-in, feedback.css). */
-.rolla-account-form.rise-in { animation-fill-mode: backwards; }
+.modal .account-input > span + input { padding-left: 3px; }
+.modal .account-input.code input { font: 500 24px "DM Mono", monospace; letter-spacing: 0.22em; }
+.modal .account-input input::placeholder { color: #7f8c7c; }
+.modal .account-note { display: flex; align-items: center; gap: 7px; margin: 2px 0 0; color: #98a596; font-size: 13px; line-height: 1.45; }
+.modal .account-note.ok { color: #b8f07a; }
+.modal .account-note.bad { color: #ffb6a8; }
+.account-note svg { flex: none; }
+
+/* ---------- Signing up ---------- */
+/* Over the Phone dialog, which can open it. */
+.sign-up-backdrop { z-index: 900; }
+.modal.sign-up { width: min(420px, calc(100vw - 36px)); max-height: calc(100vh - 36px); overflow: auto; align-items: stretch; outline: none; }
+.sign-up form, .sign-up-in { display: flex; flex-direction: column; gap: 18px; }
+.sign-up-head { padding-right: 26px; }
+.sign-up-head h2 { margin: 0 0 6px; font-size: 22px; font-weight: 800; letter-spacing: -0.01em; line-height: 1.25; overflow-wrap: anywhere; }
+.modal .sign-up-head p { margin: 0; color: #b4c0b1; font-size: 14px; text-wrap: balance; overflow-wrap: anywhere; }
+.sign-up-head p > span { display: block; }
+.sign-up-head strong { color: #eff1ed; }
+.sign-up .new { justify-content: center; width: 100%; min-height: 46px; font-size: 15px; font-weight: 800; }
+.sign-up .new:disabled { background: #3a4532; color: #a9b59f; cursor: default; }
+.modal .sign-up-question {
+  margin: 0;
+  max-height: 7.5em;
+  padding: 12px 15px 13px;
+  overflow: auto;
+  border-radius: 10px;
+  background: #263027;
+  color: #eff1ed;
+  font-size: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.modal .sign-up-legal { margin: 0; color: #98a596; font-size: 12px; }
+.sign-up-own-key { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 16px; border-top: 1px solid #323c31; color: #b4c0b1; font-size: 13px; }
+.sign-up-links { display: flex; flex-wrap: wrap; gap: 8px 20px; }
+.sign-up-link { padding: 4px 0; border: 0; background: none; color: #b9cdf5; font: inherit; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.sign-up-link:hover:not(:disabled) { color: #d5e1fb; }
+.sign-up-link:disabled { opacity: 0.6; cursor: default; }
+.sign-up-in .sign-up-link { align-self: center; }
+
+/* ---------- Your account, in AI access ---------- */
+.modal .rolla-account-who { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; overflow-wrap: anywhere; }
+.rolla-account-who strong { color: #eff1ed; font-size: 16px; font-weight: 700; }
+.change-handle { display: flex; flex-direction: column; gap: 12px; }

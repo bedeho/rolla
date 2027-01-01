@@ -14,7 +14,7 @@ import { forOpenAIAgents } from '../src/main/agent-tools'
 import { instructions as QUIZ } from '../src/main/quiz-service'
 import { transcriptTools } from '../src/main/transcript-tools'
 import { OpenAIAccess, SERVER_UNREACHABLE, type CreditSource } from '../src/main/openai-access'
-import { RollaCredit } from '../src/main/rolla-credit'
+import { RollaCredit, SIGNED_OUT } from '../src/main/rolla-credit'
 import { apiAvailability } from '../src/shared/api-key'
 import type { CreditStatus } from '../src/shared/credit'
 import { CREDIT_CHAT_MODEL, CREDIT_MODEL } from '../src/shared/models'
@@ -63,7 +63,7 @@ function network(options: { serverDown?: boolean } = {}) {
 
 function creditOf(token: () => string, notes: string[] = []): CreditSource {
   const session = async () => ({ baseURL: 'https://rolla.test/v1', token: token() })
-  return { enabled: () => true, session, restart: session, noteRequest: () => { notes.push('request') } }
+  return { enabled: () => true, session, noteRequest: () => { notes.push('request') } }
 }
 
 const ask = (access: OpenAIAccess, model: Parameters<OpenAIAccess['runWith']>[0]) =>
@@ -72,7 +72,7 @@ const ask = (access: OpenAIAccess, model: Parameters<OpenAIAccess['runWith']>[0]
 describe('Rolla credit', () => {
   it('sends requests through the Rolla server, which forwards them to OpenAI with its own key and charges the credit', async () => {
     const { server, fromApp } = network()
-    const token = await server.startDevice('ada')
+    const token = await server.signUp('ada')
     const notes: string[] = []
     const access = new OpenAIAccess(() => null, undefined, creditOf(() => token, notes))
     expect(await ask(access, CREDIT_MODEL)).toBe('resp_1')
@@ -89,7 +89,7 @@ describe('Rolla credit', () => {
 
   it('sends requests straight to OpenAI with an own key, even when credit could pay', async () => {
     const { server, fromApp } = network()
-    const token = await server.startDevice('ada')
+    const token = await server.signUp('ada')
     const access = new OpenAIAccess(() => 'sk-own-openai', undefined, creditOf(() => token))
     expect(await ask(access, CREDIT_MODEL)).toBe('resp_direct')
     expect(fromApp.at(-1)!.url).toBe('https://api.openai.com/v1/responses')
@@ -98,7 +98,7 @@ describe('Rolla credit', () => {
 
   it('runs credit requests on the model and effort the server sets, whatever the app asks for', async () => {
     const { server, fromApp } = network()
-    const token = await server.startDevice('ada')
+    const token = await server.signUp('ada')
     const access = new OpenAIAccess(() => null, undefined, creditOf(() => token))
     const id = await access.runWith('gpt-5.6-terra', async languageModel => (await generateText({ model: languageModel, system: TITLE_INSTRUCTIONS, prompt: 'How do I finish the kimura?', maxRetries: 0, providerOptions: { openai: { reasoningEffort: 'xhigh' } } })).response.id)
     expect(id).toBe('resp_1')
@@ -111,7 +111,7 @@ describe('Rolla credit', () => {
   // SDKs, through a tool call and back, so a prompt, tool or kind of input it would refuse fails here.
   it('carries a whole chat answer, tool calls and all, past the server\'s check of what the app sends', async () => {
     const { server } = network()
-    const token = await server.startDevice('ada')
+    const token = await server.signUp('ada')
     const replies = [toolCall, answer('Frame, then bridge.')]
     let n = 0
     server.respond(() => { n += 1; return responsesStream({ id: `resp_${n}`, output: [replies[n - 1] as never], usage: USAGE }) })
@@ -129,7 +129,7 @@ describe('Rolla credit', () => {
   it('carries a quiz\'s research on the Agents SDK past the same check', async () => {
     setTracingDisabled(true)
     const { server } = network()
-    const token = await server.startDevice('ada')
+    const token = await server.signUp('ada')
     const replies = [toolCall, answer('Nothing relevant.')]
     let n = 0
     server.respond(() => { n += 1; return new Response(JSON.stringify({ id: `resp_${n}`, object: 'response', status: 'completed', output: [replies[n - 1]], usage: USAGE }), { headers: { 'Content-Type': 'application/json' } }) })
@@ -143,7 +143,7 @@ describe('Rolla credit', () => {
 
   it('says when the credit is used up', async () => {
     const { server } = network()
-    const token = await server.startDevice('ada')
+    const token = await server.signUp('ada')
     server.raw.prepare('UPDATE accounts SET credit_micros = 0').run()
     const access = new OpenAIAccess(() => null, undefined, creditOf(() => token))
     const error = await ask(access, CREDIT_MODEL).catch(caught => caught)
@@ -172,19 +172,28 @@ describe('without the Rolla server', () => {
     expect(access.failed(error)).toBe(SERVER_UNREACHABLE)
   })
 
-  it('says the same when no session can be started, without sending anything to OpenAI', async () => {
+  it('says to sign up when nobody is signed in, without sending anything to anyone', async () => {
     const { fromApp } = network()
-    const credit: CreditSource = { enabled: () => true, session: async () => { throw new TypeError('fetch failed') }, restart: async () => { throw new TypeError('fetch failed') }, noteRequest: () => undefined }
+    const credit = new RollaCredit({ url: 'https://rolla.test', loadToken: async () => null, saveToken: async () => undefined, onChange: () => undefined })
     const access = new OpenAIAccess(() => null, undefined, credit)
-    await expect(access.ready()).rejects.toThrow(SERVER_UNREACHABLE)
-    await expect(ask(access, CREDIT_MODEL)).rejects.toThrow(SERVER_UNREACHABLE)
+    await expect(access.ready()).rejects.toThrow(SIGNED_OUT)
+    await expect(ask(access, CREDIT_MODEL)).rejects.toThrow(SIGNED_OUT)
     expect(fromApp).toHaveLength(0)
+  })
+
+  it('says so too when the session ended while it was in use, and does not blame a key', async () => {
+    const { server } = network()
+    const token = await server.signUp('ada')
+    await server.call('POST', '/sign-out', { token })
+    const access = new OpenAIAccess(() => null, undefined, creditOf(() => token))
+    const error = await ask(access, CREDIT_MODEL).catch((caught: unknown) => caught)
+    expect(access.failed(error)).toBe(SIGNED_OUT)
   })
 
   it('has no credit at all in a build without a server address, and asks the network for nothing', async () => {
     const fetch = vi.fn()
     const changes: CreditStatus[] = []
-    const credit = new RollaCredit({ url: null, device: async () => 'device', loadToken: async () => null, saveToken: async () => undefined, onChange: status => changes.push(status), fetch })
+    const credit = new RollaCredit({ url: null, loadToken: async () => null, saveToken: async () => undefined, onChange: status => changes.push(status), fetch })
     expect(credit.enabled()).toBe(false)
     expect(await credit.refresh()).toEqual({ state: 'off' })
     expect(fetch).not.toHaveBeenCalled()
@@ -201,7 +210,7 @@ describe('without the Rolla server', () => {
   })
 
   it('offers only the credit model on credit', () => {
-    const ready: CreditStatus = { state: 'ready', checkedAt: '2026-12-18T00:00:00.000Z', account: { remainingMicros: 400_000, grantedMicros: 500_000, usable: true, low: false, email: null } }
+    const ready: CreditStatus = { state: 'ready', checkedAt: '2026-12-18T00:00:00.000Z', account: { remainingMicros: 400_000, grantedMicros: 500_000, usable: true, low: false, email: 'ada@example.com', handle: 'ada', freeCreditWait: null } }
     expect(apiAvailability({ state: 'missing' }, ready)).toMatchObject({ usable: true, source: 'credit', models: [CREDIT_MODEL, CREDIT_CHAT_MODEL] })
   })
 })

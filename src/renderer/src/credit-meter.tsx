@@ -2,7 +2,7 @@
 // a small panel: how much is left, what it pays for, and the way to a key of one's own.
 import { useEffect, useRef, useState, type ReactElement } from "react";
 import { Sparkles } from "lucide-react";
-import { creditSummary, type CreditStatus } from "../../shared/credit";
+import { creditSummary, type MeteredStatus } from "../../shared/credit";
 import { CreditBar } from "./ai-access";
 import { usePresence } from "./feedback";
 import "./credit-meter.css";
@@ -13,11 +13,11 @@ export function CreditMeter({
   onCheckAgain,
   onManageAccess,
 }: {
-  status: Exclude<CreditStatus, { state: "off" }>;
+  status: MeteredStatus;
   /** The server is being asked again. */
   checking: boolean;
   onCheckAgain: () => void;
-  /** Opens AI access, where a key is added and people sign in. */
+  /** Opens AI access, where a key is added and the account is. */
   onManageAccess: () => void;
 }): ReactElement {
   const [open, setOpen] = useState(false);
@@ -41,7 +41,7 @@ export function CreditMeter({
     };
   }, [open]);
 
-  const { tone, short, long, text, fix } = creditSummary(status);
+  const { tone, short, long, text, checkAgain } = creditSummary(status);
   const account = status.state === "ready" ? status.account : null;
   const name = long ? `Free credit: ${long}` : "Free credit";
   const manage = () => {
@@ -76,17 +76,15 @@ export function CreditMeter({
           {account && <CreditBar account={account} size="large" />}
           <p>{text}</p>
           <div className="access-actions">
-            {fix === "check-again" && (
+            {checkAgain && (
               <button type="button" className="access-button" disabled={checking} onClick={onCheckAgain}>
                 {checking ? "Checking…" : "Check again"}
               </button>
             )}
-            {fix === "sign-in" && (
-              <button type="button" className="access-button" onClick={manage}>Sign in</button>
-            )}
             <button type="button" className={`access-button${keyMatters ? " primary" : ""}`} onClick={manage}>
               Use my own key
             </button>
+            {account && <button type="button" className="access-button" onClick={manage}>Your account</button>}
           </div>
         </div>
       )}

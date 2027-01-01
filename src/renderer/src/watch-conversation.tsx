@@ -17,6 +17,8 @@ import { WatchOpenerContext, type WatchOpener } from "./watch-opener";
 export type WatchChatSettings = {
   /** Why questions can't be asked now, if they can't. */
   blocker: ChatBlocker | null;
+  /** Asked before a question is sent: whether it can be. Someone signed out is asked to sign up first. */
+  beforeAsking: (question: string) => Promise<boolean>;
   instructionals: Instructional[];
   onOpenInstructional: (instructionalId: string) => void;
   /** What pays for making chapters and flow charts, and the way to set that up. */
@@ -38,7 +40,7 @@ export function WatchConversation({ instructional, videos, hidden, tools, settin
   /** Open a place in this instructional as a clip tab. */
   onOpenClip: (videoId: string, positionMs: number) => void;
 }): ReactElement {
-  const { blocker, instructionals, onOpenInstructional } = settings;
+  const { blocker, beforeAsking, instructionals, onOpenInstructional } = settings;
   // The conversation this instructional already has, or a new one: the history carries on from last time.
   const session = useResource(() => window.rolla.sessions.forInstructional(instructional.id), [instructional.id]);
   const sessionId = session.data?.id ?? null;
@@ -48,13 +50,13 @@ export function WatchConversation({ instructional, videos, hidden, tools, settin
   const locked = blocker !== null || !sessionId;
   const { ask, busy } = chat;
   const send = useCallback(
-    (text: string, retry = false) => {
+    async (text: string, retry = false) => {
       const question = text.trim();
-      if (!question || busy || locked || !sessionId) return;
+      if (!question || busy || locked || !sessionId || !(await beforeAsking(question))) return;
       if (question === prompt.trim()) setPrompt("");
-      void ask(sessionId, question, { retry, context: place() });
+      await ask(sessionId, question, { retry, context: place() });
     },
-    [ask, busy, locked, place, prompt, sessionId],
+    [ask, beforeAsking, busy, locked, place, prompt, sessionId],
   );
   // Clips of this instructional open as clip tabs; anything else goes where it would from any chat.
   const outer = useContext(WatchOpenerContext);
@@ -87,7 +89,7 @@ export function WatchConversation({ instructional, videos, hidden, tools, settin
               chat={chat}
               sessionId={sessionId}
               onOpenEvidence={openCitation}
-              onAsk={send}
+              onAsk={(question) => void send(question)}
               locked={locked}
               instructionals={instructionals}
               onOpenInstructional={onOpenInstructional}
@@ -106,13 +108,13 @@ export function WatchConversation({ instructional, videos, hidden, tools, settin
           {!blocker && chat.unanswered && (
             <div className="composer-blocker rise-in" role="status">
               <span>Your last question was not answered.</span>
-              <button type="button" onClick={() => send(chat.unanswered!.text, true)}>Try again</button>
+              <button type="button" onClick={() => void send(chat.unanswered!.text, true)}>Try again</button>
             </div>
           )}
           <Composer
             value={prompt}
             onChange={setPrompt}
-            onSend={() => send(prompt)}
+            onSend={() => void send(prompt)}
             placeholder={blocker ? (blocker.hint ?? blocker.message) : "Ask about this instructional…"}
             disabled={busy || locked}
             tall={empty}

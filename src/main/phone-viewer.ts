@@ -8,6 +8,9 @@
 // The computer must be awake for a phone to reach it, so while phone viewing is on Rolla can keep
 // it from sleeping when idle (the display may still turn off). A laptop with its lid closed usually
 // still sleeps.
+//
+// Phones connect only while someone is signed in to a Rolla account on this computer. Signed out, the
+// paired phones are kept, and connect again by themselves after the next sign-in.
 import { BrowserWindow, ipcMain, powerSaveBlocker, type IpcMainInvokeEvent, type WebContents } from 'electron'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
@@ -22,6 +25,7 @@ import { isPlaybackQuality, type PlaybackOptions, type PlaybackQuality } from '.
 import { readPreviewRequest, type PreviewRequest } from '../shared/timeline-preview'
 import { FAILURE_CAUSES, hostPlatform, type FailureCause } from '../shared/phone-outcome'
 import { NO_PHONE_APPS, readPhoneApps, type PhoneApps } from '../shared/phone-apps'
+import type { PhoneAccount } from './rolla-credit'
 
 /** What phone viewing keeps in Rolla's settings file. */
 interface PhoneSettings { enabled: boolean; keepAwake: boolean }
@@ -36,6 +40,10 @@ export interface PhoneViewerOptions {
   labels(): LabelLibrary
   /** The phone page and signaling server, such as https://rolla-phone.example.workers.dev. Null: the feature is off in this build. */
   phoneUrl: string | null
+  /** Whose computer this is, as far as is known. accountChanged() says when to ask again. */
+  account(): PhoneAccount
+  /** The phone server refused the account's session, so what is known of it may be out of date. */
+  onRefused(): void
   /** Rolla's version, which phones are told. */
   version: string
   /**
@@ -70,6 +78,7 @@ export class PhoneViewer {
   private settings: PhoneSettings
   private devices: PhoneDevices
   private phones: SavedPhones
+  private account: PhoneAccount
   /** The paired phones connected at the last report. */
   private connected = new Set<string>()
   private host: BrowserWindow | null = null
@@ -85,6 +94,7 @@ export class PhoneViewer {
     const saved = options.readSettings().phoneViewer as (Partial<PhoneSettings> & Partial<SavedPhones>) | undefined
     this.settings = { enabled: saved?.enabled === true, keepAwake: saved?.keepAwake !== false }
     this.phones = readSavedPhones(saved)
+    this.account = options.account()
     this.devices = new PhoneDevices(this.phones, {
       phoneUrl: options.phoneUrl,
       hostName,
@@ -97,8 +107,11 @@ export class PhoneViewer {
     this.apply()
   }
 
-  /** Whether phones can connect: this build knows a server, and phone viewing is on. */
-  private get on(): boolean { return Boolean(this.options.phoneUrl && this.settings.enabled) }
+  private get needsAccount(): boolean { return this.account?.needed === true && !this.account.session }
+  /** Whether phones can connect: this build knows a server, phone viewing is on, and someone is signed in. */
+  private get on(): boolean { return Boolean(this.options.phoneUrl && this.settings.enabled && this.account && !this.needsAccount) }
+  /** Nobody is signed in, and a phone is paired: the page goes to its room all the same, so that the phone can say why nothing plays. */
+  private get waiting(): boolean { return Boolean(this.options.phoneUrl && this.settings.enabled && this.needsAccount && (this.devices.list().length || this.devices.sharedLink)) }
 
   status(): PhoneViewerStatus {
     const { on } = this
@@ -107,6 +120,7 @@ export class PhoneViewer {
       page: this.options.phoneUrl,
       apps: this.apps,
       enabled: this.settings.enabled,
+      needsAccount: this.needsAccount,
       keepAwake: this.settings.keepAwake,
       awake: this.blocker !== null && powerSaveBlocker.isStarted(this.blocker),
       devices: this.devices.list(),
@@ -134,6 +148,20 @@ export class PhoneViewer {
     return this.status()
   }
 
+  /**
+   * Someone signed in or out. The page starts again with the new session, which also ends the
+   * connections of the phones that were watching.
+   */
+  accountChanged(): void {
+    const before = this.account, now = this.options.account()
+    this.account = now
+    const session = (account: PhoneAccount) => (account?.needed ? account.session : null)
+    if (Boolean(before) === Boolean(now) && session(before) === session(now)) return
+    if (!this.on) this.devices.stopPairing()
+    this.closeHost()
+    this.apply()
+  }
+
   startPairing(): PhoneViewerStatus {
     if (this.on) this.devices.startPairing()
     return this.status()
@@ -141,7 +169,7 @@ export class PhoneViewer {
 
   stopPairing(): PhoneViewerStatus { this.devices.stopPairing(); return this.status() }
   confirmPairing(accept: boolean): PhoneViewerStatus { this.devices.confirm(accept); return this.status() }
-  removeDevice(id: string): PhoneViewerStatus { this.devices.remove(id); return this.status() }
+  removeDevice(id: string): PhoneViewerStatus { this.devices.remove(id); this.apply(); return this.status() }
 
   /** Forgets every paired phone. The room changes with the secret, so the page starts again. */
   resetPairing(): PhoneViewerStatus {
@@ -191,7 +219,7 @@ export class PhoneViewer {
   private apply(): void {
     const { on } = this
     this.setAwake(on && this.settings.keepAwake)
-    if (on) this.openHost()
+    if (on || this.waiting) this.openHost()
     else this.closeHost()
     this.emit()
   }
@@ -258,10 +286,12 @@ export class PhoneViewer {
     handle('phone-host:config', (): PhoneHostConfig | null => {
       const { phoneUrl } = this.options
       if (!phoneUrl) return null
-      return { phoneUrl, secret: this.devices.secret(), sharedLink: this.devices.sharedLink, platform: hostPlatform(process.platform) }
+      return { phoneUrl, session: this.account?.needed ? this.account.session : null, secret: this.devices.secret(), sharedLink: this.devices.sharedLink, platform: hostPlatform(process.platform) }
     })
     handle('phone-host:report', (_, report) => {
+      const refused = this.report.signaling === 'needs-account'
       this.report = sanitizeReport(report)
+      if (this.on && !refused && this.report.signaling === 'needs-account') this.options.onRefused()
       // Note when each phone was last here as it comes and as it goes.
       const now = new Set(this.report.phones.flatMap(phone => (phone.state === 'connected' && phone.device ? [phone.device] : [])))
       const changed = [...now, ...this.connected].filter(id => now.has(id) !== this.connected.has(id))
@@ -362,7 +392,7 @@ function hostName(): string { return hostname().replace(/\.local$/i, '') }
 
 function sanitizeReport(value: unknown): PhoneHostReport {
   const input = (value ?? {}) as Partial<PhoneHostReport>
-  const signaling = input.signaling === 'online' || input.signaling === 'offline' || input.signaling === 'connecting' ? input.signaling : 'connecting'
+  const signaling = input.signaling === 'online' || input.signaling === 'offline' || input.signaling === 'needs-account' ? input.signaling : 'connecting'
   const phones = Array.isArray(input.phones) ? input.phones.slice(0, 16).map(phone => ({
     id: String(phone?.id ?? '').slice(0, 64),
     device: typeof phone?.device === 'string' ? phone.device.slice(0, 64) : null,

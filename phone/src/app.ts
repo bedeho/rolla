@@ -450,10 +450,12 @@ function header(title: string, back?: () => void, action?: HTMLElement): HTMLEle
 /** How the connection is doing, in words. */
 function stageText(): [title: string, detail: string] {
   if (pairing === DEMO) return ['This is the demo', 'Its instructor and videos are made up. To watch your own, pair with your computer.']
-  const { stage, detail, failureCause } = connectionState()
+  const { stage, detail, failureCause, hostNeedsAccount } = connectionState()
   const messages: Record<Stage, [string, string]> = {
     signaling: [`Connecting to ${computer()}…`, detail],
-    'host-offline': [`${capitalised(computer())} isn't reachable`, `Open Rolla on ${computer()} and keep it awake.`],
+    'host-offline': hostNeedsAccount
+      ? [`Sign up on ${computer()}`, 'Rolla on your phone now needs a free account. Open Rolla there and sign up. You won\'t have to pair again.']
+      : [`${capitalised(computer())} isn't reachable`, `Open Rolla on ${computer()} and keep it awake.`],
     connecting: [`Connecting to ${computer()}…`, detail],
     connected: [`Connected to ${computer()}`, ''],
     failed: [`Couldn't connect to ${computer()}`, failureAdvice(failureCause ?? 'unknown', computer(), computerKind())
@@ -467,10 +469,10 @@ function stageText(): [title: string, detail: string] {
 
 /** What the person can do about it. */
 function stageActions(): Child[] {
-  const { stage, server } = connectionState()
+  const { stage, server, hostNeedsAccount } = connectionState()
   return [
     (stage === 'failed' || stage === 'host-offline') && h('button', { class: 'primary', onclick: tryAgain }, 'Try again'),
-    (stage === 'refused' || stage === 'host-offline') && h('button', { class: stage === 'refused' ? 'primary' : 'quiet', onclick: () => startPairing() }, 'Pair again'),
+    (stage === 'refused' || (stage === 'host-offline' && !hostNeedsAccount)) && h('button', { class: stage === 'refused' ? 'primary' : 'quiet', onclick: () => startPairing() }, 'Pair again'),
     stage === 'failed' && relayOffer(server),
   ]
 }
@@ -502,9 +504,9 @@ function statusScreen(): HTMLElement {
 function offlineNotice(): HTMLElement {
   const notice = h('button', { class: 'offline', onclick: () => go({ name: 'settings' }) })
   const draw = () => {
-    const { stage } = connectionState()
+    const { stage, hostNeedsAccount } = connectionState()
     notice.hidden = stage === 'connected'
-    fill(notice, h('strong', {}, stageText()[0]), h('span', {}, 'Videos play once connected.'))
+    fill(notice, h('strong', {}, stageText()[0]), h('span', {}, hostNeedsAccount ? 'Your phone now needs a free Rolla account.' : 'Videos play once connected.'))
   }
   stageListeners.add(draw)
   draw()

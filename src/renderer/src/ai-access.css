@@ -159,8 +159,7 @@
 .key-remove-confirm-button:disabled { cursor: default; opacity: 0.7; }
 .modal .access-section .key-format { animation: ui-fade-in var(--motion-fast) var(--ease-out) backwards; }
 /* A new save or test result rises in, so a repeat of the same check still reads as an answer. */
-.modal .access-section .key-status,
-.modal .rolla-account .key-status { animation: ui-rise-in var(--motion) var(--ease-out) backwards; }
+.modal .access-section .key-status { animation: ui-rise-in var(--motion) var(--ease-out) backwards; }
 
 /* ---------- Free credit on its way ---------- */
 /* A daily limit kept the credit back and it comes by itself: nothing is wrong, so blue, not the

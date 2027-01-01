@@ -21,6 +21,7 @@ import type { ResumePlace } from '../../shared/types'
 import { readPreviewRequest, type PreviewRequest } from '../../shared/timeline-preview'
 import { networkOf, sdpCandidates, type HostPlatform } from '../../shared/phone-outcome'
 import { base64Url, fromBase64Url, type PairingResult, type PhoneKind } from '../../shared/phone-pairing'
+import type { HostNotice } from '../../shared/phone-signal'
 import type { WatchQuizMode, WatchQuizResult, WatchQuizResults, WatchQuizSetting, WatchQuizVideo } from '../../shared/watch-quiz'
 
 /** STUN servers: they only tell each side its public address, and carry no video. */
@@ -87,8 +88,8 @@ export type SignalMessage =
   | { type: 'answer'; sdp: string; proof: string | null; platform?: HostPlatform }
   | { type: 'refused'; reason: string }
 
-/** From the server: to a phone, whether the host is connected to the room; to the host, that a phone left. */
-export type ServerNotice = { type: 'host'; online: boolean } | { type: 'phone-left'; id: string }
+/** From the server: to a phone, whether the host is connected to the room; to the host, that a phone left, or that it needs a Rolla account before any phone can reach it. */
+export type ServerNotice = HostNotice | { type: 'phone-left'; id: string } | { type: 'needs-account' }
 
 /** How the two ended up connected. */
 export type PhoneRoute = 'local-network' | 'direct' | 'relay' | 'unknown'

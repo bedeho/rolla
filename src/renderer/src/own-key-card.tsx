@@ -25,12 +25,9 @@ function savedState(status: ApiKeyStatus, testing: boolean): SavedState {
 
 export function OwnKeyCard({
   status,
-  creditInUse,
 }: {
   /** What the main process knows about the saved key; null until it has answered. */
   status: ApiKeyStatus | null;
-  /** Free credit pays for answers now, so a key would take over from it. */
-  creditInUse: boolean;
 }): ReactElement {
   const settings = window.rolla.settings;
   const [value, setValue] = useState("");
@@ -179,11 +176,7 @@ export function OwnKeyCard({
         </LoadingRegion>
       ) : !saved ? (
         <>
-          <p>
-            {creditInUse
-              ? "Add a key to choose the model yourself and keep going when the free credit runs out. OpenAI bills you for what you use."
-              : "OpenAI bills you directly for what you use."}
-          </p>
+          <p>OpenAI bills you directly for what you use.</p>
           {form}
         </>
       ) : (
@@ -193,12 +186,12 @@ export function OwnKeyCard({
               {state.detail}
             </p>
           ) : (
-            <p>OpenAI bills you directly for what you use. The key is encrypted and stays on this Mac.</p>
+            <p>OpenAI bills you directly for what you use. The key is encrypted and stays on this computer.</p>
           )}
           {confirmRemove ? (
             <div className="key-remove-confirm" role="alert">
               <p>
-                Remove the saved key from this Mac? Questions, quizzes and diagrams stay off until
+                Remove the saved key from this computer? Questions, quizzes and flow charts stay off until
                 you add a key again, unless free credit pays for them.
               </p>
               <div className="access-actions">

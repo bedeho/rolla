@@ -1,5 +1,7 @@
 // The daily job: emails the owner what the last 24 hours of requests cost and how they ended, and
-// empties request text that has been kept long enough. Everything is read from the request log.
+// removes what has been kept long enough: request text, and sign-in codes. Everything in the email is
+// read from the request log.
+import { forgetOld } from './accounts'
 import { alertOnce, type SendAlert } from './alerts'
 import type { Config } from './config'
 import type { Database } from './db'
@@ -38,7 +40,8 @@ export async function dailyReport(db: Database, config: Config, now: number): Pr
   const grants = await db.prepare("SELECT COUNT(*) AS count, COALESCE(SUM(delta_micros), 0) AS total FROM ledger WHERE kind = 'signup_grant' AND created_at > ? AND created_at <= ?").bind(...window).first<{ count: number; total: number }>()
   const ever = await db.prepare('SELECT COALESCE(SUM(cost_micros), 0) AS cost FROM usage').first<{ cost: number }>()
   const everReserve = await db.prepare("SELECT COALESCE(-SUM(delta_micros), 0) AS total FROM ledger WHERE ref LIKE 'unsettled:%'").first<{ total: number }>()
-  const owed = await db.prepare('SELECT COALESCE(SUM(MAX(credit_micros, 0)), 0) AS total FROM accounts').first<{ total: number }>()
+  // Accounts without an address are from before they needed one: nobody can spend what is left on them.
+  const owed = await db.prepare('SELECT COALESCE(SUM(MAX(credit_micros, 0)), 0) AS total FROM accounts WHERE email IS NOT NULL').first<{ total: number }>()
 
   const failed = outcomes.filter(row => FAILURES.includes(row.outcome)).reduce((sum, row) => sum + row.count, 0)
   const lines = [
@@ -59,7 +62,7 @@ export async function dailyReport(db: Database, config: Config, now: number): Pr
   lines.push('Accounts that cost the most:', ...accounts.map(row => `  ${row.account_id}: ${usd(row.cost)} over ${whole(row.count)} requests`), '')
   lines.push('Dearest requests:', ...dearest.map(row => `  ${row.id}: ${usd(row.cost_micros)}, ${whole(row.input_tokens)} input (${whole(row.cached_tokens)} cached), ${whole(row.output_tokens)} output, ${seconds(row.total_ms)}`), '')
   lines.push(
-    `Free credit given to new computers: ${usd(grants?.total)} to ${whole(grants?.count)} (daily budget ${usd(config.freeCreditDailyBudgetMicros)}).`,
+    `Free credit given to new accounts: ${usd(grants?.total)} to ${whole(grants?.count)} (daily budget ${usd(config.freeCreditDailyBudgetMicros)}).`,
     `Free credit not yet used, across all accounts: ${usd(owed?.total)}.`,
     `Spent at OpenAI since the start: ${usd(ever?.cost)}, plus ${usd(everReserve?.total)} charged to accounts for requests whose real cost is not known.`
   )
@@ -74,4 +77,6 @@ export async function runDaily(db: Database, config: Config, send: SendAlert, no
   } catch (error) { console.error('[report] The daily report failed:', error instanceof Error ? error.message : error) }
   try { await pruneContent(db, config.requestContentDays, now) }
   catch (error) { console.error('[report] Old request text could not be removed:', error instanceof Error ? error.message : error) }
+  try { await forgetOld(db, now) }
+  catch (error) { console.error('[report] Old sign-in codes could not be removed:', error instanceof Error ? error.message : error) }
 }

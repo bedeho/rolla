@@ -1,6 +1,7 @@
 /* The Phone button in the top bar and its dialog (phone-viewer.tsx). */
 .phone-button { position: relative; }
 .phone-dot { position: absolute; top: 7px; right: 7px; width: 7px; height: 7px; border-radius: 50%; background: #d6ff62; box-shadow: 0 0 0 2px #111512; }
+.phone-dot.waiting { background: #ffd79a; }
 
 .phone-backdrop { z-index: 900; }
 .modal.phone-modal { width: min(520px, calc(100vw - 36px)); max-height: calc(100vh - 36px); overflow-y: auto; align-items: stretch; gap: 18px; }
@@ -47,6 +48,7 @@
 .phone-device strong { display: block; color: #eff1ed; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .phone-device small { color: #9aa697; font-size: 12px; }
 .phone-device small.on { color: #c8ed66; }
+.phone-device small.waiting { color: #ffd79a; }
 .phone-remove { flex: none; background: none; border: 0; padding: 6px 4px; color: #aeb7ad; font-size: 12px; cursor: pointer; }
 .phone-remove:hover { color: #ffb6a8; }
 .phone-list svg { width: 18px; height: 18px; flex: none; color: #93a37f; }
@@ -60,3 +62,6 @@
 .phone-actions .new { padding-inline: 18px; font-size: 14px; font-weight: 800; }
 .phone-actions button:disabled { opacity: 0.5; cursor: default; }
 .phone-modal .phone-note { color: #9aa697; font-size: 12px; line-height: 1.4; }
+/* Paired phones that wait for their owner to sign up. */
+.modal.phone-modal .phone-lead { margin-top: 6px; font-size: 14px; }
+.phone-sign-up { justify-content: center; min-height: 46px; font-size: 15px; font-weight: 800; }

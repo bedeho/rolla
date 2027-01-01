@@ -151,7 +151,7 @@ export interface RollaApi {
   /** The disclaimer people agree to before first use; onOpen is Licence and Disclaimer in Rolla's menus. */
   legal: { status(): Promise<{ accepted: boolean; acceptedAt: string | null }>; accept(): Promise<void>; quit(): Promise<void>; onOpen(listener: () => void): () => void }
   community: { sendFeedback(message: string, email: string): Promise<void>; openDiscord(): Promise<void>; crashReports: { /** Reports were on when the window opened, so the page sends its errors too. */ active: boolean }; sharing: { status(): Promise<SharingStatus>; answer(share: boolean): Promise<SharingStatus> } }
-  settings: { hasApiKey(): Promise<boolean>; keyStatus(): Promise<ApiKeyStatus>; refreshKey(): Promise<ApiKeyStatus>; openBilling(): Promise<void>; creditStatus(): Promise<CreditStatus>; refreshCredit(): Promise<CreditStatus>; askForPlan(email: string): Promise<void>; requestSignInCode(email: string): Promise<void>; signIn(email: string, code: string): Promise<CreditStatus>; signOut(): Promise<CreditStatus>; onCreditStatus(listener: (status: CreditStatus) => void): () => void; onKeyStatus(listener: (status: ApiKeyStatus) => void): () => void; saveApiKey(value: string): Promise<ApiKeyCheck>; removeApiKey(): Promise<ApiKeyStatus>; checkApiKey(value?: string): Promise<ApiKeyCheck> }
+  settings: { hasApiKey(): Promise<boolean>; keyStatus(): Promise<ApiKeyStatus>; refreshKey(): Promise<ApiKeyStatus>; openBilling(): Promise<void>; creditStatus(): Promise<CreditStatus>; refreshCredit(): Promise<CreditStatus>; askForPlan(): Promise<void>; requestSignInCode(email: string): Promise<void>; signIn(email: string, code: string): Promise<CreditStatus>; /** Whether nobody else has this handle. */ handleFree(handle: string): Promise<boolean>; setHandle(handle: string): Promise<CreditStatus>; signOut(): Promise<CreditStatus>; deleteAccount(): Promise<CreditStatus>; onCreditStatus(listener: (status: CreditStatus) => void): () => void; onKeyStatus(listener: (status: ApiKeyStatus) => void): () => void; saveApiKey(value: string): Promise<ApiKeyCheck>; removeApiKey(): Promise<ApiKeyStatus>; checkApiKey(value?: string): Promise<ApiKeyCheck> }
   /** Making an instructional's flow chart (src/shared/agent-chart.ts). A finished one is in its Flowcharts tab. */
   chartMaker: {
     making(instructionalId: string): Promise<import('./agent-chart').ChartMaking>
@@ -253,7 +253,7 @@ export interface PhoneDevice { id: string; name: string; kind: PhoneKind; paired
 /** The code on show in the Phone dialog. request: a phone that typed the code, waiting for the person to compare numbers. */
 export interface PhonePairingStatus { code: string; link: string; expiresAt: number; request: { name: string; number: string } | null }
 /** What the hidden phone connection page reports. */
-export interface PhoneHostReport { signaling: 'connecting' | 'online' | 'offline'; phones: PhoneConnection[]; error: string | null }
+export interface PhoneHostReport { /** needs-account: the phone server wants the computer's owner signed in to Rolla first. */ signaling: 'connecting' | 'online' | 'offline' | 'needs-account'; phones: PhoneConnection[]; error: string | null }
 export interface PhoneViewerStatus {
   /** Whether this build knows a phone server. */
   available: boolean
@@ -262,6 +262,8 @@ export interface PhoneViewerStatus {
   /** The phone app's pages in the stores, as far as Rolla has heard. */
   apps: PhoneApps
   enabled: boolean
+  /** Whether someone has to sign up, or in, before phones can connect. Paired phones are kept meanwhile. */
+  needsAccount: boolean
   /** Whether Rolla keeps the computer from sleeping while phone viewing is on. */
   keepAwake: boolean
   /** Whether the computer is being kept awake now. */
@@ -277,8 +279,8 @@ export interface PhoneViewerStatus {
   phones: PhoneConnection[]
   error: string | null
 }
-/** What the hidden phone connection page needs to start. secret names its room, and signs for phones paired by an older Rolla's link while sharedLink is on. */
-export interface PhoneHostConfig { phoneUrl: string; secret: string; sharedLink: boolean; platform: HostPlatform }
+/** What the hidden phone connection page needs to start. secret names its room, and signs for phones paired by an older Rolla's link while sharedLink is on. session: the Rolla account's, or null while signed out. */
+export interface PhoneHostConfig { phoneUrl: string; session: string | null; secret: string; sharedLink: boolean; platform: HostPlatform }
 /** The code a phone may pair with now. */
 export interface PhoneHostPairing { code: string; token: string }
 /** The hidden phone connection page's bridge to Rolla (src/preload/phone-host.ts). */

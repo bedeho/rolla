@@ -35,8 +35,9 @@ export function shippedEnv(): ConfigEnv {
   return env as ConfigEnv
 }
 
-/** Sixty-four hex characters, as the app sends: a different device for each name. */
-export const device = (name: string) => name.padEnd(64, '0').replace(/[^0-9a-f]/g, 'a').slice(0, 64)
+/** The address and the handle of the person a test calls by this name. */
+export const emailOf = (name: string) => `${name}@example.com`
+export const handleOf = (name: string) => name.replace(/[^A-Za-z0-9_]/g, '_').padEnd(3, '_')
 
 export interface Call { token?: string; body?: unknown; raw?: string; headers?: Record<string, string>; ip?: string }
 
@@ -58,9 +59,9 @@ export function testServer(overrides: Partial<Deps> = {}, env: ConfigEnv = {}) {
     openaiKey: 'sk-server-key',
     openaiBaseUrl: 'https://api.openai.com',
     ipHashSecret: 'pepper',
-    // Nearly every test starts a device, which emails the owner about the new account. Those are
+    // Nearly every test signs someone up, which emails the owner about the new account. Those are
     // kept apart, so the other tests count only the alerts they are about.
-    sendAlert: async (subject, text, options) => { (subject === 'Rolla: a new computer started on free credit' ? newAccountAlerts : alerts).push({ subject, text, ...options }) },
+    sendAlert: async (subject, text, options) => { (/^Rolla: @\w+ signed up$/.test(subject) ? newAccountAlerts : alerts).push({ subject, text, ...options }) },
     sendEmail: async (to, subject, text) => { emails.push({ to, subject, text }) },
     fetch: async (url, init) => { sent.push({ url, init }); return upstream(url, init) },
     waitUntil: work => { background.push(work) },
@@ -77,15 +78,22 @@ export function testServer(overrides: Partial<Deps> = {}, env: ConfigEnv = {}) {
     },
     body: options.raw ?? (options.body !== undefined ? JSON.stringify(options.body) : undefined)
   }), deps)
-  /** Starts a session for a device and returns its token. */
-  const startDevice = async (name: string, ip?: string): Promise<string> => {
-    const response = await call('POST', '/start', { body: { device: device(name) }, ip })
+  /** The code in the latest email sent to an address. */
+  const codeFor = (to: string) => /\b(\d{6})\b/.exec(emails.filter(email => email.to === to).at(-1)?.subject ?? '')?.[1] ?? ''
+  /** Proves someone's address with the code sent to it, and returns their session's token. */
+  const signIn = async (name: string, ip?: string, token?: string): Promise<string> => {
+    await call('POST', '/sign-in/code', { body: { email: emailOf(name) }, ip })
+    const response = await call('POST', '/sign-in/verify', { body: { email: emailOf(name), code: codeFor(emailOf(name)) }, ip, token })
     return (await response.json() as { token: string }).token
   }
+  /** Signs someone new up, handle and all, which gives them their free credit. Returns their session's token. */
+  const signUp = async (name: string, ip?: string): Promise<string> => {
+    const token = await signIn(name, ip)
+    await call('POST', '/account/handle', { token, body: { handle: handleOf(name) }, ip })
+    return token
+  }
   return {
-    deps, raw, alerts, newAccountAlerts, emails, sent, call, startDevice,
-    /** The code in the latest email sent to an address. */
-    codeFor: (to: string) => /\b(\d{6})\b/.exec(emails.filter(email => email.to === to).at(-1)?.subject ?? '')?.[1] ?? '',
+    deps, raw, alerts, newAccountAlerts, emails, sent, call, codeFor, signIn, signUp,
     /** Sets what OpenAI and Stripe answer. */
     respond(handler: typeof upstream) { upstream = handler },
     /** Keeps OpenAI's answer back until `reply`. `asked` is when the server has sent it the request, however long that takes. */
@@ -101,7 +109,7 @@ export function testServer(overrides: Partial<Deps> = {}, env: ConfigEnv = {}) {
     async settle() { await Promise.all(background.splice(0)) },
     advance(ms: number) { now += ms },
     now: () => now,
-    account: (name: string) => raw.prepare('SELECT * FROM accounts WHERE device_hash = ?').get(device(name)) as { id: string; credit_micros: number; granted_micros: number; granted_at: number | null },
+    account: (name: string) => raw.prepare('SELECT * FROM accounts WHERE email = ?').get(emailOf(name)) as { id: string; credit_micros: number; granted_micros: number; granted_at: number | null; handle: string | null },
     ledger: (accountId: string) => raw.prepare('SELECT kind, delta_micros AS delta, ref FROM ledger WHERE account_id = ? ORDER BY rowid').all(accountId) as Array<{ kind: string; delta: number; ref: string | null }>
   }
 }

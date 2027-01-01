@@ -1,9 +1,9 @@
-// The AI access dialog: what pays for answers now, and the ways to change it. One column, in the
-// order that matters: free credit while it is in use, the user's own key, the Rolla account, then
-// the plan that does not exist yet.
+// The AI access dialog: what pays for answers now, and the ways to change it. One column: the Rolla
+// account of whoever is signed in, its free credit while no key is saved, the user's own key, then the
+// plan that does not exist yet.
 import { useEffect, type ReactElement } from "react";
 import type { ApiKeyStatus } from "../../shared/api-key";
-import type { CreditStatus } from "../../shared/credit";
+import { needsSignUp, type CreditStatus } from "../../shared/credit";
 import type { PresenceState } from "./feedback";
 import { CreditPanel, PlanCard } from "./ai-access";
 import { OwnKeyCard } from "./own-key-card";
@@ -46,12 +46,12 @@ export function AccessDialog({
         </button>
         <header className="access-head">
           <h2 id="access-title">AI access</h2>
-          <p>How questions, quizzes, diagrams and chapters are paid for.</p>
+          <p>How questions, quizzes, flow charts and chapters are paid for.</p>
         </header>
+        {creditStatus?.state === "ready" && <RollaAccount account={creditStatus.account} />}
         {credit && <CreditPanel status={credit} />}
-        <OwnKeyCard status={keyStatus} creditInUse={credit !== null} />
-        {creditStatus && <RollaAccount status={creditStatus} />}
-        <PlanCard />
+        <OwnKeyCard status={keyStatus} />
+        {creditStatus && creditStatus.state !== "off" && <PlanCard signedOut={needsSignUp(creditStatus)} />}
         <details className="access-privacy">
           <summary>Your videos never leave this computer. What is sent?</summary>
           <p>

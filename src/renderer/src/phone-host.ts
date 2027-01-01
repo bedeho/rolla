@@ -7,10 +7,11 @@
 import type { PhoneConnection, PhoneHostApi, PhoneHostConfig, PhoneHostPairing, PhoneHostReport } from "../../shared/types";
 import {
   connectionRoute, iceGatheringDone, MEDIA_CHUNK_BYTES, parseMediaLabel, PHONE_ICE_SERVERS, RPC_CHANNEL,
-  sdpFingerprints, signalUrl, signDescription, verifyDescription, type MediaRequest, type PhoneEvent, type PhoneRpcRequest, type SignalMessage, type StreamStart,
+  sdpFingerprints, signalUrl, signDescription, verifyDescription, type MediaRequest, type PhoneEvent, type PhoneRpcRequest, type ServerNotice, type SignalMessage, type StreamStart,
 } from "./phone-link";
 import { diagnoseFailure, sdpCandidates } from "../../shared/phone-outcome";
 import { commitmentTo, isKey, isPhoneKind, matchingNumber, newKey, roomForCode, roomForSecret, type PhoneKind } from "../../shared/phone-pairing";
+import { hostProtocols } from "../../shared/phone-signal";
 
 declare global { interface Window { rollaHost: PhoneHostApi } }
 const host = window.rollaHost;
@@ -65,7 +66,7 @@ async function start(): Promise<void> {
 }
 
 function connectSignaling(config: PhoneHostConfig, room: string, attempt: number): void {
-  const socket = new WebSocket(signalUrl(config.phoneUrl, room, "host"));
+  const socket = new WebSocket(signalUrl(config.phoneUrl, room, "host"), hostProtocols(config.session));
   let ping: ReturnType<typeof setInterval> | undefined;
   socket.onopen = () => {
     attempt = 0;
@@ -76,8 +77,9 @@ function connectSignaling(config: PhoneHostConfig, room: string, attempt: number
   };
   socket.onmessage = (event) => {
     if (event.data === "pong") return;
-    let message: { from?: string; data?: SignalMessage; notice?: { type: string; id?: string } };
+    let message: { from?: string; data?: SignalMessage; notice?: ServerNotice };
     try { message = JSON.parse(String(event.data)) as typeof message; } catch { return; }
+    if (message.notice?.type === "needs-account") { signaling = "needs-account"; report(); return; }
     if (message.from && message.data?.type === "offer") {
       const from = message.from;
       void answer(config, from, message.data).then(
@@ -171,7 +173,7 @@ class PairingRoom {
 
   private enter(room: string, attempt: number): void {
     if (this.left) return;
-    const socket = new WebSocket(signalUrl(this.config.phoneUrl, room, "host"));
+    const socket = new WebSocket(signalUrl(this.config.phoneUrl, room, "host"), hostProtocols(this.config.session));
     this.socket = socket;
     let ping: ReturnType<typeof setInterval> | undefined;
     socket.onopen = () => { attempt = 0; ping = setInterval(() => socket.readyState === WebSocket.OPEN && socket.send("ping"), PING_MS); };

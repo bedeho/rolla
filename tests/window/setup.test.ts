@@ -1,5 +1,5 @@
 // Someone's first minutes with Rolla, clicked through in its own window: the notice, an instructional
-// added, free credit, the sign-in code from the email, a first question and a flow chart. The app is the
+// added, signing up with the code from the email, a first question and a flow chart. The app is the
 // build in out/, started as npm start does with an empty data folder; the server is the credits server's
 // real code with its shipped settings, on an address of this computer. Only OpenAI, the email and the
 // system's file picker are stand-ins, so nothing is spent and nothing is sent.
@@ -128,6 +128,7 @@ async function openRolla(env: Record<string, string>) {
       }).catch((error: Error) => { throw new Error(`${error.message}\n\nThe button: ${String(reason)}.`) })
     },
     type: (words: string) => app.send('Input.insertText', { text: words }),
+    focus: (field: string) => app.evaluate(`document.querySelector(${JSON.stringify(field)}).focus()`),
   }
 }
 
@@ -137,11 +138,12 @@ it('takes someone new from the first screen to a flow chart', async () => {
   const server = testServer({ now: () => Date.now() })
   const chart = chartReplies()
   const answer = 'Break their posture, post on your far hand, and drive your hips into them.'
+  const [later, laterAnswer] = ['How do I keep their posture broken?', 'Pull with your knees, not with your arms.']
   const unexpected: string[] = []
   server.respond((_url, init) => {
     const body = String(init.body)
     if (body.includes(CREDIT_CHART_OPENING)) return chart()
-    if (body.includes(CREDIT_CHAT_OPENING)) return responsesStream(says(answer), 'gpt-6.1-terra')
+    if (body.includes(CREDIT_CHAT_OPENING)) return responsesStream(says(body.includes(later) ? laterAnswer : answer), 'gpt-6.1-terra')
     // What the app asks for by itself: the conversation's title, and questions about the video that plays.
     if (body.includes('BJJ analysis title')) return Response.json(says('The hip bump sweep'))
     if (body.includes('quick comprehension checks')) return Response.json(says('{"segments":[]}'))
@@ -151,7 +153,7 @@ it('takes someone new from the first screen to a flow chart', async () => {
   const { url, asked } = await listen(server)
 
   const rolla = await openRolla({ ROLLA_USER_DATA_DIR: join(root, 'data'), ROLLA_CREDITS_URL: url, ROLLA_TEST_PICK: folder })
-  const { click, sees, type } = rolla
+  const { click, sees, type, focus } = rolla
 
   // Nothing is sent to the server before the disclaimer is agreed to.
   await sees('Before you start')
@@ -159,9 +161,9 @@ it('takes someone new from the first screen to a flow chart', async () => {
   await click('Agree and continue')
   await click("Don't share")
 
-  // Get started: the credit is there without anything to do.
-  await sees('Get free credit')
-  await sees('100% left')
+  // Get started. Nobody has signed up, so the server has still not been asked anything.
+  await sees('Create your Rolla account')
+  expect(asked).toEqual([])
 
   // An instructional is added from this computer, and transcribed from its subtitles.
   await click('Add instructional', '.setup')
@@ -170,16 +172,19 @@ it('takes someone new from the first screen to a flow chart', async () => {
   await click('Finish setup')
   await sees('2 videos ready', { seconds: 60 })
 
-  // They sign in with the code that is emailed to them.
-  await click('Manage', '.setup')
-  await click('Sign in with email')
+  // They sign up with the code that is emailed to them, and a handle.
+  await click('Sign up', '.setup')
+  await sees('Have one already?')
   await type('ada@example.com')
   await click('Email me a code')
   await sees('We sent a 6-digit code to ada@example.com')
   await type(server.codeFor('ada@example.com'))
-  await click('Sign in')
-  await sees('Signed in as ada@example.com')
-  await click('Close')
+  await click('Continue')
+  await sees('Choose your handle')
+  await type('ada')
+  await sees('@ada is available')
+  await click('Create account')
+  await sees('@ada · 100% left')
 
   // The last step: a first question, and its answer.
   await click('Ask', '.setup')
@@ -193,14 +198,33 @@ it('takes someone new from the first screen to a flow chart', async () => {
   await sees(CHART.title, { within: '.watch-flowcharts', seconds: 60 })
   for (const { name } of [...CHART.states, ...CHART.actions]) await sees(name, { within: '.watch-flowcharts' })
 
-  // One account was made, it is theirs, and it paid for everything: the free credit, less the question,
-  // its title, the quiz and the chart's four steps. The meter in the top bar shows what is left.
-  await server.settle()
-  const accounts = server.raw.prepare('SELECT id, email, credit_micros AS left FROM accounts').all() as Array<{ id: string }>
-  expect(accounts).toEqual([{ id: expect.any(String), email: 'ada@example.com', left: 438_860 }])
-  const byAmount = (amounts: number[]) => amounts.sort((a, b) => a - b)
-  expect(byAmount(server.ledger(accounts[0].id).map(({ delta }) => delta))).toEqual(byAmount([1_000_000, -1_500, -320, -320, ...CHART_REPLIES.map(({ costs }) => -costs)]))
+  // They sign out, and ask something all the same. Signing in, on the way, is all it takes to get the answer.
   await click('Free credit: 43% left')
+  await click('Your account')
+  await click('Sign out')
+  await sees('Pays for your first answers')
+  await click('Close')
+  await click('Conversations')
+  await click('Start Conversation')
+  await focus('.composer textarea')
+  await type(later)
+  await click('Send')
+  await sees('Sign up to get your answer')
+  await type('ada@example.com')
+  await click('Email me a code')
+  await sees('We sent a 6-digit code to ada@example.com')
+  await type(server.codeFor('ada@example.com'))
+  await click('Continue')
+  await sees(laterAnswer)
+
+  // One account was made, it is theirs, and it paid for everything: the free credit, less two questions,
+  // their titles, the quiz and the chart's four steps. The meter in the top bar shows what is left.
+  await server.settle()
+  const accounts = server.raw.prepare('SELECT id, email, handle, credit_micros AS left FROM accounts').all() as Array<{ id: string }>
+  expect(accounts).toEqual([{ id: expect.any(String), email: 'ada@example.com', handle: 'ada', left: 437_040 }])
+  const byAmount = (amounts: number[]) => amounts.sort((a, b) => a - b)
+  expect(byAmount(server.ledger(accounts[0].id).map(({ delta }) => delta))).toEqual(byAmount([1_000_000, -1_500, -1_500, -320, -320, -320, ...CHART_REPLIES.map(({ costs }) => -costs)]))
+  await sees('43%', { within: '.credit-meter' })
 
   expect(unexpected).toEqual([])
   expect(rolla.rendererErrors).toEqual([])

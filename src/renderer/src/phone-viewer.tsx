@@ -1,6 +1,7 @@
 // The Phone button in the top bar and its dialog. Until phone viewing is on, it explains the phone app
 // and where to get it. After that: pair a phone with a QR code or a typed one, see the paired phones
-// and how each is connected, remove one, and choose whether Rolla keeps this computer awake.
+// and how each is connected, remove one, and choose whether Rolla keeps this computer awake. Phones need
+// a Rolla account, so without one it asks for that first.
 import { useCallback, useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Laptop, RefreshCw, Smartphone } from "lucide-react";
@@ -11,6 +12,7 @@ import { formatMatchingNumber, formatPairingCode } from "../../shared/phone-pair
 import { notifyError, usePresence, type PresenceState } from "./feedback";
 import { PhoneShot, QrCode, StoreButtons } from "./phone-app";
 import { onPairPhone, refreshPhoneApps, usePhoneStatus } from "./phone-status";
+import { signUp } from "./sign-up";
 import "./phone-viewer.css";
 
 const ROUTES: Record<PhoneConnection["route"], string> = {
@@ -43,7 +45,7 @@ function Point({ icon, title, children }: { icon: ReactNode; title: string; chil
 }
 
 /** What the phone app is and where to get it, shown until phone viewing is turned on. */
-function PhoneIntro({ apps, busy, onTurnOn, onClose }: { apps: PhoneApps; busy: boolean; onTurnOn: () => void; onClose: () => void }): ReactElement {
+function PhoneIntro({ apps, needsAccount, busy, onTurnOn, onClose }: { apps: PhoneApps; needsAccount: boolean; busy: boolean; onTurnOn: () => void; onClose: () => void }): ReactElement {
   return (
     <div className="phone-intro">
       <div className="phone-intro-text">
@@ -54,12 +56,14 @@ function PhoneIntro({ apps, busy, onTurnOn, onClose }: { apps: PhoneApps; busy: 
           <Point icon={<RefreshCw />} title="One place to carry on">Your place, favourites and chapter stars are shared.</Point>
           <Point icon={<Laptop />} title="While Rolla is open here">Your phone reaches your library when this computer is awake.</Point>
         </ul>
-        <div>
-          <p className="phone-intro-get">Get the app</p>
-          <StoreButtons apps={apps} />
-        </div>
+        {needsAccount ? <p>To connect a phone, sign up here first. It’s free.</p> : (
+          <div>
+            <p className="phone-intro-get">Get the app</p>
+            <StoreButtons apps={apps} />
+          </div>
+        )}
         <div className="phone-actions">
-          <button type="button" className="new" disabled={busy} onClick={onTurnOn}>Turn on phone viewing</button>
+          <button type="button" className="new" disabled={busy} onClick={onTurnOn}>{needsAccount ? "Sign up" : "Turn on phone viewing"}</button>
           <button type="button" className="key-test" onClick={onClose}>Not now</button>
         </div>
       </div>
@@ -122,7 +126,7 @@ function PhoneDialog({ presence, status, onChange, onClose }: { presence: Presen
   };
   const showCode = () => run("Couldn’t show a code", () => window.rolla.phone.startPairing());
   // With no phone paired yet, the code is what the dialog is for: show it straight away, once.
-  const ready = status.available && status.enabled;
+  const ready = status.available && status.enabled && !status.needsAccount;
   const started = useRef(false);
   useEffect(() => {
     if (!ready || started.current) return;
@@ -148,19 +152,44 @@ function PhoneDialog({ presence, status, onChange, onClose }: { presence: Presen
     return { on: best?.state === "connected", text: best ? connectionText(best) : null };
   };
   const shared = open.filter((phone) => phone.device === null);
-  const intro = status.available && !status.enabled;
   const { pairing } = status;
   const paired = status.devices.length > 0 || status.sharedLink;
+  const intro = status.available && (!status.enabled || (status.needsAccount && !paired));
+  const turnOn = async () => {
+    if (status.needsAccount && !(await signUp({ phone: true }))) return;
+    run("Couldn’t turn on phone viewing", () => window.rolla.phone.setEnabled(true));
+  };
+  const removeButton = (id: string, name: string) => (
+    <button type="button" className="phone-remove" disabled={busy} aria-label={`Remove ${name}`} onClick={() => run("Couldn’t remove the phone", () => window.rolla.phone.removeDevice(id))}>Remove</button>
+  );
   return createPortal(
     <div className="modal-backdrop phone-backdrop" data-presence={presence} role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
       <div className={`modal phone-modal${intro ? " phone-intro-modal" : ""}`} role="dialog" aria-modal="true" aria-labelledby="phone-title">
         <button type="button" className="close" aria-label="Close" onClick={onClose}>×</button>
         {intro ? (
-          <PhoneIntro apps={status.apps} busy={busy} onClose={onClose} onTurnOn={() => run("Couldn’t turn on phone viewing", () => window.rolla.phone.setEnabled(true))} />
+          <PhoneIntro apps={status.apps} needsAccount={status.needsAccount} busy={busy} onClose={onClose} onTurnOn={() => void turnOn()} />
         ) : !status.available ? (
           <>
             <h2 id="phone-title">Watch on your phone</h2>
             <p>This copy of Rolla has no phone server set up, so phone viewing isn&apos;t available.</p>
+          </>
+        ) : status.needsAccount ? (
+          <>
+            <div>
+              <h2 id="phone-title">Sign up to keep using your phone</h2>
+              <p className="phone-lead">Rolla on your phone now needs a free account. You won’t have to pair it again.</p>
+            </div>
+            <ul className="phone-list" aria-label="Paired phones">
+              {status.devices.map((device) => (
+                <li key={device.id}>
+                  <Smartphone aria-hidden="true" />
+                  <span className="phone-device"><strong>{device.name}</strong><small className="waiting">Waiting for you to sign up</small></span>
+                  {removeButton(device.id, device.name)}
+                </li>
+              ))}
+              {status.sharedLink && <li><Smartphone aria-hidden="true" /><span className="phone-device"><strong>Phones paired with an older Rolla</strong><small className="waiting">Waiting for you to sign up</small></span></li>}
+            </ul>
+            <button type="button" className="new phone-sign-up" onClick={() => void signUp({ phone: true })}>Sign up</button>
           </>
         ) : (
           <>
@@ -169,7 +198,7 @@ function PhoneDialog({ presence, status, onChange, onClose }: { presence: Presen
             {pairing && <Pairing pairing={pairing} apps={status.apps} busy={busy} onAnswer={(accept) => run("Couldn’t answer the phone", () => window.rolla.phone.confirmPairing(accept))} />}
             {(status.signaling !== "online" || pairing) && !pairing?.request && (
               <p className={`phone-signal phone-signal-${status.signaling}`} role="status">
-                {status.signaling === "online" ? "Ready for your phone." : status.signaling === "connecting" ? "Connecting to the phone server…" : status.error ?? "Can't reach the phone server."}
+                {status.signaling === "online" ? "Ready for your phone." : status.signaling === "connecting" ? "Connecting to the phone server…" : status.signaling === "needs-account" ? "Checking your Rolla account…" : status.error ?? "Can't reach the phone server."}
               </p>
             )}
             {!pairing && (status.devices.length > 0 || shared.length > 0) && (
@@ -180,7 +209,7 @@ function PhoneDialog({ presence, status, onChange, onClose }: { presence: Presen
                     <li key={device.id}>
                       <Smartphone aria-hidden="true" />
                       <span className="phone-device"><strong>{device.name}</strong><small className={state.on ? "on" : undefined}>{state.text ?? lastSeen(device.lastSeenAt)}</small></span>
-                      <button type="button" className="phone-remove" disabled={busy} aria-label={`Remove ${device.name}`} onClick={() => run("Couldn’t remove the phone", () => window.rolla.phone.removeDevice(device.id))}>Remove</button>
+                      {removeButton(device.id, device.name)}
                     </li>
                   );
                 })}
@@ -212,26 +241,31 @@ function PhoneDialog({ presence, status, onChange, onClose }: { presence: Presen
   );
 }
 
-/** The Phone button in the top bar; it shows a dot while a phone is connected. */
+/** The Phone button in the top bar; it shows a dot while a phone is connected, or can't be until its owner signs up. */
 export function PhoneButton(): ReactElement | null {
   const [status, setStatus] = usePhoneStatus();
   const [open, setOpen] = useState(false);
   const dialog = usePresence(open);
   const close = useCallback(() => setOpen(false), []);
+  const needsAccount = status?.needsAccount === true;
   // Get started has explained the app already: its button goes straight to pairing.
   useEffect(() => onPairPhone(() => {
-    window.rolla.phone.setEnabled(true).then(
-      (next) => { setStatus(next); setOpen(true); },
-      (error: unknown) => notifyError("Couldn’t turn on phone viewing", error),
-    );
-  }), [setStatus]);
+    const pair = async () => {
+      if (needsAccount && !(await signUp({ phone: true }))) return;
+      setStatus(await window.rolla.phone.setEnabled(true));
+      setOpen(true);
+    };
+    pair().catch((error: unknown) => notifyError("Couldn’t turn on phone viewing", error));
+  }), [setStatus, needsAccount]);
   if (!status?.available) return null;
   const watching = status.phones.some((phone) => phone.state === "connected");
+  const waiting = needsAccount && status.enabled && (status.devices.length > 0 || status.sharedLink);
+  const title = watching ? "Watch on your phone: a phone is connected" : waiting ? "Sign up to keep using your phone" : "Watch on your phone";
   return (
     <>
-      <button type="button" className="nav phone-button" title={watching ? "Watch on your phone: a phone is connected" : "Watch on your phone"} onClick={() => setOpen(true)}>
+      <button type="button" className="nav phone-button" title={title} onClick={() => setOpen(true)}>
         <Smartphone /> <span className="community-label">Phone</span>
-        {watching && <span className="phone-dot" aria-hidden="true" />}
+        {(watching || waiting) && <span className={`phone-dot${waiting ? " waiting" : ""}`} aria-hidden="true" />}
       </button>
       {dialog.mounted && <PhoneDialog presence={dialog.state} status={status} onChange={setStatus} onClose={close} />}
     </>

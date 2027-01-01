@@ -18,7 +18,7 @@ describe('the request log', () => {
   it('records what a request asked, what it cost and at which prices', async () => {
     const lines: string[] = []
     const server = testServer({ log: line => lines.push(line) })
-    const token = await server.startDevice('ada')
+    const token = await server.signUp('ada')
     server.respond(() => new Response(JSON.stringify({
       id: 'resp_1', status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: 'Grip the wrist.' }] }],
       usage: { input_tokens: 1000, input_tokens_details: { cached_tokens: 200 }, output_tokens: 500, output_tokens_details: { reasoning_tokens: 320 } }
@@ -52,7 +52,7 @@ describe('the request log', () => {
 
   it('keeps a system prompt once however often it is used, also when it comes as a message', async () => {
     const server = testServer()
-    const token = await server.startDevice('ada')
+    const token = await server.signUp('ada')
     server.respond(() => openaiReply(USAGE))
     await server.call('POST', '/v1/responses', { token, body: ask })
     await server.call('POST', '/v1/responses', { token, body: { input: [{ role: 'system', content: [{ type: 'input_text', text: SYSTEM }] }, { role: 'user', content: 'And the armbar?' }] } })
@@ -64,7 +64,7 @@ describe('the request log', () => {
 
   it('leaves image data out of the kept text and counts it', async () => {
     const server = testServer()
-    const token = await server.startDevice('ada')
+    const token = await server.signUp('ada')
     server.respond(() => openaiReply(USAGE))
     const image = `data:image/jpeg;base64,${'A'.repeat(5000)}`
     await server.call('POST', '/v1/responses', { token, body: { instructions: SYSTEM, input: [{ role: 'user', content: [{ type: 'input_text', text: 'What is this?' }, { type: 'input_image', image_url: image }] }] } })
@@ -78,7 +78,7 @@ describe('the request log', () => {
   it('cuts long text, and keeps none when told to keep none', async () => {
     const cut = testServer({}, { REQUEST_CONTENT_MAX_CHARS: '50' })
     cut.respond(() => openaiReply(USAGE))
-    await cut.call('POST', '/v1/responses', { token: await cut.startDevice('ada'), body: { instructions: SYSTEM.padEnd(400, 's'), input: 'q'.repeat(400) } })
+    await cut.call('POST', '/v1/responses', { token: await cut.signUp('ada'), body: { instructions: SYSTEM.padEnd(400, 's'), input: 'q'.repeat(400) } })
     await cut.settle()
     expect(String(logOf(cut)[0].request_text)).toMatch(/^q{50}… \[cut: 400 characters in all\]$/)
     expect(cut.raw.prepare('SELECT chars, LENGTH(text) AS kept FROM prompts').get()).toMatchObject({ chars: 400 })
@@ -86,14 +86,14 @@ describe('the request log', () => {
     // A request with a video's whole transcript: what it cost is kept, never its text or its answer.
     const chapters = testServer()
     chapters.respond(() => openaiReply(USAGE))
-    await chapters.call('POST', '/v1/responses', { token: await chapters.startDevice('ada'), body: { ...ask, instructions: undefined, input: [{ role: 'developer', content: CHAPTER_INSTRUCTIONS }, { role: 'user', content: '[1] A secret transcript' }] } })
+    await chapters.call('POST', '/v1/responses', { token: await chapters.signUp('ada'), body: { ...ask, instructions: undefined, input: [{ role: 'developer', content: CHAPTER_INSTRUCTIONS }, { role: 'user', content: '[1] A secret transcript' }] } })
     await chapters.settle()
     expect(logOf(chapters)[0]).toMatchObject({ outcome: 'completed', request_text: null, response_text: null, cost_micros: COST, prompt_chars: CHAPTER_INSTRUCTIONS.length })
     expect(JSON.stringify(logOf(chapters)) + JSON.stringify(chapters.raw.prepare('SELECT * FROM prompts').all())).not.toContain('secret')
 
     const none = testServer({}, { REQUEST_CONTENT_DAYS: '0' })
     none.respond(() => openaiReply(USAGE))
-    await none.call('POST', '/v1/responses', { token: await none.startDevice('ada'), body: ask })
+    await none.call('POST', '/v1/responses', { token: await none.signUp('ada'), body: ask })
     await none.settle()
     expect(logOf(none)[0]).toMatchObject({ request_text: null, response_text: null, cost_micros: COST, prompt_chars: SYSTEM.length })
     expect(logOf(none)[0].prompt_hash).toMatch(/^[0-9a-f]{64}$/)
@@ -102,7 +102,7 @@ describe('the request log', () => {
 
   it('records requests refused here, and why', async () => {
     const server = testServer({}, { MAX_CONCURRENT_REQUESTS: '1' })
-    const token = await server.startDevice('ada')
+    const token = await server.signUp('ada')
     await server.call('POST', '/v1/responses', { token, body: { ...ask, background: true } })
     await server.call('POST', '/v1/responses', { token, raw: 'not json' })
     const { asked, reply } = server.holdReply()
@@ -128,7 +128,7 @@ describe('the request log', () => {
 
   it('records what OpenAI refused, a problem with the server key, and an unreachable OpenAI', async () => {
     const server = testServer()
-    const token = await server.startDevice('ada')
+    const token = await server.signUp('ada')
     server.respond(() => new Response(JSON.stringify({ error: { message: 'Invalid input.', code: 'invalid_prompt' } }), { status: 400 }))
     await server.call('POST', '/v1/responses', { token, body: ask })
     server.respond(() => new Response(JSON.stringify({ error: { message: 'You exceeded your current quota.', code: 'insufficient_quota' } }), { status: 429 }))
@@ -158,7 +158,7 @@ describe('the request log of streamed replies', () => {
 
   it('records the timings and the output of a finished stream', async () => {
     const server = testServer()
-    const token = await server.startDevice('ada')
+    const token = await server.signUp('ada')
     server.respond(() => { server.advance(400); return streamOf(sse([delta, { type: 'response.completed', response: { id: 'resp_s', status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: 'Grip' }] }], usage } }])) })
     const response = await server.call('POST', '/v1/responses', { token, body: { ...ask, stream: true } })
     // The first piece is read as soon as OpenAI answers; the app takes the rest 250 ms later.
@@ -172,7 +172,7 @@ describe('the request log of streamed replies', () => {
 
   it('says when a reply was cut short by its output limit', async () => {
     const server = testServer()
-    const token = await server.startDevice('ada')
+    const token = await server.signUp('ada')
     server.respond(() => streamOf(sse([delta, { type: 'response.incomplete', response: { id: 'resp_cut', status: 'incomplete', incomplete_details: { reason: 'max_output_tokens' }, output: [], usage } }])))
     await (await server.call('POST', '/v1/responses', { token, body: { ...ask, stream: true } })).text()
     await server.settle()
@@ -181,7 +181,7 @@ describe('the request log of streamed replies', () => {
 
   it('says when a reply failed at OpenAI or ended without its last event', async () => {
     const server = testServer()
-    const token = await server.startDevice('ada')
+    const token = await server.signUp('ada')
     server.respond(() => streamOf(sse([{ type: 'response.failed', response: { id: 'resp_bad', status: 'failed', error: { code: 'server_error', message: 'The model broke.' }, usage: { input_tokens: 1000, output_tokens: 0 } } }])))
     await (await server.call('POST', '/v1/responses', { token, body: { ...ask, stream: true } })).text()
     server.respond(() => streamOf(sse([delta, delta])))
@@ -194,7 +194,7 @@ describe('the request log of streamed replies', () => {
 
   it('marks a request that never reported back, and keeps the reserve as what it was charged', async () => {
     const server = testServer({}, { REQUEST_HOLD_SECONDS: '60' })
-    const token = await server.startDevice('ada')
+    const token = await server.signUp('ada')
     let reply: (response: Response) => void = () => {}
     // Waits until the request has reached OpenAI, rather than a guessed time a slow computer can miss.
     let reached: () => void = () => {}
@@ -219,7 +219,7 @@ describe('the request log of streamed replies', () => {
 describe('the daily job', () => {
   it('emails the last day\'s spend and failures, once', async () => {
     const server = testServer()
-    const token = await server.startDevice('ada')
+    const token = await server.signUp('ada')
     server.respond(() => openaiReply(USAGE))
     await server.call('POST', '/v1/responses', { token, body: ask })
     await server.call('POST', '/v1/responses', { token, body: ask })
@@ -237,7 +237,7 @@ describe('the daily job', () => {
     expect(text).toContain('completed: 2 ($0.0015)')
     expect(text).toContain('upstream_error / invalid_prompt: 1')
     expect(text).toContain(`${server.account('ada').id}: $0.0015 over 3 requests`)
-    expect(text).toContain('Free credit given to new computers: $1.0000 to 1')
+    expect(text).toContain('Free credit given to new accounts: $1.0000 to 1')
   })
 
   it('sends nothing on a day without requests', async () => {
@@ -249,7 +249,7 @@ describe('the daily job', () => {
 
   it('empties request text that has been kept long enough, and keeps the numbers', async () => {
     const server = testServer({}, { REQUEST_CONTENT_DAYS: '7' })
-    const token = await server.startDevice('ada')
+    const token = await server.signUp('ada')
     server.respond(() => openaiReply(USAGE))
     await server.call('POST', '/v1/responses', { token, body: ask })
     server.advance(6 * 86_400_000)

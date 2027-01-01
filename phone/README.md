@@ -22,25 +22,30 @@ the server that introduces the two. **Prototype.**
    older (`#k=`) holds one key for every phone: it still works, listed as one shared link.
    Scanned with the phone's own camera, the QR code opens a small page here (`phone/public/`), which
    opens the app with the code or says where to get it. Nothing plays in the browser.
-3. Paired, both sides meet in a room named after the computer's secret. The room only passes a WebRTC
+3. Only a computer signed in to a Rolla account may connect phones. It shows this server its session,
+   which the server asks the credits server about (`CREDITS` in `wrangler.toml`) and keeps nowhere. A
+   computer without one waits outside the room, and a phone that looks for it there is told that its
+   owner has to sign up, which the phone says. The phone itself never signs in. If the credits server
+   doesn't answer, the computer is let in: an account is no reason for a phone to stop working.
+4. Paired, both sides meet in a room named after the computer's secret. The room only passes a WebRTC
    offer and answer between them. Each side signs its own description with that phone's key, so neither
    the server nor anyone who learns the room's name can come between them. The first request (`hello`)
    says which version each side speaks: a phone too old for the computer is told to update.
-4. The phone then talks to the computer directly, over an encrypted WebRTC connection: on the same
+5. The phone then talks to the computer directly, over an encrypted WebRTC connection: on the same
    Wi-Fi it stays on the Wi-Fi, and away from home it crosses the internet when the two networks
    allow it. Library requests go over one data channel; each video and cover gets a channel of its
    own.
-5. Videos are converted on the computer from any point (`src/main/playback-stream.ts`) and played
+6. Videos are converted on the computer from any point (`src/main/playback-stream.ts`) and played
    with Media Source Extensions, the web standard, or Apple's Managed Media Source on iPhone, which
    has only that. The phone grants the computer bytes as it plays, so the computer converts only
    about 90 seconds ahead.
-6. The player's quality menu offers Auto, 360p to 1080p, and Original (the file's own video, sent
+7. The player's quality menu offers Auto, 360p to 1080p, and Original (the file's own video, sent
    unconverted when it is H.264). Which of these a computer offers depends on that computer: the
    first time a phone asks, Rolla tests the encoders its ffmpeg has, hardware ones included, and
    offers a quality only if something there can make it in time (`src/main/playback-quality.ts`).
    Auto starts where it last settled, steps down when the video is about to run out, and steps up,
    where the buffered video ends, once the connection has plenty to spare.
-7. The player has what Rolla's own player has, short of chat, the Quizzes page and diagrams: chapters on the
+8. The player has what Rolla's own player has, short of chat, the Quizzes page and diagrams: chapters on the
    timeline and in an outline across every volume, previous and next chapter, also by swiping the
    picture, which moves with the finger as the next one comes in (`phone/src/swipe.ts`), each chapter
    carrying on where it was left off, the chapter and volume over the picture, subtitles from the
@@ -58,7 +63,7 @@ the server that introduces the two. **Prototype.**
    Dragging along the timeline shows a picture of the moment under the finger, from the same sheets
    as in Rolla's own player (`src/shared/timeline-preview.ts`). They are not kept on the phone. Rolla
    0.3.16 and older send none: the chapter and the time show without one.
-8. The library has three pages. **Home** has what to carry on with (the chapter it was left at, and
+9. The library has three pages. **Home** has what to carry on with (the chapter it was left at, and
    how far into that video), favourites, what was watched lately, what to watch next judging by that,
    what was added lately, and the technique areas. The phone works the suggestions out itself, from the
    labels of what was watched (`src/shared/recommend.ts`).
@@ -69,7 +74,7 @@ the server that introduces the two. **Prototype.**
    finished, or at the first one not watched yet, with its volumes and chapters below
    (`src/shared/watch-next.ts`). The phone app is updated apart from Rolla, so it also works with a
    Rolla too old to send the labels: it then lists the library without them and says to update.
-9. There is one watch state, kept on the computer, and Rolla's window and every phone share it:
+10. There is one watch state, kept on the computer, and Rolla's window and every phone share it:
    what was watched, where each instructional was left off (so **Continue watching** carries on
    from another device) and each chapter in it, favourite instructionals, chapter stars and viewed marks, and the player's
    speed and subtitle settings (`src/main/watch-state.ts`). A change on any of them is sent to the
@@ -84,6 +89,7 @@ the server that introduces the two. **Prototype.**
 | Reporting a quiz question to the Rolla team | `phone/src/report.ts`, sent by `mobile/src/main.ts` |
 | What the viewer needs from the app | `phone/src/platform.ts`, `mobile/src/main.ts` |
 | The protocol both sides share | `src/renderer/src/phone-link.ts` |
+| How a computer shows its session, and what it is told | `src/shared/phone-signal.ts` |
 | Codes, keys, links and the number to compare | `src/shared/phone-pairing.ts` |
 | The paired phones, and pairing a new one | `src/main/phone-devices.ts` |
 | Why a connection failed, and the outcome reports | `src/shared/phone-outcome.ts` |
@@ -159,10 +165,17 @@ laptop with its lid closed usually still sleeps.
 ## Run it locally
 
 ```bash
+cp phone/.dev.vars.example phone/.dev.vars
+```
+
+```bash
 cd phone && npx wrangler dev --port 8787 --ip 127.0.0.1
 ```
 
-Then run Rolla with `ROLLA_PHONE_URL=http://127.0.0.1:8787`. The app in the
+Then run Rolla with `ROLLA_PHONE_URL=http://127.0.0.1:8787`. The example file turns the account check off. To
+try it with accounts, take `REQUIRE_ACCOUNT` out of `phone/.dev.vars`, run the credits server first (`npx wrangler
+dev` in [server/](../server/README.md)), give this one another port, and set `ROLLA_CREDITS_URL` as well: the two
+find each other on the same computer. The app in the
 iPhone simulator reaches it (see [mobile/README.md](../mobile/README.md#build-it)). A real phone needs an HTTPS address, so it needs the
 deployed server.
 

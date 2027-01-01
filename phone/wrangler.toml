@@ -39,7 +39,15 @@ class_name = "ConnectionStats"
 tag = "v1"
 new_sqlite_classes = ["SignalRoom", "ConnectionStats"]
 
+# The credits server, which holds the Rolla accounts: asked whether a computer's session is good.
+# A server of your own without accounts: take this out, and set REQUIRE_ACCOUNT to "false".
+[[services]]
+binding = "CREDITS"
+service = "rolla-credits"
+
 [vars]
+# "true": a computer needs a Rolla account to connect phones. "false": any computer may.
+REQUIRE_ACCOUNT = "true"
 # Phones one room lets in at once.
 MAX_PHONES_PER_ROOM = "4"
 # The largest signaling message accepted, in bytes. An offer or answer is a few kilobytes.

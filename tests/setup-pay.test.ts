@@ -7,18 +7,24 @@ import { payStep } from '../src/shared/setup-pay'
 const now = new Date(2026, 11, 29, 15, 0).getTime()
 const noKey: ApiKeyStatus = { state: 'missing' }
 const key = (check: Partial<ApiKeyCheck>): ApiKeyStatus => ({ state: 'checked', check: { ok: false, problem: null, message: 'x', missingModels: [], ...check }, checkedAt: '' })
-const ready = (account: Partial<CreditAccount>): CreditStatus => ({ state: 'ready', checkedAt: '', account: { remainingMicros: 0, grantedMicros: 500_000, usable: false, low: false, email: null, ...account } })
+const ready = (account: Partial<CreditAccount>): CreditStatus => ({ state: 'ready', checkedAt: '', account: { remainingMicros: 0, grantedMicros: 500_000, usable: false, low: false, email: 'ada@example.com', handle: 'ada', freeCreditWait: null, ...account } })
 const step = (keyStatus: ApiKeyStatus, credit: CreditStatus) => payStep(apiAvailability(keyStatus, credit), keyStatus, credit, now)
 
 describe('the step where answers get paid for', () => {
-  it('fetches free credit first, and says when it is waiting for a connection', () => {
+  it('asks someone with neither an account nor a key to sign up', () => {
+    expect(step(noKey, { state: 'signed-out' })).toEqual({ state: 'sign-up' })
+    expect(step(noKey, { state: 'needs-handle', email: 'ada@example.com' })).toEqual({ state: 'sign-up' })
+  })
+
+  it('looks the credit up first, and says when it is waiting for a connection', () => {
     expect(step(noKey, { state: 'starting' })).toEqual({ state: 'getting', waiting: false })
     expect(step(noKey, { state: 'unreachable', message: 'No server.', retrying: true })).toEqual({ state: 'getting', waiting: true })
   })
 
   it('is done once credit has come, or a key is saved', () => {
-    expect(step(noKey, ready({ usable: true, remainingMicros: 415_000 }))).toEqual({ state: 'paid', by: 'credit', detail: '83% left' })
+    expect(step(noKey, ready({ usable: true, remainingMicros: 415_000 }))).toEqual({ state: 'paid', by: 'credit', detail: '@ada · 83% left' })
     expect(step(key({ ok: true }), { state: 'unreachable', message: 'No server.' })).toEqual({ state: 'paid', by: 'own-key', detail: 'Saved and working' })
+    expect(step(key({ ok: true }), { state: 'signed-out' })).toMatchObject({ state: 'paid', by: 'own-key' })
     expect(step({ state: 'checking' }, { state: 'starting' })).toMatchObject({ state: 'paid', by: 'own-key' })
   })
 
@@ -26,9 +32,8 @@ describe('the step where answers get paid for', () => {
     const addKey = { name: 'Your OpenAI key', state: 'OpenAI bills you', action: 'add-key' }
     expect(step(noKey, { state: 'unreachable', message: 'No server.' })).toEqual({ state: 'choose', credit: { name: 'Free credit', state: 'No connection', action: 'try-again' }, key: addKey, main: 'credit' })
     expect(step(noKey, { state: 'unreachable', message: 'Down.', refused: true })).toMatchObject({ credit: { state: 'Not available right now', action: 'try-again' }, main: 'credit' })
-    expect(step(noKey, { state: 'sign-in-required', message: 'Linked.' })).toMatchObject({ credit: { state: 'Signed out', action: 'sign-in' }, main: 'credit' })
     expect(step(noKey, ready({}))).toMatchObject({ credit: { state: 'Used up', action: null }, key: addKey, main: 'key' })
-    expect(step(noKey, ready({ grantedMicros: 0 }))).toMatchObject({ credit: { state: 'Not available on this computer', action: null }, main: 'key' })
+    expect(step(noKey, ready({ grantedMicros: 0 }))).toMatchObject({ credit: { state: 'Already used with this email', action: null }, main: 'key' })
   })
 
   it('presses nobody to add a key while credit is on its way', () => {

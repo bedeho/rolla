@@ -1,13 +1,14 @@
 // The server's routes. Everything it needs from outside (database, settings, secrets, clock,
 // network) comes in through Deps, so the same code runs on Cloudflare and in tests.
-import { authenticate, offerFreeCredit, requestTokenHash, start, type FreeCredit, type FreeCreditWait } from './accounts'
+import { authenticate, creditEmailHash, deleteAccount, offerFreeCredit, requestTokenHash, type FreeCredit, type FreeCreditWait } from './accounts'
 import { alertOnce, noteInterest, type SendAlert } from './alerts'
 import type { Config } from './config'
 import { noteFeedback } from './feedback'
 import { download, forgetUse, oursLink, oursPage, recordUse } from './counts'
 import { accountById, HttpError, networkOf, readText, sha256, type Account, type Database } from './db'
+import { handleFree, readHandle, takeHandle } from './handles'
 import { listModels, openaiError, proxyResponses, type ProxyDeps } from './proxy'
-import { sendCode, signOut, verifyCode, type SendEmail } from './sign-in'
+import { checkCode, sendCode, signOut, verifyCode, type SendEmail } from './sign-in'
 
 export interface Deps {
   db: Database
@@ -15,7 +16,7 @@ export interface Deps {
   /** Our OpenAI key. It never leaves the server. */
   openaiKey: string
   openaiBaseUrl: string
-  /** Mixed into network-address hashes, so the stored hashes cannot be turned back into addresses. */
+  /** Mixed into the hashes of network and email addresses, so the stored hashes cannot be turned back into addresses. */
   ipHashSecret: string
   /** Emails the person who runs the server. */
   sendAlert: SendAlert
@@ -50,12 +51,14 @@ export function accountView(account: Account, config: Config, wait: FreeCreditWa
     remainingMicros: remaining,
     /** All the free credit the account was given: the full length of the app's meter. */
     grantedMicros: account.granted_micros,
-    /** False when a request would be refused for lack of credit. */
-    usable: account.credit_micros >= config.minBalanceMicros,
+    /** False when a request would be refused: for lack of credit, or because there is no handle yet. */
+    usable: account.handle !== null && account.credit_micros >= config.minBalanceMicros,
     /** True when the app should warn that the credit is running low. */
     low: account.granted_micros > 0 && remaining * 100 <= account.granted_micros * config.lowCreditPercent,
-    /** The verified email address the account is linked to; null until the person signs in. */
+    /** The verified email address. */
     email: account.email,
+    /** The name the person chose, without the @; null until they have, which is the app's next question. */
+    handle: account.handle,
     /**
      * For an account that has had no free credit yet because a daily limit was reached: why, and
      * from when (ms since the epoch) it can be given. The app asks again then. Null otherwise.
@@ -69,21 +72,22 @@ async function ipHash(request: Request, secret: string): Promise<string | null> 
   return ip ? sha256(`${secret}:${networkOf(ip.trim())}`) : null
 }
 
-/** Tells the owner that a new computer was given free credit, with how the day's budget stands. */
+/** Tells the owner that someone signed up and was given free credit, with how the day's budget stands. */
 async function newAccountAlert(deps: Deps, account: Account, now: number): Promise<void> {
   const { db, config } = deps
   const today = await db.prepare("SELECT COUNT(*) AS count, COALESCE(SUM(delta_micros), 0) AS total FROM ledger WHERE kind = 'signup_grant' AND created_at > ?").bind(now - 24 * 3_600_000).first<{ count: number; total: number }>()
   const all = await db.prepare('SELECT COUNT(*) AS count FROM accounts WHERE granted_at IS NOT NULL').first<{ count: number }>()
   const usd = (micros: number) => `$${(micros / 1_000_000).toFixed(2)}`
-  await alertOnce(db, `free-credit:${account.id}`, deps.sendAlert, 'Rolla: a new computer started on free credit', [
-    'A new computer was given free Rolla credit.',
+  await alertOnce(db, `free-credit:${account.id}`, deps.sendAlert, `Rolla: @${account.handle} signed up`, [
+    'Someone signed up and was given free Rolla credit.',
     '',
+    `Handle: @${account.handle}`,
     `Account: ${account.id}`,
     `Credit given: ${usd(account.granted_micros)}`,
     `In the last 24 hours: ${today?.count ?? 0} new, ${usd(today?.total ?? 0)} of the ${usd(config.freeCreditDailyBudgetMicros)} budget`,
-    `Computers given free credit so far: ${all?.count ?? 0}`,
+    `Accounts given free credit so far: ${all?.count ?? 0}`,
     '',
-    'If it is yours, open this to leave it out of the count of installs:',
+    'If it is yours or a tester\'s, open this to leave it out of the count of sign-ups:',
     await oursLink(config.serverUrl, deps.ipHashSecret, account.id)
   ].join('\n'), now)
 }
@@ -94,7 +98,7 @@ function noteOffer(deps: Deps, account: Account, freeCredit: FreeCredit, now: nu
     // Sent once a day: the owner may want to raise the budget, or look for abuse.
     const day = new Date(now).toISOString().slice(0, 10)
     deps.waitUntil(alertOnce(deps.db, `free-credit-budget:${day}`, deps.sendAlert, 'Rolla: today\'s free credit is used up',
-      `The free credit budget for a day (FREE_CREDIT_DAILY_BUDGET_USD) has been handed out. New devices get no free credit until older grants are more than 24 hours old. They are told when to expect it, and get it then.`, now))
+      `The free credit budget for a day (FREE_CREDIT_DAILY_BUDGET_USD) has been handed out. New accounts get no free credit until older grants are more than 24 hours old. They are told when to expect it, and get it then.`, now))
   }
   if (freeCredit === 'granted') {
     // Once per account. The day's budget bounds how many of these there can be.
@@ -122,7 +126,7 @@ async function route(request: Request, deps: Deps): Promise<Response> {
 
   if (at === 'GET /health') return json({ ok: true, version: deps.version })
   if (request.method === 'GET' && path.startsWith('/download/')) return download(request, path.slice('/download/'.length), deps, now)
-  if (at === 'GET /computer' || at === 'POST /computer') return oursPage(request, db, deps.ipHashSecret)
+  if (at === 'GET /ours' || at === 'POST /ours') return oursPage(request, db, deps.ipHashSecret)
 
   // Only from people who chose to share which days they open Rolla. Neither keeps, or even hashes,
   // the address it came from.
@@ -136,12 +140,8 @@ async function route(request: Request, deps: Deps): Promise<Response> {
     return json({ deleted: true })
   }
 
-  if (at === 'POST /start') {
-    const input = await body(request, config.maxFormBytes)
-    const result = await start(db, { device: input.device, ipHash: await ipHash(request, deps.ipHashSecret) }, config, now)
-    noteOffer(deps, result.account, result.freeCredit, now)
-    return json({ token: result.token, freeCredit: result.freeCredit, account: accountView(result.account, config, result.wait) })
-  }
+  // Rolla 0.3.17 and older start here, without an account, and show this message as it is.
+  if (at === 'POST /start') throw new HttpError(403, 'sign_in_required', 'Free credit now comes with a Rolla account. Update Rolla, then sign up with your email.')
 
   if (at === 'POST /feedback') {
     const input = await body(request, config.maxFormBytes)
@@ -149,40 +149,61 @@ async function route(request: Request, deps: Deps): Promise<Response> {
     return json({ sent: true })
   }
 
-  // Signing in works with or without a session: a Mac whose own account is linked to an email gets
-  // none from /start. Codes are limited per address and per network instead.
+  // Signing up and signing in, for an address that has an account and one that has none alike: the
+  // reply to /sign-in/code never says which, so nobody can look up who uses Rolla.
   if (at === 'POST /sign-in/code') {
     const input = await body(request, config.maxFormBytes)
-    return json(await sendCode(db, { email: input.email, ipHash: await ipHash(request, deps.ipHashSecret) }, config, deps.sendEmail, now))
+    return json(await sendCode(db, { email: input.email, ipHash: await ipHash(request, deps.ipHashSecret) }, config, deps.sendEmail, now, () => checkCode(deps.ipHashSecret, deps.version ?? '')))
   }
   if (at === 'POST /sign-in/verify') {
     const input = await body(request, config.maxFormBytes)
-    const tokenHash = await requestTokenHash(request)
-    const current = tokenHash ? await authenticate(db, request, config, now).catch(() => null) : null
-    const result = await verifyCode(db, current && tokenHash ? { account: current, tokenHash } : null, { email: input.email, code: input.code, ipHash: await ipHash(request, deps.ipHashSecret) }, config, now)
-    return json({ token: result.token, account: accountView((await accountById(db, result.account.id)) ?? result.account, config) })
+    const result = await verifyCode(db, await requestTokenHash(request), { email: input.email, code: input.code, ipHash: await ipHash(request, deps.ipHashSecret) }, config, now)
+    return json({ token: result.token, account: accountView(result.account, config) })
   }
 
   // Everything below needs a session.
-  const known = ['GET /account', 'POST /sign-out', 'POST /plan/interest', 'GET /v1/models', 'POST /v1/responses']
+  const known = ['GET /session', 'GET /account', 'GET /handle', 'POST /account/handle', 'POST /account/delete', 'POST /sign-out', 'POST /plan/interest', 'GET /v1/models', 'POST /v1/responses']
   if (!known.includes(at)) throw new HttpError(404, 'not_found', 'There is nothing at this address.')
   const account = await authenticate(db, request, config, now)
-
-  if (at === 'GET /account') {
-    // An account that missed its free credit to a daily limit gets it here once there is room: the
-    // app asks again when the wait is over. freeCreditGiven tells it the credit has just arrived.
-    const offer = await offerFreeCredit(db, account.id, await ipHash(request, deps.ipHashSecret), config, now)
+  const emailHash = () => creditEmailHash(deps.ipHashSecret, account.email)
+  /** The account as it is now. One that has not had its free credit gets it here, or is told when it will. */
+  const withCredit = async () => {
+    const offer = await offerFreeCredit(db, { accountId: account.id, emailHash: await emailHash(), ipHash: await ipHash(request, deps.ipHashSecret) }, config, now)
     const latest = (await accountById(db, account.id)) ?? account
     noteOffer(deps, latest, offer.freeCredit, now)
-    return json({ ...accountView(latest, config, offer.wait), ...(offer.freeCredit === 'granted' ? { freeCreditGiven: true } : {}) })
+    return { view: accountView(latest, config, offer.wait), given: offer.freeCredit === 'granted' }
   }
+
   if (at === 'POST /sign-out') {
     await signOut(db, (await requestTokenHash(request))!, now)
     return json({ signedOut: true })
   }
+  if (at === 'POST /account/delete') {
+    await deleteAccount(db, account, await emailHash(), now)
+    return json({ deleted: true })
+  }
+  // Whether a name is free, as it is typed.
+  if (at === 'GET /handle') {
+    const handle = readHandle(new URL(request.url).searchParams.get('name'))
+    return json({ handle, free: await handleFree(db, account.id, handle) })
+  }
+  if (at === 'POST /account/handle') {
+    await takeHandle(db, account.id, readHandle((await body(request, config.maxFormBytes)).handle))
+    return json((await withCredit()).view)
+  }
+  // An account without a handle is not finished: it has no credit, and nothing but the above is for it.
+  if (at === 'GET /account') {
+    if (account.handle === null) return json(accountView(account, config))
+    // An account that missed its free credit to a daily limit gets it here once there is room: the
+    // app asks again when the wait is over. freeCreditGiven tells it the credit has just arrived.
+    const { view, given } = await withCredit()
+    return json({ ...view, ...(given ? { freeCreditGiven: true } : {}) })
+  }
+  if (account.handle === null) throw new HttpError(403, 'handle_required', 'Your Rolla account needs a handle. Update Rolla, then choose one.')
+  // For the phone server, which asks whether a computer's session may connect phones (phone/src/worker.ts).
+  if (at === 'GET /session') return json({ ok: true })
   if (at === 'POST /plan/interest') {
-    const input = await body(request, config.maxFormBytes)
-    await noteInterest(db, account, { email: input.email, ipHash: await ipHash(request, deps.ipHashSecret) }, config, deps.sendAlert, now)
+    await noteInterest(db, account, await ipHash(request, deps.ipHashSecret), config, deps.sendAlert, now)
     return json({ noted: true })
   }
   const proxy: ProxyDeps = { db, config, openaiKey: deps.openaiKey, openaiBaseUrl: deps.openaiBaseUrl, fetch: deps.fetch, waitUntil: deps.waitUntil, now: deps.now, log: deps.log }

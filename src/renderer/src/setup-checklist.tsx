@@ -36,7 +36,7 @@ function ProgressBar({
 const PAY_LABELS: Record<PayAction, string> = {
   "try-again": "Try again",
   "add-credit": "Add credit",
-  "sign-in": "Sign in",
+  "sign-up": "Sign up",
   "add-key": "Add key",
   "replace-key": "Replace key",
 };
@@ -71,6 +71,8 @@ function PayChoices({ pay, trying, onAction }: {
     </ul>
   );
 }
+
+const ACCOUNT_STEP = "Create your Rolla account";
 
 /** A question to start with, about one of the person's own instructionals. */
 export type SetupQuestion = { text: string; video: { id: string; durationMs: number } | null };
@@ -237,34 +239,15 @@ export function SetupChecklist({
             }
           : undefined,
     },
-    ...(phone
-      ? [
-          {
-            id: "phone" as const,
-            done: phone.paired !== null,
-            putOff: phone.putOff,
-            title: "Get Rolla on your phone",
-            detail: phone.paired !== null
-              ? `${phone.paired} is paired`
-              : phone.putOff
-                ? "Whenever you like. It is also under Phone at the top."
-                : "Watch your instructionals at the gym or on the sofa. They play straight from this computer, and nothing is uploaded.",
-            more: (
-              <div className="setup-phone-app">
-                <QrCode text={phone.page} label="QR code that gets the Rolla app on your phone" />
-                <div>
-                  <p>Scan with your phone’s camera to get the app, for {phonesServed(phone.apps)}.</p>
-                  <StoreButtons apps={phone.apps} compact />
-                </div>
-              </div>
-            ),
-            action: phone.paired !== null ? undefined : { label: "Pair your phone", icon: <Smartphone />, onClick: onPairPhone },
-            asideAction: { label: "Set up", onClick: () => { setPhoneOpen(true); onPutOffPhone(false); } },
-            dismiss: { label: "Not now", onClick: () => { setPhoneOpen(false); onPutOffPhone(true); } },
-          },
-        ]
-      : []),
-    pay.state === "getting"
+    pay.state === "sign-up"
+      ? {
+          done: false,
+          title: ACCOUNT_STEP,
+          detail: phone ? "It gives you free credit and Rolla on your phone. No password." : "It gives you free credit to ask with. No password.",
+          action: { label: "Sign up", onClick: () => onPayAction("sign-up") },
+          dismiss: { label: "Use my own OpenAI key", onClick: onManageAccess },
+        }
+      : pay.state === "getting"
       ? {
           done: false,
           running: true,
@@ -277,7 +260,7 @@ export function SetupChecklist({
       : pay.state === "paid"
         ? {
             done: true,
-            title: pay.by === "credit" ? "Get free credit" : "Add your OpenAI key",
+            title: pay.by === "credit" ? ACCOUNT_STEP : "Add your OpenAI key",
             detail: pay.detail,
             action: { label: "Manage", onClick: onManageAccess },
           }
@@ -287,6 +270,35 @@ export function SetupChecklist({
             more: <PayChoices pay={pay} trying={trying} onAction={onPayAction} />,
             asideAction: { label: "Set up", onClick: onManageAccess },
           },
+    ...(phone
+      ? [
+          {
+            id: "phone" as const,
+            done: phone.paired !== null,
+            putOff: phone.putOff,
+            // Connecting one needs the account that is offered just above.
+            locked: pay.state === "sign-up",
+            title: "Get Rolla on your phone",
+            detail: phone.paired !== null
+              ? `${phone.paired} is paired`
+              : phone.putOff
+                ? "Whenever you like. It is also under Phone at the top."
+                : "Watch at the gym or on the sofa. Nothing is uploaded.",
+            more: (
+              <div className="setup-phone-app">
+                <QrCode text={phone.page} label="QR code that gets the Rolla app on your phone" />
+                <div>
+                  <p>Scan with your phone’s camera to get the app, for {phonesServed(phone.apps)}.</p>
+                  <StoreButtons apps={phone.apps} compact />
+                </div>
+              </div>
+            ),
+            action: phone.paired !== null ? undefined : { label: "Pair your phone", icon: <Smartphone />, onClick: onPairPhone },
+            asideAction: pay.state === "sign-up" ? null : { label: "Set up", onClick: () => { setPhoneOpen(true); onPutOffPhone(false); } },
+            dismiss: { label: "Not now", onClick: () => { setPhoneOpen(false); onPutOffPhone(true); } },
+          },
+        ]
+      : []),
     {
       id: "question",
       done: setup.firstQuestion === "asked",

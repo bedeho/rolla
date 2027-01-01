@@ -39,3 +39,6 @@
 .credit-meter-panel .access-actions { margin-top: 4px; }
 /* The top bar moves the window, which would swallow the click there that closes the panel. */
 .inset-title-bar .topbar:has(.credit-meter-panel) { -webkit-app-region: no-drag; }
+
+/* In its place while nobody is signed in. */
+.topbar .sign-up-button { color: #eff1ed; font-weight: 700; }

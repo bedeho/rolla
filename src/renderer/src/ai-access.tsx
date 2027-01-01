@@ -1,12 +1,13 @@
-// AI access: how answers are paid for. Free Rolla credit (its bar and the notice when it runs low;
-// the meter in the top bar is in credit-meter.tsx) and the Rolla plan, which is not available yet:
-// asking for it only tells the Rolla team.
+// AI access: how answers are paid for. The free credit that comes with a Rolla account (its bar and the
+// notice when it runs low; the meter in the top bar is in credit-meter.tsx) and the Rolla plan, which is
+// not available yet: asking for it only tells the Rolla team.
 // The dialog that holds them is in access-dialog.tsx, the user's own key in own-key-card.tsx.
 import { useEffect, useRef, useState, type ReactElement } from "react";
 import { Sparkles } from "lucide-react";
-import { creditPercent, creditReturn, creditWait, creditWaitText, type CreditAccount, type CreditStatus } from "../../shared/credit";
+import { creditPercent, creditReturn, creditWait, creditWaitText, needsSignUp, type CreditAccount, type CreditStatus } from "../../shared/credit";
 import { errorText } from "./feedback";
 import { LoadingRegion, Skeleton, SkeletonText } from "./feedback-ui";
+import { signUp } from "./sign-up";
 import "./ai-access.css";
 
 /** How long the low-credit notice takes to slide away (see ai-access.css). */
@@ -54,7 +55,7 @@ export function LowCreditNotice({ account, onShowOptions, onDismiss }: { account
   );
 }
 
-/** Shown above the chat box once, when free credit this Mac was waiting for has arrived. */
+/** Shown above the chat box once, when free credit the account was waiting for has arrived. */
 export function CreditArrivedNotice({ onDismiss }: { onDismiss: () => void }): ReactElement {
   return (
     <div className="composer-blocker credit-arrived-notice rise-in" role="status">
@@ -69,6 +70,22 @@ export function CreditArrivedNotice({ onDismiss }: { onDismiss: () => void }): R
 /** Free credit in the AI access dialog, while it pays for answers: how much is left. */
 export function CreditPanel({ status }: { status: CreditStatus }): ReactElement | null {
   if (status.state === "off") return null;
+  if (needsSignUp(status))
+    return (
+      <section className="access-section" aria-labelledby="credit-panel-title">
+        <div className="access-row">
+          <h3 id="credit-panel-title"><Sparkles /> Free credit</h3>
+          <button type="button" className="access-button primary" onClick={() => void signUp()}>
+            {status.state === "needs-handle" ? "Choose your handle" : "Sign up"}
+          </button>
+        </div>
+        <p>
+          {status.state === "needs-handle"
+            ? `It arrives once you have chosen a handle for ${status.email}.`
+            : "Pays for your first answers. No password, just a code by email."}
+        </p>
+      </section>
+    );
   const account = status.state === "ready" ? status.account : null;
   const wait = account ? creditWait(account) : null;
   return (
@@ -80,7 +97,7 @@ export function CreditPanel({ status }: { status: CreditStatus }): ReactElement 
         ) : (
           account && (
             <span className={`access-state ${!account.usable ? "error" : account.low ? "warn" : "ok"}`}>
-              {!account.usable ? (account.grantedMicros > 0 ? "Used up" : "Not available") : `${creditPercent(account)}% left`}
+              {!account.usable ? (account.grantedMicros > 0 ? "Used up" : "Already used") : `${creditPercent(account)}% left`}
             </span>
           )
         )}
@@ -94,11 +111,11 @@ export function CreditPanel({ status }: { status: CreditStatus }): ReactElement 
               : !account.usable
               ? account.grantedMicros > 0
                 ? "Add your own OpenAI key below to keep asking questions."
-                : "Free credit is not available on this Mac right now. Add your own OpenAI key below."
-              : "Rolla pays for your first answers, on a model it chooses. When this runs out, add your own key."}
+                : "This email address has had its free credit. Add your own OpenAI key below."
+              : "When it runs out, add your own key."}
           </p>
         </>
-      ) : status.state === "unreachable" || status.state === "sign-in-required" ? (
+      ) : status.state === "unreachable" ? (
         <p className="fade-in">{status.message}</p>
       ) : (
         <LoadingRegion label="Checking your free credit…" className="credit-panel-skeleton">
@@ -111,22 +128,19 @@ export function CreditPanel({ status }: { status: CreditStatus }): ReactElement 
 }
 
 /** The Rolla plan in the AI access dialog. It is not available yet: asking for it tells the Rolla team. */
-export function PlanCard(): ReactElement {
-  const [open, setOpen] = useState(false);
-  const [email, setEmail] = useState("");
-  const [sending, setSending] = useState(false);
-  const [sent, setSent] = useState(false);
+export function PlanCard({ signedOut }: { /** Whom to tell is known only of someone signed in. */ signedOut: boolean }): ReactElement {
+  const [state, setState] = useState<"idle" | "sending" | "sent">("idle");
   const [error, setError] = useState("");
   const ask = async () => {
-    setSending(true);
     setError("");
+    if (signedOut && !(await signUp())) return;
+    setState("sending");
     try {
-      await window.rolla.settings.askForPlan(email);
-      setSent(true);
+      await window.rolla.settings.askForPlan();
+      setState("sent");
     } catch (nextError) {
       setError(errorText(nextError));
-    } finally {
-      setSending(false);
+      setState("idle");
     }
   };
   return (
@@ -135,44 +149,15 @@ export function PlanCard(): ReactElement {
         <h3 id="plan-card-title">
           <Sparkles /> Rolla plan <span className="access-tag soon">Coming soon</span>
         </h3>
-        {!open && !sent && (
-          <button type="button" className="access-button" onClick={() => setOpen(true)}>
-            Notify me
+        {state !== "sent" && (
+          <button type="button" className="access-button" disabled={state === "sending"} onClick={() => void ask()}>
+            {state === "sending" ? "Sending…" : "Notify me"}
           </button>
         )}
       </div>
       <p>A monthly fee, and no key to manage.</p>
-      {sent ? (
-        <p className="plan-sent rise-in" role="status">
-          Thanks. We&apos;ll let you know when it&apos;s ready{email.trim() ? ` at ${email.trim()}` : ""}.
-        </p>
-      ) : (
-        open && (
-          <form
-            className="key-form rise-in"
-            noValidate
-            onSubmit={(event) => {
-              event.preventDefault();
-              void ask();
-            }}
-          >
-            <div className="key-form-row">
-              <input
-                type="email"
-                value={email}
-                onChange={(event) => setEmail(event.target.value)}
-                placeholder="you@example.com (optional)"
-                aria-label="Your email (optional)"
-                autoFocus
-              />
-              <button type="submit" className="access-button" disabled={sending}>
-                {sending ? "Sending…" : "Tell me when it’s ready"}
-              </button>
-            </div>
-            {error && <p key={error} className="key-status error" role="alert">{error}</p>}
-          </form>
-        )
-      )}
+      {state === "sent" && <p className="plan-sent rise-in" role="status">Thanks. We&apos;ll email you when it&apos;s ready.</p>}
+      {error && <p key={error} className="key-status error" role="alert">{error}</p>}
     </section>
   );
 }

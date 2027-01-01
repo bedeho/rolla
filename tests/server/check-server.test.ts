@@ -1,14 +1,14 @@
 // The check that runs against the live server after each deploy (scripts/check-server.mjs), run here
 // against the server's code: it passes one that works, and says what is wrong with one that doesn't.
 import { describe, expect, it } from 'vitest'
-import { checkDevice, checkServer, deployedVersion } from '../../scripts/check-server.mjs'
+import { checkHandle, checkServer, deployedVersion } from '../../scripts/check-server.mjs'
 import { handle, type Deps } from '../../server/src/app'
 import type { ConfigEnv } from '../../server/src/config'
 import { CREDIT_CHART_OPENING, CREDIT_CHAT_OPENING, CREDIT_TITLE_OPENING } from '../../src/shared/credit-requests'
-import { testServer } from './harness'
+import { shippedEnv, testServer } from './harness'
 
 const VERSION = 'cb79d092-226e-4615-9858-314ff876cfd4'
-const DEVICE = checkDevice('pepper')
+const EMAIL = String(shippedEnv().CHECK_EMAIL)
 const PROMPTS = { chat: CREDIT_CHAT_OPENING, 'flow charts': CREDIT_CHART_OPENING, 'everything else': CREDIT_TITLE_OPENING }
 
 /** What OpenAI streams for a question cut off at 16 tokens. */
@@ -22,12 +22,12 @@ function deployed(overrides: Partial<Deps> = {}, env: ConfigEnv = {}) {
   server.respond((_url, init) => cutOff((JSON.parse(String(init.body)) as { model: string }).model))
   const passed: string[] = []
   const check = (version = VERSION) => checkServer({
-    url: 'https://rolla.test', version, device: DEVICE, prompts: PROMPTS, pause: async () => undefined, passed: (text: string) => passed.push(text),
+    url: 'https://rolla.test', version, email: EMAIL, secret: 'pepper', prompts: PROMPTS, pause: async () => undefined, passed: (text: string) => passed.push(text),
     fetch: (url: string, init: RequestInit) => handle(new Request(url, init), server.deps),
   }) as Promise<{ problems: string[]; warnings: string[] }>
   return { server, passed, check }
 }
-const accounts = (server: ReturnType<typeof testServer>) => server.raw.prepare('SELECT credit_micros, email FROM accounts').all() as Array<{ credit_micros: number; email: string | null }>
+const accounts = (server: ReturnType<typeof testServer>) => server.raw.prepare('SELECT credit_micros, email, handle FROM accounts').all() as Array<{ credit_micros: number; email: string; handle: string }>
 
 describe('checking the server after a deploy', () => {
   it('passes a server that works, having used each model, the email and next to no credit', async () => {
@@ -36,13 +36,14 @@ describe('checking the server after a deploy', () => {
     expect(passed).toHaveLength(7)
     expect(server.sent.map(({ init }) => (JSON.parse(String(init.body)) as { model: string }).model)).toEqual(['gpt-6.1-terra', 'gpt-6.2-sol', 'gpt-5.6-luna'])
     // An address that Resend has for tests, which nobody reads.
-    expect(server.emails.map(({ to }) => to)).toEqual(['delivered+cb79d092@resend.dev'])
+    expect(EMAIL).toMatch(/^delivered\+[\w-]+@resend\.dev$/)
+    expect(server.emails.map(({ to }) => to)).toEqual([EMAIL])
     // Later deploys go on with the same account, and are given nothing more.
     await check()
     await server.settle()
     const [account, ...others] = accounts(server)
     expect(others).toEqual([])
-    expect(account.email).toBeNull()
+    expect(account).toMatchObject({ email: EMAIL, handle: checkHandle('pepper') })
     expect(1_000_000 - account.credit_micros).toBeGreaterThan(0)
     expect(1_000_000 - account.credit_micros).toBeLessThan(2 * 1000)
     // It signs out, so no session is left lying about.
@@ -63,10 +64,20 @@ describe('checking the server after a deploy', () => {
     expect(await check()).toEqual({ problems: [], warnings: [] })
   })
 
-  it('says when nobody can start', async () => {
+  it('has codes that only someone with the server\'s secret and its version can work out', async () => {
+    const { server, check } = deployed()
+    await check()
+    const code = server.codeFor(EMAIL)
+    for (const other of [deployed({ ipHashSecret: 'salt' }), deployed({ version: 'another' })]) {
+      await other.server.call('POST', '/sign-in/code', { body: { email: EMAIL } })
+      expect(other.server.codeFor(EMAIL)).not.toBe(code)
+    }
+  })
+
+  it('says when nobody can sign in', async () => {
     const { server, check } = deployed()
     server.raw.exec('DROP TABLE sessions')
-    expect((await check()).problems).toEqual([expect.stringContaining('A computer cannot start on free credit. HTTP 500')])
+    expect((await check()).problems).toEqual([expect.stringContaining('Nobody can sign in. HTTP 500')])
   })
 
   it('says when OpenAI refuses the server\'s key, or one of the models', async () => {
@@ -91,14 +102,16 @@ describe('checking the server after a deploy', () => {
 
   it('says when sign-in codes cannot be emailed', async () => {
     const { check } = deployed({ sendEmail: async () => { throw new Error('Resend refused the email (HTTP 403)') } })
-    expect((await check()).problems).toEqual(['Sign-in codes cannot be emailed. HTTP 503: Rolla could not send the email just now. Try again in a few minutes.'])
+    expect((await check()).problems).toEqual(['Sign-in codes cannot be emailed, so nobody can sign up or in. HTTP 503: Rolla could not send the email just now. Try again in a few minutes.'])
   })
 
   it('only warns where a limit of the day is in the way', async () => {
-    const { server, check } = deployed({}, { FREE_CREDIT_DAILY_BUDGET_USD: '1', EMAIL_CODES_PER_DAY: '1' })
-    const token = await server.startDevice('ada')
-    await server.call('POST', '/sign-in/code', { token, body: { email: 'ada@example.com' } })
-    expect(await check()).toEqual({ problems: [], warnings: [expect.stringContaining('a limit for the day (daily-budget)'), expect.stringContaining('A sign-in code was not emailed')] })
+    const credit = deployed({}, { FREE_CREDIT_DAILY_BUDGET_USD: '1' })
+    await credit.server.signUp('ada')
+    expect(await credit.check()).toEqual({ problems: [], warnings: [expect.stringContaining('a limit for the day (daily-budget)')] })
+    const codes = deployed({}, { EMAIL_CODES_PER_DAY: '1' })
+    await codes.server.signIn('ada')
+    expect(await codes.check()).toEqual({ problems: [], warnings: [expect.stringContaining('A sign-in code was not emailed')] })
   })
 
   it('reads the version from what Wrangler wrote', () => {

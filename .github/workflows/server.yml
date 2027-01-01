@@ -28,6 +28,7 @@ on:
       - server/**
       - tests/server/**
       - src/shared/worker-sentry.ts
+      - src/shared/handle.ts
       # What credit pays for: a prompt or tool added here is accepted once the server redeploys.
       - src/shared/credit-requests.ts
       # Where the website's downloads are, and what the installers are called.
@@ -134,7 +135,7 @@ jobs:
           ( umask 077; node -e 'const names = [...process.env.WORKER_SECRETS.split(" "), ...process.env.OPTIONAL_WORKER_SECRETS.split(" ").filter(name => process.env[name])]; process.stdout.write(JSON.stringify(Object.fromEntries(names.map(name => [name, process.env[name]]))))' > "$file" )
           npx --yes "$WRANGLER" deploy --secrets-file "$file"
 
-      # Free credit, a sign-in email and an answer from each model, from the server that is live now. It
+      # Signing up by email, free credit and an answer from each model, from the server that is live now. It
       # costs about a twentieth of a cent of the check's own free credit. A failure here leaves the new
       # version live: put the problem right on main, or revert the change.
       - name: Check the live server

@@ -329,7 +329,7 @@ describe('the request and its reply', () => {
 })
 
 describe('what it costs, in words', () => {
-  const account = (percent: number): CreditAccount => ({ remainingMicros: 500_000 * percent / 100, grantedMicros: 500_000, usable: percent > 0, low: false, email: null })
+  const account = (percent: number): CreditAccount => ({ remainingMicros: 500_000 * percent / 100, grantedMicros: 500_000, usable: percent > 0, low: false, email: 'ada@example.com', handle: 'ada', freeCreditWait: null })
   const cost = chapterCostMicros(56_000)
   const offer = (videos: number): ChapterOffer => ({ videos, costs: Array.from({ length: videos }, () => cost), untranscribed: 0 })
 

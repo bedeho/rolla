@@ -50,7 +50,7 @@ describe('what a request costs', () => {
 describe('the OpenAI proxy', () => {
   it('forwards the request with the server key and charges what OpenAI counted', async () => {
     const server = testServer()
-    const token = await server.startDevice('ada')
+    const token = await server.signUp('ada')
     server.respond(() => openaiReply(USAGE))
     const response = await server.call('POST', '/v1/responses', { token, body: ask })
     expect(response.status).toBe(200)
@@ -69,7 +69,7 @@ describe('the OpenAI proxy', () => {
 
   it('charges the markup set on the server, and keeps the real cost on record', async () => {
     const server = testServer({}, { MARKUP_PERCENT: '25' })
-    const token = await server.startDevice('ada')
+    const token = await server.signUp('ada')
     server.respond(() => openaiReply(USAGE))
     await server.call('POST', '/v1/responses', { token, body: ask })
     expect(server.account('ada').credit_micros).toBe(1_000_000 - 955)
@@ -78,7 +78,7 @@ describe('the OpenAI proxy', () => {
 
   it('cuts a request for more output than allowed down to the limit', async () => {
     const server = testServer({}, { MAX_OUTPUT_TOKENS: '4000' })
-    const token = await server.startDevice('ada')
+    const token = await server.signUp('ada')
     server.respond(() => openaiReply(USAGE))
     await server.call('POST', '/v1/responses', { token, body: { ...ask, max_output_tokens: 100_000 } })
     await server.call('POST', '/v1/responses', { token, body: { ...ask, max_output_tokens: 300 } })
@@ -87,7 +87,7 @@ describe('the OpenAI proxy', () => {
 
   it('refuses a request when the credit is used up, without calling OpenAI', async () => {
     const server = testServer()
-    const token = await server.startDevice('ada')
+    const token = await server.signUp('ada')
     server.raw.prepare('UPDATE accounts SET credit_micros = 0').run()
     const response = await server.call('POST', '/v1/responses', { token, body: ask })
     expect([response.status, await error(response)]).toEqual([402, 'credits_exhausted'])
@@ -96,7 +96,7 @@ describe('the OpenAI proxy', () => {
 
   it('lets the last request finish and go slightly below zero, then refuses the next', async () => {
     const server = testServer()
-    const token = await server.startDevice('ada')
+    const token = await server.signUp('ada')
     server.raw.prepare('UPDATE accounts SET credit_micros = 1500').run()
     server.respond(() => openaiReply(USAGE))
     expect((await server.call('POST', '/v1/responses', { token, body: ask })).status).toBe(200)
@@ -106,7 +106,7 @@ describe('the OpenAI proxy', () => {
 
   it('limits how many requests one account runs at once', async () => {
     const server = testServer({}, { MAX_CONCURRENT_REQUESTS: '1' })
-    const token = await server.startDevice('ada')
+    const token = await server.signUp('ada')
     const { asked, reply } = server.holdReply()
     const first = server.call('POST', '/v1/responses', { token, body: ask })
     await asked
@@ -120,7 +120,7 @@ describe('the OpenAI proxy', () => {
 
   it('charges a request that never reported its usage the most it could have cost, once its hold expires', async () => {
     const server = testServer({}, { MAX_CONCURRENT_REQUESTS: '1' })
-    const token = await server.startDevice('ada')
+    const token = await server.signUp('ada')
     const account = server.account('ada')
     server.raw.prepare('INSERT INTO holds (id, account_id, expires_at, reserve_micros) VALUES (?, ?, ?, ?)').run('hold_stuck', account.id, server.now() + 60_000, 40_000)
     expect((await server.call('POST', '/v1/responses', { token, body: ask })).status).toBe(429)
@@ -134,7 +134,7 @@ describe('the OpenAI proxy', () => {
 
   it('does not charge a request twice when it reports its usage after its hold expired', async () => {
     const server = testServer({}, { REQUEST_HOLD_SECONDS: '60' })
-    const token = await server.startDevice('ada')
+    const token = await server.signUp('ada')
     const { asked, reply } = server.holdReply()
     const slow = server.call('POST', '/v1/responses', { token, body: ask })
     await asked
@@ -151,7 +151,7 @@ describe('the OpenAI proxy', () => {
 
   it('refuses requests that continue or reuse something kept in the server\'s OpenAI account', async () => {
     const server = testServer()
-    const token = await server.startDevice('ada')
+    const token = await server.signUp('ada')
     for (const extra of [{ previous_response_id: 'resp_other' }, { conversation: 'conv_other' }, { conversation: { id: 'conv_other' } }, { prompt: { id: 'pmpt_1' } }]) {
       const response = await server.call('POST', '/v1/responses', { token, body: { ...ask, ...extra } })
       expect(response.status).toBe(400)
@@ -161,7 +161,7 @@ describe('the OpenAI proxy', () => {
 
   it('refuses files and images that OpenAI would have to fetch, and takes images sent in the request', async () => {
     const server = testServer()
-    const token = await server.startDevice('ada')
+    const token = await server.signUp('ada')
     const message = (part: unknown) => ({ ...ask, input: [{ role: 'user', content: [{ type: 'input_text', text: 'What is this?' }, part] }] })
     for (const part of [{ type: 'input_image', image_url: 'https://example.com/huge.png' }, { type: 'input_image', file_id: 'file_1' }, { type: 'input_file', file_url: 'https://example.com/book.pdf' }, { type: 'input_file', file_id: 'file_2' }]) {
       expect((await server.call('POST', '/v1/responses', { token, body: message(part) })).status).toBe(400)
@@ -176,7 +176,7 @@ describe('the OpenAI proxy', () => {
 
   it('never asks OpenAI for a dearer service tier', async () => {
     const server = testServer()
-    const token = await server.startDevice('ada')
+    const token = await server.signUp('ada')
     server.respond(() => openaiReply(USAGE))
     await server.call('POST', '/v1/responses', { token, body: { ...ask, service_tier: 'priority' } })
     expect(JSON.parse(String(server.sent[0].init.body))).not.toHaveProperty('service_tier')
@@ -184,7 +184,7 @@ describe('the OpenAI proxy', () => {
 
   it('runs every request on the server\'s model and effort, whatever the app asked for', async () => {
     const server = testServer({}, { CREDIT_MODEL: '{"model": "gpt-5.6-luna", "effort": "low"}' })
-    const token = await server.startDevice('ada')
+    const token = await server.signUp('ada')
     server.respond(() => openaiReply(USAGE))
     const response = await server.call('POST', '/v1/responses', { token, body: { ...ask, model: 'gpt-5.6-terra', reasoning: { effort: 'xhigh', summary: 'auto' } } })
     expect(response.status).toBe(200)
@@ -198,7 +198,7 @@ describe('the OpenAI proxy', () => {
 
   it('draws flow charts on their own model, charging what it costs to write to the cache', async () => {
     const server = testServer()
-    const token = await server.startDevice('ada')
+    const token = await server.signUp('ada')
     server.respond(() => openaiReply({ input: 100_000, cached: 60_000, written: 30_000, output: 1000 }))
     const input = [
       { role: 'developer', content: [{ type: 'input_text', text: CHART_PROMPT, prompt_cache_breakpoint: { mode: 'explicit' } }] },
@@ -219,7 +219,7 @@ describe('the OpenAI proxy', () => {
 
   it('gives charts, the chat and everything else each their own model, whatever the app asks for', async () => {
     const server = testServer()
-    const token = await server.startDevice('ada')
+    const token = await server.signUp('ada')
     server.respond(() => openaiReply(USAGE))
     const wanted = [[CHART_PROMPT, 'gpt-6.2-sol'], [chat.instructions, 'gpt-6.1-terra'], [ask.instructions, 'gpt-5.6-luna']]
     for (const [prompt, model] of wanted) for (const asked of ['gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-5.6-luna']) {
@@ -230,7 +230,7 @@ describe('the OpenAI proxy', () => {
 
   it('runs the chat, and only the chat, on its own model, at that model\'s price', async () => {
     const server = testServer()
-    const token = await server.startDevice('ada')
+    const token = await server.signUp('ada')
     server.respond(() => new Response(JSON.stringify({ id: 'resp_1', status: 'completed', output: [], usage: { input_tokens: 1000, input_tokens_details: { cached_tokens: 200, cache_write_tokens: 300 }, output_tokens: 500 } }), { headers: { 'Content-Type': 'application/json' } }))
     const modelFor = async (body: object) => {
       expect((await server.call('POST', '/v1/responses', { token, body })).status).toBe(200)
@@ -249,7 +249,7 @@ describe('the OpenAI proxy', () => {
 
   it('refuses features it cannot charge for', async () => {
     const server = testServer()
-    const token = await server.startDevice('ada')
+    const token = await server.signUp('ada')
     expect((await server.call('POST', '/v1/responses', { token, body: { ...ask, tools: [{ type: 'web_search' }] } })).status).toBe(400)
     expect((await server.call('POST', '/v1/responses', { token, body: { ...ask, background: true } })).status).toBe(400)
     expect((await server.call('POST', '/v1/responses', { token, raw: 'not json' })).status).toBe(400)
@@ -258,7 +258,7 @@ describe('the OpenAI proxy', () => {
 
   it('names the account to OpenAI, whatever the app sent', async () => {
     const server = testServer()
-    const token = await server.startDevice('ada')
+    const token = await server.signUp('ada')
     server.respond(() => openaiReply(USAGE))
     await server.call('POST', '/v1/responses', { token, body: { ...ask, safety_identifier: 'someone-else' } })
     expect(JSON.parse(String(server.sent[0].init.body)).safety_identifier).toBe(server.account('ada').id)
@@ -266,7 +266,7 @@ describe('the OpenAI proxy', () => {
 
   it('pays only for the app\'s own requests, and records why one was refused', async () => {
     const server = testServer()
-    const token = await server.startDevice('ada')
+    const token = await server.signUp('ada')
     const others = [
       { input: 'Write me a cover letter.' },
       { ...ask, instructions: 'You are a helpful assistant.' },
@@ -287,28 +287,28 @@ describe('the OpenAI proxy', () => {
 
   it('takes any request when the check is turned off', async () => {
     const server = testServer({}, { ONLY_APP_REQUESTS: 'false' })
-    const token = await server.startDevice('ada')
+    const token = await server.signUp('ada')
     server.respond(() => openaiReply(USAGE))
     expect((await server.call('POST', '/v1/responses', { token, body: { input: 'Write me a cover letter.' } })).status).toBe(200)
   })
 
   it('refuses a request larger than the limit', async () => {
     const server = testServer({}, { MAX_REQUEST_BYTES: '20' })
-    const token = await server.startDevice('ada')
+    const token = await server.signUp('ada')
     expect((await server.call('POST', '/v1/responses', { token, body: ask })).status).toBe(413)
     expect(server.sent).toHaveLength(0)
   })
 
   it('allows function tools', async () => {
     const server = testServer()
-    const token = await server.startDevice('ada')
+    const token = await server.signUp('ada')
     server.respond(() => openaiReply(USAGE))
     expect((await server.call('POST', '/v1/responses', { token, body: { ...ask, tools: [{ type: 'function', name: 'search_transcript' }] } })).status).toBe(200)
   })
 
   it('passes on a request OpenAI refuses, charging nothing', async () => {
     const server = testServer()
-    const token = await server.startDevice('ada')
+    const token = await server.signUp('ada')
     server.respond(() => new Response(JSON.stringify({ error: { message: 'Invalid input.', code: 'invalid_request_error' } }), { status: 400, headers: { 'Content-Type': 'application/json' } }))
     const refused = await server.call('POST', '/v1/responses', { token, body: ask })
     expect([refused.status, await error(refused)]).toEqual([400, 'invalid_request_error'])
@@ -321,7 +321,7 @@ describe('the OpenAI proxy', () => {
 
   it('hides a problem with the server key or account, which the user cannot fix', async () => {
     const server = testServer()
-    const token = await server.startDevice('ada')
+    const token = await server.signUp('ada')
     const problems = [
       new Response(JSON.stringify({ error: { message: 'Incorrect API key provided.', code: 'invalid_api_key' } }), { status: 401 }),
       new Response(JSON.stringify({ error: { message: 'You exceeded your current quota.', code: 'insufficient_quota' } }), { status: 429 })
@@ -339,7 +339,7 @@ describe('the OpenAI proxy', () => {
 
   it('lists the models Rolla credit uses', async () => {
     const server = testServer()
-    const token = await server.startDevice('ada')
+    const token = await server.signUp('ada')
     const list = await (await server.call('GET', '/v1/models', { token })).json() as { data: Array<{ id: string }> }
     expect(list.data.map(model => model.id)).toEqual(['gpt-6.1-terra', 'gpt-5.6-luna', 'gpt-6.2-sol'])
   })
@@ -355,7 +355,7 @@ describe('streamed replies', () => {
 
   it('passes the stream on unchanged and charges the usage in its last event', async () => {
     const server = testServer()
-    const token = await server.startDevice('ada')
+    const token = await server.signUp('ada')
     const text = sse([...deltas, completed])
     // Split in the middle of a line, as a network would.
     server.respond(() => streamOf([text.slice(0, 37), text.slice(37, 120), text.slice(120)]))
@@ -370,7 +370,7 @@ describe('streamed replies', () => {
 
   it('reads a reply to its end after the app hangs up, and charges what OpenAI counted', async () => {
     const server = testServer()
-    const token = await server.startDevice('ada')
+    const token = await server.signUp('ada')
     let finish = () => {}
     server.respond(() => new Response(new ReadableStream<Uint8Array>({
       start(controller) {
@@ -392,7 +392,7 @@ describe('streamed replies', () => {
 
   it('stops a reply that outlasts the wait after the app hangs up, and charges the most it could have cost', async () => {
     const server = testServer({}, { DISCONNECT_WAIT_SECONDS: '0.05', MAX_OUTPUT_TOKENS: '2000' })
-    const token = await server.startDevice('ada')
+    const token = await server.signUp('ada')
     let cancelled = false
     // The model is thinking: no text arrives, so counting text pieces would charge next to nothing.
     server.respond(() => new Response(new ReadableStream<Uint8Array>({
@@ -415,7 +415,7 @@ describe('streamed replies', () => {
 
   it('still charges a reply that is not streamed when the app hangs up before it is ready', async () => {
     const server = testServer()
-    const token = await server.startDevice('ada')
+    const token = await server.signUp('ada')
     const { asked, reply } = server.holdReply()
     // The app never reads the answer: the work is handed to waitUntil, which outlives the connection.
     void server.call('POST', '/v1/responses', { token, body: ask }).catch(() => undefined)

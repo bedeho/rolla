@@ -1,5 +1,5 @@
-// What someone new to Rolla does first, in one go: a computer the server has never seen gets its free
-// credit, its owner signs in with an emailed code, and the credit pays for a whole flow chart. The app's
+// What someone new to Rolla does first, in one go: they sign up with an emailed code and a handle, which
+// gives them their free credit, and the credit pays for a whole flow chart. The app's
 // real code runs against the server's real code and shipped settings; only OpenAI and the email are
 // faked. The tests of each part are beside this one, in ../rolla-credit.test.ts and in
 // ../chart-agent.test.ts, and ../window/setup.test.ts does the same by clicking through the app. It is in
@@ -14,23 +14,25 @@ import { replyMicros, type AgentRequest } from '../../src/main/chart-agent/agent
 import { ChartMaker } from '../../src/main/chart-maker'
 import { AppDatabase } from '../../src/main/database'
 import { OpenAIAccess } from '../../src/main/openai-access'
-import { RollaCredit } from '../../src/main/rolla-credit'
+import { RollaCredit, SIGNED_OUT } from '../../src/main/rolla-credit'
 import { apiAvailability } from '../../src/shared/api-key'
 import { removeTemp } from '../helpers/temp'
 import { CHART, CHART_REPLIES, chartReplies } from './chart-replies'
-import { device, testServer } from './harness'
+import { testServer } from './harness'
 
 const cleanUp: Array<() => void> = []
 afterEach(() => { cleanUp.splice(0).reverse().forEach(undo => undo()); vi.unstubAllGlobals() })
 
-it('gives a new computer free credit, signs its owner in, and makes a whole flow chart with the credit', async () => {
+it('signs someone new up, gives them free credit, and makes a whole flow chart with it', async () => {
   const server = testServer()
   server.respond(chartReplies())
   // The app may reach the Rolla server and nothing else: OpenAI is only ever asked by the server.
+  let asks = 0
   vi.stubGlobal('fetch', async (input: string | URL | Request, init?: RequestInit) => {
     const request = new Request(input, init)
     if (!request.url.startsWith('https://rolla.test/')) throw new Error(`The app asked ${request.url}`)
     request.headers.set('CF-Connecting-IP', '203.0.113.7')
+    asks += 1
     return handle(request, server.deps)
   })
 
@@ -38,7 +40,7 @@ it('gives a new computer free credit, signs its owner in, and makes a whole flow
   const root = mkdtempSync(join(tmpdir(), 'rolla-signup-')); cleanUp.push(() => removeTemp(root))
   const db = new AppDatabase(join(root, 'library.sqlite'))
   const saved: Array<string | null> = []
-  const credit = new RollaCredit({ url: 'https://rolla.test', device: async () => device('ada'), loadToken: async () => null, saveToken: async token => { saved.push(token) }, onChange: () => undefined })
+  const credit = new RollaCredit({ url: 'https://rolla.test', loadToken: async () => null, saveToken: async token => { saved.push(token) }, onChange: () => undefined })
   const openai = new OpenAIAccess(() => null, error => credit.noteFailure(error), credit)
   const access = () => apiAvailability({ state: 'missing' }, credit.current())
   const maker = new ChartMaker({
@@ -48,26 +50,30 @@ it('gives a new computer free credit, signs its owner in, and makes a whole flow
   })
   cleanUp.push(() => maker.shutdown())
 
-  // Rolla opens for the first time, on a computer the server has never seen.
-  expect(server.account('ada')).toBeUndefined()
+  // Rolla opens for the first time. Nobody is signed in, so the server is asked nothing and nothing can be made.
   await credit.refresh()
-  expect(credit.current()).toMatchObject({ state: 'ready', account: { remainingMicros: 1_000_000, grantedMicros: 1_000_000, usable: true, email: null } })
-  expect(access()).toMatchObject({ usable: true, source: 'credit' })
-  expect(saved).toEqual([expect.any(String)])
+  expect(credit.current()).toEqual({ state: 'signed-out' })
+  expect(access()).toMatchObject({ usable: false, fix: 'sign-up' })
+  await expect(openai.ready()).rejects.toThrow(SIGNED_OUT)
+  expect(asks).toBe(0)
 
-  // They sign in. The code reaches the address they gave, a wrong one gets nobody in, and the credit stays theirs.
+  // They sign up. The code reaches the address they gave, and a wrong one gets nobody in.
   const email = 'ada@example.com'
   await credit.requestSignInCode(email)
   const code = server.codeFor(email)
   expect(code).toMatch(/^\d{6}$/)
   await expect(credit.signIn(email, code === '000000' ? '000001' : '000000')).rejects.toThrow('That code is not right')
-  await credit.signIn(email, code)
-  expect(credit.current()).toMatchObject({ state: 'ready', account: { remainingMicros: 1_000_000, grantedMicros: 1_000_000, usable: true, email } })
-  // The session they had is over, and the new one is kept: what follows is paid for by the signed-in account.
-  const [before, after] = saved
-  expect(saved).toEqual([before, expect.any(String)])
-  expect((await server.call('GET', '/account', { token: before! })).status).toBe(401)
-  expect(await (await server.call('GET', '/account', { token: after! })).json()).toMatchObject({ email })
+  expect(server.account('ada')).toBeUndefined()
+  expect(await credit.signIn(email, code)).toEqual({ state: 'needs-handle', email })
+  expect(saved).toEqual([expect.any(String)])
+  // The handle finishes it, and brings the credit. Names kept for Rolla itself are nobody's.
+  expect(await credit.handleFree('rolla')).toBe(false)
+  await expect(credit.setHandle('rolla')).rejects.toThrow('@rolla is taken')
+  expect(access()).toMatchObject({ usable: false, fix: 'sign-up' })
+  expect(await credit.handleFree('ada')).toBe(true)
+  await credit.setHandle('ada')
+  expect(credit.current()).toMatchObject({ state: 'ready', account: { remainingMicros: 1_000_000, grantedMicros: 1_000_000, usable: true, email, handle: 'ada' } })
+  expect(access()).toMatchObject({ usable: true, source: 'credit' })
 
   // The demo's first lesson, transcribed. Its file isn't there, so its pictures are black, but they are pictures.
   const { id } = db.createInstructional('Closed Guard Fundamentals')

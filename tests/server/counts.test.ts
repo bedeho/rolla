@@ -1,4 +1,4 @@
-// The counts of downloads, installs and returning users (server/src/counts.ts).
+// The counts of downloads, sign-ups and returning users (server/src/counts.ts).
 import { describe, expect, it } from 'vitest'
 import { runCounts } from '../../server/src/counts'
 import { shippedEnv, testServer } from './harness'
@@ -111,21 +111,21 @@ describe('the days people share', () => {
 })
 
 /** The path and query of the link to an account's page, as the owner's email gives it. */
-const linkIn = (text: string) => /https:\/\/rolla-credits\.bedeho\.workers\.dev(\/computer\?\S+)/.exec(text)?.[1] ?? ''
+const linkIn = (text: string) => /https:\/\/rolla-credits\.bedeho\.workers\.dev(\/ours\?\S+)/.exec(text)?.[1] ?? ''
 
-describe('the owner\'s own computers', () => {
-  it('are left out through the link in the new computer email, and put back the same way', async () => {
+describe('the owner\'s own accounts', () => {
+  it('are left out through the link in the sign-up email, and put back the same way', async () => {
     const server = testServer()
-    await server.startDevice('ada')
+    await server.signUp('ada')
     await server.settle()
     const link = linkIn(server.newAccountAlerts[0].text)
     const ours = () => (server.raw.prepare('SELECT ours FROM accounts').get() as { ours: number }).ours
     // Opening it changes nothing, so a mail program that checks links can't.
     const page = await server.call('GET', link)
-    expect(await page.text()).toContain('This computer counts as an install')
+    expect(await page.text()).toContain('This account counts as a sign-up')
     expect(page.headers.get('Content-Type')).toContain('text/html')
     expect(ours()).toBe(0)
-    expect(await (await server.call('POST', link)).text()).toContain('This computer is yours')
+    expect(await (await server.call('POST', link)).text()).toContain('This account is yours')
     expect(ours()).toBe(1)
     await server.call('POST', link)
     expect(ours()).toBe(0)
@@ -133,12 +133,12 @@ describe('the owner\'s own computers', () => {
 
   it('need the key from the email', async () => {
     const server = testServer()
-    await server.startDevice('ada')
-    await server.startDevice('bo')
+    await server.signUp('ada')
+    await server.signUp('bo')
     await server.settle()
     const [link, other] = server.newAccountAlerts.map(alert => linkIn(alert.text))
     const key = link.split('key=')[1]
-    for (const path of ['/computer', link.replace(key, ''), link.replace(key, 'f'.repeat(64)), other.replace(/key=.*/, `key=${key}`)]) {
+    for (const path of ['/ours', link.replace(key, ''), link.replace(key, 'f'.repeat(64)), other.replace(/key=.*/, `key=${key}`)]) {
       expect((await server.call('POST', path)).status).toBe(404)
     }
     expect(server.raw.prepare('SELECT SUM(ours) AS ours FROM accounts').get()).toEqual({ ours: 0 })
@@ -146,47 +146,52 @@ describe('the owner\'s own computers', () => {
 })
 
 describe('the weekly email', () => {
-  it('gives last week\'s downloads, installs and returning users on Monday, once', async () => {
+  it('gives last week\'s downloads, sign-ups and returning users on Monday, once', async () => {
     // The harness starts on Friday 18 December 2026.
     const server = testServer()
     await server.call('GET', DMG, click())
-    await server.startDevice('early')
+    await server.signUp('early')
     await use(server, bo, { platform: 'windows' })
     server.advance(4 * DAY) // Tuesday the 22nd
     for (let i = 0; i < 3; i++) await server.call('GET', DMG, click())
     await server.call('GET', '/download/Rolla-0.3.14-windows-x64-setup.exe', click())
-    await server.startDevice('ada', '198.51.100.1')
-    await server.startDevice('mine', '198.51.100.2')
+    await server.signUp('ada', '198.51.100.1')
+    await server.signUp('mine', '198.51.100.2')
+    await server.signIn('unfinished', '198.51.100.4')
+    await server.call('POST', '/account/delete', { token: await server.signUp('gone', '198.51.100.5') })
     await use(server, ada)
     await use(server, bo, { platform: 'windows' })
     server.raw.prepare('UPDATE accounts SET ours = 1 WHERE id = ?').run(server.account('mine').id)
     await server.settle()
     await daily(server)
     server.advance(6 * DAY) // Monday the 28th
-    await server.startDevice('late', '198.51.100.3')
+    await server.signUp('late', '198.51.100.3')
     await daily(server)
     await daily(server)
     server.advance(DAY)
     await daily(server)
 
     // One on Tuesday the 22nd, for the Monday before, and one on the 28th.
-    expect(server.alerts.map(alert => alert.subject)).toEqual(['Rolla: 1 download and 1 new install last week', 'Rolla: 4 downloads and 1 new install last week'])
+    expect(server.alerts.map(alert => alert.subject)).toEqual(['Rolla: 1 download and 1 new sign-up last week', 'Rolla: 4 downloads and 2 new sign-ups last week'])
     const { text } = server.alerts[1]
-    expect(text.split('\n').slice(0, 14).join('\n')).toBe(`Rolla, Mon 21 Dec to Sun 27 Dec.
+    expect(text.split('\n').slice(0, 13).join('\n')).toBe(`Rolla, Mon 21 Dec to Sun 27 Dec.
 
 Downloads from the website: 4 (the week before: 1)
   Mac, Apple Silicon: 3
   Windows: 1
 
-New installs: 1 (the week before: 1). 2 so far.
-  Left out: 1 computer of yours.
+New sign-ups: 2 (the week before: 1). 3 so far.
+  Left out: 1 account of yours.
 
 Opened Rolla, of the people who share it: 2 computers (Mac 1, Windows 1)
   Came back, having opened it on more than one day: 1
 
-The new computers, by when they first opened Rolla (UTC). Open the address of one that is yours to leave it out.
-  Tue 22 Dec at 12:00, no AI requests`)
-    expect(linkIn(text)).toContain(server.account('ada').id)
+The new accounts, by when they signed up (UTC). Open the address of one that is yours to leave it out.`)
+    // Someone who only proved their address is not in it, and someone who has left still is.
+    expect(text).toContain('\n  @ada, Tue 22 Dec at 12:00, no AI requests\n')
+    expect(text).toContain('\n  Deleted since, Tue 22 Dec at 12:00, no AI requests\n')
+    expect(text).toContain(server.account('ada').id)
+    expect(text).not.toContain('unfinished')
   })
 
   it('is tried again the next day when it could not be sent, and not after that', async () => {
@@ -200,7 +205,7 @@ The new computers, by when they first opened Rolla (UTC). Open the address of on
     await daily(server)
     server.advance(DAY)
     await daily(server)
-    expect(sent).toEqual(['Rolla: 0 downloads and 0 new installs last week'])
+    expect(sent).toEqual(['Rolla: 0 downloads and 0 new sign-ups last week'])
   })
 })
 

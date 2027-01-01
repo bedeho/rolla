@@ -5,13 +5,12 @@ import { classifyOpenAIError } from '../shared/openai-failure'
 import type { AnalysisModel } from '../shared/models'
 import { runWithOpenAIRetry } from './openai-retry'
 import { streamResponse } from './openai-stream'
-import type { CreditSession } from './rolla-credit'
+import { SIGNED_OUT, type CreditSession } from './rolla-credit'
 
 /** Free Rolla credit, as OpenAIAccess needs it. RollaCredit is the real one. */
 export interface CreditSource {
   enabled(): boolean
   session(): Promise<CreditSession>
-  restart(): Promise<CreditSession>
   /** After each request through the server, to update the meter. */
   noteRequest(): void
 }
@@ -23,9 +22,15 @@ interface Credentials { source: AccessSource; apiKey: string; baseURL?: string }
 /** What the app says when the Rolla server cannot be reached, instead of blaming OpenAI, which it never got to. */
 export const SERVER_UNREACHABLE = 'Rolla could not reach its server for free credit. Check your internet connection, or add your own API key.'
 
-/** With credit, a request that never got an answer never reached the Rolla server: say that, not that OpenAI is down. */
-function throwIfServerUnreachable(error: unknown): void {
-  if (classifyOpenAIError(error).kind === 'unreachable') throw new Error(SERVER_UNREACHABLE, { cause: error })
+/**
+ * A failed request that credit would have paid for went to the Rolla server, not to OpenAI: one that got
+ * no answer never reached that server, and a refused key is a session that has ended. Say so.
+ */
+function creditError(error: unknown): unknown {
+  const { kind } = classifyOpenAIError(error)
+  if (kind === 'unreachable') return new Error(SERVER_UNREACHABLE, { cause: error })
+  if (kind === 'key-rejected') return new Error(SIGNED_OUT, { cause: error })
+  return error
 }
 
 /** The AI SDK model for `model` with these credentials. Through the Rolla server, the session token goes where the key would. */
@@ -63,17 +68,11 @@ export class OpenAIAccess {
   ) {}
 
   /** The user's own key, else a Rolla credit session. An own key is used even when credit could pay. */
-  private async credentials(restart = false): Promise<Credentials> {
+  private async credentials(): Promise<Credentials> {
     const key = this.key()
     if (key) return { source: { kind: 'own-key' }, apiKey: key }
     if (this.credit?.enabled()) {
-      let session: CreditSession
-      try { session = restart ? await this.credit.restart() : await this.credit.session() }
-      catch (error) {
-        // A refusal from the server, such as no credit for this Mac, says what is wrong; a lost connection does not.
-        if (typeof (error as { status?: unknown } | null)?.status === 'number') throw error
-        throw new Error(SERVER_UNREACHABLE, { cause: error })
-      }
+      const session = await this.credit.session()
       return { source: { kind: 'credit' }, apiKey: session.token, baseURL: session.baseURL }
     }
     throw new Error('Set up AI access first: click Finish setup in the top bar.')
@@ -100,27 +99,15 @@ export class OpenAIAccess {
 
   /**
    * Runs one model call through the Agents SDK, trying again after failures that can pass on their
-   * own (a lost connection, a rate limit, a server error). onStatus is told about each wait. A
-   * Rolla session the server no longer accepts is replaced once, and the call sent again.
+   * own (a lost connection, a rate limit, a server error). onStatus is told about each wait.
    */
   async run<T>(operation: () => Promise<T>, onStatus?: (status: string) => void): Promise<T> {
-    const source = await this.use()
-    const attempt = () => this.retrying(operation, onStatus)
-    try {
-      return await attempt()
-    } catch (error) {
-      if (source.kind === 'credit') throwIfServerUnreachable(error)
-      if (source.kind !== 'credit' || !this.credit || classifyOpenAIError(error).kind !== 'key-rejected') throw error
-      provider.current = openAIProvider(await this.credentials(true))
-      return await attempt()
-    } finally {
-      if (source.kind === 'credit') this.credit?.noteRequest()
-    }
+    return this.charged(await this.use(), () => this.retrying(operation, onStatus))
   }
 
   /**
    * The AI SDK counterpart of run(): hands `operation` a model object for `model`, with the same
-   * retries and the same Rolla session replacement. The operation must set maxRetries: 0 on its
+   * retries. The operation must set maxRetries: 0 on its
    * AI SDK calls, so that the waits here are the only ones.
    */
   runWith<T>(model: AnalysisModel, operation: (languageModel: LanguageModel) => Promise<T>, onStatus?: (status: string) => void): Promise<T> {
@@ -138,16 +125,15 @@ export class OpenAIAccess {
 
   private async paying<T>(operation: (credentials: Credentials) => Promise<T>, onStatus?: (status: string) => void): Promise<T> {
     const credentials = await this.credentials()
-    const attempt = (current: Credentials) => this.retrying(() => operation(current), onStatus)
-    try {
-      return await attempt(credentials)
-    } catch (error) {
-      if (credentials.source.kind === 'credit') throwIfServerUnreachable(error)
-      if (credentials.source.kind !== 'credit' || !this.credit || classifyOpenAIError(error).kind !== 'key-rejected') throw error
-      return await attempt(await this.credentials(true))
-    } finally {
-      if (credentials.source.kind === 'credit') this.credit?.noteRequest()
-    }
+    return this.charged(credentials.source, () => this.retrying(() => operation(credentials), onStatus))
+  }
+
+  /** Runs a call, and when credit pays for it, says what went wrong there and has the meter updated. */
+  private async charged<T>(source: AccessSource, call: () => Promise<T>): Promise<T> {
+    if (source.kind !== 'credit') return call()
+    try { return await call() }
+    catch (error) { throw creditError(error) }
+    finally { this.credit?.noteRequest() }
   }
 
   /**
@@ -156,7 +142,7 @@ export class OpenAIAccess {
    */
   failed(error: unknown): string {
     this.onFailure(error)
-    if (error instanceof Error && error.message === SERVER_UNREACHABLE) return SERVER_UNREACHABLE
+    if (error instanceof Error && [SERVER_UNREACHABLE, SIGNED_OUT].includes(error.message)) return error.message
     return classifyOpenAIError(error).message
   }
 }

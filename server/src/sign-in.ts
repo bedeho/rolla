@@ -1,8 +1,6 @@
-// Email sign-in with a one-time code. A Mac starts on its own account with no sign-up (accounts.ts).
-// Verifying an email address links that account to it, or, when another Mac linked the address
-// first, moves this Mac onto that account. Signed in, credit and a future plan follow the person
-// from Mac to Mac, the account cannot be taken over by someone who learns the Mac's device hash,
-// and the owner has a verified address to write to.
+// Signing up and signing in, which are the same thing: a one-time code sent to an email address. The
+// first time an address is proved it gets an account (accounts.ts), and after that the code opens it,
+// from any computer. There are no passwords, and no other way in.
 import { issueSession } from './accounts'
 import type { Config } from './config'
 import { ACCOUNT_COLUMNS, HttpError, newId, sha256, type Account, type Database } from './db'
@@ -27,11 +25,19 @@ function randomCode(): string {
 
 const codeHash = (email: string, code: string) => sha256(`${email}:${code}`)
 
-/** Emails a sign-in code to an address, within limits per address and per network address. */
-export async function sendCode(db: Database, input: { email: unknown; ipHash: string | null }, config: Config, send: SendEmail, now: number): Promise<{ email: string }> {
+/**
+ * The code the check after a deploy signs in with (scripts/check-server.mjs), which cannot read the
+ * email: made from the server's secret and the version deployed, so only the check can work it out.
+ */
+export async function checkCode(secret: string, version: string): Promise<string> {
+  return String(parseInt((await sha256(`${secret}:check:${version}`)).slice(0, 8), 16) % 1_000_000).padStart(6, '0')
+}
+
+/** Emails a sign-in code to an address, within limits per address and per network address. check: the code for config.checkEmail. */
+export async function sendCode(db: Database, input: { email: unknown; ipHash: string | null }, config: Config, send: SendEmail, now: number, check: () => Promise<string>): Promise<{ email: string }> {
   const email = normalizeEmail(input.email)
   const id = newId('code')
-  const code = randomCode()
+  const code = email === config.checkEmail ? await check() : randomCode()
   const toAddress = 'SELECT COUNT(*) FROM email_codes WHERE email = ? AND created_at > ?'
   const fromNetwork = 'SELECT COUNT(*) FROM email_codes WHERE ip_hash = ? AND created_at > ?'
   const today = 'SELECT COUNT(*) FROM email_codes WHERE created_at > ?'
@@ -53,12 +59,12 @@ export async function sendCode(db: Database, input: { email: unknown; ipHash: st
   await db.prepare('UPDATE email_codes SET used_at = ? WHERE email = ? AND used_at IS NULL AND id != ?').bind(now, email, id).run()
   const minutes = Math.round(config.emailCodeMs / 60_000)
   try {
-    await send(email, `Your Rolla sign-in code: ${code}`, [
-      `Your code to sign in to Rolla is ${code}`,
+    await send(email, `Your Rolla code: ${code}`, [
+      `Your Rolla code is ${code}`,
       '',
       `Type it into Rolla within ${minutes} minutes. It works once.`,
       '',
-      'If you did not ask to sign in, you can ignore this email: no one can sign in without the code.'
+      'If you did not ask for it, you can ignore this email: no one can get in without the code.'
     ].join('\n'))
   } catch (error) {
     console.error('[sign-in] The code could not be emailed:', error instanceof Error ? error.message : error)
@@ -70,12 +76,11 @@ export async function sendCode(db: Database, input: { email: unknown; ipHash: st
 }
 
 /**
- * Checks a code and signs the Mac in to the account linked to the address: the one another Mac
- * linked it to, or, for a new address, the account of the session the code was checked from. Ends
- * that session and returns a new one. A Mac without a session (its own account is linked to an
- * email, and it signed out) can sign in only to an address that is linked already.
+ * Checks a code and signs the computer in to the address's account, making one for an address that
+ * has none. Ends the session the computer had, if any, and returns a new one. A new account has no
+ * handle yet: the app asks for one next, and the free credit comes with it.
  */
-export async function verifyCode(db: Database, session: { account: Account; tokenHash: string } | null, input: { email: unknown; code: unknown; ipHash: string | null }, config: Config, now: number): Promise<{ token: string; account: Account }> {
+export async function verifyCode(db: Database, tokenHash: string | null, input: { email: unknown; code: unknown; ipHash: string | null }, config: Config, now: number): Promise<{ token: string; account: Account }> {
   const email = normalizeEmail(input.email)
   const code = typeof input.code === 'string' ? input.code.replace(/\s+/g, '') : ''
   const latest = await db.prepare('SELECT id, code_hash, attempts FROM email_codes WHERE email = ? AND used_at IS NULL AND expires_at > ? ORDER BY created_at DESC LIMIT 1')
@@ -94,20 +99,13 @@ export async function verifyCode(db: Database, session: { account: Account; toke
   const used = await db.prepare('UPDATE email_codes SET used_at = ? WHERE id = ? AND used_at IS NULL').bind(now, latest.id).run()
   if (used.meta.changes !== 1) throw new HttpError(400, 'code_expired', 'This code was already used. Ask for a new one.')
 
-  const owner = await db.prepare(`SELECT ${ACCOUNT_COLUMNS} FROM accounts WHERE email = ?`).bind(email).first<Account>()
-  let target: Account
-  if (owner) target = owner
-  else if (session) {
-    // A new address: link it to this account, replacing any address it had (a change of email).
-    await db.prepare('UPDATE accounts SET email = ?, email_verified_at = ? WHERE id = ?').bind(email, now, session.account.id).run()
-    target = { ...session.account, email }
-  } else throw new HttpError(404, 'no_account', 'No Rolla account is linked to this address. Sign in with the address you used before.')
-  if (session) await db.prepare('UPDATE sessions SET revoked_at = ? WHERE token_hash = ?').bind(now, session.tokenHash).run()
-  const token = await issueSession(db, target.id, input.ipHash, now)
-  return { token, account: target }
+  await db.prepare('INSERT OR IGNORE INTO accounts (id, created_at, email, email_verified_at) VALUES (?, ?, ?, ?)').bind(newId('acct'), now, email, now).run()
+  const account = (await db.prepare(`SELECT ${ACCOUNT_COLUMNS} FROM accounts WHERE email = ?`).bind(email).first<Account>())!
+  if (tokenHash) await signOut(db, tokenHash, now)
+  return { token: await issueSession(db, account.id, input.ipHash, now), account }
 }
 
-/** Ends this session. The Mac then starts again on its own account, or must sign in if that is linked to an email. */
+/** Ends this session. */
 export async function signOut(db: Database, tokenHash: string, now: number): Promise<void> {
   await db.prepare('UPDATE sessions SET revoked_at = ? WHERE token_hash = ? AND revoked_at IS NULL').bind(now, tokenHash).run()
 }

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Agent, run } from '@openai/agents'
 import { OpenAIAccess, type CreditSource } from '../src/main/openai-access'
+import { SIGNED_OUT } from '../src/main/rolla-credit'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -24,12 +25,11 @@ function recordRequests(answer: (count: number) => Response = reply) {
 
 const agent = new Agent({ name: 'test', model: 'gpt-5.6-luna', instructions: 'Say OK.' })
 
-function fakeCredit(): CreditSource & { requests: number; restarts: number } {
+function fakeCredit(): CreditSource & { requests: number } {
   const source = {
-    requests: 0, restarts: 0,
+    requests: 0,
     enabled: () => true,
     session: async () => ({ baseURL: 'https://credits.test/v1', token: `rolla_${'a'.repeat(64)}` }),
-    restart: async () => { source.restarts += 1; return { baseURL: 'https://credits.test/v1', token: `rolla_${'b'.repeat(64)}` } },
     noteRequest: () => { source.requests += 1 }
   }
   return source
@@ -71,12 +71,14 @@ describe('OpenAIAccess', () => {
     expect(credit.requests).toBe(0)
   })
 
-  it('replaces a Rolla session the server no longer accepts, and sends the request again', async () => {
-    const seen = recordRequests(count => count === 1 ? new Response(JSON.stringify({ error: { message: 'This session is no longer valid.', code: 'invalid_api_key' } }), { status: 401 }) : reply())
+  it('says to sign in again when the Rolla server no longer accepts the session, and has the credit looked up', async () => {
+    const seen = recordRequests(() => new Response(JSON.stringify({ error: { message: 'This session is no longer valid.', code: 'invalid_api_key' } }), { status: 401 }))
     const credit = fakeCredit()
-    await expect(new OpenAIAccess(() => null, undefined, credit).run(() => run(agent, 'hi'))).resolves.toBeTruthy()
-    expect(credit.restarts).toBe(1)
-    expect(seen.map(request => request.auth)).toEqual([`Bearer rolla_${'a'.repeat(64)}`, `Bearer rolla_${'b'.repeat(64)}`])
+    const access = new OpenAIAccess(() => null, undefined, credit)
+    const error = await access.run(() => run(agent, 'hi')).catch((caught: unknown) => caught)
+    expect(access.failed(error)).toBe(SIGNED_OUT)
+    expect(credit.requests).toBe(1)
+    expect(seen).toHaveLength(1)
   })
 
   it('fails at once when the free credit is used up', async () => {

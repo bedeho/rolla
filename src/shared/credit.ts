@@ -1,21 +1,25 @@
-// Free Rolla credit: what the app knows about it, and how it is shown. A new Mac gets some credit
-// from the Rolla server and uses it until it runs out; then the user adds their own OpenAI key.
+// The person's Rolla account and its free credit: what the app knows about them, and how they are
+// shown. A new account gets some credit from the Rolla server and uses it until it runs out; then the
+// person adds their own OpenAI key.
 
 /**
- * off: this build has no Rolla server, so only an own key works.
+ * off: this build has no Rolla server, so there are no accounts and only an own key works.
  * starting: asking the server for the first time.
+ * signed-out: nobody is signed in on this computer.
+ * needs-handle: signed in with a new email address, and about to choose a handle. Until then the
+ * account has no credit and connects no phone.
  * ready: the server answered with the credit left.
  * unreachable: the server could not be reached, or (refused) answered with an error. The app keeps
  * trying by itself; retrying marks the first few tries, before it counts as failed.
- * sign-in-required: this Mac's account is linked to an email address, and the Mac is not signed in.
  */
 export type CreditStatus =
   | { state: 'off' }
   | { state: 'starting' }
+  | { state: 'signed-out' }
+  | { state: 'needs-handle'; email: string }
   // arrived: the free credit this account was waiting for has just been given (see creditWait).
   | { state: 'ready'; account: CreditAccount; checkedAt: string; arrived?: boolean }
   | { state: 'unreachable'; message: string; retrying?: true; refused?: true }
-  | { state: 'sign-in-required'; message: string }
 
 /** The server's view of the account. Amounts are micro-dollars of model cost (1 USD = 1,000,000). */
 export interface CreditAccount {
@@ -26,18 +30,24 @@ export interface CreditAccount {
   usable: boolean
   /** True when the app should warn that the credit is running low. */
   low: boolean
-  /** The verified email address this Mac is signed in with; null when it is not signed in. */
-  email: string | null
+  /** The verified email address. */
+  email: string
+  /** The name the person chose, without the @. */
+  handle: string
   /**
    * Set when this account has had no free credit yet because a daily limit was reached: today's
-   * free credit for everyone is given out, or several new computers on this network already got
-   * theirs. `at` is when it can be given (ms since the epoch); the app asks again then. Missing
-   * from servers older than this field.
+   * free credit for everyone is given out, or several new accounts on this network already got
+   * theirs. `at` is when it can be given (ms since the epoch); the app asks again then.
    */
-  freeCreditWait?: FreeCreditWait | null
+  freeCreditWait: FreeCreditWait | null
 }
 
 export interface FreeCreditWait { reason: 'daily-budget' | 'network-limit'; at: number }
+
+/** Whether someone still has to sign up, or finish it, for what needs an account. */
+export function needsSignUp(status: CreditStatus): status is Extract<CreditStatus, { state: 'signed-out' | 'needs-handle' }> {
+  return status.state === 'signed-out' || status.state === 'needs-handle'
+}
 
 /** The wait for an account's free credit, while it has none and is waiting for it. */
 export function creditWait(account: CreditAccount): FreeCreditWait | null {
@@ -64,7 +74,7 @@ export function creditReturn(at: number, now = Date.now()): { short: string; lon
 /** Why the free credit is not here yet, and when it comes, as one or two sentences. */
 export function creditWaitText(wait: FreeCreditWait, now = Date.now()): string {
   const why = wait.reason === 'network-limit'
-    ? 'Free credit has already gone to several new computers on your network today.'
+    ? 'Free credit has already gone to several new accounts on your network today.'
     : 'Today’s free credit has all been given out.'
   return `${why} Yours arrives by itself ${creditReturn(wait.at, now).long}.`
 }
@@ -85,29 +95,31 @@ export interface CreditSummary {
   long: string
   /** What it means, in the panel. */
   text: string
-  /** What puts it right, beside using an own key: asking the server again, or signing in. */
-  fix: 'check-again' | 'sign-in' | null
+  /** Whether asking the server again could put it right. */
+  checkAgain?: true
 }
 
-export function creditSummary(status: Exclude<CreditStatus, { state: 'off' }>, now = Date.now()): CreditSummary {
+/** The statuses with a meter: signed out there is a Sign up button in its place. */
+export type MeteredStatus = Extract<CreditStatus, { state: 'starting' | 'unreachable' | 'ready' }>
+
+export function creditSummary(status: MeteredStatus, now = Date.now()): CreditSummary {
   switch (status.state) {
-    case 'starting': return { tone: 'plain', short: '', long: '', text: 'Checking how much is left…', fix: null }
-    case 'unreachable': return { tone: 'low', short: 'Offline', long: 'Offline', text: status.message, fix: 'check-again' }
-    case 'sign-in-required': return { tone: 'low', short: 'Sign in', long: 'Sign in', text: status.message, fix: 'sign-in' }
+    case 'starting': return { tone: 'plain', short: '', long: '', text: 'Checking how much is left…' }
+    case 'unreachable': return { tone: 'low', short: 'Offline', long: 'Offline', text: status.message, checkAgain: true }
   }
   const { account } = status
   const wait = creditWait(account)
   if (wait) {
     const arrives = `Arrives ${creditReturn(wait.at, now).short}`
-    return { tone: 'wait', short: arrives, long: arrives, text: creditWaitText(wait, now), fix: null }
+    return { tone: 'wait', short: arrives, long: arrives, text: creditWaitText(wait, now) }
   }
   if (!account.usable) {
     return account.grantedMicros > 0
-      ? { tone: 'empty', short: 'Used up', long: 'Used up', text: 'Everything you made stays yours. Add your own OpenAI key to make more.', fix: null }
-      : { tone: 'empty', short: 'Not available', long: 'Not available', text: 'There is no free credit for this computer right now. Add your own OpenAI key instead.', fix: null }
+      ? { tone: 'empty', short: 'Used up', long: 'Used up', text: 'Everything you made stays yours. Add your own OpenAI key to make more.' }
+      : { tone: 'empty', short: 'Not available', long: 'Not available', text: 'This email address has had its free credit. Add your own OpenAI key instead.' }
   }
   const percent = `${creditPercent(account)}%`
   return account.low
-    ? { tone: 'low', short: percent, long: `${percent} left`, text: 'Running low. Add your own OpenAI key to keep going when it runs out.', fix: null }
-    : { tone: 'plain', short: percent, long: `${percent} left`, text: 'Pays for questions, quizzes, flow charts and chapters. It is given once and does not refill.', fix: null }
+    ? { tone: 'low', short: percent, long: `${percent} left`, text: 'Running low. Add your own OpenAI key to keep going when it runs out.' }
+    : { tone: 'plain', short: percent, long: `${percent} left`, text: 'Pays for questions, quizzes, flow charts and chapters. It is given once and does not refill.' }
 }
