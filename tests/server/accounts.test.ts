@@ -239,6 +239,41 @@ describe('deleting an account', () => {
     for (const trace of ['ada', 'kimura']) expect(everything).not.toContain(trace)
   })
 
+  it('takes the prompts that were only theirs, which can name an instructional, and leaves the shared ones', async () => {
+    const server = testServer()
+    const [ada, bo] = [await server.signUp('ada'), await server.signUp('bo')]
+    server.respond(() => openaiReply({ input: 1000, output: 500 }))
+    const quiz = 'You are the BJJ Quiz Architect.'
+    const question = (token: string, instructions: string) => server.call('POST', '/v1/responses', { token, body: { instructions, input: 'Mount escapes' } })
+    for (const [token, instructions] of [[ada, quiz], [bo, quiz], [ada, `${quiz} The instructional is Leg Locks, by Ada.`]]) expect((await question(token, instructions)).status).toBe(200)
+    await server.settle()
+    const prompts = () => (server.raw.prepare('SELECT text FROM prompts ORDER BY text').all() as Array<{ text: string }>).map(prompt => prompt.text)
+    expect(prompts()).toHaveLength(2)
+    await gone(server, ada)
+    expect(prompts()).toEqual([quiz])
+  })
+
+  it('keeps no answer that was still on its way', async () => {
+    const server = testServer()
+    const token = await server.signUp('ada')
+    const { asked, reply } = server.holdReply()
+    const answer = server.call('POST', '/v1/responses', { token, body: { instructions: 'You are the BJJ Quiz Architect.', input: 'Mount escapes' } })
+    await asked
+    await gone(server, token)
+    reply(new Response(JSON.stringify({ id: 'resp_1', status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: 'Frame first.' }] }], usage: { input_tokens: 10, output_tokens: 5, total_tokens: 15 } }), { headers: { 'Content-Type': 'application/json' } }))
+    await answer
+    await server.settle()
+    expect(server.raw.prepare('SELECT outcome, request_text, response_text FROM requests').all()).toEqual([{ outcome: 'completed', request_text: null, response_text: null }])
+  })
+
+  it('takes an address the same person left before accounts were by email', async () => {
+    const server = testServer()
+    server.raw.prepare("INSERT INTO accounts (id, created_at) VALUES ('acct_mac', 1)").run()
+    server.raw.prepare("INSERT INTO plan_interest (account_id, created_at, email) VALUES ('acct_mac', 1, 'Ada@example.com')").run()
+    await gone(server, await server.signUp('ada'))
+    expect(server.raw.prepare('SELECT COUNT(*) AS count FROM plan_interest').get()).toEqual({ count: 0 })
+  })
+
   it('leaves the address and the handle free to sign up with again, without more credit', async () => {
     const server = testServer()
     const before = server.account
@@ -264,6 +299,22 @@ describe('deleting an account', () => {
   })
 })
 
+describe('signing up and not finishing', () => {
+  it('leaves nothing behind after a day, and nobody who finished loses anything', async () => {
+    const server = testServer()
+    const [done, unfinished] = [await server.signUp('ada'), await server.signIn('bo')]
+    const daily = () => runDaily(server.deps.db, server.deps.config, server.deps.sendAlert, server.now())
+    server.advance(23 * HOUR)
+    await daily()
+    expect((await server.call('GET', '/account', { token: unfinished })).status).toBe(200)
+    server.advance(2 * HOUR)
+    await daily()
+    expect((await server.call('GET', '/account', { token: unfinished })).status).toBe(401)
+    expect(server.account('bo')).toBeUndefined()
+    expect((await server.call('GET', '/account', { token: done })).status).toBe(200)
+  })
+})
+
 describe('from before accounts were by email', () => {
   it('moves the live database over: emails keep their account, and computers\' accounts close', () => {
     const raw = new BetterSqlite(':memory:')
@@ -275,7 +326,7 @@ describe('from before accounts were by email', () => {
     insert.run('acct_mail', 'aa', 'net', 'ada@example.com', 3, 1)
     insert.run('acct_mac', 'bb', 'net', null, null, 0)
     for (const id of ['acct_mail', 'acct_mac']) {
-      raw.prepare('INSERT INTO sessions (token_hash, account_id, created_at, last_used_at) VALUES (?, ?, 1, 1)').run(`token-${id}`, id)
+      raw.prepare("INSERT INTO sessions (token_hash, account_id, created_at, last_used_at, ip_hash) VALUES (?, ?, 1, 1, 'net')").run(`token-${id}`, id)
       raw.prepare("INSERT INTO ledger (id, account_id, created_at, kind, delta_micros) VALUES (?, ?, 1, 'signup_grant', 1000)").run(`led-${id}`, id)
       raw.prepare("INSERT INTO requests (id, account_id, created_at, outcome) VALUES (?, ?, 1, 'completed')").run(`req-${id}`, id)
     }
@@ -287,7 +338,21 @@ describe('from before accounts were by email', () => {
       { id: 'acct_mail', created_at: 1, email: 'ada@example.com', email_verified_at: 3, handle: null, credit_micros: 400, granted_micros: 1000, granted_at: 2, ip_hash: 'net', ours: 1, deleted_at: null }
     ])
     expect(raw.prepare('SELECT token_hash FROM sessions WHERE revoked_at IS NULL').all()).toEqual([{ token_hash: 'token-acct_mail' }])
+    expect(raw.prepare('SELECT * FROM free_credit_emails').all()).toEqual([{ email_hash: 'email:ada@example.com', given_at: 2 }])
+    expect(raw.prepare('SELECT COUNT(ip_hash) AS count FROM sessions').get()).toEqual({ count: 0 })
     expect(() => raw.prepare("INSERT INTO ledger (id, account_id, created_at, kind, delta_micros) VALUES ('x', 'nobody', 1, 'usage', 1)").run()).toThrow(/FOREIGN KEY/)
+  })
+
+  it('gives an address that had its credit then no more of it, however it is spelled, and keeps it scrambled', async () => {
+    const server = testServer()
+    server.raw.prepare("INSERT INTO accounts (id, created_at, email, granted_micros, granted_at) VALUES ('acct_old', 1, 'ada@gmail.com', 1000000, 2)").run()
+    // As the migration leaves it.
+    server.raw.prepare("INSERT INTO free_credit_emails (email_hash, given_at) VALUES ('email:ada@gmail.com', 2)").run()
+    const email = 'a.da+1@gmail.com'
+    await server.call('POST', '/sign-in/code', { body: { email } })
+    const { token } = await (await server.call('POST', '/sign-in/verify', { body: { email, code: server.codeFor(email) } })).json() as { token: string }
+    expect(await (await server.call('POST', '/account/handle', { token, body: { handle: 'ada' } })).json()).toMatchObject({ handle: 'ada', grantedMicros: 0, freeCreditWait: null })
+    expect(server.raw.prepare('SELECT * FROM free_credit_emails').all()).toEqual([{ email_hash: expect.stringMatching(/^[0-9a-f]{64}$/), given_at: 2 }])
   })
 
   it('asks someone with an account from then only for a handle, and leaves their credit as it is', async () => {

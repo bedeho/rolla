@@ -52,6 +52,8 @@ export interface Config {
   emailCodesPerAddressPerHour: number
   /** Sign-in codes one network address may ask for, per hour. */
   emailCodesPerIpPerHour: number
+  /** And per day, so that one network cannot use up the codes of everyone. */
+  emailCodesPerIpPerDay: number
   /** A session's "last used" time is written at most this often. */
   sessionTouchMs: number
   /** Days the request log keeps what people asked and what was answered. 0 keeps no text at all. */
@@ -95,7 +97,7 @@ export const CONFIG_VARIABLES = [
   'FREE_CREDIT_USD', 'FREE_CREDIT_PER_IP_PER_DAY', 'FREE_CREDIT_DAILY_BUDGET_USD', 'LOW_CREDIT_PERCENT', 'MARKUP_PERCENT',
   'MIN_BALANCE_USD', 'MAX_CONCURRENT_REQUESTS', 'MAX_OUTPUT_TOKENS', 'MAX_REQUEST_BYTES', 'REQUEST_HOLD_SECONDS', 'DISCONNECT_WAIT_SECONDS',
   'ESTIMATE_BYTES_PER_TOKEN', 'ESTIMATE_TOKENS_PER_IMAGE', 'PLAN_INTEREST_PER_IP_PER_DAY', 'FEEDBACK_PER_IP_PER_DAY', 'FEEDBACK_MAX_CHARS',
-  'EMAIL_CODE_MINUTES', 'EMAIL_CODE_ATTEMPTS', 'EMAIL_CODES_PER_ADDRESS_PER_HOUR', 'EMAIL_CODES_PER_IP_PER_HOUR', 'SESSION_TOUCH_SECONDS',
+  'EMAIL_CODE_MINUTES', 'EMAIL_CODE_ATTEMPTS', 'EMAIL_CODES_PER_ADDRESS_PER_HOUR', 'EMAIL_CODES_PER_IP_PER_HOUR', 'EMAIL_CODES_PER_IP_PER_DAY', 'SESSION_TOUCH_SECONDS',
   'MAX_FORM_BYTES', 'FEEDBACK_PER_DAY', 'EMAIL_CODES_PER_DAY', 'SESSION_IDLE_DAYS', 'MODEL_PRICES_USD_PER_MTOK',
   'CREDIT_MODEL', 'CREDIT_CHAT_MODEL', 'CREDIT_CHART_MODEL', 'REQUEST_CONTENT_DAYS', 'REQUEST_CONTENT_MAX_CHARS', 'ONLY_APP_REQUESTS',
   'SERVER_URL', 'CHECK_EMAIL', 'SHARED_USE_PER_DAY', 'SHARED_USE_KEPT_DAYS'
@@ -159,6 +161,7 @@ export function loadConfig(env: ConfigEnv): Config {
     emailCodeAttempts: number('EMAIL_CODE_ATTEMPTS', { min: 1, whole: true }),
     emailCodesPerAddressPerHour: number('EMAIL_CODES_PER_ADDRESS_PER_HOUR', { min: 1, whole: true }),
     emailCodesPerIpPerHour: number('EMAIL_CODES_PER_IP_PER_HOUR', { min: 1, whole: true }),
+    emailCodesPerIpPerDay: number('EMAIL_CODES_PER_IP_PER_DAY', { min: 1, whole: true }),
     maxFormBytes: number('MAX_FORM_BYTES', { min: 1, whole: true }),
     feedbackPerDay: number('FEEDBACK_PER_DAY', { min: 1, whole: true }),
     emailCodesPerDay: number('EMAIL_CODES_PER_DAY', { min: 1, whole: true }),

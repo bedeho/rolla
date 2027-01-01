@@ -27,20 +27,36 @@ function randomToken(): string {
 }
 
 /** Who free credit is offered to, and what the limits on it count. */
-export interface CreditClaim { accountId: string; emailHash: string; ipHash: string | null }
+export interface CreditClaim { accountId: string; email: string; ipHash: string | null }
 
 /**
  * An email address as free credit counts it, scrambled with the server's secret. Every spelling that
  * reaches one inbox counts as one: what follows a + is left out, and so are the dots of a Gmail address.
  */
-export function creditEmailHash(secret: string, email: string): Promise<string> {
+function creditEmailHash(secret: string, email: string): Promise<string> {
   const at = email.lastIndexOf('@')
   const name = email.slice(0, at).split('+')[0]
   const domain = email.slice(at + 1).replace(/^googlemail\.com$/, 'gmail.com')
   return sha256(`${secret}:email:${domain === 'gmail.com' ? name.replaceAll('.', '') : name}@${domain}`)
 }
 
-async function grantFreeCredit(db: Database, { accountId, emailHash, ipHash }: CreditClaim, config: Config, now: number): Promise<FreeCredit> {
+/**
+ * Scrambles the addresses that migration 0007 put in free_credit_emails as they were. Done before
+ * credit is given or an account is deleted, so that no address is missed. After the first time
+ * there are none, and this is one look at the table's key.
+ */
+async function scrambleOldEmails(db: Database, secret: string): Promise<void> {
+  const old = "email_hash >= 'email:' AND email_hash < 'email;'"
+  const { results } = await db.prepare(`SELECT email_hash, given_at FROM free_credit_emails WHERE ${old}`).all<{ email_hash: string; given_at: number }>()
+  if (!results.length) return
+  const scrambled = await Promise.all(results.map(async row => [await creditEmailHash(secret, row.email_hash.slice('email:'.length)), row.given_at]))
+  await db.batch([
+    db.prepare("INSERT OR IGNORE INTO free_credit_emails (email_hash, given_at) SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)").bind(JSON.stringify(scrambled)),
+    db.prepare(`DELETE FROM free_credit_emails WHERE ${old}`)
+  ])
+}
+
+async function grantFreeCredit(db: Database, { accountId, ipHash }: CreditClaim, emailHash: string, config: Config, now: number): Promise<FreeCredit> {
   if (config.freeCreditMicros <= 0) return 'unavailable'
   const ref = `signup:${accountId}`
   const id = newId('led')
@@ -107,20 +123,26 @@ export async function freeCreditWait(db: Database, ipHash: string | null, config
  * For an account that has had no free credit yet, tries to give it, and when it still cannot be
  * given, says when it could be. An account that had it gets 'already-given' and no wait.
  */
-export async function offerFreeCredit(db: Database, claim: CreditClaim, config: Config, now: number): Promise<{ freeCredit: FreeCredit; wait: FreeCreditWait | null }> {
+export async function offerFreeCredit(db: Database, claim: CreditClaim, secret: string, config: Config, now: number): Promise<{ freeCredit: FreeCredit; wait: FreeCreditWait | null }> {
   const row = await db.prepare('SELECT granted_at FROM accounts WHERE id = ?').bind(claim.accountId).first<{ granted_at: number | null }>()
   if (!row || row.granted_at !== null) return { freeCredit: 'already-given', wait: null }
-  const freeCredit = await grantFreeCredit(db, claim, config, now)
+  await scrambleOldEmails(db, secret)
+  const freeCredit = await grantFreeCredit(db, claim, await creditEmailHash(secret, claim.email), config, now)
   const waiting = freeCredit === 'unavailable' || freeCredit === 'budget-reached'
   return { freeCredit, wait: waiting ? await freeCreditWait(db, claim.ipHash, config, now) : null }
 }
 
 /** Creates a session for an account and returns its token. The token is shown once: only its hash is stored. */
-export async function issueSession(db: Database, accountId: string, ipHash: string | null, now: number): Promise<string> {
+export async function issueSession(db: Database, accountId: string, now: number): Promise<string> {
   const token = randomToken()
-  await db.prepare('INSERT INTO sessions (token_hash, account_id, created_at, last_used_at, ip_hash) VALUES (?, ?, ?, ?, ?)').bind(await sha256(token), accountId, now, now, ipHash).run()
+  await db.prepare('INSERT INTO sessions (token_hash, account_id, created_at, last_used_at) VALUES (?, ?, ?, ?)').bind(await sha256(token), accountId, now, now).run()
   return token
 }
+
+/** The system prompts only these accounts used: a chat's can name an instructional and its chapters. */
+const promptsOnlyOf = (accounts: string) => `DELETE FROM prompts
+  WHERE hash IN (SELECT prompt_hash FROM requests WHERE account_id IN (${accounts}))
+    AND hash NOT IN (SELECT prompt_hash FROM requests WHERE prompt_hash IS NOT NULL AND account_id NOT IN (${accounts}))`
 
 /**
  * Deletes an account: its email address, its handle, the credit left on it, its sessions, and the
@@ -128,28 +150,41 @@ export async function issueSession(db: Database, accountId: string, ipHash: stri
  * address has had its free credit, as a hash. The hash of the network it signed up from goes a day
  * later (forgetOld), so deleting accounts is no way around the day's limit for one network.
  */
-export async function deleteAccount(db: Database, account: Account, emailHash: string, now: number): Promise<void> {
+export async function deleteAccount(db: Database, account: Account, secret: string, now: number): Promise<void> {
   const { id, email } = account
+  await scrambleOldEmails(db, secret)
+  const emailHash = await creditEmailHash(secret, email)
   await db.batch([
     db.prepare('INSERT OR IGNORE INTO free_credit_emails (email_hash, given_at) SELECT ?, granted_at FROM accounts WHERE id = ? AND granted_at IS NOT NULL').bind(emailHash, id),
     db.prepare(`INSERT INTO ledger (id, account_id, created_at, kind, delta_micros, ref, note)
       SELECT ?, id, ?, 'account_deleted', -credit_micros, NULL, 'Credit left when the account was deleted' FROM accounts WHERE id = ? AND credit_micros != 0`).bind(newId('led'), now, id),
     db.prepare('UPDATE accounts SET email = NULL, email_verified_at = NULL, handle = NULL, credit_micros = 0, deleted_at = ? WHERE id = ?').bind(now, id),
     db.prepare('DELETE FROM sessions WHERE account_id = ?').bind(id),
-    db.prepare('DELETE FROM plan_interest WHERE account_id = ?').bind(id),
+    // Also what the same person asked for before accounts were by email, when it was kept by computer.
+    db.prepare('DELETE FROM plan_interest WHERE account_id = ? OR LOWER(email) = ?').bind(id, email),
     // The rows stay for a day, without the address: they are what the limits on emails count.
     db.prepare("UPDATE email_codes SET email = '', code_hash = '', used_at = COALESCE(used_at, ?) WHERE email = ?").bind(now, email),
-    db.prepare('UPDATE requests SET request_text = NULL, response_text = NULL WHERE account_id = ?').bind(id)
+    db.prepare('UPDATE requests SET request_text = NULL, response_text = NULL WHERE account_id = ?').bind(id),
+    db.prepare(promptsOnlyOf('?')).bind(id, id)
   ])
 }
 
+/** Accounts nobody finished within a day: an address that was proved, with no handle, and nothing that hangs on it. */
+const UNFINISHED = `SELECT a.id FROM accounts a WHERE a.email IS NOT NULL AND a.handle IS NULL AND a.granted_at IS NULL AND a.created_at <= ?
+  AND NOT EXISTS (SELECT 1 FROM ledger WHERE account_id = a.id) AND NOT EXISTS (SELECT 1 FROM requests WHERE account_id = a.id)
+  AND NOT EXISTS (SELECT 1 FROM plan_interest WHERE account_id = a.id) AND NOT EXISTS (SELECT 1 FROM usage WHERE account_id = a.id)
+  AND NOT EXISTS (SELECT 1 FROM holds WHERE account_id = a.id)`
+
 /**
  * Run once a day: forgets what only the day's limits needed (the sign-in codes sent, and the networks
- * that deleted accounts signed up from), and any text of an answer that was still running when its
- * account was deleted.
+ * that deleted accounts signed up from), the addresses of people who never finished signing up, and
+ * any text of a request that arrived just as its account was deleted.
  */
 export async function forgetOld(db: Database, now: number): Promise<void> {
   await db.batch([
+    db.prepare(`DELETE FROM sessions WHERE account_id IN (${UNFINISHED})`).bind(now - DAY_MS),
+    db.prepare(`DELETE FROM accounts WHERE id IN (${UNFINISHED})`).bind(now - DAY_MS),
+    db.prepare(promptsOnlyOf('SELECT id FROM accounts WHERE deleted_at > ?')).bind(now - 2 * DAY_MS, now - 2 * DAY_MS),
     db.prepare('DELETE FROM email_codes WHERE created_at <= ?').bind(now - DAY_MS),
     db.prepare('UPDATE accounts SET ip_hash = NULL WHERE ip_hash IS NOT NULL AND deleted_at IS NOT NULL AND (granted_at IS NULL OR granted_at <= ?)').bind(now - DAY_MS),
     db.prepare('UPDATE requests SET request_text = NULL, response_text = NULL WHERE (request_text IS NOT NULL OR response_text IS NOT NULL) AND account_id IN (SELECT id FROM accounts WHERE deleted_at IS NOT NULL)')

@@ -1,6 +1,6 @@
 // The server's routes. Everything it needs from outside (database, settings, secrets, clock,
 // network) comes in through Deps, so the same code runs on Cloudflare and in tests.
-import { authenticate, creditEmailHash, deleteAccount, offerFreeCredit, requestTokenHash, type FreeCredit, type FreeCreditWait } from './accounts'
+import { authenticate, deleteAccount, offerFreeCredit, requestTokenHash, type FreeCredit, type FreeCreditWait } from './accounts'
 import { alertOnce, noteInterest, type SendAlert } from './alerts'
 import type { Config } from './config'
 import { noteFeedback } from './feedback'
@@ -157,7 +157,7 @@ async function route(request: Request, deps: Deps): Promise<Response> {
   }
   if (at === 'POST /sign-in/verify') {
     const input = await body(request, config.maxFormBytes)
-    const result = await verifyCode(db, await requestTokenHash(request), { email: input.email, code: input.code, ipHash: await ipHash(request, deps.ipHashSecret) }, config, now)
+    const result = await verifyCode(db, await requestTokenHash(request), { email: input.email, code: input.code }, config, now)
     return json({ token: result.token, account: accountView(result.account, config) })
   }
 
@@ -165,10 +165,9 @@ async function route(request: Request, deps: Deps): Promise<Response> {
   const known = ['GET /session', 'GET /account', 'GET /handle', 'POST /account/handle', 'POST /account/delete', 'POST /sign-out', 'POST /plan/interest', 'GET /v1/models', 'POST /v1/responses']
   if (!known.includes(at)) throw new HttpError(404, 'not_found', 'There is nothing at this address.')
   const account = await authenticate(db, request, config, now)
-  const emailHash = () => creditEmailHash(deps.ipHashSecret, account.email)
   /** The account as it is now. One that has not had its free credit gets it here, or is told when it will. */
   const withCredit = async () => {
-    const offer = await offerFreeCredit(db, { accountId: account.id, emailHash: await emailHash(), ipHash: await ipHash(request, deps.ipHashSecret) }, config, now)
+    const offer = await offerFreeCredit(db, { accountId: account.id, email: account.email, ipHash: await ipHash(request, deps.ipHashSecret) }, deps.ipHashSecret, config, now)
     const latest = (await accountById(db, account.id)) ?? account
     noteOffer(deps, latest, offer.freeCredit, now)
     return { view: accountView(latest, config, offer.wait), given: offer.freeCredit === 'granted' }
@@ -179,7 +178,7 @@ async function route(request: Request, deps: Deps): Promise<Response> {
     return json({ signedOut: true })
   }
   if (at === 'POST /account/delete') {
-    await deleteAccount(db, account, await emailHash(), now)
+    await deleteAccount(db, account, deps.ipHashSecret, now)
     return json({ deleted: true })
   }
   // Whether a name is free, as it is typed.

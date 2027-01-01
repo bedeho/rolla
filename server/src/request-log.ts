@@ -19,6 +19,9 @@ const RESULT_COLUMNS = [
   'upstream_ms', 'first_output_ms', 'total_ms', 'response_text'
 ] as const
 
+/** An answer that was still running when its account was deleted keeps no text. */
+const UNLESS_DELETED = 'CASE WHEN EXISTS (SELECT 1 FROM accounts WHERE id = requests.account_id AND deleted_at IS NOT NULL) THEN NULL ELSE ? END'
+
 type Column = (typeof REQUEST_COLUMNS)[number] | (typeof RESULT_COLUMNS)[number] | 'charged_micros'
 export type RequestFields = Partial<Record<Column, string | number | null>>
 
@@ -161,7 +164,7 @@ export class RequestLog {
     const value = (column: Column) => row[column] ?? null
     if (!first) {
       // A request charged its reserve keeps that charge: it is what the account really paid.
-      await this.db.prepare(`UPDATE requests SET ${RESULT_COLUMNS.map(column => `${column} = ?`).join(', ')}, charged_micros = CASE WHEN unsettled = 1 THEN charged_micros ELSE ? END WHERE id = ?`)
+      await this.db.prepare(`UPDATE requests SET ${RESULT_COLUMNS.map(column => `${column} = ${column === 'response_text' ? UNLESS_DELETED : '?'}`).join(', ')}, charged_micros = CASE WHEN unsettled = 1 THEN charged_micros ELSE ? END WHERE id = ?`)
         .bind(...RESULT_COLUMNS.map(value), value('charged_micros'), this.id).run()
       return
     }

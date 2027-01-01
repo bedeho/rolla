@@ -11,10 +11,16 @@ const DAY_MS = 24 * HOUR_MS
 /** Sends one email to someone who uses Rolla. */
 export type SendEmail = (to: string, subject: string, text: string) => Promise<void>
 
+/**
+ * A bare address and nothing around it. The email service also takes "Ada <ada@example.com>", so with
+ * that let through, one inbox could prove any number of addresses, each with free credit of its own.
+ */
+const ADDRESS = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9-]+(\.[a-z0-9-]+)+$/
+
 /** A trimmed, lower-case email address. Throws when it does not look like one. */
 export function normalizeEmail(value: unknown): string {
   const email = typeof value === 'string' ? value.trim().toLowerCase() : ''
-  if (!email || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new HttpError(400, 'invalid_email', 'Enter a valid email address.')
+  if (!email || email.length > 254 || !ADDRESS.test(email)) throw new HttpError(400, 'invalid_email', 'Enter a valid email address.')
   return email
 }
 
@@ -45,13 +51,14 @@ export async function sendCode(db: Database, input: { email: unknown; ipHash: st
   // all pass a count made before any of them wrote. The limit for everyone in a day caps how many
   // emails a flood from many network addresses can make the server send.
   const written = await db.prepare(`INSERT INTO email_codes (id, email, code_hash, created_at, expires_at, ip_hash) SELECT ?, ?, ?, ?, ?, ?
-    WHERE (${toAddress}) < ? AND (? IS NULL OR (${fromNetwork}) < ?) AND (${today}) < ?`)
+    WHERE (${toAddress}) < ? AND (? IS NULL OR ((${fromNetwork}) < ? AND (${fromNetwork}) < ?)) AND (${today}) < ?`)
     .bind(id, email, await codeHash(email, code), now, now + config.emailCodeMs, input.ipHash,
-      email, now - HOUR_MS, config.emailCodesPerAddressPerHour, input.ipHash, input.ipHash, now - HOUR_MS, config.emailCodesPerIpPerHour, now - DAY_MS, config.emailCodesPerDay).run()
+      email, now - HOUR_MS, config.emailCodesPerAddressPerHour, input.ipHash, input.ipHash, now - HOUR_MS, config.emailCodesPerIpPerHour, input.ipHash, now - DAY_MS, config.emailCodesPerIpPerDay, now - DAY_MS, config.emailCodesPerDay).run()
   if (written.meta.changes !== 1) {
     const count = async (sql: string, ...values: unknown[]) => (await db.prepare(sql.replace('COUNT(*)', 'COUNT(*) AS count')).bind(...values).first<{ count: number }>())?.count ?? 0
     if (await count(toAddress, email, now - HOUR_MS) >= config.emailCodesPerAddressPerHour) throw new HttpError(429, 'rate_limit_exceeded', 'Several codes were sent to this address in the last hour. Use the latest one, or try again later.')
     if (input.ipHash && await count(fromNetwork, input.ipHash, now - HOUR_MS) >= config.emailCodesPerIpPerHour) throw new HttpError(429, 'rate_limit_exceeded', 'Too many sign-in codes were sent from this network. Try again in an hour.')
+    if (input.ipHash && await count(fromNetwork, input.ipHash, now - DAY_MS) >= config.emailCodesPerIpPerDay) throw new HttpError(429, 'rate_limit_exceeded', 'Too many sign-in codes were sent from this network today. Try again tomorrow.')
     console.error('[sign-in] The limit on sign-in codes in a day (EMAIL_CODES_PER_DAY) was reached.')
     throw new HttpError(429, 'rate_limit_exceeded', 'Rolla cannot send more sign-in emails today. Try again tomorrow.')
   }
@@ -80,7 +87,7 @@ export async function sendCode(db: Database, input: { email: unknown; ipHash: st
  * has none. Ends the session the computer had, if any, and returns a new one. A new account has no
  * handle yet: the app asks for one next, and the free credit comes with it.
  */
-export async function verifyCode(db: Database, tokenHash: string | null, input: { email: unknown; code: unknown; ipHash: string | null }, config: Config, now: number): Promise<{ token: string; account: Account }> {
+export async function verifyCode(db: Database, tokenHash: string | null, input: { email: unknown; code: unknown }, config: Config, now: number): Promise<{ token: string; account: Account }> {
   const email = normalizeEmail(input.email)
   const code = typeof input.code === 'string' ? input.code.replace(/\s+/g, '') : ''
   const latest = await db.prepare('SELECT id, code_hash, attempts FROM email_codes WHERE email = ? AND used_at IS NULL AND expires_at > ? ORDER BY created_at DESC LIMIT 1')
@@ -102,7 +109,7 @@ export async function verifyCode(db: Database, tokenHash: string | null, input: 
   await db.prepare('INSERT OR IGNORE INTO accounts (id, created_at, email, email_verified_at) VALUES (?, ?, ?, ?)').bind(newId('acct'), now, email, now).run()
   const account = (await db.prepare(`SELECT ${ACCOUNT_COLUMNS} FROM accounts WHERE email = ?`).bind(email).first<Account>())!
   if (tokenHash) await signOut(db, tokenHash, now)
-  return { token: await issueSession(db, account.id, input.ipHash, now), account }
+  return { token: await issueSession(db, account.id, now), account }
 }
 
 /** Ends this session. */

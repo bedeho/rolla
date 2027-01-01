@@ -40,6 +40,9 @@ CREATE INDEX accounts_grants ON accounts (ip_hash, granted_at);
 CREATE UNIQUE INDEX accounts_email ON accounts (email);
 CREATE UNIQUE INDEX accounts_handle ON accounts (handle);
 
+-- Nothing ever read which network a session came from.
+UPDATE sessions SET ip_hash = NULL WHERE ip_hash IS NOT NULL;
+
 -- The computers' sessions end: only an email address opens an account now.
 UPDATE sessions SET revoked_at = CAST(strftime('%s', 'now') AS INTEGER) * 1000
   WHERE revoked_at IS NULL AND account_id IN (SELECT id FROM accounts WHERE email IS NULL);
@@ -50,3 +53,7 @@ CREATE TABLE free_credit_emails (
   email_hash TEXT PRIMARY KEY,
   given_at INTEGER NOT NULL
 );
+-- Those that had it before this. The secret is not here, so they wait as they are, after "email:", until
+-- the server scrambles them (scrambleOldEmails in src/accounts.ts), which it does before it gives any more.
+INSERT INTO free_credit_emails (email_hash, given_at)
+  SELECT 'email:' || email, granted_at FROM accounts WHERE email IS NOT NULL AND granted_at IS NOT NULL;

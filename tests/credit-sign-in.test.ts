@@ -82,6 +82,24 @@ describe('signing up', () => {
     await expect(credit({}).instance.requestSignInCode('ada@example.com')).rejects.toThrow('could not reach its server')
   })
 
+  it('is not undone by an answer from before the handle was chosen', async () => {
+    let answer!: () => void
+    const instance = new RollaCredit({
+      url: 'https://credits.test', loadToken: async () => 'rolla_saved', saveToken: async () => undefined, onChange: () => undefined,
+      fetch: async url => {
+        if (!url.endsWith('/account')) return json(200, account('ada'))
+        await new Promise<void>(done => { answer = done })
+        return json(200, account(null))
+      }
+    })
+    const asking = instance.refresh()
+    await new Promise(done => setTimeout(done))
+    await instance.setHandle('ada')
+    answer()
+    await asking
+    expect(instance.current()).toMatchObject({ state: 'ready', account: { handle: 'ada' } })
+  })
+
   it('asks when the credit comes, when there is none on the account yet', async () => {
     const wait = { reason: 'daily-budget', at: Date.now() + 3_600_000 }
     const none = { remainingMicros: 0, grantedMicros: 0, usable: false }

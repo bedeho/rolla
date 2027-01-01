@@ -100,7 +100,9 @@ describe('signing up and in with an email code', () => {
 
   it('needs a real address', async () => {
     const server = testServer()
-    expect((await read(await ask(server, 'not an email'))).error?.code).toBe('invalid_email')
+    // The email service would send each of the later ones to ada@example.com, so they would be as many accounts.
+    for (const address of ['not an email', 'a<ada@example.com>', 'ada b@example.com', '"b"ada@example.com', 'bo@example.com,ada@example.com', 'ada@example'])
+      expect((await read(await ask(server, address))).error?.code, address).toBe('invalid_email')
     expect(server.emails).toHaveLength(0)
   })
 
@@ -114,6 +116,17 @@ describe('signing up and in with an email code', () => {
     expect(replies.filter(code => code === 'code_expired')).toHaveLength(guesses.length - 5)
     // The real code no longer works either: its tries are used up.
     expect((await verify(server, real)).status).toBe(400)
+  })
+
+  it('keeps one network from using up the codes of everyone', async () => {
+    const server = testServer({}, { EMAIL_CODES_PER_IP_PER_HOUR: '2', EMAIL_CODES_PER_IP_PER_DAY: '3' })
+    const status = async (name: string, ip?: string) => (await ask(server, `${name}@example.com`, ip)).status
+    expect([await status('a'), await status('b')]).toEqual([200, 200])
+    server.advance(61 * 60_000)
+    expect([await status('c'), await status('d')]).toEqual([200, 429])
+    expect(await status('d', '198.51.100.7')).toBe(200)
+    server.advance(24 * 3_600_000)
+    expect(await status('d')).toBe(200)
   })
 
   it('stops emailing codes for the day once the day\'s limit for everyone is reached', async () => {

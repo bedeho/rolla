@@ -60,6 +60,8 @@ export class RollaCredit {
   private token: string | null = null
   private tokenLoaded = false
   private refreshing: Promise<CreditStatus> | null = null
+  /** Handles set so far. What the server was asked before one says nothing about it. */
+  private handlesSet = 0
   private waitTimer: ReturnType<typeof setTimeout> | null = null
   /** Tries in a row that got no credit status from the server. */
   private failures = 0
@@ -117,17 +119,19 @@ export class RollaCredit {
     this.refreshing = (async () => {
       const token = await this.savedToken()
       if (!token) { this.signedOut(); return this.status }
+      const { handlesSet } = this
+      // Signed out, in to another account, or given a handle, while this was being asked.
+      const outdated = () => token !== this.token || handlesSet !== this.handlesSet
       try {
         const response = await this.request('GET', '/account', undefined, token)
-        // Signed out, or in to another account, while this was being asked.
-        if (token !== this.token) return this.status
+        if (outdated()) return this.status
         // The session has ended: it was not used for months, or the account was deleted on another computer.
         if (response.status === 401) { await this.keepToken(null); this.signedOut(); return this.status }
         if (!response.ok) throw await serverError(response)
         const { freeCreditGiven, ...account } = await response.json() as ServerAccount & { freeCreditGiven?: boolean }
-        this.signedIn(account, freeCreditGiven === true)
+        if (!outdated()) this.signedIn(account, freeCreditGiven === true)
       } catch (error) {
-        if (token === this.token) this.unreachable(error)
+        if (!outdated()) this.unreachable(error)
       }
       return this.status
     })().finally(() => { this.refreshing = null })
@@ -173,7 +177,9 @@ export class RollaCredit {
   /** Sets or changes the handle. The first one finishes signing up, and brings the free credit. */
   async setHandle(handle: string): Promise<CreditStatus> {
     const { token } = await this.session()
-    this.signedIn(await this.answer<ServerAccount>(() => this.request('POST', '/account/handle', { handle }, token)))
+    const account = await this.answer<ServerAccount>(() => this.request('POST', '/account/handle', { handle }, token))
+    this.handlesSet++
+    this.signedIn(account)
     return this.status
   }
 

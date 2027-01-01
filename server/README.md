@@ -56,9 +56,10 @@ first time. There are no passwords and no other way in.
   `SESSION_IDLE_DAYS` ends.
 - **Codes** are 6 digits, stored only as hashes, work once for `EMAIL_CODE_MINUTES`, and allow
   `EMAIL_CODE_ATTEMPTS` wrong tries. Asking for a new code cancels the old one.
-  `EMAIL_CODES_PER_ADDRESS_PER_HOUR`, `EMAIL_CODES_PER_IP_PER_HOUR` and `EMAIL_CODES_PER_DAY` limit how
-  many are sent. The last one is also the most people who can sign up in a day. They are deleted after a
-  day, and with them the address of anyone who never typed the code.
+  `EMAIL_CODES_PER_ADDRESS_PER_HOUR`, `EMAIL_CODES_PER_IP_PER_HOUR`, `EMAIL_CODES_PER_IP_PER_DAY` and
+  `EMAIL_CODES_PER_DAY` limit how many are sent. The last one is also the most people who can sign up
+  in a day. They are deleted after a day, and with them the address of anyone who never typed the
+  code. So is an account nobody gave a handle.
 - **Codes are emailed through Resend** with `RESEND_API_KEY` and `EMAIL_FROM`. Without those, they
   are only written to the log, which is handy locally but means no one can sign in on a live server.
 - **Deleting an account** (`deleteAccount` in [src/accounts.ts](src/accounts.ts)) removes its address,

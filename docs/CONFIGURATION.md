@@ -224,6 +224,7 @@ Sign-in codes and sessions:
 | `EMAIL_CODE_ATTEMPTS` | A whole number, 1 or more |
 | `EMAIL_CODES_PER_ADDRESS_PER_HOUR` | A whole number, 1 or more |
 | `EMAIL_CODES_PER_IP_PER_HOUR` | A whole number, 1 or more |
+| `EMAIL_CODES_PER_IP_PER_DAY` | A whole number, 1 or more. Keep it well below `EMAIL_CODES_PER_DAY`, or one network can use up everyone's |
 | `EMAIL_CODES_PER_DAY` | A whole number, 1 or more. Keep this plus `FEEDBACK_PER_DAY` within what the Resend plan sends in a day |
 | `CHECK_EMAIL` | The address the check after each deploy signs in with ([scripts/check-server.mjs](../scripts/check-server.mjs)): one of [Resend's for tests](https://resend.com/docs/dashboard/emails/send-test-emails), so nobody gets the code. Empty: no address is for that, and the check fails |
 | `SESSION_IDLE_DAYS` | Days, 1 or more |

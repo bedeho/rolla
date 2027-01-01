@@ -175,6 +175,15 @@ it('takes someone new from the first screen to a flow chart', async () => {
   // They sign up with the code that is emailed to them, and a handle.
   await click('Sign up', '.setup')
   await sees('Have one already?')
+  // Not the address they meant to use, as they find out one step later.
+  await type('ada@old.example.com')
+  await click('Email me a code')
+  await sees('We sent a 6-digit code to ada@old.example.com')
+  await type(server.codeFor('ada@old.example.com'))
+  await click('Continue')
+  await sees('Choose your handle')
+  await click('Use another address')
+  await sees('Have one already?')
   await type('ada@example.com')
   await click('Email me a code')
   await sees('We sent a 6-digit code to ada@example.com')
@@ -220,7 +229,7 @@ it('takes someone new from the first screen to a flow chart', async () => {
   // One account was made, it is theirs, and it paid for everything: the free credit, less two questions,
   // their titles, the quiz and the chart's four steps. The meter in the top bar shows what is left.
   await server.settle()
-  const accounts = server.raw.prepare('SELECT id, email, handle, credit_micros AS left FROM accounts').all() as Array<{ id: string }>
+  const accounts = server.raw.prepare('SELECT id, email, handle, credit_micros AS left FROM accounts WHERE handle IS NOT NULL').all() as Array<{ id: string }>
   expect(accounts).toEqual([{ id: expect.any(String), email: 'ada@example.com', handle: 'ada', left: 437_040 }])
   const byAmount = (amounts: number[]) => amounts.sort((a, b) => a - b)
   expect(byAmount(server.ledger(accounts[0].id).map(({ delta }) => delta))).toEqual(byAmount([1_000_000, -1_500, -1_500, -320, -320, -320, ...CHART_REPLIES.map(({ costs }) => -costs)]))

@@ -47,7 +47,7 @@ function SignUpDialog({ request, presence, status, ownKey, onUseOwnKey }: {
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const handle = useHandle();
-  const [running, setRunning] = useState<"send" | "resend" | "check" | "save" | null>(null);
+  const [running, setRunning] = useState<"send" | "resend" | "check" | "save" | "leave" | null>(null);
   const [error, setError] = useState("");
   // Codes sent so far: a new one replays the entrance of the line about it, so that it shows.
   const [sends, setSends] = useState(0);
@@ -78,6 +78,13 @@ function SignUpDialog({ request, presence, status, ownKey, onUseOwnKey }: {
       setStep("in");
     } else closeSignUp(next);
   };
+  /** The address they proved is not the one they want: back to the start, signed out of it. */
+  const startOver = () =>
+    run("leave", async () => {
+      await window.rolla.settings.signOut();
+      setEmail("");
+      setStep("email");
+    }, handle.fail);
   const submit = (work: () => void) => (event: FormEvent) => {
     event.preventDefault();
     work();
@@ -179,6 +186,9 @@ function SignUpDialog({ request, presence, status, ownKey, onUseOwnKey }: {
             <button type="submit" className="new" disabled={busy || !handle.usable}>
               {running === "save" ? "Creating…" : question ? "Create account and ask" : "Create account"}
             </button>
+            <div className="sign-up-links">
+              <button type="button" className="sign-up-link" disabled={busy} onClick={startOver}>Use another address</button>
+            </div>
           </form>
         ) : ended?.state === "ready" && (
           <div className="sign-up-in">

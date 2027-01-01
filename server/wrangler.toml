@@ -61,6 +61,8 @@ EMAIL_CODE_ATTEMPTS = "5"
 EMAIL_CODES_PER_ADDRESS_PER_HOUR = "5"
 # Sign-in codes one network address may ask for, per hour.
 EMAIL_CODES_PER_IP_PER_HOUR = "10"
+# And per day, so that one network cannot use up EMAIL_CODES_PER_DAY, which would keep everyone else out.
+EMAIL_CODES_PER_IP_PER_DAY = "20"
 # All the sign-in codes emailed in a day, to everyone: the most people who can sign up in one. With
 # FEEDBACK_PER_DAY, keep the total within what the Resend plan sends in a day (100 on the free plan),
 # so a flood cannot use up the month.
