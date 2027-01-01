@@ -19,7 +19,7 @@
 # report decides whether that is what people should see.
 param([string]$Out = 'walkthrough', [string]$Website = 'https://rolla.one/', [string]$Installer = '', [switch]$Store)
 $ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms, System.Drawing
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, WindowsBase, System.Windows.Forms, System.Drawing
 Add-Type @"
 using System; using System.Collections.Generic; using System.Runtime.InteropServices; using System.Text; using System.Threading;
 public static class Screen {
@@ -198,7 +198,11 @@ function Add-Step($id, $title, $view, $target, $window) {
 }
 function Press($step, $target) {
   Write-Host "      pressing `"$($target.name)`""
-  [Screen]::Click([int]($target.rect.X + $target.rect.Width / 2), [int]($target.rect.Y + $target.rect.Height / 2))
+  # Only part of it may be in the window, as with a card at the foot of a page: press that part.
+  $area = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+  $seen = [System.Windows.Rect]::Intersect($target.rect, (New-Object System.Windows.Rect $area.X, $area.Y, $area.Width, $area.Height))
+  if ($seen.IsEmpty) { $seen = $target.rect }
+  [Screen]::Click([int]($seen.X + $seen.Width / 2), [int]($seen.Y + $seen.Height / 2))
   if ($step.clicked -notcontains $target.name) { $step.clicked += $target.name }
 }
 
