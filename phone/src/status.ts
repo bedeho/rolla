@@ -4,7 +4,7 @@ import { failureAdvice, type FailureCause } from '../../src/shared/phone-outcome
 import type { PhoneKind } from '../../src/shared/phone-pairing'
 import type { PhoneRoute } from '../../src/renderer/src/phone-link'
 import type { AccountComputer, Away, HostNotice } from '../../src/shared/phone-signal'
-import { computerName, type SavedLibrary } from './saved'
+import { computerName, isOwn, type SavedLibrary } from './saved'
 
 /** refused: the computer doesn't know this phone any more. outdated: this app is too old for the Rolla on the computer. */
 export type Stage = 'signaling' | 'host-offline' | 'connecting' | 'connected' | 'failed' | 'refused' | 'outdated'
@@ -17,6 +17,8 @@ export interface ConnectionState {
   noInternet: boolean
   /** The phone has internet, and the phone server didn't answer several times in a row. */
   serverLost: boolean
+  /** It has been connecting for longer than it should (SLOW_MS in connection.ts). */
+  slow: boolean
   away: Away | null
   /** The computer is there, but its owner has to sign up in Rolla before phones can reach it. */
   hostNeedsAccount: boolean
@@ -60,8 +62,8 @@ export function statusOf(library: SavedLibrary, state: ConnectionState, phone: P
   if (state.noInternet) return { word: 'No internet', problem: { icon: 'wifi-off', title: 'This phone has no internet', detail: 'Check Wi-Fi or mobile data.' } }
   switch (stage) {
     case 'signaling':
-      return { word: 'Connecting…', problem: state.serverLost ? { icon: 'wifi-off', title: 'Can’t reach Rolla’s server', detail: 'Trying again…' } : null }
-    case 'connecting': return { word: 'Connecting…', problem: null }
+      return { word: 'Connecting…', problem: state.serverLost || state.slow ? { icon: 'wifi-off', title: 'Can’t reach Rolla’s server', detail: 'Trying again…' } : null }
+    case 'connecting': return { word: 'Connecting…', problem: state.slow ? { icon: 'computer', title: `Still connecting to ${computer}`, detail: 'It is on, but hasn’t answered yet.' } : null }
     case 'failed': return { word: 'Offline', problem: { icon: 'alert', title: `Couldn’t connect to ${computer}`, detail: failureAdvice(state.failureCause ?? 'unknown', computer, library.platform)
       // Refused, the iPhone keeps Rolla from computers on the same Wi-Fi, and doesn't say so.
       + (phone === 'ios' && ['same-network-isolated', 'no-reply', 'unknown'].includes(state.failureCause ?? 'unknown') ? ' Also allow Local Network for Rolla in your iPhone’s Settings.' : '') } }
@@ -81,7 +83,14 @@ export function statusOf(library: SavedLibrary, state: ConnectionState, phone: P
   }
 }
 
-/** What is said over the picture when the computer goes away during a video. at: where it stopped, as 12:40. */
+/** How to keep this from happening again, for a computer of the person's own that they can change that on. */
+export function preventionOf(library: SavedLibrary, state: ConnectionState): string | null {
+  const reason = state.stage === 'host-offline' && !state.noInternet && !state.hostNeedsAccount ? state.away?.reason : undefined
+  if (!isOwn(library) || !(reason === 'asleep' || reason === 'closed' || reason === 'offline')) return null
+  return `To keep it reachable, turn on Always reachable under Phone in Rolla on ${computerName(library)}.`
+}
+
+/** What is said in place of a video whose computer went away. at: where it stopped, as 12:40. */
 export function lostOf(library: SavedLibrary, state: ConnectionState, phone: PhoneKind, at: string): { icon: StatusIcon; title: string; detail: string } | null {
   const { problem } = statusOf(library, state, phone)
   if (!problem) return null

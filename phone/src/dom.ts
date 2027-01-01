@@ -50,6 +50,7 @@ const ICONS = {
   computer: '<rect width="18" height="12" x="3" y="4" rx="2"/><path d="M2 20h20"/>',
   moon: '<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/>',
   'wifi-off': '<path d="M4 4l16 16M12 20h.01M8.5 16.5a5 5 0 0 1 7 0M5 12.9a10 10 0 0 1 5.2-2.7M2 8.8a15 15 0 0 1 4.2-2.6M10.7 5.1A15 15 0 0 1 22 8.8M16.9 11.4a10 10 0 0 1 2.1 1.5"/>',
+  bell: '<path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15zM10 21h4"/>',
   alert: '<circle cx="12" cy="12" r="9"/><path d="M12 7.5v5M12 16h.01"/>',
 } as const
 export type IconName = keyof typeof ICONS

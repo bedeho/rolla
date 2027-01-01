@@ -235,12 +235,15 @@ Apple also asks for a contact: name, email and phone number.
 
 **App Store Connect**
 
-- **App privacy:** four types, none used for tracking. With signing in, **linked to the user**, for App Functionality:
-  Contact Info > Email Address, and Identifiers > User ID, which is the handle. Not linked to the user, for Analytics:
+- **App privacy:** five types, none used for tracking. **Linked to the user**, for App Functionality:
+  Contact Info > Email Address, and Identifiers > User ID, which is the handle, both with signing in, and
+  Identifiers > Device ID, which is the address alerts are sent to. Not linked to the user, for Analytics:
   Diagnostics > Other Diagnostic Data is the daily count of how connections turn out. Usage Data > Product
   Interaction is the count of taps on "Tell me when this network works". `PrivacyInfo.xcprivacy` says the same.
   **Before a version from 1.1.2 on goes in**, add what **Report question** sends to both, with the type on Apple's list that
   fits, and tell Apple's reviewers of it.
+- **Push notifications:** turn on Push Notifications for the app's identifier in the Apple Developer account
+  (Certificates, Identifiers & Profiles > Identifiers), or a build with alerts can't be signed for the store.
 - **Encryption:** only the encryption in iOS itself (HTTPS and WebRTC), so `ITSAppUsesNonExemptEncryption`
   is false and nothing is asked.
 - **Age rating:** nothing on the list is in the app. No unrestricted web access. Read the question about content from

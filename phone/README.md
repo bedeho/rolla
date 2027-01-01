@@ -123,6 +123,7 @@ the server that introduces the two. **Prototype.**
 | A code, scanned or typed | `phone/src/pair-link.ts` |
 | The progress of a phone that keeps its own | `phone/src/own-progress.ts`, `phone/src/watch-state.ts` |
 | Why a library can't be reached, in words | `phone/src/status.ts` |
+| Alerts: on the phone; when and what; through Apple | `phone/src/alerts.ts`; `phone/src/away-alerts.ts`; `phone/src/apns.ts` |
 | Whether a computer is there, as this server sees it | `phone/src/presence.ts` |
 | The phone's side of the connection | `phone/src/connection.ts` |
 | The Android app's sample library, in place of a computer | `phone/src/demo.ts` ([mobile/README.md](../mobile/README.md#the-sample-library)) |
@@ -217,6 +218,45 @@ dialog, also opens Rolla when the person logs in to the computer, without a wind
 items until the person turns it on, and turned off it stops both: the computer is then kept awake only
 while a phone is watching. A laptop with its lid closed usually still sleeps, and nothing here turns on a
 computer that is off.
+
+While its computer is out of reach, the phone shows only that, what to do about it and how to keep it from
+happening again, in place of the library.
+
+## Alerts
+
+An iPhone can show an alert when a computer of its owner goes away and when it is back, also while Rolla is
+closed there. The app asks once, and there is a switch in its Settings. It then tells the room of each of its
+own computers what Apple calls the app on that phone (`POST /alerts/<room>`), and tells it again about twice a
+day when opened: a room forgets a phone `ALERT_DAYS` after it last asked. Devices that keep their own progress,
+which may be someone else's, aren't offered alerts.
+
+The room sends an alert once the computer has been away for `ALERT_AFTER_SECONDS`, so that a restart of Rolla
+passes unnoticed, and another once it has been back for ten seconds. It says why, as above, and names no one.
+A computer that loses its power or its internet says nothing: the room looks for that every
+`ALERT_CHECK_SECONDS` while a phone wants alerts. A phone that was removed on the computer while it was signed
+in stops getting them the next time the app is opened there, or after `ALERT_DAYS`.
+
+Apple takes alerts only with a key. To turn them on:
+
+1. In the [Apple Developer account](https://developer.apple.com/account/resources), under Identifiers, turn on
+   **Push Notifications** for `one.rolla.app`. Under Keys, make a key with **Apple Push Notifications service**,
+   for both Sandbox and Production, and download its `.p8` file, which Apple offers once.
+2. On GitHub, add three secrets to the `server` environment: `APNS_KEY_P8` (the whole file), `APNS_KEY_ID` and
+   `APNS_TEAM_ID`.
+3. Deploy: run the Phone workflow on `main`.
+4. Check that they get through:
+
+```bash
+curl -H "Authorization: Bearer $STATS_TOKEN" "https://<worker address>/alerts/check"
+```
+
+This sends Apple an alert for a phone that doesn't exist. `"works": true` means that Apple took the key and
+turned down only the phone. **The check matters:** Apple accepts only HTTP/2, and Cloudflare doesn't document
+that a Worker's requests use it. If the detail is no answer from Apple, point `APNS_URL` and
+`APNS_SANDBOX_URL` at a relay that does. `wrangler dev` has no HTTP/2, so it can't reach Apple.
+
+Until the key is there, `GET /status` says that this server sends no alerts, and the app doesn't mention them.
+Android has none: they would have to go through Google's Firebase.
 
 ## Run it locally
 

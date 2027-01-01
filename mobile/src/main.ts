@@ -22,6 +22,12 @@ interface RollaNative {
   scan(): Promise<ScanResult>
   keepAwake(options: { on: boolean }): Promise<void>
   fullScreen(options: { on: boolean }): Promise<void>
+  /** The iPhone only: alerts, shown also while Rolla is closed. */
+  alertsPermission(): Promise<{ state: 'ask' | 'allowed' | 'blocked' }>
+  askForAlerts(): Promise<{ allowed: boolean }>
+  alertsAddress(): Promise<{ token: string }>
+  stopAlerts(): Promise<void>
+  openAlertSettings(): Promise<void>
 }
 declare const ROLLA_VERSION: string
 declare const ROLLA_PHONE_URL: string | null
@@ -73,6 +79,14 @@ async function open(): Promise<void> {
       void App.addListener('appStateChange', ({ isActive }) => { if (isActive) listener() })
       void Network.addListener('networkStatusChange', ({ connected }) => { if (connected) listener() })
     },
+    // Android's would come through Google's Firebase, which Rolla doesn't use.
+    alerts: kind === 'ios' ? {
+      permission: async () => (await native.alertsPermission()).state,
+      ask: async () => (await native.askForAlerts()).allowed,
+      address: async () => (await native.alertsAddress()).token,
+      stop: () => native.stopAlerts(),
+      settings: () => void native.openAlertSettings(),
+    } : null,
     scan: () => native.scan(),
     keepAwake: on => void native.keepAwake({ on }),
     fullScreen: on => {

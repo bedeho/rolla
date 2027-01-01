@@ -246,7 +246,7 @@ The file also holds the database's id (`database_id` under `[[d1_databases]]`), 
 
 ## Phone viewer
 
-Settings, in `[vars]` in [phone/wrangler.toml](../phone/wrangler.toml). The first five are required.
+Settings, in `[vars]` in [phone/wrangler.toml](../phone/wrangler.toml). Those before `IOS_APP_PAGE` are required.
 
 | Setting | Valid values |
 | --- | --- |
@@ -255,6 +255,11 @@ Settings, in `[vars]` in [phone/wrangler.toml](../phone/wrangler.toml). The firs
 | `HOST_SILENT_SECONDS` | A whole number of seconds, more than 25, which is how often a computer says it is there. Silent for longer, phones are told it can't be reached |
 | `ROOM_MEMORY_DAYS` | A whole number of days, 1 or more: how long it is remembered why a computer left, and when, or that it is done with a room. [PRIVACY.md](PRIVACY.md) tells people how long, so change the two together |
 | `MAX_MESSAGE_BYTES` | A whole number of bytes, 1 or more |
+| `ALERT_AFTER_SECONDS` | A whole number of seconds, 1 or more: how long a computer has to be away before phones that asked are alerted. Longer than Rolla takes to start again after an update |
+| `ALERT_CHECK_SECONDS` | A whole number of seconds, 1 or more: how often a room looks for a computer gone silent when only alerts depend on it |
+| `ALERT_DAYS` | A whole number of days, 1 or more: how long a phone gets alerts after Rolla was last open on it. [PRIVACY.md](PRIVACY.md) tells people how long, so change the two together |
+| `APNS_URL`, `APNS_SANDBOX_URL` | The `https://` addresses of Apple's push service and its sandbox, or of a relay to them |
+| `IOS_APP_ID` | The iPhone app's bundle id |
 | `IOS_APP_PAGE`, `ANDROID_APP_PAGE` | The `https://` address of the app in the App Store and on Google Play. Empty until it is there: the page behind the QR code and Rolla's Phone dialog then say it isn't in that store yet, and with both empty Get started leaves its phone step out. Rolla takes only `apps.apple.com` and `play.google.com` addresses |
 | `RELAY_PAGE` | The `https://` address of a page about a relay. Empty while there is none |
 | `REQUIRE_ACCOUNT` | `true` or `false`. `true`: only a computer signed in to a Rolla account may connect phones, which the server asks the credits server about (`CREDITS` under `[[services]]` in the same file). `false` lets any computer, for a server without accounts |
@@ -269,6 +274,8 @@ it in `phone/.dev.vars`.
 
 `SENTRY_DSN` (optional) is not set this way: each deploy sets it from the GitHub secret of the same
 name, as for the credits server. Its reports tag each with `worker: phone` and leave room names out.
+`APNS_KEY_P8`, `APNS_KEY_ID` and `APNS_TEAM_ID` (optional, all three or none) are set the same way: the key
+that alerts to iPhones are sent with ([how to make one](../phone/README.md#alerts)).
 
 ## Phone app
 
@@ -293,6 +300,7 @@ variables > Actions. A workflow that runs in the `server` environment reads both
 | `CLOUDFLARE_ACCOUNT_ID` | Secret | `server` environment | Server and phone deploys | Yes |
 | `OPENAI_API_KEY`, `IP_HASH_SECRET`, `RESEND_API_KEY`, `EMAIL_FROM`, `ALERT_EMAIL` | Secrets | `server` environment | Server deploy | Yes, all five (see [Secrets](#secrets)) |
 | `SENTRY_DSN` | Secret | Repository or `server` environment | Server and phone deploys: where both Workers send error reports | No. Without it, the Workers send none |
+| `APNS_KEY_P8`, `APNS_KEY_ID`, `APNS_TEAM_ID` | Secrets | `server` environment | Phone deploys: the key that alerts to iPhones are sent with, its id and the Apple team | No. Without all three, there are no alerts |
 | `ROLLA_CREDITS_URL` | Variable | Repository | Release: becomes `MAIN_VITE_ROLLA_CREDITS_URL`. Mobile and Android store build: where people sign in and reported quiz questions go | No. Without it, released apps offer no Rolla credit, and the phone app has no email sign-in and can't report a question |
 | `ROLLA_PHONE_URL` | Variable | Repository | Release: becomes `MAIN_VITE_ROLLA_PHONE_URL`. Mobile and Android store build: where the phone app signs in to a library and looks up typed codes | No. Without it, released apps have no Phone button, and the phone app only scans codes |
 | `ROLLA_SENTRY_DSN` | Variable | Repository | Release: becomes `MAIN_VITE_SENTRY_DSN`. The DSN of the Sentry project for the app (platform: Electron) | No. Without it, released apps send no crash reports |

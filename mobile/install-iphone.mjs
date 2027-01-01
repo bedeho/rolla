@@ -7,6 +7,7 @@
 //   npm run iphone -- "Name or UDID"   on that one
 //
 // ROLLA_APPLE_TEAM: the Apple team to sign for, when the Keychain has certificates for several.
+// ROLLA_NO_ALERTS=1: build it without alerts, for a free Apple team, which Apple gives none.
 // ROLLA_PHONE_URL: the phone server a typed code is for (phone-server.mjs).
 import { execFileSync, spawnSync } from 'node:child_process'
 import { X509Certificate } from 'node:crypto'
@@ -103,7 +104,9 @@ run('Copying it into the Xcode project', join(here, 'node_modules/.bin/cap'), ['
 // The packages are public: with netrc, Xcode doesn't ask for the Keychain while fetching them.
 run('Building and signing the app', 'xcodebuild', [
   '-project', 'ios/App/App.xcodeproj', '-scheme', 'App', '-configuration', 'Release', '-destination', 'generic/platform=iOS',
-  '-derivedDataPath', join(work, 'build'), '-packageAuthorizationProvider', 'netrc', `DEVELOPMENT_TEAM=${team}`, 'build',
+  '-derivedDataPath', join(work, 'build'), '-packageAuthorizationProvider', 'netrc', `DEVELOPMENT_TEAM=${team}`,
+  // Xcode then asks Apple for a profile that allows alerts, if this Mac has none.
+  '-allowProvisioningUpdates', ...(process.env.ROLLA_NO_ALERTS ? ['CODE_SIGN_ENTITLEMENTS='] : []), 'build',
 ])
 
 const reachable = () => pairedPhones().find(({ udid }) => udid === phone.udid)?.reachable

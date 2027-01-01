@@ -94,6 +94,10 @@ const REMOVED = 'This phone was removed on the computer.'
 const APPS_FRESH_MS = 10 * 60_000
 /** How long after the accounts server couldn't be asked about phones it is asked again. */
 const ASK_AGAIN_MS = 60_000
+/** What the log says of the connection to the phone server. */
+const SIGNALING: Readonly<Record<PhoneHostReport['signaling'], string>> = {
+  connecting: 'Connecting to the phone server.', online: 'Phones can connect.', offline: 'Phones can’t connect.', 'needs-account': 'Phones can’t connect until someone signs in to Rolla.',
+}
 
 interface OpenStream { reader: ReadableStreamDefaultReader<Uint8Array>; abort: AbortController; pending: Uint8Array | null }
 
@@ -290,7 +294,10 @@ export class PhoneViewer {
   }
 
   /** The computer is about to sleep, or has woken up. */
-  asleep(asleep: boolean): void { this.toHost('phone-host:away', asleep ? 'asleep' : null) }
+  asleep(asleep: boolean): void {
+    if (this.on) console.info(`[phone] The computer ${asleep ? 'goes to sleep: phones can’t connect' : 'woke up'}.`)
+    this.toHost('phone-host:away', asleep ? 'asleep' : null)
+  }
 
   /** Rolla is quitting. Resolves once the phones' rooms know. */
   async stop(): Promise<void> {
@@ -390,8 +397,11 @@ export class PhoneViewer {
       return { phoneUrl, session: this.account?.needed ? this.account.session : null, room: await roomForSecret(this.devices.secret()), platform: hostPlatform(process.platform) }
     })
     handle('phone-host:report', (_, report) => {
-      const refused = this.report.signaling === 'needs-account'
+      const { signaling: before } = this.report
+      const refused = before === 'needs-account'
       this.report = sanitizeReport(report)
+      // So that the log tells when phones couldn't connect, and why.
+      if (this.report.signaling !== before) console.info(`[phone] ${SIGNALING[this.report.signaling]}${this.report.signaling === 'offline' && this.report.error ? ` ${this.report.error}` : ''}`)
       if (this.on && !refused && this.report.signaling === 'needs-account') this.options.onRefused()
       // Note when each phone was last here as it comes and as it goes.
       const now = new Set(this.report.phones.flatMap(phone => (phone.state === 'connected' && phone.device ? [phone.device] : [])))
