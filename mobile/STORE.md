@@ -21,8 +21,10 @@ Nothing here is automated: accounts, agreements and submissions are the owner's 
 **From the first version after 1.1.2, the app has accounts:** people sign in on the phone with their email address,
 which makes an account if the address has none. Before sending that version in:
 
-- The order: the credits server and the phone server deploy from `main`, then this app goes out, then Rolla for the
-  computer, whose Phone dialog tells people to sign in on the phone. Each works with an older one of the others, by code.
+- The order: the credits server and the phone server deploy from `main`, **Rolla for the computer is released right
+  after**, and this app goes out when the stores are done with it. Once the new servers are there, Rolla 0.3.19 and
+  older can't connect phones, as it has no account to show them. The new Rolla works with the app that is out (1.1.0),
+  by code: its Phone dialog also tells people to sign in on the phone, which they can only do with the new app.
 - When it is out, say on the website and in the README that people sign in on the phone: until then they say to scan.
 - Build with both addresses, `ROLLA_PHONE_URL` and `ROLLA_CREDITS_URL`, or the app has no email sign-in.
 - Change the forms below. **Both stores want a way to delete the account in the app**
