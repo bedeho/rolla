@@ -93,7 +93,7 @@ describe('the phones a computer lets in', () => {
     const elsewhere: string[] = []
     let now = 1000, offline = false
     const devices = new PhoneDevices(phones, {
-      phoneUrl: SERVER, hostName: () => 'Studio', owner: () => 'ana', save: value => writes.push(structuredClone(value)), onChange: () => undefined, onCodes: value => codes.push(value), onRemoved: device => removed.push(device),
+      phoneUrl: SERVER, hostName: () => 'Studio', save: value => writes.push(structuredClone(value)), onChange: () => undefined, onCodes: value => codes.push(value), onRemoved: device => removed.push(device),
       endSession: async session => { if (offline) throw new Error('offline'); ended.push(session) }, now: () => now,
       onGuestRooms: value => rooms.push(value), onEnded: value => hangUps.push(value), onEndedRooms: value => endings.push(value),
       endedAmong: async sessions => { if (offline) throw new Error('offline'); return sessions.filter(session => elsewhere.includes(session)) },
@@ -338,13 +338,13 @@ describe('the phones a computer lets in', () => {
     expect(later.endedRooms()).toEqual([two.room])
   })
 
-  it('invites a friend with a code that works once', async () => {
+  it('connects another device with a code that works once', async () => {
     const { devices, codes } = setUp()
     const invite = devices.invite('  Tom ')
     expect(invite).toMatchObject({ name: 'Tom', expiresAt: 1000 + INVITE_HOURS * 3_600_000 })
     expect(codes.at(-1)).toEqual([{ kind: 'invite', code: invite.code, expiresAt: invite.expiresAt }])
     const result = await devices.accept({ code: invite.code, kind: 'android' })
-    expect(result).toMatchObject({ guest: true, owner: 'ana' })
+    expect(result).toMatchObject({ guest: true, hostName: 'Studio' })
     expect(devices.access(result.device)).toEqual({ key: result.key, guest: true })
     expect(devices.list()).toMatchObject([{ name: 'Tom', kind: 'android', guest: true }])
     expect(devices.invites()).toEqual([])
@@ -367,7 +367,7 @@ describe('the phones a computer lets in', () => {
     const { devices } = setUp()
     const invites = Array.from({ length: MAX_GUESTS }, (_, index) => devices.invite(`Friend ${index}`))
     await devices.accept({ code: invites[0].code, kind: 'ios' })
-    expect(() => devices.invite('One more')).toThrow('5 guests')
+    expect(() => devices.invite('One more')).toThrow('5 devices')
     devices.cancelInvite(invites[1].id)
     expect(devices.invite('One more').name).toBe('One more')
     expect(() => devices.invite('  ')).toThrow('name')

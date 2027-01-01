@@ -73,7 +73,7 @@ The simulator can't show these, so they are untested until someone does:
 
 - scanning the code with the camera, on both
 - signing in with an email address, and with the computer asleep: the phone should say so
-- a friend's invite, on a phone that is not on your Wi-Fi
+- a code for another device, on a phone that is not on your Wi-Fi
 - the iPhone's question about devices on the local network: play over Wi-Fi with it allowed, then refused
 - mobile data at one end, and a network that allows no direct connection
 - a long video with the screen left alone, a phone call in the middle, and coming back an hour later
@@ -125,7 +125,7 @@ the Phone dialog and Get started in every Rolla that has them, without a new rel
 > Rolla on your Mac, Windows or Linux computer keeps your library. This app plays it at the gym or on
 > the sofa: sign in with the email you use in Rolla, or scan a code, and everything you own is there,
 > with chapters, subtitles and the place you stopped. Star a technique on your phone and it is starred on
-> your computer. With an invite from a friend, you can watch their library too.
+> your computer. With a code, it connects to another computer with Rolla too.
 >
 > Videos go directly from your computer to your phone, encrypted, and are never uploaded. An account is free
 > and has no password.
@@ -183,7 +183,7 @@ too), and press Send for review, since nothing is sent by itself. Under Sign-in 
 >
 > A sample library opens: two short drawn lessons (no sound), with search, stars, player, chapters, subtitles, full screen and quiz questions, the first after 20 seconds, each with "Report question".
 >
-> Only with a computer: email sign-in, invites, and being asked before AI writes quizzes and before connections are counted.
+> Only with a computer: email sign-in, connecting to another computer, and being asked before AI writes quizzes and before connections are counted.
 >
 > The code always works, any number of times, also offline.
 
@@ -213,8 +213,8 @@ Version 1.1.2 went in with the buttons' old names, **Type the code** and **Pair*
 > one shown there, check that both show the same number, and click "Yes, let it in" on the Mac. The video is in the
 > library and plays.
 >
-> A friend can be invited to watch: in Phone on the Mac, click "Invite", then type that code in the app. They need no
-> account and can change nothing.
+> Another device can be connected to watch: in Phone on the Mac, click "Connect another device", then type that code in
+> the app on it. It needs no account and can change nothing. The code can be given to another person.
 >
 > Signing in asks for an email address only, and is not needed with a code. The account can be deleted in Settings.
 > The app sells nothing, downloads no videos and doesn't browse the web.
@@ -244,8 +244,8 @@ Apple also asks for a contact: name, email and phone number.
 - **Encryption:** only the encryption in iOS itself (HTTPS and WebRTC), so `ITSAppUsesNonExemptEncryption`
   is false and nothing is asked.
 - **Age rating:** nothing on the list is in the app. No unrestricted web access. Read the question about content from
-  other users again: with an invite, a friend's library plays, which is videos they own. Read the question about contests: it names trivia quizzes, and the watch quiz is one person's own check.
-- **Content rights:** the app shows the user's own videos, and those of a friend who invited them, and contains none. (The sample library is only in the Android app.)
+  other users again: with a code, another computer's library plays, which can be another person's, with videos they own. Read the question about contests: it names trivia quizzes, and the watch quiz is one person's own check.
+- **Content rights:** the app shows the user's own videos, and, with a code, those on another computer, which can be another person's. It contains none. (The sample library is only in the Android app.)
 - **Mac and Apple Vision Pro:** both are on until you turn them off, under Pricing and Availability. Turn them
   off: the app isn't tested there, and the Mac has its own Rolla. The iPad can't be turned off.
 - **Digital Services Act:** say whether you are a trader. A trader's address, phone and email are shown in the EU.

@@ -1,11 +1,12 @@
 // The Phone button in the top bar and its dialog. Until phone viewing is on, it explains the phone app
-// and where to get it. After that it lists the owner's phones and guests, says how each is doing, and adds
-// and removes them: a phone by signing in with the same email or with a code, a guest with a code to send.
+// and where to get it. After that it lists the devices, says how each is doing, and adds and removes them:
+// the person's phones by signing in with the same email or with a code, and others, which can only watch,
+// with a code that lasts a day.
 // It also holds the switch that has Rolla open at login and keep this computer awake. Phones need a Rolla
 // account, so without one it asks for that first.
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactElement, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Laptop, RefreshCw, Smartphone, User } from "lucide-react";
+import { Laptop, RefreshCw, Smartphone } from "lucide-react";
 import type { PhoneConnection, PhoneDevice, PhoneInvite, PhonePairingStatus, PhoneViewerStatus } from "../../shared/types";
 import { WEBSITE_NAME } from "../../shared/app-config";
 import { failureSummary } from "../../shared/phone-outcome";
@@ -129,20 +130,20 @@ function AddPhone({ status, busy, onAnswer }: { status: PhoneViewerStatus; busy:
   );
 }
 
-/** Naming a friend to invite. */
+/** Naming a device to connect. */
 function InviteForm({ busy, onMake }: { busy: boolean; onMake: (name: string) => void }): ReactElement {
   const [name, setName] = useState("");
   const submit = (event: FormEvent) => { event.preventDefault(); if (name.trim()) onMake(name); };
   return (
     <form className="phone-invite" onSubmit={submit}>
-      <label htmlFor="phone-guest">Their name</label>
-      <input id="phone-guest" value={name} maxLength={40} autoComplete="off" autoFocus onChange={(event) => setName(event.target.value)} />
-      <button type="submit" className="new" disabled={busy || !name.trim()}>Make the code</button>
+      <label htmlFor="phone-guest">Name of the device</label>
+      <input id="phone-guest" placeholder="Gym iPad" value={name} maxLength={40} autoComplete="off" autoFocus onChange={(event) => setName(event.target.value)} />
+      <button type="submit" className="new" disabled={busy || !name.trim()}>Show the code</button>
     </form>
   );
 }
 
-/** The code of an invite, and a message to send it with. */
+/** The code of an invite, and what to do with it on the other device. */
 function InviteCode({ invite, onDone }: { invite: PhoneInvite; onDone: () => void }): ReactElement {
   const [copied, setCopied] = useState(false);
   useEffect(() => {
@@ -151,27 +152,27 @@ function InviteCode({ invite, onDone }: { invite: PhoneInvite; onDone: () => voi
     return () => window.clearTimeout(timer);
   }, [copied]);
   const code = formatPairingCode(invite.code);
-  const message = `Come and watch my instructionals. Get the Rolla app from ${WEBSITE_NAME}, tap “Type a code” and enter ${code}. It works once, until ${inviteEnd(invite)}.`;
+  const steps = `Get the Rolla app from ${WEBSITE_NAME}, tap “Type a code” and enter ${code}. The code works once, until ${inviteEnd(invite)}.`;
   return (
     <>
       <output className="phone-invite-code" aria-label={`Code ${invite.code.split("").join(" ")}`}>{code}</output>
       <div className="phone-message">
-        <h3>Message</h3>
-        <p>{message}</p>
+        <h3>On that device</h3>
+        <p>{steps}</p>
       </div>
       <div className="phone-send">
         <button type="button" className="key-test" onClick={onDone}>Done</button>
-        <button type="button" className="new" onClick={() => void navigator.clipboard.writeText(message).then(() => setCopied(true), (error: unknown) => notifyError("Couldn’t copy the message", error))}>{copied ? "Copied" : "Copy message"}</button>
+        <button type="button" className="new" onClick={() => void navigator.clipboard.writeText(steps).then(() => setCopied(true), (error: unknown) => notifyError("Couldn’t copy the steps", error))}>{copied ? "Copied" : "Copy steps"}</button>
       </div>
     </>
   );
 }
 
-/** A phone or guest in the list, with the one thing that can be done about it. */
-function PhoneRow({ icon, name, state, action }: { icon: ReactNode; name: string; state: ReactNode; action?: { label: string; about: string; disabled: boolean; onClick: () => void } }): ReactElement {
+/** A device in the list, with the one thing that can be done about it. */
+function PhoneRow({ name, state, action }: { name: string; state: ReactNode; action?: { label: string; about: string; disabled: boolean; onClick: () => void } }): ReactElement {
   return (
     <li>
-      {icon}
+      <Smartphone aria-hidden="true" />
       <span className="phone-device"><strong>{name}</strong>{state}</span>
       {action && <button type="button" className="phone-plain" disabled={action.disabled} aria-label={action.about} onClick={action.onClick}>{action.label}</button>}
     </li>
@@ -257,7 +258,7 @@ function PhoneDialog({ presence, status, startAdding, onChange, onClose }: { pre
     window.rolla.phone.invite(name).then((invite) => setView({ page: "code", invite }), (error: unknown) => notifyError("Couldn’t make a code", error)).finally(() => setBusy(false));
   };
   const remove = async ({ id, name, guest }: PhoneDevice) => {
-    const detail = guest ? "Their phone disconnects now. To let them back in, send a new code." : "It disconnects now. To use it again, sign in on it or scan a new code.";
+    const detail = guest ? "It disconnects now. To connect it again, make a new code." : "It disconnects now. To use it again, sign in on it or scan a new code.";
     if (await askPerson({ title: `Remove ${name}?`, detail, confirm: "Remove", danger: true })) void run("Couldn’t remove it", () => window.rolla.phone.removeDevice(id));
   };
   const open = status.phones.filter((phone) => phone.state !== "closed");
@@ -266,16 +267,16 @@ function PhoneDialog({ presence, status, startAdding, onChange, onClose }: { pre
   const row = (device: PhoneDevice) => {
     const state = status.needsAccount ? { text: "Waiting for you to sign up", tone: "waiting", title: undefined } : stateOf(open.filter((phone) => phone.device === device.id), device.lastSeenAt);
     return (
-      <PhoneRow key={device.id} icon={device.guest ? <User aria-hidden="true" /> : <Smartphone aria-hidden="true" />} name={device.name}
+      <PhoneRow key={device.id} name={device.name}
         state={<small className={state.tone} title={state.title}>{state.text}</small>}
         action={{ label: "Remove", about: `Remove ${device.name}`, disabled: busy, onClick: () => void remove(device) }} />
     );
   };
   const older = status.sharedLink && (
-    <PhoneRow icon={<Smartphone aria-hidden="true" />} name="Phones paired with an older Rolla"
+    <PhoneRow name="Phones paired with an older Rolla"
       state={<small className={status.needsAccount ? "waiting" : open.some((phone) => phone.device === null && phone.state === "connected") ? "on" : undefined}>{status.needsAccount ? "Waiting for you to sign up" : open.some((phone) => phone.device === null && phone.state === "connected") ? "Connected" : "They share one old code"}</small>}
       action={{ label: "Remove", about: "Remove the phones paired with an older Rolla", disabled: busy, onClick: () => void askPerson({
-        title: "Remove the phones paired with an older Rolla?", detail: "Every phone and guest is removed with them, and can come back with a new code.", confirm: "Remove all", danger: true,
+        title: "Remove the phones paired with an older Rolla?", detail: "Every other device is removed with them, and can come back with a new code.", confirm: "Remove all", danger: true,
       }).then((yes) => { if (yes) void run("Couldn’t remove the phones", () => window.rolla.phone.resetPairing()); }) }} />
   );
   const title = (text: string, lead?: ReactNode) => (
@@ -294,11 +295,11 @@ function PhoneDialog({ presence, status, startAdding, onChange, onClose }: { pre
       </>
     );
     if (view.page === "add") return <>{title("Add a phone")}<AddPhone status={status} busy={busy} onAnswer={(accept) => void run("Couldn’t answer the phone", () => window.rolla.phone.confirmPairing(accept))} /></>;
-    if (view.page === "invite") return <>{title("Invite a friend", "They can watch everything in your library and change nothing.")}<InviteForm busy={busy} onMake={makeInvite} /></>;
-    if (view.page === "code") return <>{title(`Send this to ${view.invite.name}`, `It works once, until ${inviteEnd(view.invite)}.`)}<InviteCode invite={view.invite} onDone={() => setView(PHONES)} /></>;
+    if (view.page === "invite") return <>{title("Connect another device", "It can watch everything in this library and change nothing.")}<InviteForm busy={busy} onMake={makeInvite} /></>;
+    if (view.page === "code") return <>{title(`Code for ${view.invite.name}`)}<InviteCode invite={view.invite} onDone={() => setView(PHONES)} /></>;
     return (
       <>
-        {title("Phones and guests")}
+        {title("Devices")}
         {status.signaling !== "online" && <p className={`phone-signal phone-signal-${status.signaling}`} role="status">{(status.signaling === "offline" && status.error) || SIGNAL_TEXT[status.signaling]}</p>}
         <AlwaysReachable status={status} busy={busy} onChange={(on) => void run(on ? "Phones can’t always reach this computer yet" : "Couldn’t change that", () => window.rolla.phone.setAlwaysReachable(on))} />
         <section>
@@ -307,19 +308,19 @@ function PhoneDialog({ presence, status, startAdding, onChange, onClose }: { pre
         </section>
         <section>
           <div className="phone-section">
-            <h3>Guests{places > 0 && <span> {places} of {MAX_GUESTS}</span>}</h3>
-            <button type="button" className="key-test" disabled={places >= MAX_GUESTS} title={places >= MAX_GUESTS ? "Remove a guest to invite another" : undefined} onClick={() => setView({ page: "invite" })}>Invite a friend</button>
+            <h3>Watch-only devices{places > 0 && <span> {places} of {MAX_GUESTS}</span>}</h3>
+            <button type="button" className="key-test" disabled={places >= MAX_GUESTS} title={places >= MAX_GUESTS ? "Remove one to connect another" : undefined} onClick={() => setView({ page: "invite" })}>Connect another device</button>
           </div>
           {places > 0 ? (
-            <ul className="phone-list" aria-label="Guests">
+            <ul className="phone-list" aria-label="Watch-only devices">
               {guests.map(row)}
               {status.invites.map((invite) => (
-                <PhoneRow key={invite.id} icon={<User aria-hidden="true" />} name={invite.name}
-                  state={<button type="button" className="phone-invite-state" title="Show the code again" onClick={() => setView({ page: "code", invite })}>Code sent, works until {inviteEnd(invite).replace(" at ", " ")}</button>}
+                <PhoneRow key={invite.id} name={invite.name}
+                  state={<button type="button" className="phone-invite-state" title="Show the code again" onClick={() => setView({ page: "code", invite })}>Not connected yet, code works until {inviteEnd(invite).replace(" at ", " ")}</button>}
                   action={{ label: "Cancel", about: `Cancel ${invite.name}’s code`, disabled: busy, onClick: () => void run("Couldn’t cancel the code", () => window.rolla.phone.cancelInvite(invite.id)) }} />
               ))}
             </ul>
-          ) : <p className="phone-note">A friend can watch your library on their own phone.</p>}
+          ) : <p className="phone-note">With a code, another device can watch this library and change nothing.</p>}
         </section>
         <div className="phone-off"><button type="button" className="phone-plain" disabled={busy} onClick={() => void run("Couldn’t turn off phone viewing", () => window.rolla.phone.setEnabled(false))}>Turn off phone viewing</button></div>
       </>
@@ -328,7 +329,7 @@ function PhoneDialog({ presence, status, startAdding, onChange, onClose }: { pre
   return createPortal(
     <div className="modal-backdrop phone-backdrop" data-presence={presence} role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
       <div className={`modal phone-modal${intro ? " phone-intro-modal" : ready && (view.page === "invite" || view.page === "code") ? " phone-small-modal" : ""}`} role="dialog" aria-modal="true" aria-labelledby="phone-title">
-        <button type="button" className="close" aria-label={back ? "Back to your phones" : "Close"} onClick={leave}>×</button>
+        <button type="button" className="close" aria-label={back ? "Back to your devices" : "Close"} onClick={leave}>×</button>
         {intro ? <PhoneIntro apps={status.apps} needsAccount={status.needsAccount} busy={busy} onClose={onClose} onTurnOn={() => void turnOn()} /> : page()}
       </div>
     </div>,
@@ -374,7 +375,7 @@ export function PhoneButton(): ReactElement | null {
   if (!status?.available) return null;
   const connected = status.phones.some((phone) => phone.state === "connected");
   const waiting = needsAccount && status.enabled && (status.devices.length > 0 || status.sharedLink);
-  const title = connected ? "Phones and guests: one is connected" : waiting ? "Sign up to keep using your phone" : status.enabled && !needsAccount ? "Phones and guests" : "Watch on your phone";
+  const title = connected ? "Devices: one is connected" : waiting ? "Sign up to keep using your phone" : status.enabled && !needsAccount ? "Devices" : "Watch on your phone";
   return (
     <>
       <button type="button" className="nav phone-button" title={title} onClick={() => setOpen(status.devices.length || status.invites.length ? "phones" : "add")}>

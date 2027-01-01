@@ -4,7 +4,7 @@ import { failureAdvice, type FailureCause } from '../../src/shared/phone-outcome
 import type { PhoneKind } from '../../src/shared/phone-pairing'
 import type { PhoneRoute } from '../../src/renderer/src/phone-link'
 import type { AccountComputer, Away, HostNotice } from '../../src/shared/phone-signal'
-import { computerName, friendName, type SavedLibrary } from './saved'
+import { computerName, type SavedLibrary } from './saved'
 
 /** refused: the computer doesn't know this phone any more. outdated: this app is too old for the Rolla on the computer. */
 export type Stage = 'signaling' | 'host-offline' | 'connecting' | 'connected' | 'failed' | 'refused' | 'outdated'
@@ -49,14 +49,13 @@ export function timeLabel(at: number, now = Date.now()): string {
 /** The same inside a sentence: at 14:32, yesterday 14:32, on 29 Dec. */
 const whenLabel = (at: number, now: number): string => `${{ today: 'at ', yesterday: '', earlier: 'on ' }[dayOf(at, now)]}${timeLabel(at, now)}`
 
-const capitalised = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
+/** As the first words of a sentence. A computer's own name stays as it is written. */
+const capitalised = (computer: string) => computer.replace(/^(your|the) computer$/, text => text.charAt(0).toUpperCase() + text.slice(1))
 
 export function statusOf(library: SavedLibrary, state: ConnectionState, phone: PhoneKind, now = Date.now()): Status {
   if (library.kind === 'demo') return { word: 'Demo', problem: null }
   const { stage, away, route } = state
   const computer = computerName(library)
-  const friend = library.kind === 'friend'
-  const owner = library.owner ? friendName(library.owner) : 'your friend'
   if (stage === 'connected') return { word: route === 'local-network' ? 'Same network' : route === 'direct' || route === 'relay' ? 'Online' : '', problem: null }
   if (state.noInternet) return { word: 'No internet', problem: { icon: 'wifi-off', title: 'This phone has no internet', detail: 'Check Wi-Fi or mobile data.' } }
   switch (stage) {
@@ -66,23 +65,19 @@ export function statusOf(library: SavedLibrary, state: ConnectionState, phone: P
     case 'failed': return { word: 'Offline', problem: { icon: 'alert', title: `Couldn’t connect to ${computer}`, detail: failureAdvice(state.failureCause ?? 'unknown', computer, library.platform)
       // Refused, the iPhone keeps Rolla from computers on the same Wi-Fi, and doesn't say so.
       + (phone === 'ios' && ['same-network-isolated', 'no-reply', 'unknown'].includes(state.failureCause ?? 'unknown') ? ' Also allow Local Network for Rolla in your iPhone’s Settings.' : '') } }
-    case 'refused': return { word: 'No access', problem: friend
-      ? { icon: 'alert', title: 'You can’t open this library any more', detail: `Ask ${owner} for a new invite.` }
-      : { icon: 'alert', title: 'This phone was removed', detail: `Add it again in Rolla on ${computer}.` } }
+    case 'refused': return { word: 'No access', problem: { icon: 'alert', title: 'This phone was removed', detail: library.kind === 'guest' ? `To connect it again, get a new code from Rolla on ${computer}.` : `Add it again in Rolla on ${computer}.` } }
     case 'outdated': return { word: 'Update', problem: { icon: 'alert', title: 'Update this app', detail: `Rolla on ${computer} is newer.` } }
     case 'host-offline': break
   }
-  if (state.hostNeedsAccount) return { word: 'Offline', problem: friend
-    ? { icon: 'computer', title: `${capitalised(computer)} can’t be reached`, detail: `Only ${owner} can change that: Rolla there needs an account.` }
-    : { icon: 'computer', title: `Sign up on ${computer}`, detail: 'Your phone now needs a free Rolla account. Open Rolla there and sign up.' } }
+  if (state.hostNeedsAccount) return { word: 'Offline', problem: { icon: 'computer', title: `Sign up on ${computer}`, detail: 'Connecting a phone now needs a free Rolla account. Open Rolla there and sign up.' } }
   const since = away ? timeLabel(away.since, now) : ''
   switch (away?.reason) {
-    case 'asleep': return { word: 'Asleep', problem: { icon: 'moon', title: `${capitalised(computer)} is asleep`, detail: `Since ${since}. ${friend ? `Only ${owner} can wake it.` : 'Wake it to watch.'}` } }
-    case 'closed': return { word: 'Closed', problem: { icon: 'computer', title: `Rolla is closed on ${computer}`, detail: `Since ${since}. ${friend ? `Only ${owner} can open it.` : 'Open it there to watch.'}` } }
-    case 'off': return { word: 'Off', problem: { icon: 'computer', title: `Phone viewing is turned off on ${computer}`, detail: friend ? `Since ${since}. Only ${owner} can turn it on.` : 'Turn it on there to watch.' } }
+    case 'asleep': return { word: 'Asleep', problem: { icon: 'moon', title: `${capitalised(computer)} is asleep`, detail: `Since ${since}. Wake it to watch.` } }
+    case 'closed': return { word: 'Closed', problem: { icon: 'computer', title: `Rolla is closed on ${computer}`, detail: `Since ${since}. Open it there to watch.` } }
+    case 'off': return { word: 'Off', problem: { icon: 'computer', title: `Phone viewing is turned off on ${computer}`, detail: 'Turn it on there to watch.' } }
     case 'offline': return { word: 'Offline', problem: { icon: 'computer', title: `${capitalised(computer)} can’t be reached`, detail: `Last online ${since}. It may be off or without internet.` } }
     // The server has never seen it in this room, or not for a month.
-    default: return { word: 'Offline', problem: { icon: 'computer', title: `${capitalised(computer)} can’t be reached`, detail: friend ? 'It may be off or without internet.' : 'Open Rolla there and keep it awake.' } }
+    default: return { word: 'Offline', problem: { icon: 'computer', title: `${capitalised(computer)} can’t be reached`, detail: 'Open Rolla there and keep it awake.' } }
   }
 }
 
@@ -92,9 +87,8 @@ export function lostOf(library: SavedLibrary, state: ConnectionState, phone: Pho
   if (!problem) return null
   const reason = state.stage === 'host-offline' && !state.noInternet ? state.away?.reason : undefined
   const computer = capitalised(computerName(library))
-  const friend = library.kind === 'friend'
-  if (reason === 'asleep') return { ...problem, title: `${computer} went to sleep`, detail: friend ? `Once it is awake, the video goes on from ${at}.` : `Wake it, and the video goes on from ${at}.` }
-  if (reason === 'closed') return { ...problem, detail: friend ? `Once it is open, the video goes on from ${at}.` : `Open it, and the video goes on from ${at}.` }
+  if (reason === 'asleep') return { ...problem, title: `${computer} went to sleep`, detail: `Wake it, and the video goes on from ${at}.` }
+  if (reason === 'closed') return { ...problem, detail: `Open it, and the video goes on from ${at}.` }
   if (reason === 'offline') return { ...problem, detail: `Once it is back, the video goes on from ${at}.` }
   return problem
 }

@@ -1,5 +1,5 @@
 // The phone's half of being let into a library (src/shared/phone-pairing.ts says how it works): with a
-// code, from the person's computer or a friend's invite, or by being signed in to the computer's account.
+// code, on show on the computer or an invite's, or by being signed in to the computer's account.
 // Either way it is a connection to the computer that serves nothing but that.
 import {
   iceGatheringDone, mediaLabel, PHONE_ICE_SERVERS, RPC_CHANNEL, sdpFingerprints, signalUrl, signDescription, verifyDescription,
@@ -14,7 +14,7 @@ import { libraryOf, type SavedLibrary } from './saved'
 
 export interface Code { server: string; code: string; /** From a scanned code; null for a typed one. */ token: string | null }
 
-const CODE_ENDED = 'This code no longer works. Codes work once, for 24 hours. Ask for a new one.'
+const CODE_ENDED = 'This code no longer works. Each works once, for a limited time. Get a new one from Rolla on the computer.'
 const AWAY: Record<AwayReason, string> = {
   asleep: 'The computer with this library is asleep. Try again once it is awake.',
   closed: 'Rolla is closed on the computer with this library. Try again once it is open.',

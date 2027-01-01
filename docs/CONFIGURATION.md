@@ -250,7 +250,7 @@ Settings, in `[vars]` in [phone/wrangler.toml](../phone/wrangler.toml). The firs
 
 | Setting | Valid values |
 | --- | --- |
-| `MAX_PHONES_PER_ROOM` | A whole number, 1 or more: the owner's phones, some of them about to reconnect. Each guest has a room of their own |
+| `MAX_PHONES_PER_ROOM` | A whole number, 1 or more: the owner's phones, some of them about to reconnect. Each device connected with a 24-hour code has a room of its own |
 | `MAX_COMPUTERS_PER_ACCOUNT` | A whole number, 1 or more: the computers of one account that wait for its phones at once |
 | `HOST_SILENT_SECONDS` | A whole number of seconds, more than 25, which is how often a computer says it is there. Silent for longer, phones are told it can't be reached |
 | `ROOM_MEMORY_DAYS` | A whole number of days, 1 or more: how long it is remembered why a computer left, and when, or that it is done with a room. [PRIVACY.md](PRIVACY.md) tells people how long, so change the two together |

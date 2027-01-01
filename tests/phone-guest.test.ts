@@ -6,7 +6,7 @@ const video = { id: 'v1', title: 'Part one', durationMs: 600_000, volumeLabel: '
 const detail = { id: 'i1', title: 'Guard', videos: [video], favourite: false, marks: [], place: null, places: [] } as unknown as PhoneInstructionalDetail
 const listed = { id: 'i1', title: 'Guard', favourite: false, watchedMs: 0, place: null, resume: null, lastWatchedAt: null } as unknown as PhoneInstructional
 
-function setUp(saved = new Map<string, string>(), library = 'room.friend') {
+function setUp(saved = new Map<string, string>(), library = 'room.guest') {
   const asked: PhoneRpcMethod[] = []
   const events: PhoneEvent[] = []
   const computer = (async (method: PhoneRpcMethod) => {
@@ -20,7 +20,7 @@ function setUp(saved = new Map<string, string>(), library = 'room.friend') {
   return { ask, asked, events, saved }
 }
 
-describe('a friend’s library', () => {
+describe('another computer’s library', () => {
   it('keeps what is watched on the phone, and never tells the computer', async () => {
     const { ask, asked, events } = setUp()
     await ask('instructional', { id: 'i1' })
@@ -47,7 +47,7 @@ describe('a friend’s library', () => {
     // What was watched without having been opened since the app started.
     await again.ask('record', { videoId: 'v1', startMs: 60_000, endMs: 90_000 })
     expect((await again.ask('library', {})).instructionals[0].watchedMs).toBe(90_000)
-    expect((await setUp(first.saved, 'other.friend').ask('library', {})).instructionals[0].watchedMs).toBe(0)
+    expect((await setUp(first.saved, 'other.guest').ask('library', {})).instructionals[0].watchedMs).toBe(0)
   })
 
   it('can be starred before it was ever opened', async () => {

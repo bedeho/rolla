@@ -174,10 +174,10 @@ export function choose(id: string): void {
 }
 
 /** What the open library's computer says of itself. */
-export function heard(name: string | null, kind: SavedLibrary['platform'], owner: string | null): void {
+export function heard(name: string | null, kind: SavedLibrary['platform']): void {
   const library = current()
   if (!library || library.kind === 'demo') return
-  const next = { ...library, computer: name ?? library.computer, platform: kind ?? library.platform, owner: library.kind === 'friend' ? owner ?? library.owner : null }
+  const next = { ...library, computer: name ?? library.computer, platform: kind ?? library.platform }
   if (JSON.stringify(next) !== JSON.stringify(library)) { save(withLibrary(saved, next)); events.changed() }
 }
 
@@ -202,7 +202,7 @@ export async function leaveLibrary(id: string): Promise<void> {
 
 function forget(library: SavedLibrary): void {
   void platform.cacheOf(library.id).clear()
-  if (library.kind === 'friend') forgetGuest(library.id)
+  if (library.kind === 'guest') forgetGuest(library.id)
   if (library.kind === 'demo') forgetDemo()
   others.delete(library.id)
   forgottenBy.delete(library.id)

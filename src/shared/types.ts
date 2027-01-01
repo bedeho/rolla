@@ -238,7 +238,7 @@ export interface RollaApi {
     removeDevice(id: string): Promise<PhoneViewerStatus>
     /** The person saw that this phone signed in. */
     noticed(id: string): Promise<PhoneViewerStatus>
-    /** Makes a code for a friend of this name, who can then watch and change nothing. */
+    /** Makes a code for another device, listed by this name, which can then watch and change nothing. */
     invite(name: string): Promise<PhoneInvite>
     cancelInvite(id: string): Promise<PhoneViewerStatus>
     /** Forgets every phone, those paired by an older Rolla's link too. */
@@ -255,9 +255,9 @@ export interface RollaApi {
 export type PhoneRouteKind = 'local-network' | 'direct' | 'relay' | 'unknown'
 /** One phone's connection. device: which phone it is, or null for one paired by an older Rolla's link. cause: why it couldn't connect, once it has failed. watching: a video is playing on it. */
 export interface PhoneConnection { id: string; device: string | null; state: string; route: PhoneRouteKind; rttMs: number | null; cause: FailureCause | null; watching: boolean }
-/** A phone that may connect to this computer. guest: a friend's, which can only watch. unseen: it signed in, and the person has not been shown that yet. Times in ms since 1970. */
+/** A phone that may connect to this computer. guest: it came with an invite's code, and can only watch. unseen: it signed in, and the person has not been shown that yet. Times in ms since 1970. */
 export interface PhoneDevice { id: string; name: string; kind: PhoneKind; pairedAt: number; lastSeenAt: number | null; guest: boolean; unseen: boolean }
-/** A code made for a friend, who hasn't used it yet. */
+/** A code made for another device, which hasn't used it yet. */
 export interface PhoneInvite { id: string; name: string; code: string; expiresAt: number }
 /** The code on show in the Phone dialog. request: a phone that typed the code, waiting for the person to compare numbers. */
 export interface PhonePairingStatus { code: string; link: string; expiresAt: number; request: { name: string; number: string } | null }
@@ -283,7 +283,7 @@ export interface PhoneViewerStatus {
   keepsAwake: boolean
   /** The owner's phones and guests', the latest first. */
   devices: PhoneDevice[]
-  /** Codes made for friends who haven't used them yet. */
+  /** Codes made for other devices that haven't used them yet. */
   invites: PhoneInvite[]
   /** Whether phones paired by the link of Rolla 0.3.6 or older may still connect. */
   sharedLink: boolean
@@ -325,9 +325,9 @@ export interface PhoneHostApi {
   /** The sign-ins of phones that were removed, for the account's room to hang up on, and when there is another. */
   endedSessions(): Promise<string[]>
   onEndedSessions(listener: (sessions: string[]) => void): () => void
-  /** What an invite is to, for the friend to see before they take it. */
+  /** What an invite is to, for the phone to show before it connects. */
   offer(): Promise<CodeOffer>
-  /** Lets in a friend's phone with an invite's code. */
+  /** Lets in a phone with an invite's code. */
   accept(phone: { code: string; kind: PhoneKind }): Promise<PairingResult>
   /** A phone signed out of the account or deleted it, or another computer removed one: look what is left of it here. */
   accountTouched(): Promise<void>

@@ -226,7 +226,7 @@ export interface PlayerPreferences { rate: number; subtitles: boolean; subtitleS
  */
 export interface PhoneRpc {
   /** The first request: which versions the two sides are. Unknown to Rolla 0.3.6 and older (protocol 1). */
-  hello: { params: { protocol: number; kind: PhoneKind; version: string }; result: { protocol: number; oldestPhone: number; version: string; hostName: string; platform: HostPlatform; guest?: boolean; owner?: string } }
+  hello: { params: { protocol: number; kind: PhoneKind; version: string }; result: { protocol: number; oldestPhone: number; version: string; hostName: string; platform: HostPlatform; guest?: boolean } }
   /** The person unpaired this phone on the phone: the computer forgets it. */
   unpair: { params: Record<string, never>; result: { ok: true } }
   library: { params: Record<string, never>; result: { instructionals: PhoneInstructional[]; hostName: string; platform: HostPlatform } }

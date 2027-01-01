@@ -5,7 +5,7 @@ app with [Capacitor](https://capacitorjs.com). Videos come straight from the com
 remembered is remembered there.
 
 - Sign in once with the email of your Rolla account, or scan or type a code from your computer.
-- It holds several libraries: your own, and those of friends who sent you an invite. It shows one at a time.
+- It connects to several computers: your own, and others with a code. It shows one library at a time.
 - It says why a library can't be reached: the computer is asleep, Rolla is closed, or there is no network.
 - It opens at once with a copy of the library, and can be browsed while the computer is off.
 - On Android, the code DEMO-2026 opens a small sample library, without a computer.

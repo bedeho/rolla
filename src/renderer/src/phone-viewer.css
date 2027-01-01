@@ -84,7 +84,7 @@
 .phone-number { color: #d6ff62; font: 500 40px/1.1 "DM Mono", ui-monospace, monospace; letter-spacing: 0.06em; }
 .phone-confirm .phone-actions { justify-content: center; margin-top: 4px; }
 
-/* ---------- Inviting a friend ---------- */
+/* ---------- Connecting another device ---------- */
 .modal.phone-small-modal { width: min(420px, calc(100vw - 36px)); }
 .phone-invite { display: flex; flex-direction: column; }
 .phone-invite label { margin-bottom: 7px; color: #c8d3c6; font-size: 13px; font-weight: 700; }

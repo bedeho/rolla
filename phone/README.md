@@ -22,7 +22,7 @@ the server that introduces the two. **Prototype.**
      once. Typed, eight letters could be guessed or listened in on, so both screens show a six-digit
      number worked out from both sides' connection, and the person confirms on the computer that they
      match. Each side commits to its half first, so nobody in between can steer the number.
-   - **An invite**, for a friend: the same kind of code, good for 24 hours and for one phone. Nobody
+   - **An invite**, for another device: the same kind of code, good for 24 hours and for one phone. Nobody
      compares a number, so whoever has the code can use it, and all it opens is watching.
 
    The computer lists the phones by name and can remove one without the others. The app keeps its
@@ -30,10 +30,11 @@ the server that introduces the two. **Prototype.**
    0.3.6 or older (`#k=`) holds one key for every phone: it still works, listed as one shared link.
    Scanned with the phone's own camera, the QR code opens a small page here (`phone/public/`), which
    opens the app with the code or says where to get it. Nothing plays in the browser.
-2. **Guests** (at most five, waiting invites included) see the library and play it, and nothing else:
+2. **Guests**, the devices that came with an invite ("Watch-only devices" in the dialog, at most five,
+   waiting invites included), see the library and play it, and nothing else:
    `FOR_GUESTS` in `src/main/phone-rpc.ts` lists what they may ask for. They are not told what the owner
-   watched, starred or answered, nor the owner's own labels. What a guest watches and stars is kept on
-   their phone (`phone/src/guest.ts`), and they get no quizzes, which would cost the owner. The owner
+   watched, starred or answered, nor the owner's handle or own labels. What is watched and starred on a
+   guest is kept on it (`phone/src/guest.ts`), and it gets no quizzes, which would cost the owner. The owner
    sees that a guest is connected or watching, not which video. The app holds any number of libraries
    (`phone/src/libraries.ts`) and shows one at a time.
    **Removing a phone is final.** The computer forgets its key and ends its sign-in, which the phone
@@ -48,8 +49,8 @@ the server that introduces the two. **Prototype.**
    told that its owner has to sign up, which the phone says. A phone that came with a code needs no
    account. If the credits server doesn't answer, the computer is let in: an account is no reason for a
    phone to stop working. Signing in on a phone then has to wait.
-4. Paired, both sides meet in a room named after the computer's secret. Each guest gets a room of their
-   own instead, so a friend never learns where the owner's phones meet the computer, and once removed
+4. Paired, both sides meet in a room named after the computer's secret. Each guest gets a room of its
+   own instead, so it never learns where the owner's phones meet the computer, and once removed
    can't even tell whether it is on. The room only passes a WebRTC offer and answer between them. Each
    side signs its own description with that phone's key, so neither the server nor anyone who learns
    the room's name can come between them. The first request (`hello`) says which version each side

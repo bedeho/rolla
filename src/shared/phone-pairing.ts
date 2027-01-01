@@ -4,7 +4,7 @@
 // There are three ways in. Signing in on the phone with the email address of the computer's Rolla
 // account: the phone server brings the two together in the account's room (phone-signal.ts), and its
 // word for the phone is all there is, which is why the computer shows each phone that came this way.
-// An invite: a code the owner sends to a friend, which works once, within a day, and only to watch.
+// An invite: a code for another device, which works once, within a day, and only to watch.
 // It proves no more than that someone has it. And pairing, for a phone beside the computer:
 //
 // While its Phone dialog shows a code, the computer also waits in a pairing room, named after a hash
@@ -130,8 +130,8 @@ export const formatMatchingNumber = (number: string): string => `${number.slice(
 /** How a phone reaches its computer again. device null: paired through a link made by Rolla 0.3.6 or older, which every such phone shares. */
 export interface PhonePairing { server: string; room: string; device: string | null; key: string }
 
-/** What the computer sends a phone it has let in. guest: it came with an invite, and can only watch. owner and library: whose library it is, and what this computer's guests know it by, for a guest. */
-export interface PairingResult { room: string; device: string; key: string; hostName: string; guest?: boolean; owner?: string; library?: string }
+/** What the computer sends a phone it has let in. guest: it came with an invite, and can only watch. library: what this computer's guests know its library by, for a guest. */
+export interface PairingResult { room: string; device: string; key: string; hostName: string; guest?: boolean; library?: string }
 
 export function isPairingResult(value: unknown): value is PairingResult {
   const result = value as Partial<PairingResult> | null
@@ -140,13 +140,13 @@ export function isPairingResult(value: unknown): value is PairingResult {
 }
 
 /** What a code is for, which the computer says before anything is decided. covers: instructionals whose cover may be asked for, to show what the invite is to. */
-export type CodeOffer = { kind: 'pair' } | { kind: 'invite'; owner: string; instructionals: number; covers: string[] }
+export type CodeOffer = { kind: 'pair' } | { kind: 'invite'; computer: string; instructionals: number; covers: string[] }
 
 export function readCodeOffer(value: unknown): CodeOffer | null {
   const offer = value as Partial<Extract<CodeOffer, { kind: 'invite' }>> | { kind: 'pair' } | null
   if (offer?.kind === 'pair') return { kind: 'pair' }
-  if (offer?.kind !== 'invite' || typeof offer.owner !== 'string' || typeof offer.instructionals !== 'number') return null
-  return { kind: 'invite', owner: offer.owner.slice(0, 60), instructionals: offer.instructionals, covers: (Array.isArray(offer.covers) ? offer.covers : []).filter(id => typeof id === 'string').slice(0, 3) }
+  if (offer?.kind !== 'invite' || typeof offer.computer !== 'string' || typeof offer.instructionals !== 'number') return null
+  return { kind: 'invite', computer: offer.computer.slice(0, 60), instructionals: offer.instructionals, covers: (Array.isArray(offer.covers) ? offer.covers : []).filter(id => typeof id === 'string').slice(0, 3) }
 }
 
 /** A saved pairing, checked, or null. */

@@ -5,11 +5,11 @@ const KEY = 'k'.repeat(43)
 const room = (letter: string) => letter.repeat(32)
 const result = (letter: string, more = {}) => ({ room: room(letter), device: `device-${letter}-0000000000`, key: KEY, hostName: `Computer ${letter}`, ...more })
 const own = (letter: string, byAccount = false) => libraryOf('https://phone.example', result(letter), 'mac', byAccount)
-const friend = (letter: string, owner = 'jonas', more = {}) => libraryOf('https://phone.example', result(letter, { guest: true, owner, library: room(letter.toUpperCase()), ...more }), 'windows')
+const guest = (letter: string, more = {}) => libraryOf('https://phone.example', result(letter, { guest: true, library: room(letter.toUpperCase()), ...more }), 'windows')
 
 describe('what the phone has saved', () => {
   it('comes back as it was', () => {
-    const saved: Saved = { account: { session: 's', email: 'ana@example.com', handle: 'ana' }, libraries: [own('a', true), friend('b')], current: friend('b').id }
+    const saved: Saved = { account: { session: 's', email: 'ana@example.com', handle: 'ana' }, libraries: [own('a', true), guest('b')], current: guest('b').id }
     expect(readSaved(JSON.stringify(saved), false)).toEqual(saved)
   })
 
@@ -27,7 +27,7 @@ describe('what the phone has saved', () => {
   })
 
   it('is nothing when it can’t be read', () => {
-    for (const text of [null, '', '{', '7', '[]', '{"libraries":{}}', '{"libraries":[null,{"kind":"own"}],"account":{"session":""}}', JSON.stringify({ libraries: [{ ...friend('b'), id: 'b' }] })]) expect(readSaved(text, true), String(text)).toEqual(NOTHING_SAVED)
+    for (const text of [null, '', '{', '7', '[]', '{"libraries":{}}', '{"libraries":[null,{"kind":"own"}],"account":{"session":""}}', JSON.stringify({ libraries: [{ ...guest('b'), id: 'b' }] })]) expect(readSaved(text, true), String(text)).toEqual(NOTHING_SAVED)
   })
 
   it('opens another library when the open one can’t be read', () => {
@@ -36,7 +36,7 @@ describe('what the phone has saved', () => {
 })
 
 describe('the list of libraries', () => {
-  const saved: Saved = { account: null, libraries: [own('a', true), friend('b')], current: room('a') }
+  const saved: Saved = { account: null, libraries: [own('a', true), guest('b')], current: room('a') }
 
   it('puts the person’s own first', () => {
     expect(withLibrary(saved, own('c')).libraries.map(library => library.computer)).toEqual(['Computer a', 'Computer c', 'Computer b'])
@@ -44,32 +44,32 @@ describe('the list of libraries', () => {
 
   it('has one library for a computer, and another for an invite to the same', () => {
     expect(withLibrary(saved, { ...own('a'), computer: 'New name' }).libraries.map(library => library.computer)).toEqual(['New name', 'Computer b'])
-    expect(withLibrary(saved, friend('a')).libraries).toHaveLength(3)
+    expect(withLibrary(saved, guest('a')).libraries).toHaveLength(3)
   })
 
   it('has one library for two invites to the same computer, each with a room of its own', () => {
-    const again = friend('d', 'jonas', { library: room('B') })
+    const again = guest('d', { library: room('B') })
     const { libraries } = withLibrary(saved, again)
     expect(libraries).toHaveLength(2)
     expect(libraries[1].pairing?.room).toBe(room('d'))
   })
 
   it('opens the first one left when the open one goes', () => {
-    expect(withoutLibraries(saved, library => library.byAccount)).toMatchObject({ libraries: [{ kind: 'friend' }], current: friend('b').id })
-    expect(withoutLibraries(saved, library => library.kind === 'friend').current).toBe(room('a'))
+    expect(withoutLibraries(saved, library => library.byAccount)).toMatchObject({ libraries: [{ kind: 'guest' }], current: guest('b').id })
+    expect(withoutLibraries(saved, library => library.kind === 'guest').current).toBe(room('a'))
     expect(withoutLibraries(saved, () => true).current).toBeNull()
   })
 })
 
 describe('what a library is called', () => {
   it('is the person’s own, until there are several', () => {
-    expect(libraryName(own('a'), [own('a'), friend('b')])).toBe('Your library')
+    expect(libraryName(own('a'), [own('a'), guest('b')])).toBe('Your library')
     expect(libraryName(own('a'), [own('a'), own('c')])).toBe('Computer a')
   })
 
-  it('is a friend’s by their handle, or by their computer without one', () => {
-    expect(libraryName(friend('b'), [])).toBe('Jonas’s library')
-    expect(computerName(friend('b'))).toBe('Jonas’s computer')
-    expect(libraryName(friend('b', ''), [])).toBe('Computer b’s library')
+  it('is the computer’s name for one connected with a code', () => {
+    expect(libraryName(guest('b'), [])).toBe('Computer b')
+    expect(computerName(guest('b'))).toBe('Computer b')
+    expect(libraryName({ ...guest('b'), computer: null }, [])).toBe('Another computer')
   })
 })

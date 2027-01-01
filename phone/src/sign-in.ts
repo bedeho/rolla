@@ -1,6 +1,6 @@
 // The screens before there is a library: signing in with the email address of the Rolla account, and using
-// a code, from the person's own computer or from a friend's invite. The code screen also adds a library
-// to those there are.
+// a code from Rolla on a computer. The code screen also connects the phone to another computer, whose
+// library comes beside those there are.
 import { WEBSITE_URL } from '../../src/shared/app-config'
 import { formatMatchingNumber, formatPairingCode, readPairingCode, readPairingLink, type CodeOffer } from '../../src/shared/phone-pairing'
 import type { AccountComputer } from '../../src/shared/phone-signal'
@@ -9,10 +9,11 @@ import { isDemoCode } from './demo'
 import { h, icon, show, spinner, toast, type Child, type IconName } from './dom'
 import { openCode, type Code, type OpenedCode } from './pair-link'
 import type { Platform } from './platform'
-import { friendName, type SavedAccount, type SavedLibrary } from './saved'
+import type { SavedAccount, SavedLibrary } from './saved'
 import { waitingFor } from './status'
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error))
+const CODE_FROM = 'Rolla shows the code on the computer you want to watch from.'
 
 // ---------- Parts ----------
 
@@ -83,7 +84,7 @@ export function firstScreen(server: AccountServer | null, actions: { onCodeSent(
     signIn && signIn.element,
     signIn && !beside && h('div', { class: 'or' }, 'or'),
     !beside && h('div', { class: 'two-buttons' }, quiet('scan', 'Scan a code', actions.onScan), quiet('keyboard', 'Type a code', actions.onType)),
-    !beside && h('p', { class: 'small' }, 'From your computer, or from a friend’s invite.'),
+    !beside && h('p', { class: 'small' }, CODE_FROM),
     h('div', { class: 'entry-foot' }, getRolla('text-button')))
 }
 
@@ -127,7 +128,7 @@ export function waitingScreen(account: SavedAccount, room: { computers: AccountC
     opening && !room.problem && spinner(),
     h('div', { class: 'entry-actions' },
       opening && room.problem ? h('button', { class: 'wide-primary', onclick: actions.onTryAgain }, 'Try again') : !waiting && first && getRolla('wide-primary'),
-      !(opening && !room.problem) && quiet('keyboard', 'I have an invite code', actions.onType)),
+      !(opening && !room.problem) && quiet('keyboard', 'Type a code instead', actions.onType)),
     textButton('Sign out', actions.onSignOut))
 }
 
@@ -188,7 +189,7 @@ export function codeScreen(platform: Platform, actions: CodeActions, given: Code
   })
   page({ back: actions.onBack, label: 'Type the code' },
     title('Type the code'),
-    h('p', {}, 'From your computer, or from a friend’s invite.'),
+    h('p', {}, CODE_FROM),
     element,
     textButton('Scan it instead', () => void scanCode(platform).then(code => { if (code && own === running) codeScreen(platform, actions, code) })))
   if (given && !problem) send()
@@ -220,10 +221,9 @@ async function take(platform: Platform, actions: CodeActions, target: Code, open
   } finally { opened.close() }
 }
 
-/** What an invite is to, before it is used. */
+/** The computer an invite's code connects to, before it is used. */
 function joinScreen(platform: Platform, actions: CodeActions, target: Code, opened: OpenedCode, offer: Extract<CodeOffer, { kind: 'invite' }>): void {
   const own = running
-  const owner = friendName(offer.owner)
   const covers = h('div', { class: 'fan', 'aria-hidden': 'true' })
   const urls: string[] = []
   for (const id of offer.covers) void opened.cover(id).then(picture => {
@@ -234,7 +234,7 @@ function joinScreen(platform: Platform, actions: CodeActions, target: Code, open
   })
   let current = opened
   const why = h('p', { class: 'field-problem', role: 'alert', hidden: true })
-  const open = h('button', { class: 'wide-primary', onclick: () => void join() }, `Open ${owner}’s library`)
+  const open = h('button', { class: 'wide-primary', onclick: () => void join() }, 'Connect')
   const leave = () => { stopCode(); current.close(); for (const url of urls) URL.revokeObjectURL(url) }
   const join = async () => {
     open.disabled = true
@@ -252,14 +252,14 @@ function joinScreen(platform: Platform, actions: CodeActions, target: Code, open
       why.textContent = message(error)
       why.hidden = false
       open.disabled = false
-      open.replaceChildren(`Open ${owner}’s library`)
+      open.replaceChildren('Connect')
     }
   }
   const many = offer.instructionals === 1 ? '1 instructional' : `${offer.instructionals} instructionals`
-  page({ pattern: true, label: `${owner} invited you` },
+  page({ pattern: true, label: `Connect to ${offer.computer}` },
     offer.covers.length > 0 ? covers : h('img', { class: 'entry-mark entry-high', src: 'icon.svg', alt: '' }),
-    title(`${owner} invited you`),
-    h('p', {}, `Watch everything in their library: ${many}.`),
+    title(`Connect to ${offer.computer}`),
+    h('p', {}, `This phone can then watch everything in its library: ${many}.`),
     h('div', { class: 'entry-actions' }, why, open, quiet(null, 'Not now', () => { leave(); actions.onBack() })),
-    h('p', { class: 'small' }, `Your progress and favourites stay on this phone. ${owner} sees when you are connected.`))
+    h('p', { class: 'small' }, 'Progress and favourites stay on this phone. Rolla on that computer shows when this phone is connected.'))
 }

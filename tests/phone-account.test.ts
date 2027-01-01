@@ -160,9 +160,9 @@ describe('a computer that phones can always reach', () => {
     const { instance, ask } = viewer(signedIn, [{ ...phone, name: 'Mia', guest: true, room: 'm'.repeat(32) }], true, { keepAwake: false })
     expect(instance.quitQuestion()).toBeNull()
     ask('phone-host:report', connected(false))
-    expect(instance.quitQuestion()).toMatchObject({ detail: 'Your phones and guests can’t connect until you open Rolla again.', confirm: 'Keep it open', yesWhenLeft: true })
+    expect(instance.quitQuestion()).toMatchObject({ detail: 'Your devices can’t connect until you open Rolla again.', confirm: 'Keep it open', yesWhenLeft: true })
     ask('phone-host:report', connected(true))
-    expect(instance.quitQuestion()?.detail).toBe('Mia is watching. Your phones and guests can’t connect until you open Rolla again.')
+    expect(instance.quitQuestion()?.detail).toBe('Mia is watching. Your devices can’t connect until you open Rolla again.')
   })
 
   it('tells the phones\' rooms before it sleeps, quits or is turned off', async () => {

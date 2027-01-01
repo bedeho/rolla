@@ -2,7 +2,7 @@
 // other, apart from the offers and answers the server only passes on (phone-link.ts).
 //
 // Rooms. A computer waits in a room of its own for its owner's phones. Each guest gets another, so that a
-// friend never learns where the owner's phones meet the computer, and removing them leaves nothing of it
+// guest never learns where the owner's phones meet the computer, and removing them leaves nothing of it
 // to find. Under a code, for pairing or an invite, it waits in a room named after the code. And every
 // computer and phone signed in to one Rolla account meets in the account's room, whose name only the
 // server knows: it finds it from the session.

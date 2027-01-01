@@ -30,8 +30,8 @@ export interface PhoneRpcContext {
   platform: HostPlatform
   /** Rolla's version. */
   version: string
-  /** The phone is a guest's. owner: whose library they are told it is. */
-  guest?: { owner: string }
+  /** The phone came with an invite's code, and can only watch. */
+  guest?: boolean
 }
 
 /** All a guest may ask for. */
@@ -71,10 +71,10 @@ function chaptersByVideo(chapters: VideoChapter[]): Map<string, VideoChapter[]> 
 export function phoneRpc(context: PhoneRpcContext, method: string, rawParams: unknown): unknown {
   const { db, state, guest } = context
   const params = paramsOf(rawParams)
-  if (guest && !FOR_GUESTS.has(method)) throw new Error('Only the owner of this library can do that.')
+  if (guest && !FOR_GUESTS.has(method)) throw new Error('This phone can only watch.')
   switch (method) {
     case 'hello':
-      return { protocol: PHONE_PROTOCOL, oldestPhone: OLDEST_PHONE_PROTOCOL, version: context.version, hostName: context.hostName, platform: context.platform, ...(guest ? { guest: true, owner: guest.owner } : {}) }
+      return { protocol: PHONE_PROTOCOL, oldestPhone: OLDEST_PHONE_PROTOCOL, version: context.version, hostName: context.hostName, platform: context.platform, ...(guest ? { guest: true } : {}) }
     case 'library': {
       const favourites = new Set(db.favouriteInstructionals())
       const progress = watchProgress(db)

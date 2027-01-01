@@ -28,7 +28,7 @@ const TRIES_BEFORE_LOST = 3
 
 let platform: Platform
 let pairing: PhonePairing | null = null
-/** Answers the screens' requests: the computer, or for a friend's library also the phone (guest.ts). */
+/** Answers the screens' requests: the computer, or for a library that is only to watch also the phone (guest.ts). */
 let answers: Ask = (method, params) => ask(method, params)
 /** The computer, in a sentence. */
 let computer: () => string = () => 'your computer'
@@ -74,14 +74,14 @@ export const connectionState = (): ConnectionState & { server: string | null } =
   noInternet: stage !== 'connected' && !local && !navigator.onLine, serverLost: lostTries >= TRIES_BEFORE_LOST,
 })
 
-/** name and kind: the computer's own. owner: whose library it is, as a guest is told. */
-type HostListener = (name: string | null, kind: HostPlatform | null, owner: string | null) => void
+/** The computer's own name and kind. */
+type HostListener = (name: string | null, kind: HostPlatform | null) => void
 const hostListeners = new Set<HostListener>()
 /** Runs the listener each time the computer says what it is. */
 export function onHost(listener: HostListener): void { hostListeners.add(listener) }
-function heardHost(name: string | null, kind: HostPlatform | null, owner: string | null = null): void {
+function heardHost(name: string | null, kind: HostPlatform | null): void {
   if (kind) hostKind = kind
-  for (const listener of hostListeners) listener(name, kind, owner)
+  for (const listener of hostListeners) listener(name, kind)
 }
 const refusedListeners = new Set<() => void>()
 /** Runs the listener when the computer turns this phone away. */
@@ -300,7 +300,7 @@ async function greet(peer: RTCPeerConnection): Promise<void> {
   try {
     const hello = await ask('hello', { protocol: PHONE_PROTOCOL, kind: platform.kind, version: platform.version })
     if (connection !== peer) return
-    heardHost(hello.hostName, hello.platform, hello.owner)
+    heardHost(hello.hostName, hello.platform)
     if (hello.oldestPhone > PHONE_PROTOCOL) { closePeer(); setStage('outdated'); return }
   } catch { /* an older Rolla */ }
   if (connection !== peer) return

@@ -1,4 +1,4 @@
-// A friend's library, opened with an invite. Their computer sends what is in it and the videos, and
+// Another computer's library, connected with an invite's code. That computer sends what is in it and the videos, and
 // nothing of what they watched; what is watched here stays on this phone, and only the phone knows it. So
 // the requests about that (PhoneRpc in src/renderer/src/phone-link.ts) are answered here, and the rest go
 // to the computer. The screens don't notice.
@@ -11,7 +11,7 @@ export type Ask = <M extends PhoneRpcMethod>(method: M, params: PhoneRpc[M]['par
 
 interface Kept { outlines: Record<string, Outline> }
 const key = (library: string) => `rolla-guest:${library}`
-/** Forgets what was done in a friend's library. */
+/** Forgets what was done in such a library. */
 export const forgetGuest = (library: string): void => localStorage.removeItem(key(library))
 
 const outlineOf = ({ id, title, videos }: PhoneInstructionalDetail): Outline => ({

@@ -31,7 +31,7 @@ const ROOM = 'r'.repeat(32), SERVER = 'https://phone.example'
 const account = { session: 'rolla_s', email: 'ana@example.com', handle: 'ana' }
 const way = (key: string, more = {}) => ({ room: ROOM, device: `device-${key.repeat(10)}`, key: key.repeat(43), hostName: 'Studio', ...more })
 const own = (key = 'k', byAccount = true) => libraryOf(SERVER, way(key), 'mac', byAccount)
-const friend = libraryOf(SERVER, way('f', { room: 'g'.repeat(32), guest: true, owner: 'jonas', library: 'l'.repeat(32) }), 'mac')
+const guest = libraryOf(SERVER, way('f', { room: 'g'.repeat(32), guest: true, library: 'l'.repeat(32) }), 'mac')
 const settle = async () => { for (let turn = 0; turn < 8; turn++) await Promise.resolve() }
 
 async function start(before: Partial<Saved> = {}) {
@@ -64,8 +64,8 @@ beforeEach(() => {
 })
 
 describe('the person’s own library', () => {
-  it('opens by itself right after signing in, over a friend’s', async () => {
-    const { libraries, online } = await start({ libraries: [friend], current: friend.id })
+  it('opens by itself right after signing in, over another computer’s', async () => {
+    const { libraries, online } = await start({ libraries: [guest], current: guest.id })
     libraries.signedIn(account)
     await online()
     world.introductions[0].done(own())
@@ -73,17 +73,17 @@ describe('the person’s own library', () => {
     expect(libraries.current()?.kind).toBe('own')
   })
 
-  it('doesn’t take over from a friend’s video once that moment has passed, or another was chosen', async () => {
+  it('doesn’t take over from another computer’s video once that moment has passed, or another was chosen', async () => {
     for (const meanwhile of ['wait', 'choose', 'invite']) {
-      const { libraries, online } = await start({ libraries: [friend], current: friend.id })
+      const { libraries, online } = await start({ libraries: [guest], current: guest.id })
       libraries.signedIn(account)
       if (meanwhile === 'wait') vi.advanceTimersByTime(60_000)
-      if (meanwhile === 'choose') libraries.choose(friend.id)
-      if (meanwhile === 'invite') libraries.added(friend)
+      if (meanwhile === 'choose') libraries.choose(guest.id)
+      if (meanwhile === 'invite') libraries.added(guest)
       await online()
       world.introductions.at(-1)!.done(own())
       await settle()
-      expect(libraries.current()?.id, meanwhile).toBe(friend.id)
+      expect(libraries.current()?.id, meanwhile).toBe(guest.id)
       expect(libraries.libraries(), meanwhile).toHaveLength(2)
       expect(world.toasts.at(-1)).toContain('added')
     }
@@ -117,22 +117,22 @@ describe('the person’s own library', () => {
 
 describe('a phone that its computer no longer knows', () => {
   it('signs out when its sign-in ended with that', async () => {
-    const { libraries } = await start({ account, libraries: [own(), friend], current: ROOM })
+    const { libraries } = await start({ account, libraries: [own(), guest], current: ROOM })
     world.signedOut = true
     await libraries.wasRefused()
     expect(libraries.account()).toBeNull()
-    expect(libraries.libraries().map(library => library.kind)).toEqual(['friend'])
+    expect(libraries.libraries().map(library => library.kind)).toEqual(['guest'])
   })
 
   it('doesn’t keep the library when its sign-in turns out to have ended only later', async () => {
-    const { libraries, online, saved } = await start({ account, libraries: [own(), friend], current: ROOM })
+    const { libraries, online, saved } = await start({ account, libraries: [own(), guest], current: ROOM })
     await online()
     // The computer turned it away before it could tell the accounts server.
     await libraries.wasRefused()
     expect(libraries.libraries()).toHaveLength(2)
     world.sockets.at(-1)!.onmessage({ data: JSON.stringify({ notice: { type: 'signed-out' } }) })
     expect(libraries.account()).toBeNull()
-    expect(saved().libraries.map(library => library.kind)).toEqual(['friend'])
+    expect(saved().libraries.map(library => library.kind)).toEqual(['guest'])
   })
 
   it('asks to be let in again while it is still signed in', async () => {

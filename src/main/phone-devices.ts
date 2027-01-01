@@ -56,8 +56,6 @@ export function readSavedPhones(saved: unknown): SavedPhones {
 export interface PhoneDevicesOptions {
   phoneUrl: string | null
   hostName(): string
-  /** Whose library guests are told it is. */
-  owner(): string
   save(phones: SavedPhones): void
   /** The code on show changed, or what is in the list. */
   onChange(): void
@@ -214,7 +212,7 @@ export class PhoneDevices {
   /** What a phone that was let in needs to come back. */
   private async passage({ id, key, room, guest }: SavedDevice): Promise<PairingResult> {
     const secret = this.secret()
-    return { room: room ?? await roomForSecret(secret), device: id, key, hostName: this.options.hostName(), ...(guest ? { guest, owner: this.options.owner(), library: await guestLibraryId(secret) } : {}) }
+    return { room: room ?? await roomForSecret(secret), device: id, key, hostName: this.options.hostName(), ...(guest ? { guest, library: await guestLibraryId(secret) } : {}) }
   }
   private names(): string[] { return [...this.phones.devices, ...this.phones.invites].map(item => item.name) }
 
@@ -252,11 +250,11 @@ export class PhoneDevices {
 
   invites(): PhoneInvite[] { return this.phones.invites.map(invite => ({ ...invite })) }
 
-  /** Makes a code for a friend. */
+  /** Makes a code for another device, which can then only watch. */
   invite(typed: unknown): PhoneInvite {
     const name = cleanName(typed)
-    if (!name) throw new Error('Whose phone is it? Type a name.')
-    if (this.phones.devices.filter(device => device.guest).length + this.phones.invites.length >= MAX_GUESTS) throw new Error(`A library can have ${MAX_GUESTS} guests. Remove one first.`)
+    if (!name) throw new Error('Type a name for the device.')
+    if (this.phones.devices.filter(device => device.guest).length + this.phones.invites.length >= MAX_GUESTS) throw new Error(`${MAX_GUESTS} devices can connect with a code to watch. Remove one first.`)
     const invite: PhoneInvite = { id: randomUUID(), name: freeName(name, this.names()), code: newPairingCode(), expiresAt: this.now() + INVITE_HOURS * 3_600_000 }
     this.phones.invites.push(invite)
     this.invitesChanged()
@@ -268,7 +266,7 @@ export class PhoneDevices {
     this.invitesChanged()
   }
 
-  /** A friend's phone used an invite's code, which ends with it. */
+  /** A phone used an invite's code, which ends with it. */
   async accept(phone: { code: unknown; kind: unknown }): Promise<PairingResult> {
     const invite = this.phones.invites.find(item => item.code === phone.code && item.expiresAt > this.now())
     if (!invite) throw new Error('This code no longer works.')

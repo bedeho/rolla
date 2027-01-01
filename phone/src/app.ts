@@ -1,5 +1,5 @@
 // Rolla on a phone: browse the library of a computer and watch it, streamed straight from that computer
-// over WebRTC. The person's own library, or a friend's that an invite let them into: one is open at a
+// over WebRTC. The person's own library, or another computer's that a code connected it to: one is open at a
 // time (libraries.ts). This is the interface of the phone app (mobile/src/main.ts), which starts it with
 // what it runs in (platform.ts).
 import {
@@ -53,8 +53,8 @@ const connected = () => connectionState().stage === 'connected'
 /** The open library's computer, in a sentence. */
 const computer = () => computerName(openLibrary())
 const inDemo = () => openLibrary()?.kind === 'demo'
-/** A friend's library is only to watch: it has no quizzes. */
-const isGuest = () => openLibrary()?.kind === 'friend'
+/** Another computer's library, connected with an invite's code, is only to watch: it has no quizzes. */
+const isGuest = () => openLibrary()?.kind === 'guest'
 /** Whether quizzes may be asked. Those of the sample library come with it: nothing is sent to anyone for them. */
 const quizAllowed = () => inDemo() || allowed('quiz')
 
@@ -148,7 +148,7 @@ function loadCover(image: HTMLImageElement): void {
 // The computer's database is the one state that Rolla's window and its owner's phones share: what was
 // watched, where each instructional was left off, favourites, chapter marks and the player's
 // settings (phone-link.ts). The phone keeps copies of what it shows, changes them through the
-// computer, and reloads them when the computer says they changed, on any device. In a friend's library
+// computer, and reloads them when the computer says they changed, on any device. In a library that is only to watch
 // this phone has that state itself, and answers for the computer (guest.ts): nothing here differs.
 
 let preferences: PlayerPreferences = DEFAULT_PREFERENCES
@@ -643,7 +643,7 @@ function connectToOpen(): void {
   if (library?.kind === 'demo') { if (platform.demo) useLocal(platform.demo); return }
   if (library?.pairing) connectTo(library.pairing, {
     computer, platform: library.platform,
-    ...(library.kind === 'friend' ? { between: (ask, tell) => guestRequests(ask, { library: library.id, storage: localStorage, changed: tell }) } : {}),
+    ...(library.kind === 'guest' ? { between: (ask, tell) => guestRequests(ask, { library: library.id, storage: localStorage, changed: tell }) } : {}),
   })
 }
 /** The phone's copy of the open library, to show at once. */
@@ -713,7 +713,7 @@ function openLibraries(): void {
     h('div', { class: 'sheet libraries', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Libraries', onkeydown: (event: KeyboardEvent) => { if (event.key === 'Escape') close() } },
       h('div', { class: 'sheet-head' }, h('h2', {}, 'Libraries'), closing),
       list,
-      h('button', { class: 'add-library', onclick: () => { close(); go({ name: 'code' }) } }, icon('plus'), 'Add a library with a code')))
+      h('button', { class: 'add-library', onclick: () => { close(); go({ name: 'code' }) } }, icon('plus'), 'Connect to another computer')))
   libraryListeners.add(draw)
   stageListeners.add(draw)
   draw()
@@ -750,7 +750,7 @@ function leaveRow(library: SavedLibrary): { text: string; ask(): void } | null {
   const name = libraryName(library, libraries())
   const run = () => leaveLibrary(library.id)
   if (library.kind === 'demo') return { text: 'Leave', ask: () => void run() }
-  if (library.kind === 'friend') return { text: 'Leave', ask: () => confirmDanger(`Leave ${name}?`, 'You need a new invite to come back. Your progress in it is removed from this phone.', 'Leave', run) }
+  if (library.kind === 'guest') return { text: 'Disconnect', ask: () => confirmDanger(`Disconnect from ${name}?`, 'To connect again, you need a new code. Your progress in its library is removed from this phone.', 'Disconnect', run) }
   // A computer of the account's comes back by itself as long as it is there.
   if (library.byAccount && computerOf(library)?.online !== false) return null
   return { text: 'Remove', ask: () => confirmDanger(`Remove ${library.computer ?? 'your library'} from this phone?`, 'Your instructionals and progress stay on the computer. You can add it again at any time.', 'Remove', run) }
@@ -799,7 +799,7 @@ function renderSettings(): void {
             h('span', { class: 'library-text' }, h('strong', {}, name), stateLine(library, computerBefore)),
             leaving && h('button', { class: 'text-button', 'aria-label': `${leaving.text} ${name}`, onclick: leaving.ask }, leaving.text))
         }),
-        row('Add a library with a code', 'plus', () => go({ name: 'code' }))),
+        row('Connect to another computer', 'plus', () => go({ name: 'code' }))),
       h('section', {},
         heading('Watching'),
         own && quizzes.button,
@@ -2080,7 +2080,7 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
         if (wanted() !== current.requested) current.switchTo(wanted(), 'soon')
       }),
       chips<PlayerPreferences['subtitleSize']>('Subtitles', [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']], preferences.subtitleSize, size => setPreference({ subtitleSize: size })),
-      // Questions while watching, for this instructional: off, or one of the two modes. A friend's library has none.
+      // Questions while watching, for this instructional: off, or one of the two modes. One that is only to watch has none.
       ...(isGuest() ? [] : [chips<'off' | WatchQuizMode>('Quiz', [['off', 'Off'], ['chapter', 'After chapters'], ['random', 'At random']], !quizSetting ? null as never : quizSetting.enabled && (quizAllowed() || answered('quiz') === null) ? quizSetting.mode : 'off', setQuiz),
       h('div', { class: 'sheet-row' }, h('span', { class: 'sheet-label' }),
         h('div', { class: 'sheet-note' },

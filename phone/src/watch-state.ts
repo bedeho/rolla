@@ -1,5 +1,5 @@
 // What was watched, where it was left off, favourites, chapter marks and the player's settings, kept on
-// the phone. For libraries whose computer keeps none of it for this phone: a friend's (guest.ts) and the
+// the phone. For libraries whose computer keeps none of it for this phone: another computer's (guest.ts) and the
 // sample library (demo.ts). Otherwise the computer has it, and shares it with every device.
 import type { PhoneChapter, PhoneEvent, PhoneFavouriteChapter, PhoneInstructional, PhoneMark, PhonePlace, PhoneRpc, PlayerPreferences } from '../../src/renderer/src/phone-link'
 import { resumePoint } from '../../src/shared/watch-next'

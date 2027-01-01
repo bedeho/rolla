@@ -13,6 +13,7 @@
 // Phones connect only while someone is signed in to a Rolla account on this computer. Signed out, the
 // phones let in so far are kept, and connect again by themselves after the next sign-in.
 import { BrowserWindow, ipcMain, powerSaveBlocker, type IpcMainInvokeEvent, type WebContents } from 'electron'
+import { execFile } from 'node:child_process'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
 import type { AppDatabase } from './database'
@@ -34,10 +35,9 @@ import type { PhoneAccount } from './rolla-credit'
 
 /**
  * What phone viewing keeps in Rolla's settings file. atLogin: whether Rolla opens as the person logs in;
- * null until they have said, and then nothing is changed on the computer. owner: the account's handle,
- * as last heard, which guests know the library by.
+ * null until they have said, and then nothing is changed on the computer.
  */
-interface PhoneSettings { enabled: boolean; keepAwake: boolean; atLogin: boolean | null; owner: string | null }
+interface PhoneSettings { enabled: boolean; keepAwake: boolean; atLogin: boolean | null }
 
 /** Why the phones' rooms are left. signed-out: the computer no longer belongs to the account, whose room forgets it. forgotten: no phone is known any more, and every room does. */
 type Goodbye = Exclude<AwayReason, 'offline'> | 'signed-out' | 'forgotten'
@@ -123,14 +123,12 @@ export class PhoneViewer {
     const saved = options.readSettings().phoneViewer as (Partial<PhoneSettings> & Partial<SavedPhones>) | undefined
     this.settings = {
       enabled: saved?.enabled === true, keepAwake: saved?.keepAwake !== false, atLogin: typeof saved?.atLogin === 'boolean' ? saved.atLogin : null,
-      owner: typeof saved?.owner === 'string' ? saved.owner : null,
     }
     this.phones = readSavedPhones(saved)
     this.account = options.account()
     this.devices = new PhoneDevices(this.phones, {
       phoneUrl: options.phoneUrl,
       hostName,
-      owner: () => this.owner(),
       save: () => this.save(),
       onChange: () => this.emit(),
       onCodes: codes => this.toHost('phone-host:codes', codes),
@@ -171,8 +169,6 @@ export class PhoneViewer {
     this.opensAtLogin = atLogin.get()
   }
 
-  /** Whose library this is, as guests are told. */
-  private owner(): string { return this.settings.owner ?? hostName() }
   private get needsAccount(): boolean { return this.account?.needed === true && !this.account.session }
   /** Whether phones can connect: this build knows a server, phone viewing is on, and someone is signed in. */
   private get on(): boolean { return Boolean(this.options.phoneUrl && this.settings.enabled && this.account && !this.needsAccount) }
@@ -228,9 +224,8 @@ export class PhoneViewer {
     const playing = new Set(connected.filter(phone => phone.watching).map(phone => phone.device))
     const [name, ...others] = this.devices.list().filter(device => playing.has(device.id)).sort((a, b) => Number(b.guest) - Number(a.guest)).map(device => device.name)
     const watching = !name ? '' : !others.length ? `${name} is watching. ` : `${name} and ${others.length === 1 ? others[0] : `${others.length} others`} are watching. `
-    const guests = this.devices.list().some(device => device.guest)
     return {
-      title: 'Quit Rolla?', detail: `${watching}Your phones${guests ? ' and guests' : ''} can’t connect until you open Rolla again.`,
+      title: 'Quit Rolla?', detail: `${watching}Your devices can’t connect until you open Rolla again.`,
       confirm: 'Keep it open', cancel: 'Quit', yesWhenLeft: true,
     }
   }
@@ -242,7 +237,6 @@ export class PhoneViewer {
   accountChanged(): void {
     const before = this.account, now = this.options.account()
     this.account = now
-    if (now?.needed && now.handle && now.handle !== this.settings.owner) { this.settings.owner = now.handle; this.save() }
     const session = (account: PhoneAccount) => (account?.needed ? account.session : null)
     if (Boolean(before) === Boolean(now) && session(before) === session(now)) {
       if (before?.needed && now?.needed && before.email !== now.email) this.emit()
@@ -448,7 +442,7 @@ export class PhoneViewer {
   private offer(): CodeOffer {
     const filled = new Set(this.options.db.listVideosInChapterOrder().map(video => video.instructionalId))
     const instructionals = this.options.db.listInstructionals().filter(item => filled.has(item.id))
-    return { kind: 'invite', owner: this.owner(), instructionals: instructionals.length, covers: instructionals.filter(item => item.coverThumbnailPath ?? item.coverPath).slice(0, 3).map(item => item.id) }
+    return { kind: 'invite', computer: hostName(), instructionals: instructionals.length, covers: instructionals.filter(item => item.coverThumbnailPath ?? item.coverPath).slice(0, 3).map(item => item.id) }
   }
 
   // ---------- Requests from a phone ----------
@@ -462,7 +456,7 @@ export class PhoneViewer {
       if (typeof device === 'string') setTimeout(() => this.devices.remove(device, true), 500)
       return { ok: true }
     }
-    return phoneRpc({ ...(access.guest ? { guest: { owner: this.owner() } } : {}), db, state, quiz: this.options.quiz(), labels: () => this.options.labels(), playbackOptions: videoId => this.options.playbackOptions(videoId), hostName: hostName(), platform: hostPlatform(process.platform), version: this.options.version }, method, params)
+    return phoneRpc({ guest: access.guest, db, state, quiz: this.options.quiz(), labels: () => this.options.labels(), playbackOptions: videoId => this.options.playbackOptions(videoId), hostName: hostName(), platform: hostPlatform(process.platform), version: this.options.version }, method, params)
   }
 
   /** Tells every connected phone that the shared watch state changed (phone-host.ts passes it on). */
@@ -541,7 +535,11 @@ export class PhoneViewer {
 }
 
 /** This computer's name, as a phone shows it: on a Mac, without the .local Bonjour adds. */
-function hostName(): string { return hostname().replace(/\.local$/i, '') }
+/** What a Mac is called in its settings. Its network name is made from that, with hyphens. Left out: the number a Mac adds when another on the network has its name. */
+let macName = ''
+if (process.platform === 'darwin') execFile('/usr/sbin/scutil', ['--get', 'ComputerName'], (error, name) => { if (!error) macName = name.trim().replace(/ \(\d+\)$/, '') })
+/** What phones call this computer. */
+function hostName(): string { return macName || hostname().replace(/\.local$/i, '') }
 
 function sanitizeReport(value: unknown): PhoneHostReport {
   const input = (value ?? {}) as Partial<PhoneHostReport>

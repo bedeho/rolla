@@ -40,7 +40,7 @@ function setUp() {
   const labels = new LabelService(db, () => undefined)
   const context: PhoneRpcContext = { db, state, quiz, labels: () => labels.library(), playbackOptions: async () => ({ qualities: [], original: true, sourceHeight: null, encoders: {} }), hostName: 'Studio', platform: 'mac', version: '9.9.9' }
   const call = <M extends keyof PhoneRpc>(method: M, params: PhoneRpc[M]['params'] | unknown) => phoneRpc(context, method, params) as PhoneRpc[M]['result']
-  const asGuest = <M extends keyof PhoneRpc>(method: M, params: PhoneRpc[M]['params'] | unknown) => phoneRpc({ ...context, guest: { owner: 'ana' } }, method, params) as PhoneRpc[M]['result']
+  const asGuest = <M extends keyof PhoneRpc>(method: M, params: PhoneRpc[M]['params'] | unknown) => phoneRpc({ ...context, guest: true }, method, params) as PhoneRpc[M]['result']
   return { db, course, one, two, empty, call, asGuest, labels, toWindow, toPhones }
 }
 
@@ -219,8 +219,8 @@ describe('a guest’s phone', () => {
     expect(detail.videos[0].chapters).toHaveLength(3)
   })
 
-  it('is told it is a guest, and whose', () => {
-    expect(setUp().asGuest('hello', {})).toMatchObject({ guest: true, owner: 'ana' })
+  it('is told that it can only watch', () => {
+    expect(setUp().asGuest('hello', {})).toMatchObject({ guest: true })
     expect(setUp().call('hello', {})).not.toHaveProperty('guest')
   })
 
@@ -228,7 +228,7 @@ describe('a guest’s phone', () => {
     const { db, course, one, asGuest, toWindow } = setUp()
     for (const [method, params] of [
       ['setFavourite', { instructionalId: course.id, favourite: true }], ['recordWatched', { videoId: one.id, startMs: 0, endMs: 30_000 }], ['preferences', {}], ['starred', {}], ['unpair', {}], ['anything', {}],
-    ] as const) expect(() => asGuest(method as keyof PhoneRpc, params)).toThrow('Only the owner')
+    ] as const) expect(() => asGuest(method as keyof PhoneRpc, params)).toThrow('only watch')
     expect(db.favouriteInstructionals()).toEqual([])
     expect(toWindow).toEqual([])
   })
