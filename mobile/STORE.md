@@ -106,7 +106,8 @@ the Phone dialog and Get started in every Rolla that has them, without a new rel
 > the sofa: scan a code once and everything you own is there, with chapters, subtitles and the place
 > you stopped. Star a technique on your phone and it is starred on your computer.
 >
-> Videos go directly from your computer to your phone, encrypted. There is no account and no upload.
+> Videos go directly from your computer to your phone, encrypted, and are never uploaded. The app itself
+> asks for no login: you sign up once, for free, in Rolla on the computer.
 > Your computer must be on with Rolla open, and some networks don't allow a direct connection.
 >
 > Rolla is free and open source. You need Rolla on a computer, from rolla.one.
@@ -184,12 +185,13 @@ It may be 500 characters long. Say what the sample library leaves out: Google fo
 > It is for people who train Brazilian jiu-jitsu and own instructional videos, so they can watch them away from
 > their computer. The app is free, with no purchases and no ads. It works the same in every country.
 >
-> To try it: 1. Install Rolla on a Mac from https://rolla.one and open it. The AI setup can be skipped. 2. Add any
-> video file as an instructional. 3. Click Phone in the top bar, then "Turn on phone viewing". 4. In this app, tap
+> To try it: 1. Install Rolla on a Mac from https://rolla.one and open it. 2. Add any video file as an
+> instructional. 3. Click Phone in the top bar, then "Sign up": any email address works, a code arrives at once and
+> there is no password. Then click "Turn on phone viewing" if it is shown. 4. In this app, tap
 > "Scan the code" and scan the code on the Mac. Or tap "Type the code", type the one shown there, check that both
 > show the same number, and click "Yes, pair it" on the Mac. The video is in the library and plays.
 >
-> There is no account and no login. The app sells nothing, downloads no videos and doesn't browse the web.
+> The app has no login and asks for no personal data. The app sells nothing, downloads no videos and doesn't browse the web.
 > It asks before it counts how connecting went, and before a video's transcript goes to OpenAI for quizzes.
 > The camera is used only to scan that code. The local network is used to stream from the user's computer
 > when both are on the same Wi-Fi.
@@ -238,7 +240,7 @@ Under Monitor and improve > Policy and programs > App content:
 | Advertising ID | Not used |
 | Trader status | Confirm the account's answer for this app |
 
-**Data safety.** Collected: yes. Encrypted in transit: yes. A way to ask for deletion: yes, privacy@rolla.one. No accounts.
+**Data safety.** Collected: yes. Encrypted in transit: yes. A way to ask for deletion: yes, privacy@rolla.one. No accounts in the app: people sign up in Rolla on the computer.
 
 | Data type | Collected | Shared | Required or optional | Purpose |
 |---|---|---|---|---|

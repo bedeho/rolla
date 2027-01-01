@@ -63,7 +63,7 @@ Rolla writes quizzes from your instructionals. Every answer comes with the clip 
 
 Windows will warn you the first time, because the Windows installer isn't signed yet. The [install guide](docs/INSTALL.md) shows how to open Rolla and get your first answer in five minutes.
 
-**Free to use.** New installs get some free credit for answers, quizzes and flow charts. After that, add your own OpenAI key and pay OpenAI for what you use. Watching never costs anything.
+**Free to use.** Watching on your computer needs no account. Sign up with your email for free credit and Rolla on your phone. After that, add your own OpenAI key and pay OpenAI for what you use.
 
 **Your videos stay yours.** Rolla never copies, uploads or changes them. Questions, quizzes and charts send transcripts to OpenAI, and may need to send images from the instructional. [What is sent, and when](docs/PRIVACY.md).
 

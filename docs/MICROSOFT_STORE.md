@@ -63,7 +63,7 @@ Submitting is the owner's to do. In Partner Center, open **Rolla** and press **S
 
   > Rolla works with video files the user already has. To try it: open Rolla, agree to the notice, choose Add instructional > Folder or videos, and pick any video with speech. Rolla transcribes it on the computer, which takes a few minutes. Then open it, or ask a question about it in Conversations.
   >
-  > No account is needed. A new computer gets some free credit for AI answers.
+  > Adding, transcribing and watching videos needs no account. For AI answers, press Sign up in the top bar and use any email address: a code arrives at once, there is no password, and the new account gets free credit.
   >
   > Live generative AI: answers, quizzes and flow charts are written by OpenAI's models from the user's question and the transcripts of the user's own videos. To report an answer, press Feedback in the top bar.
   >

@@ -51,7 +51,7 @@ Set in the environment of `npm run dev` or of the app itself. All are optional.
 
 | Variable | Valid values | Effect | Default |
 | --- | --- | --- | --- |
-| `ROLLA_CREDITS_URL` | The address of a credits server, such as `http://127.0.0.1:8787`, or `off` | Uses that server. Wins over `MAIN_VITE_ROLLA_CREDITS_URL`. `off` uses none, even when one is built in | The built-in address, if any. None for a test copy: one run from source, in CI (`CI` is set), or with `ROLLA_USER_DATA_DIR`. So tests make no accounts on the live server and never count as installs |
+| `ROLLA_CREDITS_URL` | The address of a credits server, such as `http://127.0.0.1:8787`, or `off` | Uses that server. Wins over `MAIN_VITE_ROLLA_CREDITS_URL`. `off` uses none, even when one is built in | The built-in address, if any. None for a test copy: one run from source, in CI (`CI` is set), or with `ROLLA_USER_DATA_DIR`. So tests make no accounts on the live server |
 | `ROLLA_PHONE_URL` | The address of a phone viewer | Uses that viewer. Wins over `MAIN_VITE_ROLLA_PHONE_URL` | The built-in address, if any |
 | `ROLLA_USER_DATA_DIR` | A folder path | Keeps the library database, settings and saved keys there, to try something without touching your own library. The app then offers Rolla credit only from a server set with `ROLLA_CREDITS_URL` | The operating system's folder for Rolla |
 | `ROLLA_HIDE_WINDOW` | `1` | Keeps the window off the screen, silent, and on macOS out of the Dock, for a script that drives the app and takes pictures of its page. Only in a test copy: one run from source, in CI, or with `ROLLA_USER_DATA_DIR`. `npm run smoke` and `npm run smoke:app` set it, except in CI | The window opens |
@@ -211,7 +211,6 @@ Limits per network address, and in total:
 
 | Setting | Valid values |
 | --- | --- |
-| `STARTS_PER_IP_PER_HOUR` | A whole number, 1 or more |
 | `PLAN_INTEREST_PER_IP_PER_DAY` | A whole number, 1 or more |
 | `FEEDBACK_PER_IP_PER_DAY` | A whole number, 1 or more |
 | `FEEDBACK_PER_DAY` | A whole number, 1 or more |
@@ -226,6 +225,7 @@ Sign-in codes and sessions:
 | `EMAIL_CODES_PER_ADDRESS_PER_HOUR` | A whole number, 1 or more |
 | `EMAIL_CODES_PER_IP_PER_HOUR` | A whole number, 1 or more |
 | `EMAIL_CODES_PER_DAY` | A whole number, 1 or more. Keep this plus `FEEDBACK_PER_DAY` within what the Resend plan sends in a day |
+| `CHECK_EMAIL` | The address the check after each deploy signs in with ([scripts/check-server.mjs](../scripts/check-server.mjs)): one of [Resend's for tests](https://resend.com/docs/dashboard/emails/send-test-emails), so nobody gets the code. Empty: no address is for that, and the check fails |
 | `SESSION_IDLE_DAYS` | Days, 1 or more |
 | `SESSION_TOUCH_SECONDS` | Seconds, 1 or more |
 
@@ -253,6 +253,7 @@ Settings, in `[vars]` in [phone/wrangler.toml](../phone/wrangler.toml). The firs
 | `MAX_MESSAGE_BYTES` | A whole number of bytes, 1 or more |
 | `IOS_APP_PAGE`, `ANDROID_APP_PAGE` | The `https://` address of the app in the App Store and on Google Play. Empty until it is there: the page behind the QR code and Rolla's Phone dialog then say it isn't in that store yet, and with both empty Get started leaves its phone step out. Rolla takes only `apps.apple.com` and `play.google.com` addresses |
 | `RELAY_PAGE` | The `https://` address of a page about a relay. Empty while there is none |
+| `REQUIRE_ACCOUNT` | `true` or `false`. `true`: only a computer signed in to a Rolla account may connect phones, which the server asks the credits server about (`CREDITS` under `[[services]]` in the same file). `false` lets any computer, for a server without accounts |
 
 One secret, optional. Unlike the credits server's secrets it is kept only in Cloudflare: set it with
 `cd phone && npx wrangler secret put STATS_TOKEN`, and no deploy changes it. For `wrangler dev`, put
