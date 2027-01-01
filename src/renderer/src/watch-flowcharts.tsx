@@ -1,7 +1,7 @@
 // An instructional's Flowcharts tab on the Watch page: its chart, drawn as large as the tab has room for and
 // opening over the whole window, or the button that makes it. Several share the room.
 import { type ReactElement, useState } from "react";
-import { Trash2, Workflow } from "lucide-react";
+import { Trash2 } from "lucide-react";
 import type { ChartMaking, KeptChart } from "../../shared/agent-chart";
 import { ChartViewer } from "./agent-chart/agent-chart";
 import type { ChapterAccess } from "./chapter-maker-panel";
@@ -45,9 +45,8 @@ export function WatchFlowcharts({ charts, hidden, making, access, open, onOpen, 
       {/* What a chart is, until one is asked for. */}
       {list?.length === 0 && making?.state === "idle" && (
         <div className="watch-flowcharts-empty">
-          <Workflow size={36} aria-hidden="true" />
           <h2>See the whole system at a glance</h2>
-          <p>A flow chart shows every position this instructional teaches, what you can do from it, and what your opponent can do about it. Press any of them to watch it being taught.</p>
+          <p>Every position, your options, and your opponent’s answers.</p>
         </div>
       )}
       {list && making && (!list.length || making.state !== "idle") && <ChartMakerPanel making={making} access={access} />}

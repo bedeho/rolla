@@ -1,9 +1,9 @@
 // The way through a chart to what is on show: Escape goes back along it one step at a time.
 import type { Place } from "./canvas";
-import type { Part } from "./graph";
+import type { View } from "./topics";
 
-/** What is on show: a part of the chart, or the choice of where to start. */
-export type At = Part | { of: "starts" };
+/** What is on show: all or some of the chart, or the choice of where to start. */
+export type At = View | { of: "starts" };
 export interface Step {
   at: At;
   /** The groups that were turned then. */

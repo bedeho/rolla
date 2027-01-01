@@ -3,7 +3,7 @@
 import { useId, useState, type ReactElement } from "react";
 import { LoaderCircle, Workflow } from "lucide-react";
 import { untilRetry } from "../../shared/activity";
-import { CHART_PAUSE_ACTION, chartNeedsAccess, chartOfferText, chartTitle, chartQuestion, STEP_PROGRESS, STEP_TEXT, type ChartMaking } from "../../shared/agent-chart";
+import { CHART_PAUSE_ACTION, chartNeedsAccess, chartOfferText, chartTitle, chartQuestion, CHART_SENDS, STEP_PROGRESS, STEP_TEXT, type ChartMaking } from "../../shared/agent-chart";
 import { dollarsText } from "../../shared/chapter-maker";
 import type { ChapterAccess } from "./chapter-maker-panel";
 import { notifyError } from "./feedback";
@@ -44,7 +44,7 @@ export function ChartMakerPanel({ making, access, of }: {
         <Workflow size={19} aria-hidden="true" />
         <span>{of ? `Make the flow chart of “${of}”` : "Make the flow chart"}</span>
       </button>
-      <p id={terms}>{making.notReady ?? chartOfferText(making, access.payer)}</p>
+      <p id={terms}>{making.notReady ?? <>{chartOfferText(making, access.payer)}<small>{CHART_SENDS}</small></>}</p>
     </div>
   );
   const text = state === "waiting" && retryAt !== null ? `${message} Rolla tries again ${untilRetry(retryAt, now)}.`

@@ -1,7 +1,7 @@
 // A flow chart made by the chart agent: a card, which opens it over the whole window.
 import { type ReactElement, type ReactNode, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, ArrowDown, ArrowLeft, ArrowRight, CopyPlus, Eye, FoldVertical, Image as ImageIcon, ImageOff, Milestone, Repeat, Undo2, UnfoldVertical, Waypoints, Workflow } from "lucide-react";
-import { type ChartClip, chartKey, type ShownChart } from "../../../shared/agent-chart";
+import { type AgentChart, type ChartClip, chartKey, type ShownChart } from "../../../shared/agent-chart";
 import type { Citation } from "../../../shared/types";
 import { ChartCopyContext } from "../chart-copy";
 import { ChartFullBar } from "../chart-full-bar";
@@ -24,6 +24,8 @@ import { usePictures } from "./pictures";
 import { type Preferences, storedLook, storedMoves, storedSwitch, storeLook, storeMoves, storeSwitch } from "./remembered";
 import { type Room, roomIn, spread } from "./spread";
 import { Starts } from "./starts";
+import { allOf, type LaidTopic, together } from "./together";
+import { scopeOf, topicOf, topicsOf, type View, viewName } from "./topics";
 import { type At, sameAt, type Step, withoutTurns } from "./trail";
 import { fontsReady } from "./words";
 import "./agent-chart.css";
@@ -32,7 +34,7 @@ const IMAGES_KEY = "rolla.diagramStateImages";
 const ALL: Part = { of: "all" };
 const NONE: Moves = {};
 
-interface Drawn { key: string; view: string; graph: Graph; contents: Contents; placed: Placed }
+interface Drawn { key: string; view: string; graph: Graph; contents: Contents; placed: Placed; /** Laid out on their own, when several are on show. */ topics?: LaidTopic[] }
 
 export function ChartViewer({ shown, open: full, card: asCard = true, keptAs, note, tools, actions, onOpen, onClose }: {
   shown: ShownChart;
@@ -65,7 +67,7 @@ export function ChartViewer({ shown, open: full, card: asCard = true, keptAs, no
   const [trail, setTrail] = useState<Step[]>([]);
   const [at, setAt] = useState<At>(home);
   const choosing = at.of === "starts";
-  const part: Part = at.of === "starts" ? ALL : at;
+  const part: View = at.of === "starts" ? ALL : at;
   const presence = usePresence(full, 180);
   const [chosen, setChosen] = useState<string | null>(null);
   const fullView = useRef<HTMLElement>(null);
@@ -73,7 +75,8 @@ export function ChartViewer({ shown, open: full, card: asCard = true, keptAs, no
 
   // ---------- The drawing ----------
 
-  const groups = useMemo(() => groupsOf(chart), [chart]);
+  const topics = useMemo(() => topicsOf(chart), [chart]);
+  const groups = useMemo(() => topics.flatMap((topic) => groupsOf(topic.chart)), [topics]);
   const view = part.of === "all" ? "all" : `${part.of}:${part.id}`;
   // With one position in view all of its choices are shown, those that lead back to it too.
   const loops = part.of === "around" || look.loops;
@@ -91,12 +94,17 @@ export function ChartViewer({ shown, open: full, card: asCard = true, keptAs, no
         // The boxes are made to fit their words, so the font has to be there first.
         await fontsReady();
         if (asPut) { const { graph, contents, placed } = arrange(shown); return { key, view: "own", graph, contents, placed }; }
-        const graph = graphOf(chart, { part, closed: look.closed, turned, loops });
-        const contents = contentsOf(graph, images);
-        const first = firstOf(graph, part);
-        const placed = look.engine === "dagre" ? layOutWithDagre(graph, contents, look.direction, first) : await layOut(engine(), graph, contents, look.direction, first);
+        const lay = async (within: { chart: AgentChart; part: Part }) => {
+          const graph = graphOf(within.chart, { part: within.part, closed: look.closed, turned, loops });
+          const contents = contentsOf(graph, images);
+          const first = firstOf(graph, within.part);
+          return { graph, contents, placed: look.engine === "dagre" ? layOutWithDagre(graph, contents, look.direction, first) : await layOut(engine(), graph, contents, look.direction, first) };
+        };
         // Where boxes were dragged to is kept by view, and is only right for the layout they were dragged in.
-        return { key, view: `${view} ${look.direction}${look.engine === "dagre" ? " dagre" : ""}`, graph, contents, placed };
+        const known = { key, view: `${view} ${look.direction}${look.engine === "dagre" ? " dagre" : ""}` };
+        if (part.of !== "all" || topics.length === 1) return { ...known, ...await lay(scopeOf(chart, part, topics)) };
+        const list = await Promise.all(topics.map(async (topic): Promise<LaidTopic> => ({ topic, ...await lay({ chart: topic.chart, part: ALL }) })));
+        return { ...known, ...allOf(list), placed: together(list, null), topics: list };
       };
       drawing = make();
       layouts.current.set(key, drawing);
@@ -135,7 +143,10 @@ export function ChartViewer({ shown, open: full, card: asCard = true, keptAs, no
     watching.observe(element);
     return () => watching.disconnect();
   }, [presence.mounted, showing]);
-  const laid = useMemo(() => drawn && spread(drawn.placed, drawn.graph, presence.mounted && drawn.key !== "own" ? room : null), [drawn, room, presence.mounted]);
+  const laid = useMemo(() => {
+    const filling = presence.mounted && drawn?.key !== "own" ? room : null;
+    return drawn && (drawn.topics && filling ? together(drawn.topics, filling) : spread(drawn.placed, drawn.graph, filling));
+  }, [drawn, room, presence.mounted]);
   const placed = useMemo(() => drawn && laid && moved(laid, drawn.graph, moves), [drawn, laid, moves]);
   const { pictures, loading } = usePictures(shown, images || own);
   const parts = useMemo(() => drawn && placed && { graph: drawn.graph, contents: drawn.contents, placed, pictures: images || drawn.key === "own" ? pictures : null }, [drawn, placed, pictures, images]);
@@ -220,7 +231,7 @@ export function ChartViewer({ shown, open: full, card: asCard = true, keptAs, no
   // ---------- Going around ----------
 
   const remember = () => setTrail([...trail, { at, turned, place: choosing ? null : keys.current?.place() ?? null }]);
-  const go = (next: Part) => {
+  const go = (next: View) => {
     if (sameAt(next, at)) return;
     remember();
     setAt(next);
@@ -263,6 +274,7 @@ export function ChartViewer({ shown, open: full, card: asCard = true, keptAs, no
     onPlay: play,
     onTurn: turn,
     onFade: fade,
+    onTopic: (id) => go({ of: "topic", id }),
     onMove: asPut ? undefined : (id, by, from) => {
       const next = moveBox(id, by);
       if (!from || !drawn || !next) return;
@@ -293,8 +305,10 @@ export function ChartViewer({ shown, open: full, card: asCard = true, keptAs, no
     return () => window.removeEventListener("keydown", pressed);
   });
 
-  const nameOf = (id: string) => [...chart.states, ...chart.junctions].find((item) => item.id === id)?.name ?? "";
-  const title = part.of === "all" ? chart.title : `${chart.title}, ${part.of === "after" ? "everything from" : "in and out of"} ${nameOf(part.id)}`;
+  const named = part.of === "all" ? null : viewName(chart, part, topics);
+  const title = named ? `${chart.title}, ${named[0].charAt(0).toLowerCase()}${named[0].slice(1)} ${named[1]}` : chart.title;
+  /** The topic that what is on show is a part of. */
+  const within = topics.length > 1 && (part.of === "after" || part.of === "around") ? topicOf(topics, part.id) : undefined;
 
   // ---------- The frame ----------
 
@@ -335,9 +349,10 @@ export function ChartViewer({ shown, open: full, card: asCard = true, keptAs, no
           <button type="button" className="trail-out" onClick={back}><ArrowLeft /> Back<kbd>Esc</kbd></button>
           <ol>
             {several && <li><button type="button" onClick={restart}><Milestone /> Starting points</button></li>}
-            {part.of === "all" ? <li><span className="trail-current" aria-current="location">Full chart</span></li> : <>
+            {!named ? <li><span className="trail-current" aria-current="location">Full chart</span></li> : <>
               <li><button type="button" onClick={() => go(ALL)}><Workflow /> Full chart</button></li>
-              <li><span className="trail-current" aria-current="location"><small>{part.of === "after" ? "Everything from" : "In and out of"}</small>{nameOf(part.id)}</span></li>
+              {within && <li><button type="button" onClick={() => go({ of: "topic", id: within.id })}>{within.name}</button></li>}
+              <li><span className="trail-current" aria-current="location"><small>{named[0]}</small>{named[1]}</span></li>
             </>}
             {part.of === "around" && <li><button type="button" onClick={() => go({ of: "after", id: part.id })}>Everything that follows</button></li>}
           </ol>
@@ -380,7 +395,7 @@ export function ChartViewer({ shown, open: full, card: asCard = true, keptAs, no
             {top}
             <div className="diagram-modal-canvas agent-chart-stage" ref={stage}>
               {unready ? <div className="chart-full-unready">{unready}</div> : <div className="chart-behind" inert={choosing}>{canvas(false)}</div>}
-              {choosing && !unready && <Starts shown={shown} whole={canvas(true)} onPick={go} />}
+              {choosing && !unready && <Starts shown={shown} topics={topics} whole={canvas(true)} onPick={go} />}
               {!choosing && <p className="chart-full-help">Click a position for what leads in and out of it · {navigator.userAgent.includes("Mac") ? "⌘" : "Ctrl"}-click for everything that follows · 0 fits all</p>}
               {detail}
             </div>

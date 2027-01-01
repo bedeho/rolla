@@ -97,7 +97,7 @@ function useChart(home: Part, whole: boolean) {
   };
   const back = () => {
     const last = trail.at(-1);
-    if (!last || last.at.of === "starts") return;
+    if (!last || last.at.of === "starts" || last.at.of === "topic") return;
     setAt(last.at);
     setTurned(last.turned);
     if (last.place) keys.current?.returnTo(last.place);

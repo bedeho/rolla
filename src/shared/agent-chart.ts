@@ -173,12 +173,15 @@ export function chartPrice({ costMicros }: Pick<ChartMaking, 'costMicros'>, paye
   return payer?.kind === 'own-key' ? dollarsText(costMicros) : payer?.kind === 'credit' ? `about ${creditShare(costMicros, payer.account).needs}% of your credit` : null
 }
 
-/** The line under the button: the price for whoever is billed, how long it takes, and that pictures may be sent. */
+/** What making one sends, under its button. */
+export const CHART_SENDS = 'Sends OpenAI the transcripts, and images if needed.'
+
+/** The line under the button: the price for whoever is billed, and how long it takes. */
 export function chartOfferText({ costMicros, minutes }: Pick<ChartMaking, 'costMicros' | 'minutes'>, payer: ChapterPayer): string {
   const price = payer?.kind === 'own-key' ? `${dollarsText(costMicros)} on your OpenAI key`
     : payer?.kind === 'credit' ? `about ${creditShare(costMicros, payer.account).needs}% of your free credit` : null
-  const takes = [price, `about ${minutes} minutes`].filter(Boolean).join(' · ')
-  return `${takes[0].toUpperCase()}${takes.slice(1)}. Rolla reads the transcripts, and may need to send OpenAI images from the instructional.`
+  const takes = price ? `${price} · ${minutes} minutes` : `about ${minutes} minutes`
+  return `${takes[0].toUpperCase()}${takes.slice(1)}`
 }
 
 /** Asked before starting when the credit left may not pay for all of it. Null when there is nothing to ask. */
