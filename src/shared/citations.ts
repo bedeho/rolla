@@ -63,10 +63,12 @@ export function canonicalizeCitationLinks(text: string, citationById: Map<string
     return citation?.id ? `[▶](citation:${citation.id})` : match
   })
   // A model often places several evidence markers together. Once nearby
-  // subtitle rows point to the same merged passage, retain one control.
-  return canonical.replace(/(?:\s*\[▶\]\(citation:[^)]+\)){2,}/g, run => {
+  // subtitle rows point to the same merged passage, retain one control. The line the run
+  // starts on is kept: clips written below a list are not part of its last point.
+  return canonical.replace(/(\s*)\[▶\]\(citation:[^)]+\)(?:\s*\[▶\]\(citation:[^)]+\))+/g, (run: string, before: string) => {
     const ids = [...run.matchAll(/citation:([^)]+)/g)].map(match => match[1])
-    return ` ${[...new Set(ids)].map(id => `[▶](citation:${id})`).join(' ')}`
+    const lines = before.split('\n').length - 1
+    return `${lines ? '\n'.repeat(Math.min(lines, 2)) : ' '}${[...new Set(ids)].map(id => `[▶](citation:${id})`).join(' ')}`
   })
 }
 

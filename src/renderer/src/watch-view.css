@@ -246,8 +246,8 @@
 /* Both classes, to win over the page's own least width (styles.css): the tray can be narrower than it. */
 .chat.watch-chat { --chat-ground: var(--tray); min-width: 0; background: var(--chat-ground); }
 .watch-chat[hidden] { display: none; }
-.watch-chat .messages { --chat-gutter: 18px; --chat-top: 20px; padding-bottom: 20px; }
-.watch-chat .composer, .watch-chat .composer-blocker { width: calc(100% - 28px); }
+.watch-chat .messages { --chat-gutter: max(18px, calc((100cqw - 640px) / 2)); --chat-top: 20px; padding-bottom: 20px; }
+.watch-chat .composer, .watch-chat .composer-blocker { width: min(calc(100% - 28px), 640px); }
 .watch-chat .composer { margin-bottom: 14px; }
 .watch-chat .message.user { max-width: 92%; }
 /* The outline: a filter, then each volume, which opens and closes its chapter list. */

@@ -11,6 +11,7 @@ import { askLink, entityLink, storeKeysIn } from "../../shared/entity-links";
 import { CHART_PLACE_FENCE } from "../../shared/agent-chart";
 import { InstructionalChart } from "./instructional-chart";
 import { CitationChip } from "./video-players";
+import { clipBlocks } from "./clip-blocks";
 
 function AssistantMessageMenu({
   message,
@@ -199,7 +200,6 @@ export function Message({
               </span>
               <span className="clip-card-pending-text">
                 <strong>{children}</strong>
-                <Skeleton width="70%" height={10} />
                 <Skeleton width="45%" height={10} />
               </span>
             </span>
@@ -244,7 +244,7 @@ export function Message({
           <div className="markdown">
             <ReactMarkdown
               components={markdownComponents}
-              remarkPlugins={[remarkGfm]}
+              remarkPlugins={[remarkGfm, clipBlocks]}
               // react-markdown removes unknown URI schemes by default. Citations
               // are internal UI actions, not navigable URLs, so retain only this
               // one additional scheme and keep its normal URL sanitisation for

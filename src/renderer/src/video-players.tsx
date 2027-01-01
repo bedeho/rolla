@@ -14,7 +14,7 @@ import { type ClipControl, ClipVideo } from "./clip-video";
 import { PlayFlash } from "./play-flash";
 import { time } from "./ui-helpers";
 import { useResource } from "./feedback";
-import { ClipSourceContext, WatchOpenerContext } from "./watch-opener";
+import { ClipHomeContext, ClipSourceContext, WatchOpenerContext } from "./watch-opener";
 import { ErrorNotice, LoadingRegion, Skeleton } from "./feedback-ui";
 // The loading and transition rules for clips live with the Watch page's.
 import "./watch-view.css";
@@ -394,9 +394,12 @@ function FloatingVideoPlayer({
 
 export function CitationChip({
   citation,
+  quoted = false,
   onOpen,
 }: {
   citation: Citation;
+  /** Show what was said in the clip too, as a quiz does for the answer it bears out. */
+  quoted?: boolean;
   onOpen: (citation: Citation) => void;
 }): ReactElement {
   const [frameUrl, setFrameUrl] = useState<string | null | undefined>(
@@ -419,8 +422,10 @@ export function CitationChip({
   }, [citation]);
   const isStill = citation.kind === "visual";
   const source = useContext(ClipSourceContext)(citation.videoId);
+  const home = useContext(ClipHomeContext);
+  const from = [source && source.instructionalId !== home ? source.instructional : null, source?.video, isStill ? `Still at ${time(citation.startMs)}` : null].filter(Boolean).join(" · ");
   const title = citation.label ?? (isStill ? "Still from the demonstration" : "Watch the clip");
-  const excerpt = citation.excerpt?.trim();
+  const excerpt = quoted && !isStill ? citation.excerpt?.trim() : undefined;
   const [frameSize, setFrameSize] = useState<{ width: number; height: number } | null>(null);
   // The marks use fractions of the frame, so they line up with this smaller
   // preview once its pixel size is known.
@@ -479,13 +484,9 @@ export function CitationChip({
         {!isStill && <time>{time(citation.startMs)}</time>}
       </span>
       <span className="clip-card-text">
-        {source && <span className="clip-card-source">{source.instructional}</span>}
         <span className="clip-card-title">{title}</span>
-        {!isStill && excerpt && <span className="clip-card-excerpt">“{excerpt}”</span>}
-        <span className="clip-card-meta">
-          {source ? `${source.video} · ` : ""}
-          {isStill ? `Still at ${time(citation.startMs)}` : clipRange(citation)}
-        </span>
+        {excerpt && <span className="clip-card-excerpt">“{excerpt}”</span>}
+        {from && <span className="clip-card-meta">{from}</span>}
       </span>
     </button>
   );

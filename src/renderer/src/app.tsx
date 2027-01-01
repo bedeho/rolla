@@ -65,6 +65,7 @@ import { useChat } from "./use-chat";
 import { Videos } from "./videos";
 import { useActivity } from "./activity-state";
 import { isIdle } from "../../shared/activity";
+import { nameVideos } from "../../shared/video-names";
 import { ChartAccessContext } from "./chart-tab";
 import { VideoPlayerOverlay } from "./video-players";
 import { ClipSourceContext, WatchOpenerContext, type ClipSource, type WatchOpener } from "./watch-opener";
@@ -331,14 +332,21 @@ export function App(): ReactElement {
     return () => window.clearTimeout(timer);
   }, [processingOpen, idle]);
   const clipSource = useMemo(() => {
-    const titles = new Map(instructionals.map((item) => [item.id, item.title]));
-    const sources = new Map<string, ClipSource>();
-    for (const video of videos) {
-      const instructional = titles.get(video.instructionalId);
-      if (instructional) sources.set(video.id, { instructionalId: video.instructionalId, instructional, video: video.title, durationMs: video.durationMs });
-    }
-    return (videoId: string) => sources.get(videoId) ?? null;
-  }, [videos, instructionals]);
+    const holders = new Map(grouped.flatMap((item) => item.videos.map((video) => [video.id, item] as const)));
+    // Worked out for an instructional when one of its clips is first shown.
+    const sources = new Map<string, Map<string, ClipSource>>();
+    return (videoId: string) => {
+      const holder = holders.get(videoId);
+      if (!holder) return null;
+      let own = sources.get(holder.id);
+      if (!own) {
+        const { names } = nameVideos(holder.videos);
+        own = new Map(holder.videos.map((video) => [video.id, { instructionalId: holder.id, instructional: holder.title, video: names.get(video.id) ?? video.title, durationMs: video.durationMs }]));
+        sources.set(holder.id, own);
+      }
+      return own.get(videoId) ?? null;
+    };
+  }, [grouped]);
   const watchOpener = useMemo((): WatchOpener => {
     const instructionalOf = (videoId: string) => {
       const id = videos.find((video) => video.id === videoId)?.instructionalId;
