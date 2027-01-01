@@ -3,7 +3,7 @@
 // The last step saves a PDF for each way that is ticked.
 import { type ReactElement, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Check, LoaderCircle, Workflow, X } from "lucide-react";
+import { LoaderCircle, Workflow, X } from "lucide-react";
 import type { ShownChart } from "../../../shared/agent-chart";
 import type { PrintWay } from "../../../shared/chart-pages";
 import { stillUrl } from "../../../shared/media-url";
@@ -11,6 +11,7 @@ import { count } from "../chart-words";
 import type { PresenceState } from "../feedback";
 import { ErrorNotice } from "../feedback-ui";
 import { reportExport } from "../file-export";
+import { Steps } from "../steps";
 import { useEscape } from "../use-escape";
 import { engine } from "./engine";
 import { usePictures } from "./pictures";
@@ -41,24 +42,6 @@ const WAYS: Record<PrintWay, Offer> = {
   linked: { name: "Linked pages", words: "Each page makes sense on its own. A green card tells you which page and position to turn to next.", figure: <LinkedFigure /> },
   tiled: { name: "One big sheet", words: "All of it in one piece, for a wall or the floor. Trim the pages and tape them together in a grid.", figure: <SheetFigure /> },
 };
-
-/** How far along you are. A step that is done can be pressed to go back to it. */
-function Tracker({ steps, now, onGo }: { steps: PrintStep[]; now: PrintStep; onGo: (step: PrintStep) => void }): ReactElement {
-  const at = steps.indexOf(now);
-  return (
-    <nav aria-label="Steps">
-      <ol className="print-steps">
-        {steps.map((step, index) => (
-          <li key={step} className={index < at ? "done" : index === at ? "now" : undefined} aria-current={index === at ? "step" : undefined}>
-            {index < at
-              ? <button type="button" onClick={() => onGo(step)} aria-label={`${NAMES[step]}, done. Go back to it`}><i><Check /></i>{NAMES[step]}</button>
-              : <span><i>{index + 1}</i>{NAMES[step]}</span>}
-          </li>
-        ))}
-      </ol>
-    </nav>
-  );
-}
 
 /** A use of the chart. Pressing it goes on at once. */
 function UseCard({ offer: { name, words, figure }, note, busy, disabled, onPick }: { offer: Offer; note: string; busy?: boolean; disabled?: boolean; onPick: () => void }): ReactElement {
@@ -182,7 +165,7 @@ export function ExportDialog({ name, shown, onShow, onPicture, presence, onClose
     <div className="modal-backdrop chart-details-backdrop" data-presence={presence} onMouseDown={onClose} onKeyDown={(event) => event.stopPropagation()}>
       <form className="modal print-dialog" role="dialog" aria-modal="true" aria-label={`Export ${name}`} tabIndex={-1} onMouseDown={(event) => event.stopPropagation()} onSubmit={(event) => { event.preventDefault(); if (on && !saving && !working && !error) next(); }}>
         <header>
-          {step === "use" ? question : <Tracker steps={printing} now={step} onGo={setStep} />}
+          {step === "use" ? question : <Steps steps={printing.map((id) => ({ id, name: NAMES[id] }))} now={step} onGo={setStep} />}
           <button type="button" className="label-icon-button" aria-label="Close" onClick={onClose}><X size={16} /></button>
         </header>
         {step === "use" ? (

@@ -1,36 +1,39 @@
 // Letting a phone into the library of the computer running Rolla. Each phone does this once and gets a
 // key of its own, so there is no address to lose and one phone can be removed without touching the others.
 //
-// There are three ways in. Signing in on the phone with the email address of the computer's Rolla
-// account: the phone server brings the two together in the account's room (phone-signal.ts), and its
-// word for the phone is all there is, which is why the computer shows each phone that came this way.
-// An invite: a code for another device, which works once, within a day, and only to watch.
-// It proves no more than that someone has it. And pairing, for a phone beside the computer:
+// There are two ways in. Signing in on the phone with the email address of the computer's Rolla account:
+// the phone server brings the two together in the account's room (phone-signal.ts), and its word for the
+// phone is all there is, which is why the computer shows each phone that came this way. And a code, which
+// Rolla makes for one device and which works once, within a day. The computer waits for that device in a
+// room named after a hash of the code. A phone gets there in one of two ways:
 //
-// While its Phone dialog shows a code, the computer also waits in a pairing room, named after a hash
-// of that code. A phone gets there in one of two ways:
-//
-// - Scanning the QR code, which holds the code and a token of 32 random bytes. The phone signs its
-//   connection with the token, which only someone who saw the screen can do, so the computer pairs
-//   it at once.
-// - Typing the code. A code short enough to type is also short enough for the phone server to work
-//   out, so it proves nothing by itself. Both screens therefore show a six-digit number made from both
-//   ends' certificates, and the person confirms on the computer that they match. Someone between
-//   the two has a certificate of their own on each side, so the numbers differ. Each side commits
-//   to its part before it sees the other's (the phone sends a hash first), so nobody can keep
-//   trying until the numbers happen to agree: one try, one chance in a million.
+// - Scanning the QR code, which holds the code and a token of 32 random bytes. Both sides sign their
+//   half of the connection with the token, so neither can be talking to someone else.
+// - Typing the code. A code short enough to type is also short enough for the phone server to work out,
+//   so it proves no more than that someone has it.
 //
 // Either way the computer then sends the phone its key and the room to find the computer in over the
-// encrypted connection, never through the server. Used by Rolla's main process, its hidden phone page and
-// the phone app, so it uses Web Crypto only.
+// encrypted connection, never through the server. Each device that came with a code gets a room of its own,
+// so that removing it leaves nothing of the computer for it to find. Whether a phone shares its progress with the
+// computer or keeps its own is a setting of the device, which can change at any time.
+//
+// Up to Rolla 0.3.19 the computer showed one code at a time, for ten minutes, and compared a number with
+// a phone that typed it: six digits made from both ends' certificates, which someone between the two
+// can't make agree. Each side commits to its part before it sees the other's (the phone sends a hash
+// first), so nobody can keep trying until they do. The app still does its half with such a computer. An app
+// that old asks for the same here, and is let in by its code alone.
+//
+// Used by Rolla's main process, its hidden phone page and the phone app, so it uses Web Crypto only.
 
 /**
  * The version of what the two sides say to each other. The app and Rolla on the computer
  * are updated apart, so each says its version ("hello") and copes with the other's.
  * 1: Rolla 0.3.6 and older, which don't know "hello". 2: pairing by code, a key for each phone.
- * 3: signing in by email, and invites.
+ * 3: signing in by email, a code for each device, and phones that keep their own progress.
  */
 export const PHONE_PROTOCOL = 3
+/** The first phone that can keep its own progress. */
+export const OWN_PROGRESS_PROTOCOL = 3
 /** The oldest phone this Rolla can serve. Raise it only for a change an older phone can't live with. */
 export const OLDEST_PHONE_PROTOCOL = 1
 
@@ -39,12 +42,12 @@ export type PhoneKind = 'ios' | 'android'
 export const PHONE_KINDS: readonly PhoneKind[] = ['ios', 'android']
 export const isPhoneKind = (value: unknown): value is PhoneKind => (PHONE_KINDS as readonly unknown[]).includes(value)
 
-/** How long a code on the computer's screen works. */
+/** How long a code works. */
+export const CODE_HOURS = 24
+/** How long one of Rolla 0.3.19 and older does. */
 export const PAIRING_MINUTES = 10
-/** How long an invite's code works. */
-export const INVITE_HOURS = 24
-/** The most guests a library has, with the invites nobody has used yet. */
-export const MAX_GUESTS = 5
+/** The most devices a computer has before no more can be added with a code, those included that haven't used theirs yet. */
+export const MAX_DEVICES = 10
 /** Digits and capitals without the ones easily mistaken for another: 0 O, 1 I L, U. */
 const CODE_ALPHABET = '23456789ABCDEFGHJKMNPQRSTVWXYZ'
 export const CODE_LENGTH = 8
@@ -95,24 +98,24 @@ export function readPairingCode(typed: string): string | null {
 /** As it is shown: ABCD-EFGH. */
 export const formatPairingCode = (code: string): string => `${code.slice(0, 4)}-${code.slice(4)}`
 
-/** The room the computer waits in for its owner's phones: a hash of its secret, so the server can't work the secret out. */
+/** The room the computer waits in for phones that signed in, or were let in by Rolla 0.3.19 or older: a hash of its secret, so the server can't work the secret out. */
 export async function roomForSecret(secret: string): Promise<string> {
   return base64Url(await sha256(`rolla-phone-room|${secret}`)).slice(0, 32)
 }
 
-/** What a computer's guests know its library by, so that a second invite takes the place of the first. It gives away none of its rooms. */
-export async function guestLibraryId(secret: string): Promise<string> {
-  return base64Url(await sha256(`rolla-phone-guests|${secret}`)).slice(0, 32)
+/** What every phone knows the computer's library by, whichever room it finds it in: made from the room above, which it gives away to none of them. */
+export async function libraryId(room: string): Promise<string> {
+  return base64Url(await sha256(`rolla-phone-library|${room}`)).slice(0, 32)
 }
-/** A room for one guest. */
-export const newGuestRoom = (): string => newKey().slice(0, 32)
+/** A room for one device. */
+export const newDeviceRoom = (): string => newKey().slice(0, 32)
 
 /** The room the computer waits in for a phone with this code. */
 export async function roomForCode(code: string): Promise<string> {
   return base64Url(await sha256(`rolla-phone-pairing|${code}`)).slice(0, 32)
 }
 
-// ---------- The matching number ----------
+// ---------- The matching number of Rolla 0.3.19 and older ----------
 
 /** What the phone sends of its part before it sees the computer's. */
 export async function commitmentTo(nonce: string): Promise<string> { return base64Url(await sha256(`rolla-phone-commit|${nonce}`)) }
@@ -130,23 +133,29 @@ export const formatMatchingNumber = (number: string): string => `${number.slice(
 /** How a phone reaches its computer again. device null: paired through a link made by Rolla 0.3.6 or older, which every such phone shares. */
 export interface PhonePairing { server: string; room: string; device: string | null; key: string }
 
-/** What the computer sends a phone it has let in. guest: it came with an invite, and can only watch. library: what this computer's guests know its library by, for a guest. */
-export interface PairingResult { room: string; device: string; key: string; hostName: string; guest?: boolean; library?: string }
+/**
+ * What the computer sends a phone it has let in. library: what every phone knows its library by (libraryId).
+ * shares: whether progress is shared with the computer, which it says again each time they connect.
+ * Rolla 0.3.19 and older send neither: they have one room, and share with every phone.
+ */
+export interface PairingResult { room: string; device: string; key: string; hostName: string; library?: string; shares?: boolean }
 
 export function isPairingResult(value: unknown): value is PairingResult {
   const result = value as Partial<PairingResult> | null
   return typeof result === 'object' && result !== null && typeof result.room === 'string' && ROOM.test(result.room) && isDeviceId(result.device) && isKey(result.key) && typeof result.hostName === 'string'
-    && (!result.guest || (typeof result.library === 'string' && ROOM.test(result.library)))
+    && (result.library === undefined || (typeof result.library === 'string' && ROOM.test(result.library))) && (result.shares === undefined || typeof result.shares === 'boolean')
 }
 
-/** What a code is for, which the computer says before anything is decided. covers: instructionals whose cover may be asked for, to show what the invite is to. */
-export type CodeOffer = { kind: 'pair' } | { kind: 'invite'; computer: string; instructionals: number; covers: string[] }
+/**
+ * What a code opens, which the computer says before it is used. covers: instructionals whose cover may be
+ * asked for, to show what is there. pair: a code of Rolla 0.3.19 or older, which says nothing.
+ */
+export type CodeOffer = { kind: 'pair' } | { kind: 'device'; computer: string; instructionals: number; covers: string[]; shares: boolean }
 
 export function readCodeOffer(value: unknown): CodeOffer | null {
-  const offer = value as Partial<Extract<CodeOffer, { kind: 'invite' }>> | { kind: 'pair' } | null
-  if (offer?.kind === 'pair') return { kind: 'pair' }
-  if (offer?.kind !== 'invite' || typeof offer.computer !== 'string' || typeof offer.instructionals !== 'number') return null
-  return { kind: 'invite', computer: offer.computer.slice(0, 60), instructionals: offer.instructionals, covers: (Array.isArray(offer.covers) ? offer.covers : []).filter(id => typeof id === 'string').slice(0, 3) }
+  const offer = value as Partial<Extract<CodeOffer, { kind: 'device' }>> | null
+  if (offer?.kind !== 'device' || typeof offer.computer !== 'string' || typeof offer.instructionals !== 'number') return null
+  return { kind: 'device', computer: offer.computer.slice(0, 60), instructionals: offer.instructionals, covers: (Array.isArray(offer.covers) ? offer.covers : []).filter(id => typeof id === 'string').slice(0, 3), shares: offer.shares !== false }
 }
 
 /** A saved pairing, checked, or null. */

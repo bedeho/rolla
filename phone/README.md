@@ -7,54 +7,64 @@ the server that introduces the two. **Prototype.**
 
 ## How it works
 
-1. In Rolla on the computer, **Phone** in the top bar turns phone viewing on. There are three ways in,
-   and each phone gets a key of its own from the computer over the encrypted connection, never through
-   this server (`src/shared/phone-pairing.ts`, `src/main/phone-devices.ts`):
+1. In Rolla on the computer, **Phone** in the top bar turns phone viewing on, and lists the devices. There
+   are two ways in, and each phone gets a key of its own from the computer over the encrypted connection,
+   never through this server (`src/shared/phone-pairing.ts`, `src/main/phone-devices.ts`):
    - **Signing in on the phone**, with the email address of the computer's Rolla account and the code
      emailed to it (`phone/src/sign-in.ts`, `account.ts`). The phone and the account's computers meet in
      the account's room (`/signal/account`). Each shows its session, which this server asks the credits
      server about, and that is all that vouches for the phone: this server is trusted here, which it is
-     not in the other two. So the computer shows a notice of each phone that came this way, and removing
+     not with a code. So the computer shows a notice of each phone that came this way, and removing
      one also ends its session.
-   - **A code on the computer's screen**, good for ten minutes and for one phone. The phone joins a room
-     named after a hash of that code. Scanned, the QR code also holds a long random token, in the part
-     after `#`, which browsers never send to a server; both sides sign with it, so the phone is paired at
-     once. Typed, eight letters could be guessed or listened in on, so both screens show a six-digit
-     number worked out from both sides' connection, and the person confirms on the computer that they
-     match. Each side commits to its half first, so nobody in between can steer the number.
-   - **An invite**, for another device: the same kind of code, good for 24 hours and for one phone. Nobody
-     compares a number, so whoever has the code can use it, and all it opens is watching.
+   - **A code for one device**, made with **Add a device**, good for 24 hours and used once. The phone joins
+     a room named after a hash of that code. Scanned, the QR code also holds a long random token, in the
+     part after `#`, which browsers never send to a server, and both sides sign with it. Typed, whoever
+     has the eight letters can use them: nobody compares a number. The phone shows whose library the code
+     opens before it uses it.
 
-   The computer lists the phones by name and can remove one without the others. The app keeps its
-   account and keys in the Keychain (iPhone) or encrypted by the Keystore (Android). A code from Rolla
-   0.3.6 or older (`#k=`) holds one key for every phone: it still works, listed as one shared link.
-   Scanned with the phone's own camera, the QR code opens a small page here (`phone/public/`), which
-   opens the app with the code or says where to get it. Nothing plays in the browser.
-2. **Guests**, the devices that came with an invite ("Watch-only devices" in the dialog, at most five,
-   waiting invites included), see the library and play it, and nothing else:
-   `FOR_GUESTS` in `src/main/phone-rpc.ts` lists what they may ask for. They are not told what the owner
-   watched, starred or answered, nor the owner's handle or own labels. What is watched and starred on a
-   guest is kept on it (`phone/src/guest.ts`), and it gets no quizzes, which would cost the owner. The owner
-   sees that a guest is connected or watching, not which video. The app holds any number of libraries
-   (`phone/src/libraries.ts`) and shows one at a time.
+   The app keeps its account and keys in the Keychain (iPhone) or encrypted by the Keystore (Android).
+   A code from Rolla 0.3.6 or older (`#k=`) holds one key for every phone: it still works, listed as one
+   shared link. Scanned with the phone's own camera, the QR code opens a small page here
+   (`phone/public/`), which opens the app with the code or says where to get it. Nothing plays in the
+   browser.
+2. **Each device shares progress with the computer, or keeps its own.** The person chooses as they add it,
+   and can change it at any time under **Edit**, however the device came in; one that signs in shares to
+   begin with. At most ten devices can be added with codes, codes not used yet and phones that signed in
+   included. One that keeps its own sees the library and plays it, and nothing else: `TO_WATCH` in
+   `src/main/phone-rpc.ts` lists what it may ask for. It isn't told what was watched, starred or answered
+   on the computer, nor labels of one's own, and gets no quizzes, which would cost the computer's owner.
+   What is watched and starred on it is kept on it (`phone/src/own-progress.ts`), and the computer shows
+   that it is connected or watching, not which video. The answer to `hello` says which of the two it is.
+   When that changes, the computer hangs up, and the phone connects again at once and carries on with the
+   other progress, also in the middle of a video. Neither is added to the other, and the phone's own is
+   there again when sharing is turned off.
+   The app holds any number of libraries, one for each computer (`phone/src/libraries.ts`), and shows one
+   at a time.
    **Removing a phone is final.** The computer forgets its key and ends its sign-in, which the phone
    server then hangs up on, and the account's other computers let go of it too, one that was off or
    asleep as soon as it connects. A phone that came with a code before it signed in tells its computers
    so in the account's room, or its sign-in would bring it straight back. What a phone may have is
    decided in Rolla's main process at every request (`src/main/phone-viewer.ts`), by the exact id of a
    phone that was let in.
-3. Only a computer signed in to a Rolla account may connect phones, its guests' included. It shows this
-   server its session, which the server asks the credits server about (`CREDITS` in `wrangler.toml`) and
-   keeps nowhere. A computer without one waits outside the room, and a phone that looks for it there is
-   told that its owner has to sign up, which the phone says. A phone that came with a code needs no
-   account. If the credits server doesn't answer, the computer is let in: an account is no reason for a
-   phone to stop working. Signing in on a phone then has to wait.
-4. Paired, both sides meet in a room named after the computer's secret. Each guest gets a room of its
-   own instead, so it never learns where the owner's phones meet the computer, and once removed
-   can't even tell whether it is on. The room only passes a WebRTC offer and answer between them. Each
-   side signs its own description with that phone's key, so neither the server nor anyone who learns
-   the room's name can come between them. The first request (`hello`) says which version each side
-   speaks: a phone too old for the computer is told to update.
+3. Only a computer signed in to a Rolla account may connect phones. It shows this server its session,
+   which the server asks the credits server about (`CREDITS` in `wrangler.toml`) and keeps nowhere. A
+   computer without one waits outside the room, and a phone that looks for it there is told that its
+   owner has to sign up, which the phone says. A phone that came with a code needs no account. If the
+   credits server doesn't answer, the computer is let in: an account is no reason for a phone to stop
+   working. Signing in on a phone then has to wait.
+4. Let in, both sides meet in a room. Each device that came with a code has one of its own, so it never
+   learns where the others meet the computer, and once removed can't even tell whether it is on. Phones
+   that signed in share one, named after the computer's secret. A phone knows the library by a hash of
+   that room's name, so it is the same library however the phone came to it. The room only passes a WebRTC
+   offer and answer between the two. Each side signs its own description with that phone's key, so neither
+   the server nor anyone who learns the room's name can come between them. The first request (`hello`)
+   says which version each side speaks: a phone too old for the computer is told to update.
+
+   **Older versions.** Phone app 1.1.2 and older knows no devices that keep their own progress. Rolla lets
+   one in with a code if the device is to share progress, in the shared room, which is how that app knows a
+   library; otherwise it says to update the app, and the code stays good. Rolla 0.3.19 and older shows codes
+   that last ten minutes, with a number to compare on both screens when one was typed. The app still does
+   that with them.
 5. The phone then talks to the computer directly, over an encrypted WebRTC connection: on the same
    Wi-Fi it stays on the Wi-Fi, and away from home it crosses the internet when the two networks
    allow it. Library requests go over one data channel; each video and cover gets a channel of its
@@ -98,7 +108,7 @@ the server that introduces the two. **Prototype.**
    finished, or at the first one not watched yet, with its volumes and chapters below
    (`src/shared/watch-next.ts`). The phone app is updated apart from Rolla, so it also works with a
    Rolla too old to send the labels: it then lists the library without them and says to update.
-10. There is one watch state, kept on the computer, and Rolla's window and every phone of the owner share it:
+10. There is one watch state, kept on the computer, and Rolla's window and every phone that shares progress have it in common:
    what was watched, where each instructional was left off (so **Continue watching** carries on
    from another device) and each chapter in it, favourite instructionals, chapter stars and viewed marks, and the player's
    speed and subtitle settings (`src/main/watch-state.ts`). A change on any of them is sent to the
@@ -110,8 +120,8 @@ the server that introduces the two. **Prototype.**
 | The viewer's screens | `phone/src/app.ts`; the first ones, before there is a library: `phone/src/sign-in.ts` |
 | The libraries on a phone and the account it is signed in to | `phone/src/libraries.ts`, kept as `phone/src/saved.ts` says |
 | The account's room, and what the phone asks the credits server | `phone/src/account-room.ts`, `phone/src/account.ts` |
-| A code, scanned or typed: pairing and invites | `phone/src/pair-link.ts` |
-| What a guest watched and starred | `phone/src/guest.ts`, `phone/src/watch-state.ts` |
+| A code, scanned or typed | `phone/src/pair-link.ts` |
+| The progress of a phone that keeps its own | `phone/src/own-progress.ts`, `phone/src/watch-state.ts` |
 | Why a library can't be reached, in words | `phone/src/status.ts` |
 | Whether a computer is there, as this server sees it | `phone/src/presence.ts` |
 | The phone's side of the connection | `phone/src/connection.ts` |
@@ -120,8 +130,8 @@ the server that introduces the two. **Prototype.**
 | What the viewer needs from the app | `phone/src/platform.ts`, `mobile/src/main.ts` |
 | The protocol both sides share | `src/renderer/src/phone-link.ts` |
 | How a computer or phone shows its session, what it is told, and why a computer is away | `src/shared/phone-signal.ts` |
-| Codes, keys, links and the number to compare | `src/shared/phone-pairing.ts` |
-| The owner's and guests' phones, and letting in a new one | `src/main/phone-devices.ts` |
+| Codes, keys and links | `src/shared/phone-pairing.ts` |
+| The devices, what each may have, and letting in a new one | `src/main/phone-devices.ts` |
 | Why a connection failed, and the outcome reports | `src/shared/phone-outcome.ts` |
 | The computer's side: settings, keep-awake, hidden host window, byte streams | `src/main/phone-viewer.ts` |
 | What a phone may ask, checked | `src/main/phone-rpc.ts` |
@@ -191,9 +201,9 @@ A phone can only reach the computer while it is awake and Rolla is open. So that
 the computer tells its room before it goes: `asleep`, `closed` (Rolla was quit) or `off` (phone viewing
 was turned off). One that stops answering pings without a word, for `HOST_SILENT_SECONDS`, is
 `offline`. The room tells its phones at once, and remembers the reason and the time until the computer
-is back or for `ROOM_MEMORY_DAYS`. A computer that is done with a room, because a code ran out, a guest
+is back or for `ROOM_MEMORY_DAYS`. A computer that is done with a room, because a code ran out, a device
 was removed or all phones were unpaired, says so (`ended`), which is remembered as long. A removed
-guest's room is told when the computer next connects, if it couldn't be at the time. Nothing else about a room is kept. `GET /status/<room>`
+device's own room is told when the computer next connects, if it couldn't be at the time. Nothing else about a room is kept. `GET /status/<room>`
 says the same to a phone that has several libraries and is connected to one of them. A room's name is
 known only to its computer and the phones it let in. That is also anyone who was let in once, so a name
 alone is no claim to be the computer: one without an account isn't heard while the computer is there,

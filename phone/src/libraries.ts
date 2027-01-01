@@ -3,12 +3,12 @@
 import { readHostNotice, type HostNotice } from '../../src/shared/phone-signal'
 import { accountServer, SignedOut, type AccountServer } from './account'
 import { AccountRoom } from './account-room'
-import { connectionState, rpc } from './connection'
+import { connectionState, rpc, type HostSays } from './connection'
 import { forgetDemo } from './demo'
 import { toast } from './dom'
-import { forgetGuest } from './guest'
+import { forgetProgress } from './own-progress'
 import type { Platform } from './platform'
-import { DEMO_LIBRARY, NOTHING_SAVED, withLibrary, withoutLibraries, type Saved, type SavedAccount, type SavedLibrary } from './saved'
+import { DEMO_LIBRARY, isOwn, NOTHING_SAVED, withLibrary, withoutLibraries, type Saved, type SavedAccount, type SavedLibrary } from './saved'
 
 export interface LibrariesEvents {
   /** Another library is open, or none. */
@@ -62,16 +62,16 @@ function enterRoom(): void {
   room = null
   if (!server || !saved.account || !platform.server) return
   room = new AccountRoom(platform, platform.server, saved.account.session, {
-    knows: name => own(name)?.byAccount === true && !forgottenBy.has(name),
-    pairing: name => own(name)?.pairing ?? null,
+    knows: id => byId(id)?.byAccount === true && !forgottenBy.has(id),
+    pairing: id => byId(id)?.pairing ?? null,
     letIn: library => {
-      const before = own(library.id)
+      const before = byId(library.id)
       forgottenBy.delete(library.id)
       const open = saved.current === null || Date.now() < openOwnUntil
       openOwnUntil = 0
-      save({ ...withLibrary(saved, library), current: open ? library.id : saved.current })
-      // One that was there is opened again only if the way in is new.
-      if (before ? library.id === saved.current && before.pairing?.key !== library.pairing?.key : open) { events.opened(); return }
+      save({ ...updated(library), current: open ? library.id : saved.current })
+      // One that was there is opened again only if the way in is new, or whose progress it shows.
+      if (before ? library.id === saved.current && (before.pairing?.key !== library.pairing?.key || before.shares !== library.shares) : open) { events.opened(); return }
       if (!before) toast('A computer of yours was added to Libraries.')
       events.changed()
     },
@@ -80,8 +80,13 @@ function enterRoom(): void {
   })
 }
 
-/** The person's own library on the computer with this room, if the phone has it. */
-const own = (name: string): SavedLibrary | undefined => saved.libraries.find(library => library.kind === 'own' && library.pairing?.room === name)
+const byId = (id: string): SavedLibrary | undefined => saved.libraries.find(library => library.id === id)
+/** With this library as it is now. The phone's copy of it shows what was watched, so it goes when progress is shared now and wasn't, or the other way round. */
+function updated(library: SavedLibrary): Saved {
+  const before = byId(library.id)
+  if (before && before.shares !== library.shares) void platform.cacheOf(library.id).clear()
+  return withLibrary(saved, library)
+}
 
 /** Asks the account's computers again, after one couldn't let the phone in. */
 export const askAccountAgain = (): void => { room?.tryAgain(); events.changed() }
@@ -91,7 +96,7 @@ export function signedIn(to: SavedAccount): void {
   const demo = saved.libraries.find(library => library.kind === 'demo')
   if (demo) forget(demo)
   save(withoutLibraries({ ...saved, account: to }, library => library === demo))
-  openOwnUntil = saved.libraries.some(library => library.kind === 'own') ? 0 : Date.now() + OPEN_OWN_MS
+  openOwnUntil = saved.libraries.some(isOwn) ? 0 : Date.now() + OPEN_OWN_MS
   enterRoom()
   events.opened()
 }
@@ -116,7 +121,7 @@ export async function wasRefused(): Promise<void> {
   const refused = current()
   if (!refused?.byAccount) return
   await checkAccount(true)
-  if (!saved.account || !own(refused.id)?.byAccount) return
+  if (!saved.account || !byId(refused.id)?.byAccount) return
   // Still the account's: it goes with signing out, should that turn out to be why.
   forgottenBy.add(refused.id)
   room?.meet()
@@ -159,7 +164,7 @@ export async function deleteAccount(): Promise<void> {
 export function added(library: SavedLibrary): void {
   openOwnUntil = 0
   // The same one again has a new way in, and what the phone has of it still holds.
-  save({ ...withLibrary(saved, library), current: library.id })
+  save({ ...updated(library), current: library.id })
   events.opened()
   // One of the account's computers should know that the phone is signed in to it.
   room?.meet()
@@ -173,12 +178,15 @@ export function choose(id: string): void {
   events.opened()
 }
 
-/** What the open library's computer says of itself. */
-export function heard(name: string | null, kind: SavedLibrary['platform']): void {
+/** What the open library's computer says of itself, and whether progress is shared with it, if it said that. True: it is now, and wasn't, or the other way round. */
+export function heard({ name, kind, shares }: HostSays): boolean {
   const library = current()
-  if (!library || library.kind === 'demo') return
-  const next = { ...library, computer: name ?? library.computer, platform: kind ?? library.platform }
-  if (JSON.stringify(next) !== JSON.stringify(library)) { save(withLibrary(saved, next)); events.changed() }
+  if (!library || library.kind === 'demo') return false
+  const next = { ...library, computer: name ?? library.computer, platform: kind ?? library.platform, shares: shares ?? library.shares }
+  if (JSON.stringify(next) === JSON.stringify(library)) return false
+  save(updated(next))
+  events.changed()
+  return next.shares !== library.shares
 }
 
 /** Tells the open library's computer that this phone won't come back, while it can. One that is away keeps the phone in its list until it is removed there. */
@@ -190,7 +198,7 @@ async function goodbye(leaving: (library: SavedLibrary) => boolean): Promise<voi
 
 /** Leaves a library, and forgets what the phone has of it. */
 export async function leaveLibrary(id: string): Promise<void> {
-  const library = saved.libraries.find(other => other.id === id)
+  const library = byId(id)
   if (!library) return
   const wasOpen = saved.current === id
   await goodbye(other => other.id === id)
@@ -202,8 +210,8 @@ export async function leaveLibrary(id: string): Promise<void> {
 
 function forget(library: SavedLibrary): void {
   void platform.cacheOf(library.id).clear()
-  if (library.kind === 'guest') forgetGuest(library.id)
   if (library.kind === 'demo') forgetDemo()
+  else forgetProgress(library.id)
   others.delete(library.id)
   forgottenBy.delete(library.id)
 }
@@ -219,7 +227,7 @@ export function computerOf(library: SavedLibrary): Pick<HostNotice, 'online' | '
     if (stage === 'refused') return { online: false, ended: true }
     if (stage === 'host-offline') return { online: false, ...(away ? { away } : {}) }
   }
-  return (library.kind === 'own' && room?.computers?.find(computer => computer.room === library.pairing?.room)) || (others.get(library.id) ?? null)
+  return room?.computers?.find(computer => computer.library === library.id) ?? others.get(library.id) ?? null
 }
 
 /** Asks the phone server about the computers it doesn't tell of by itself. */

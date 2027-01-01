@@ -1,12 +1,12 @@
 // The phone's half of being let into a library (src/shared/phone-pairing.ts says how it works): with a
-// code, on show on the computer or an invite's, or by being signed in to the computer's account.
+// code, or by being signed in to the computer's account.
 // Either way it is a connection to the computer that serves nothing but that.
 import {
   iceGatheringDone, mediaLabel, PHONE_ICE_SERVERS, RPC_CHANNEL, sdpFingerprints, signalUrl, signDescription, verifyDescription,
   type PairingRpc, type PhoneRpcReply, type SignalMessage,
 } from '../../src/renderer/src/phone-link'
 import { diagnoseFailure, failureAdvice, sdpCandidates, type HostPlatform, type OutcomeReport } from '../../src/shared/phone-outcome'
-import { commitmentTo, isKey, isPairingResult, matchingNumber, newKey, PAIRING_MINUTES, readCodeOffer, roomForCode, type CodeOffer, type PhonePairing } from '../../src/shared/phone-pairing'
+import { commitmentTo, isKey, isPairingResult, libraryId, matchingNumber, newKey, PAIRING_MINUTES, readCodeOffer, roomForCode, type CodeOffer, type PairingResult, type PhonePairing } from '../../src/shared/phone-pairing'
 import { readHostNotice, type AwayReason } from '../../src/shared/phone-signal'
 import { allowed } from './consent'
 import type { Platform } from './platform'
@@ -130,7 +130,7 @@ class Introduction {
     })
   }
 
-  /** The cover of an instructional in the library an invite is to, or null. */
+  /** The cover of an instructional in the library a code opens, or null. */
   private cover(instructionalId: string): Promise<Blob | null> {
     return new Promise(resolve => {
       const channel = this.peer.createDataChannel(mediaLabel({ kind: 'cover', instructionalId }))
@@ -153,12 +153,12 @@ export interface OpenedCode {
   /** Whether the connection is gone, as after the phone slept: open the code again. */
   readonly closed: boolean
   cover(instructionalId: string): Promise<Blob | null>
-  /** Uses the code. onNumber: the number to compare, for a typed code from the person's own computer. */
+  /** Uses the code. onNumber: the number to compare, for a typed code from Rolla 0.3.19 or older. */
   take(onNumber: (number: string) => void): Promise<SavedLibrary>
   close(): void
 }
 
-/** Looks up a code: what it is for. Aborting the signal gives up. Fails with a message for the person. */
+/** Looks up a code: what it opens. Aborting the signal gives up. Fails with a message for the person. */
 export async function openCode(platform: Platform, { server, code, token }: Code, signal: AbortSignal): Promise<OpenedCode> {
   const introduction = new Introduction(platform)
   const socket = new WebSocket(signalUrl(server, await roomForCode(code), 'phone'))
@@ -189,8 +189,8 @@ export async function openCode(platform: Platform, { server, code, token }: Code
     // The code's room has done its part.
     socket.onclose = null
     socket.close()
-    // Rolla 0.3.19 and older don't know the question: all their codes are to pair with.
-    const offer = token !== null ? { kind: 'pair' as const } : await reached.ask('look', {}).then(readCodeOffer, (error: Error) => { if (reached.closed) throw error; return { kind: 'pair' as const } })
+    // Rolla 0.3.19 and older don't know the question.
+    const offer = await reached.ask('look', {}).then(readCodeOffer, (error: Error) => { if (reached.closed) throw error; return { kind: 'pair' as const } })
     if (!offer) throw new Error(MISMATCH)
     return { offer, get closed() { return reached.closed }, cover: reached.cover, take: onNumber => take(platform, reached, { server, offer, token }, onNumber), close }
   } catch (error) { close(); throw error }
@@ -199,7 +199,7 @@ export async function openCode(platform: Platform, { server, code, token }: Code
 async function take(platform: Platform, { ask, ends, platform: hostKind }: Reached, { server, offer, token }: { server: string; offer: CodeOffer; token: string | null }, onNumber: (number: string) => void): Promise<SavedLibrary> {
   const me = { name: platform.deviceName, kind: platform.kind }
   let result: unknown
-  if (offer.kind === 'invite') result = await ask('accept', { kind: platform.kind })
+  if (offer.kind === 'device') result = await ask('accept', { kind: platform.kind })
   else if (token !== null) result = await ask('scanned', me)
   else {
     const nonce = newKey()
@@ -210,8 +210,13 @@ async function take(platform: Platform, { ask, ends, platform: hostKind }: Reach
     onNumber(number)
     result = await answer
   }
+  return libraryOf(server, await checked(result), hostKind)
+}
+
+/** What a computer let the phone in with. Rolla 0.3.19 and older don't say what the library is known by: it goes by the one room they have. */
+async function checked(result: unknown): Promise<PairingResult & { library: string }> {
   if (!isPairingResult(result)) throw new Error(MISMATCH)
-  return libraryOf(server, result, hostKind)
+  return { ...result, library: result.library ?? await libraryId(result.room) }
 }
 
 /** Has one of the account's computers let this phone in. known: how the phone reaches it already, having come with a code. send: passes an offer on to it, in the account's room. */
@@ -221,8 +226,7 @@ export function introduceTo(platform: Platform, server: string, known: PhonePair
     try {
       const reached = await introduction.reach({ there: Promise.resolve(), key: null, known, send })
       const result = await reached.ask('signedIn', { name: platform.deviceName, kind: platform.kind })
-      if (!isPairingResult(result)) throw new Error(MISMATCH)
-      return libraryOf(server, result, reached.platform, true)
+      return libraryOf(server, await checked(result), reached.platform, true)
     } finally { introduction.close() }
   })()
   return { library, heard: data => introduction.heard(data), stop: () => introduction.close() }

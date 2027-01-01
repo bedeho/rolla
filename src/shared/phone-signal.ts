@@ -1,9 +1,9 @@
 // What a computer, a phone and the phone server (phone/src/worker.ts) say to each other to find each
 // other, apart from the offers and answers the server only passes on (phone-link.ts).
 //
-// Rooms. A computer waits in a room of its own for its owner's phones. Each guest gets another, so that a
-// guest never learns where the owner's phones meet the computer, and removing them leaves nothing of it
-// to find. Under a code, for pairing or an invite, it waits in a room named after the code. And every
+// Rooms. A computer waits in a room of its own for phones that signed in. Each device that came with a code
+// gets another, so that it never learns where the others meet the computer, and removing it leaves nothing
+// of that to find. Under a code it waits in a room named after the code. And every
 // computer and phone signed in to one Rolla account meets in the account's room, whose name only the
 // server knows: it finds it from the session.
 //
@@ -36,7 +36,7 @@ export interface Away { reason: AwayReason; since: number }
 /**
  * Whether the computer is in its room. needsAccount: it is, but its owner has to sign up in Rolla first.
  * away: why it isn't, and since when; not there when the server never saw it in this room. ended: what the
- * room was for is over, the code or the guest's access, and the computer won't come back to it.
+ * room was for is over, the code or the device's access, and the computer won't come back to it.
  */
 export interface HostNotice { type: 'host'; online: boolean; needsAccount?: boolean; away?: Away; ended?: true }
 

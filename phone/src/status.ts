@@ -65,7 +65,7 @@ export function statusOf(library: SavedLibrary, state: ConnectionState, phone: P
     case 'failed': return { word: 'Offline', problem: { icon: 'alert', title: `Couldn’t connect to ${computer}`, detail: failureAdvice(state.failureCause ?? 'unknown', computer, library.platform)
       // Refused, the iPhone keeps Rolla from computers on the same Wi-Fi, and doesn't say so.
       + (phone === 'ios' && ['same-network-isolated', 'no-reply', 'unknown'].includes(state.failureCause ?? 'unknown') ? ' Also allow Local Network for Rolla in your iPhone’s Settings.' : '') } }
-    case 'refused': return { word: 'No access', problem: { icon: 'alert', title: 'This phone was removed', detail: library.kind === 'guest' ? `To connect it again, get a new code from Rolla on ${computer}.` : `Add it again in Rolla on ${computer}.` } }
+    case 'refused': return { word: 'No access', problem: { icon: 'alert', title: 'This phone was removed', detail: `To connect it again, get a new code from Rolla on ${computer}.` } }
     case 'outdated': return { word: 'Update', problem: { icon: 'alert', title: 'Update this app', detail: `Rolla on ${computer} is newer.` } }
     case 'host-offline': break
   }

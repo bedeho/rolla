@@ -6,8 +6,8 @@
 // fit gets an error that says why. Changes go through the shared watch state, which tells Rolla's
 // window and the other phones.
 //
-// A guest's phone sees the library as if nobody had watched any of it, and can change nothing: what the
-// owner watched, marked and answered is the owner's, and a guest's own is kept on their phone.
+// A phone that keeps its own progress sees the library as if nobody had watched any of it, and can change
+// nothing: what was watched, marked and answered here stays here, and its own is kept on it.
 import type { AppDatabase } from './database'
 import type { WatchState } from './watch-state'
 import type { WatchQuizService } from './watch-quiz-service'
@@ -30,12 +30,12 @@ export interface PhoneRpcContext {
   platform: HostPlatform
   /** Rolla's version. */
   version: string
-  /** The phone came with an invite's code, and can only watch. */
-  guest?: boolean
+  /** Whether the phone shares progress with this computer, or keeps its own. */
+  shares: boolean
 }
 
-/** All a guest may ask for. */
-const FOR_GUESTS: ReadonlySet<string> = new Set(['hello', 'library', 'catalogue', 'instructional', 'subtitles', 'playback'])
+/** All a phone that keeps its own progress may ask for. */
+const TO_WATCH: ReadonlySet<string> = new Set(['hello', 'library', 'catalogue', 'instructional', 'subtitles', 'playback'])
 
 type Params = Record<string, unknown>
 
@@ -69,12 +69,12 @@ function chaptersByVideo(chapters: VideoChapter[]): Map<string, VideoChapter[]> 
 }
 
 export function phoneRpc(context: PhoneRpcContext, method: string, rawParams: unknown): unknown {
-  const { db, state, guest } = context
+  const { db, state, shares } = context
   const params = paramsOf(rawParams)
-  if (guest && !FOR_GUESTS.has(method)) throw new Error('This phone can only watch.')
+  if (!shares && !TO_WATCH.has(method)) throw new Error('This phone keeps its own progress.')
   switch (method) {
     case 'hello':
-      return { protocol: PHONE_PROTOCOL, oldestPhone: OLDEST_PHONE_PROTOCOL, version: context.version, hostName: context.hostName, platform: context.platform, ...(guest ? { guest: true } : {}) }
+      return { protocol: PHONE_PROTOCOL, oldestPhone: OLDEST_PHONE_PROTOCOL, version: context.version, hostName: context.hostName, platform: context.platform, shares }
     case 'library': {
       const favourites = new Set(db.favouriteInstructionals())
       const progress = watchProgress(db)
@@ -82,16 +82,16 @@ export function phoneRpc(context: PhoneRpcContext, method: string, rawParams: un
         .filter(item => progress.has(item.id))
         .map(item => ({
           id: item.id, title: item.title, hasCover: Boolean(item.coverThumbnailPath ?? item.coverPath),
-          favourite: !guest && favourites.has(item.id), addedAt: Date.parse(item.createdAt) || 0, ...progress.get(item.id)!,
-          ...(guest ? { watchedMs: 0, place: null, resume: null, lastWatchedAt: null } : {}),
+          favourite: shares && favourites.has(item.id), addedAt: Date.parse(item.createdAt) || 0, ...progress.get(item.id)!,
+          ...(shares ? {} : { watchedMs: 0, place: null, resume: null, lastWatchedAt: null }),
         }))
         .sort((a, b) => Number(b.favourite) - Number(a.favourite) || byTitle(a, b))
       return { instructionals, hostName: context.hostName, platform: context.platform }
     }
     case 'catalogue': {
       const { labels, assignments, categories } = context.labels()
-      // The owner's own labels may say what they think of it.
-      const known = new Map(labels.filter(label => !guest || !(label.kind === 'other' || (label.kind === 'technique' && !label.category))).map(label => [label.id, label]))
+      // Labels of one's own may say what one thinks of it.
+      const known = new Map(labels.filter(label => shares || !(label.kind === 'other' || (label.kind === 'technique' && !label.category))).map(label => [label.id, label]))
       // Only labels in use are sent, and each instructional names them by their place in that list.
       const used = new Map<string, number>()
       const applied = new Map<string, Array<[number, number]>>()
@@ -112,7 +112,7 @@ export function phoneRpc(context: PhoneRpcContext, method: string, rawParams: un
       const id = text(params, 'id')
       const instructional = db.listInstructionals().find(item => item.id === id)
       if (!instructional) throw new Error('That instructional is no longer in the library.')
-      const ranges = guest ? {} : db.watchRanges(id)
+      const ranges = shares ? db.watchRanges(id) : {}
       const chapters = chaptersByVideo(db.instructionalChapters(id))
       const own = db.listVideosInChapterOrder().filter(video => video.instructionalId === id)
       const { names, sections } = nameVideos(own)
@@ -126,7 +126,7 @@ export function phoneRpc(context: PhoneRpcContext, method: string, rawParams: un
             section: sectionOf.get(video.id) ?? null,
           }
         })
-      if (guest) return { id, title: instructional.title, favourite: false, videos, marks: [], place: null, places: [] }
+      if (!shares) return { id, title: instructional.title, favourite: false, videos, marks: [], place: null, places: [] }
       return {
         id, title: instructional.title, favourite: db.favouriteInstructionals().includes(id), videos,
         marks: db.chapterMarks(id).map(({ videoId, startMs, favourite, viewed }) => ({ videoId, startMs, favourite, viewed })),

@@ -83,7 +83,7 @@ async function open(): Promise<void> {
   }
   // Only links with a code: anything else that opens the app just opens it.
   const pairs = (url: string | undefined): url is string => url !== undefined && readPairingLink(url)?.kind === 'pair'
-  const saved = readSaved(value, platform.demo !== null, localStorage.getItem('rolla-host'))
+  const saved = await readSaved(value, platform.demo !== null, localStorage.getItem('rolla-host'))
   // A reload of the page (iOS ends the page of an app in the background when memory runs low) keeps
   // the launch link, whose code was used: it is acted on once.
   const usedLink = sessionStorage.getItem('rolla-launch-link')

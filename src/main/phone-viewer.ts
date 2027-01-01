@@ -17,7 +17,7 @@ import { execFile } from 'node:child_process'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
 import type { AppDatabase } from './database'
-import type { PhoneAsker, PhoneHostConfig, PhoneHostReport, PhoneInvite, PhoneViewerStatus, WatchChange } from '../shared/types'
+import type { PendingDevice, PhoneAsker, PhoneHostConfig, PhoneHostReport, PhoneViewerStatus, WatchChange } from '../shared/types'
 import { phoneRpc } from './phone-rpc'
 import { PhoneDevices, readSavedPhones, type SavedPhones } from './phone-devices'
 import type { WatchQuizService } from './watch-quiz-service'
@@ -132,12 +132,12 @@ export class PhoneViewer {
       save: () => this.save(),
       onChange: () => this.emit(),
       onCodes: codes => this.toHost('phone-host:codes', codes),
-      onGuestRooms: rooms => this.toHost('phone-host:guest-rooms', rooms),
+      onDeviceRooms: rooms => this.toHost('phone-host:device-rooms', rooms),
       endSession: session => options.endSession(session),
       onEndedRooms: rooms => this.toHost('phone-host:ended-rooms', rooms),
       onEnded: sessions => this.toHost('phone-host:ended-sessions', sessions),
       endedAmong: sessions => options.endedAmong(sessions),
-      onRemoved: device => { if (device) this.toHost('phone-host:removed', device) },
+      onHangUp: device => this.toHost('phone-host:hang-up', device),
     })
     if (this.settings.atLogin) options.atLogin?.renew()
     this.opensAtLogin = options.atLogin?.get() ?? false
@@ -188,9 +188,8 @@ export class PhoneViewer {
       keepsAwake: this.settings.keepAwake,
       email: (this.account?.needed && this.account.email) || null,
       devices: this.devices.list(),
-      invites: this.devices.invites(),
+      pending: this.devices.pending(),
       sharedLink: this.devices.sharedLink,
-      pairing: on ? this.devices.status() : null,
       signaling: on ? this.report.signaling : 'off',
       phones: on ? this.report.phones : [],
       error: on ? this.report.error : null,
@@ -199,7 +198,6 @@ export class PhoneViewer {
 
   setEnabled(enabled: boolean): PhoneViewerStatus {
     this.settings.enabled = enabled
-    if (!enabled) this.devices.stopPairing()
     this.save()
     this.setAtLogin()
     this.apply()
@@ -222,7 +220,7 @@ export class PhoneViewer {
     const connected = this.report.phones.filter(phone => phone.state === 'connected')
     if (!connected.length && !this.status().alwaysReachable) return null
     const playing = new Set(connected.filter(phone => phone.watching).map(phone => phone.device))
-    const [name, ...others] = this.devices.list().filter(device => playing.has(device.id)).sort((a, b) => Number(b.guest) - Number(a.guest)).map(device => device.name)
+    const [name, ...others] = this.devices.list().filter(device => playing.has(device.id)).sort((a, b) => Number(a.shares) - Number(b.shares)).map(device => device.name)
     const watching = !name ? '' : !others.length ? `${name} is watching. ` : `${name} and ${others.length === 1 ? others[0] : `${others.length} others`} are watching. `
     return {
       title: 'Quit Rolla?', detail: `${watching}Your devices can’t connect until you open Rolla again.`,
@@ -242,28 +240,19 @@ export class PhoneViewer {
       if (before?.needed && now?.needed && before.email !== now.email) this.emit()
       return
     }
-    if (!this.on) this.devices.stopPairing()
     void this.closeHost('signed-out')
     this.apply()
   }
 
-  startPairing(): PhoneViewerStatus {
-    if (this.on) this.devices.startPairing()
-    return this.status()
-  }
-
-  stopPairing(): PhoneViewerStatus { this.devices.stopPairing(); return this.status() }
-  confirmPairing(accept: boolean): PhoneViewerStatus { this.devices.confirm(accept); return this.status() }
-  removeDevice(id: string): PhoneViewerStatus { this.devices.remove(id); this.apply(); return this.status() }
-
-  noticed(id: string): PhoneViewerStatus { this.devices.noticed(id); return this.status() }
-  invite(name: unknown): PhoneInvite {
+  addDevice(device: object): PendingDevice {
     if (!this.on) throw new Error('Turn on phone viewing first.')
-    return this.devices.invite(name)
+    return this.devices.addDevice(device)
   }
-  cancelInvite(id: string): PhoneViewerStatus { this.devices.cancelInvite(id); return this.status() }
+  editDevice(id: string, device: object): PhoneViewerStatus { this.devices.edit(id, device); return this.status() }
+  removeDevice(id: string): PhoneViewerStatus { this.devices.remove(id); this.apply(); return this.status() }
+  noticed(id: string): PhoneViewerStatus { this.devices.noticed(id); return this.status() }
 
-  /** Forgets every phone and invite. The room changes with the secret, so the page starts again. */
+  /** Forgets every phone and code. The room changes with the secret, so the page starts again. */
   resetPairing(): PhoneViewerStatus {
     this.devices.removeAll()
     void this.closeHost('forgotten')
@@ -415,7 +404,7 @@ export class PhoneViewer {
     ipcMain.handle('phone-host:away-told', event => this.goodbyes.get(event.sender)?.())
     // What a phone says it is comes through as it said it: only the exact id of one that was let in counts.
     handle('phone-host:access', (_, id) => this.devices.access(id))
-    handle('phone-host:guest-rooms', () => this.devices.guestRooms())
+    handle('phone-host:device-rooms', () => this.devices.deviceRooms())
     handle('phone-host:codes', () => (this.on ? this.devices.codes() : []))
     handle('phone-host:ended-rooms', () => this.devices.endedRooms())
     handle('phone-host:room-ended', (_, room) => { this.devices.roomEnded(room) })
@@ -427,22 +416,22 @@ export class PhoneViewer {
     })
     // Asked each time the page comes into the account's room: what happened while this computer was away isn't told again.
     handle('phone-host:ended-sessions', () => { void this.checkSignIns(); return this.devices.endedSessions() })
-    handle('phone-host:offer', () => this.offer())
-    handle('phone-host:accept', (_, phone) => this.devices.accept({ code: null, kind: null, ...(phone as object) }))
+    handle('phone-host:offer', (_, code) => this.offer(code))
+    handle('phone-host:accept', (_, phone) => this.devices.accept({ code: null, kind: null, older: null, ...(phone as object) }))
     handle('phone-host:account-touched', () => { this.options.onRefused(); void this.checkSignIns() })
-    handle('phone-host:pair', (_, phone) => this.devices.pair({ name: null, kind: null, number: null, ...(phone as object) }))
-    handle('phone-host:pair-left', () => { this.devices.left() })
     handle('phone-host:rpc', (_, device, method, params) => this.rpc(device, String(method), params))
     handle('phone-host:open', (_, asker, request) => this.openStream(asker, request))
     handle('phone-host:read', (_, id) => this.readStream(Number(id)))
     handle('phone-host:close', (_, id) => { this.closeStream(Number(id)) })
   }
 
-  /** What an invite is to: how much there is, and a few covers of it. */
-  private offer(): CodeOffer {
+  /** What a code opens: how much there is, and a few covers of it. Null for one that no longer works. */
+  private offer(code: unknown): CodeOffer | null {
+    const device = this.devices.pending().find(item => item.code === code)
+    if (!device) return null
     const filled = new Set(this.options.db.listVideosInChapterOrder().map(video => video.instructionalId))
     const instructionals = this.options.db.listInstructionals().filter(item => filled.has(item.id))
-    return { kind: 'invite', computer: hostName(), instructionals: instructionals.length, covers: instructionals.filter(item => item.coverThumbnailPath ?? item.coverPath).slice(0, 3).map(item => item.id) }
+    return { kind: 'device', computer: hostName(), instructionals: instructionals.length, covers: instructionals.filter(item => item.coverThumbnailPath ?? item.coverPath).slice(0, 3).map(item => item.id), shares: device.shares }
   }
 
   // ---------- Requests from a phone ----------
@@ -456,7 +445,8 @@ export class PhoneViewer {
       if (typeof device === 'string') setTimeout(() => this.devices.remove(device, true), 500)
       return { ok: true }
     }
-    return phoneRpc({ guest: access.guest, db, state, quiz: this.options.quiz(), labels: () => this.options.labels(), playbackOptions: videoId => this.options.playbackOptions(videoId), hostName: hostName(), platform: hostPlatform(process.platform), version: this.options.version }, method, params)
+    if (method === 'hello') this.devices.heardApp(device, (params as { protocol?: unknown } | null)?.protocol)
+    return phoneRpc({ shares: access.shares, db, state, quiz: this.options.quiz(), labels: () => this.options.labels(), playbackOptions: videoId => this.options.playbackOptions(videoId), hostName: hostName(), platform: hostPlatform(process.platform), version: this.options.version }, method, params)
   }
 
   /** Tells every connected phone that the shared watch state changed (phone-host.ts passes it on). */
@@ -469,12 +459,12 @@ export class PhoneViewer {
 
   // ---------- Bytes for the host page to send to a phone ----------
 
-  /** Whether a phone may have this: one that was let in anything, and someone looking at an invite the covers shown with it. */
+  /** Whether a phone may have this: one that was let in anything, and someone looking at what a code opens the covers shown with it. */
   private mayOpen(asker: PhoneAsker | null, input: Record<string, unknown>): boolean {
     if (!asker) return false
-    if (!('invite' in asker)) return this.devices.access(asker.device) !== null
-    const offer = this.devices.invites().some(invite => invite.code === asker.invite) ? this.offer() : null
-    return offer?.kind === 'invite' && input.kind === 'cover' && offer.covers.includes(String(input.instructionalId))
+    if (!('code' in asker)) return this.devices.access(asker.device) !== null
+    const offer = this.offer(asker.code)
+    return offer?.kind === 'device' && input.kind === 'cover' && offer.covers.includes(String(input.instructionalId))
   }
 
   private async openStream(asker: unknown, request: unknown): Promise<{ id: number; startMs?: number; quality?: PlaybackQuality } | { error: string; retryAfterMs?: number }> {

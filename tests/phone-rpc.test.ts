@@ -38,10 +38,10 @@ function setUp() {
   states.push(state)
   const quiz = new WatchQuizService({ db, openai: new OpenAIAccess(() => null), state, model: async () => { throw new Error('No AI access in this test.') }, readSettings: () => settings, writeSettings: patch => { settings = { ...settings, ...patch } } })
   const labels = new LabelService(db, () => undefined)
-  const context: PhoneRpcContext = { db, state, quiz, labels: () => labels.library(), playbackOptions: async () => ({ qualities: [], original: true, sourceHeight: null, encoders: {} }), hostName: 'Studio', platform: 'mac', version: '9.9.9' }
+  const context: PhoneRpcContext = { db, state, quiz, labels: () => labels.library(), playbackOptions: async () => ({ qualities: [], original: true, sourceHeight: null, encoders: {} }), hostName: 'Studio', platform: 'mac', version: '9.9.9', shares: true }
   const call = <M extends keyof PhoneRpc>(method: M, params: PhoneRpc[M]['params'] | unknown) => phoneRpc(context, method, params) as PhoneRpc[M]['result']
-  const asGuest = <M extends keyof PhoneRpc>(method: M, params: PhoneRpc[M]['params'] | unknown) => phoneRpc({ ...context, guest: true }, method, params) as PhoneRpc[M]['result']
-  return { db, course, one, two, empty, call, asGuest, labels, toWindow, toPhones }
+  const apart = <M extends keyof PhoneRpc>(method: M, params: PhoneRpc[M]['params'] | unknown) => phoneRpc({ ...context, shares: false }, method, params) as PhoneRpc[M]['result']
+  return { db, course, one, two, empty, call, apart, labels, toWindow, toPhones }
 }
 
 describe('the library on a phone', () => {
@@ -136,7 +136,7 @@ describe('the library on a phone', () => {
 
 describe('the first request', () => {
   it('says which versions this side is, and what it is called', () => {
-    expect(setUp().call('hello', { protocol: 99, kind: 'ios', version: '1.0' })).toEqual({ protocol: PHONE_PROTOCOL, oldestPhone: OLDEST_PHONE_PROTOCOL, version: '9.9.9', hostName: 'Studio', platform: 'mac' })
+    expect(setUp().call('hello', { protocol: 99, kind: 'ios', version: '1.0' })).toEqual({ protocol: PHONE_PROTOCOL, oldestPhone: OLDEST_PHONE_PROTOCOL, version: '9.9.9', hostName: 'Studio', platform: 'mac', shares: true })
     expect(OLDEST_PHONE_PROTOCOL).toBeLessThanOrEqual(PHONE_PROTOCOL)
   })
 })
@@ -201,34 +201,34 @@ describe('changes from a phone', () => {
   })
 })
 
-describe('a guest’s phone', () => {
+describe('a phone that keeps its own progress', () => {
   it('gets the library as if nobody had watched any of it', () => {
-    const { db, course, one, asGuest } = setUp()
+    const { db, course, one, apart } = setUp()
     const other = db.createInstructional('A leg lock course')
     db.createVideo({ instructionalId: other.id, title: 'Heel hook', sourcePath: '/tmp/legs.mp4', sourceSize: 1, sourceMtimeMs: 1 })
     db.setInstructionalFavourite(course.id, true)
     db.recordWatched(one.id, 0, 30_000)
     db.setWatchPlace(course.id, one.id, 30_000, 77)
-    const { instructionals } = asGuest('library', {})
+    const { instructionals } = apart('library', {})
     // By title: the owner's favourites aren't first.
     expect(instructionals.map((item: PhoneInstructional) => item.title)).toEqual(['A leg lock course', 'Half guard'])
     for (const item of instructionals) expect(item).toMatchObject({ favourite: false, watchedMs: 0, place: null, resume: null, lastWatchedAt: null })
-    const detail = asGuest('instructional', { id: course.id }) as PhoneInstructionalDetail
+    const detail = apart('instructional', { id: course.id }) as PhoneInstructionalDetail
     expect(detail).toMatchObject({ favourite: false, marks: [], place: null, places: [] })
     expect(detail.videos.every(video => video.watched.length === 0)).toBe(true)
     expect(detail.videos[0].chapters).toHaveLength(3)
   })
 
-  it('is told that it can only watch', () => {
-    expect(setUp().asGuest('hello', {})).toMatchObject({ guest: true })
-    expect(setUp().call('hello', {})).not.toHaveProperty('guest')
+  it('is told whether progress is shared', () => {
+    expect(setUp().apart('hello', {})).toMatchObject({ shares: false })
+    expect(setUp().call('hello', {})).toMatchObject({ shares: true })
   })
 
   it('can change and ask for nothing else', () => {
-    const { db, course, one, asGuest, toWindow } = setUp()
+    const { db, course, one, apart, toWindow } = setUp()
     for (const [method, params] of [
       ['setFavourite', { instructionalId: course.id, favourite: true }], ['recordWatched', { videoId: one.id, startMs: 0, endMs: 30_000 }], ['preferences', {}], ['starred', {}], ['unpair', {}], ['anything', {}],
-    ] as const) expect(() => asGuest(method as keyof PhoneRpc, params)).toThrow('only watch')
+    ] as const) expect(() => apart(method as keyof PhoneRpc, params)).toThrow('its own progress')
     expect(db.favouriteInstructionals()).toEqual([])
     expect(toWindow).toEqual([])
   })

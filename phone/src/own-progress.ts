@@ -1,7 +1,7 @@
-// Another computer's library, connected with an invite's code. That computer sends what is in it and the videos, and
-// nothing of what they watched; what is watched here stays on this phone, and only the phone knows it. So
+// The progress of a phone that keeps its own. The computer sends what is in its library and the videos, and
+// nothing of what was watched there; what is watched here stays on this phone, and only the phone knows it. So
 // the requests about that (PhoneRpc in src/renderer/src/phone-link.ts) are answered here, and the rest go
-// to the computer. The screens don't notice.
+// to the computer. The screens don't notice. It is kept while the phone shares the computer's instead.
 import type { PhoneEvent, PhoneInstructionalDetail, PhoneRpc, PhoneRpcMethod } from '../../src/renderer/src/phone-link'
 import { DEFAULT_WATCH_QUIZ_MODE, summariseQuiz } from '../../src/shared/watch-quiz'
 import { watchState, type Outline, type StateStorage } from './watch-state'
@@ -10,16 +10,16 @@ import { watchState, type Outline, type StateStorage } from './watch-state'
 export type Ask = <M extends PhoneRpcMethod>(method: M, params: PhoneRpc[M]['params']) => Promise<PhoneRpc[M]['result']>
 
 interface Kept { outlines: Record<string, Outline> }
-const key = (library: string) => `rolla-guest:${library}`
-/** Forgets what was done in such a library. */
-export const forgetGuest = (library: string): void => localStorage.removeItem(key(library))
+const key = (library: string) => `rolla-progress:${library}`
+/** Forgets what was done in a library. */
+export const forgetProgress = (library: string): void => localStorage.removeItem(key(library))
 
 const outlineOf = ({ id, title, videos }: PhoneInstructionalDetail): Outline => ({
   id, title, videos: videos.map(video => ({ id: video.id, title: video.title, durationMs: video.durationMs, volumeLabel: video.volumeLabel, chapters: video.chapters.map(({ title: name, startMs }) => ({ title: name, startMs })) })),
 })
 
 /** ask: the computer. library: which one, for keeping what is done in it apart. */
-export function guestRequests(ask: Ask, { library, storage, changed, now = Date.now }: { library: string; storage: StateStorage; changed(event: PhoneEvent): void; now?(): number }): Ask {
+export function ownProgress(ask: Ask, { library, storage, changed, now = Date.now }: { library: string; storage: StateStorage; changed(event: PhoneEvent): void; now?(): number }): Ask {
   /** What was opened since the app started. One that something was done with is also kept, since the list must say how far that got. */
   const opened = new Map<string, Outline>()
   const outlines = (): Record<string, Outline> => own.state.outlines
@@ -57,7 +57,7 @@ export function guestRequests(ask: Ask, { library, storage, changed, now = Date.
     record: params => { keepOutline(instructionalWith(params.videoId) ?? ''); return own.handlers.record(params) },
     place: params => { keepOutline(params.instructionalId); return own.handlers.place(params) },
     setMark: params => { keepOutline(instructionalWith(params.videoId) ?? ''); return own.handlers.setMark(params) },
-    // Questions are the owner's: writing them is paid for by them.
+    // Questions come with sharing: the computer's AI writes them, and keeps how they went.
     quizSetting: () => ({ enabled: false, mode: DEFAULT_WATCH_QUIZ_MODE, pictures: false }),
     setQuizSetting: () => ({ enabled: false, mode: DEFAULT_WATCH_QUIZ_MODE, pictures: false }),
     quiz: ({ videoId }) => ({ videoId, status: 'ready', detail: null, questions: [] }),

@@ -3,10 +3,10 @@
 // page behind the QR code (public/) comes from wrangler's assets.
 //
 // A computer stays connected to a room of its own while phone viewing is on, named after a hash of a
-// secret on it, to one for each guest, and to one for each code it has given out, named after the code
-// (src/shared/phone-pairing.ts).
+// secret on it, to one for each device that has its own, and to one for each code it has given out, named
+// after the code (src/shared/phone-pairing.ts).
 // A phone joins, and the room passes the two sides' WebRTC offer and answer between them. It never sees
-// video, the library or a key. In a computer's own room and a guest's both sides sign their descriptions
+// video, the library or a key. In a computer's own room and a device's both sides sign their descriptions
 // and check each other's signature.
 //
 // The room of an account (/signal/account) is where a phone finds its owner's computers after signing in
@@ -16,7 +16,7 @@
 // Whether a computer is there (src/shared/phone-signal.ts): it says so itself when it goes to sleep or
 // Rolla is closed. One that goes quiet without a word counts as gone after HOST_SILENT_SECONDS. The room
 // remembers why and since when, for ROOM_MEMORY_DAYS or until its code ends. A computer that is done with
-// a room, as when a guest was removed, says that too, later if it can't at the time. Who may speak for a
+// a room, as when a device was removed, says that too, later if it can't at the time. Who may speak for a
 // computer: presence.ts.
 //
 // Counting (src/shared/phone-outcome.ts): a phone reports through its room how its connection turned

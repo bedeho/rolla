@@ -220,13 +220,13 @@ export interface PhoneSubtitle { startMs: number; endMs: number; text: string }
 export interface PlayerPreferences { rate: number; subtitles: boolean; subtitleSize: 'small' | 'medium' | 'large' }
 
 /**
- * Requests on the rpc channel, and what each returns. A guest's phone may ask only for what is in the
- * library (hello, library, catalogue, instructional, subtitles and playback), and is told nothing of what
- * the owner watched: it keeps its own (phone/src/guest.ts).
+ * Requests on the rpc channel, and what each returns. A phone that keeps its own progress may ask only for
+ * what is in the library (hello, library, catalogue, instructional, subtitles and playback), and is told
+ * nothing of what is kept here (phone/src/own-progress.ts).
  */
 export interface PhoneRpc {
-  /** The first request: which versions the two sides are. Unknown to Rolla 0.3.6 and older (protocol 1). */
-  hello: { params: { protocol: number; kind: PhoneKind; version: string }; result: { protocol: number; oldestPhone: number; version: string; hostName: string; platform: HostPlatform; guest?: boolean } }
+  /** The first request: which versions the two sides are, and whether this phone shares progress. Unknown to Rolla 0.3.6 and older (protocol 1). Up to 0.3.19 there is no `shares`, and every phone does. */
+  hello: { params: { protocol: number; kind: PhoneKind; version: string }; result: { protocol: number; oldestPhone: number; version: string; hostName: string; platform: HostPlatform; shares?: boolean } }
   /** The person unpaired this phone on the phone: the computer forgets it. */
   unpair: { params: Record<string, never>; result: { ok: true } }
   library: { params: Record<string, never>; result: { instructionals: PhoneInstructional[]; hostName: string; platform: HostPlatform } }
@@ -263,10 +263,10 @@ export interface PhoneRpc {
 export type PhoneEvent = { event: 'changed'; what: 'library' | 'labels' | 'watch' | 'favourites' | 'marks' | 'place' | 'preferences' | 'quiz'; instructionalId?: string }
 /**
  * The requests on the rpc channel of a connection with a phone that has no key yet, which serves nothing
- * else. In the account's room: "signedIn". In a code's: "look" says what the code is for, which Rolla
- * 0.3.19 and older don't know; those only pair. An invite is taken with "accept". Pairing, after scanning:
- * "scanned". After typing the code: "start", then "reveal", whose answer comes once the person has
- * confirmed the number on the computer.
+ * else. In the account's room: "signedIn". In a code's: "look" says what it opens, and "accept" uses it.
+ * Rolla 0.3.19 and older don't know those, and want what an app that old asks any computer. After scanning:
+ * "scanned". After typing the code: "start", then "reveal", whose answer comes once the person has confirmed
+ * the number on the computer, or at once from a Rolla that compares none.
  */
 export interface PairingRpc {
   signedIn: { params: { name: string; kind: PhoneKind }; result: PairingResult }

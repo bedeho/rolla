@@ -36,7 +36,7 @@
 .phone-plain:hover { color: #f2f5ef; }
 .phone-plain:disabled { opacity: 0.5; }
 
-/* ---------- The list of phones and guests ---------- */
+/* ---------- The list of devices ---------- */
 .phone-reachable { display: flex; align-items: flex-start; gap: 16px; padding: 14px 14px 15px 16px; border: 1px solid #354035; border-radius: 10px; background: #1a201b; }
 .phone-reachable > div { flex: 1; }
 .phone-reachable h3 { margin-bottom: 3px; }
@@ -47,58 +47,55 @@
 .phone-switch[aria-checked="true"] span { background: #172008; transform: translateX(20px); }
 .phone-switch:focus-visible { outline: 2px solid #93a37f; outline-offset: 2px; }
 
-.phone-section { display: flex; align-items: center; justify-content: space-between; margin-bottom: 9px; }
-.phone-section h3 span { color: #9aa697; font-weight: 500; }
-.phone-section .key-test { padding: 8px 13px; border-radius: 8px; font-size: 13px; }
-.phone-section .key-test:disabled { opacity: 0.5; }
-
 .phone-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .phone-list li { display: flex; align-items: center; gap: 12px; box-sizing: border-box; min-height: 58px; padding: 9px 12px 9px 14px; border: 1px solid #354035; border-radius: 8px; background: #1a201b; }
 .phone-list svg { flex: none; width: 18px; height: 18px; color: #93a37f; }
 .phone-device { flex: 1; min-width: 0; }
 .phone-device strong { display: block; color: #eff1ed; font-size: 14px; font-weight: 600; line-height: 1.4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .phone-device small { color: #9aa697; font-size: 12px; line-height: 1.4; }
-.phone-device small.on { color: #c8ed66; }
-.phone-device small.waiting, .phone-invite-state { color: #ffd79a; }
-.phone-invite-state { padding: 0; border: 0; background: none; font: inherit; font-size: 12px; line-height: 1.4; text-align: left; }
-.phone-invite-state:hover { color: #ffe7c2; }
+.phone-device small .on { color: #c8ed66; }
+.phone-device small .waiting, .phone-code-state { color: #ffd79a; }
+.phone-code-state { padding: 0; border: 0; background: none; font: inherit; font-size: 12px; line-height: 1.4; text-align: left; }
+.phone-code-state:hover { color: #ffe7c2; }
 .phone-off { margin-bottom: -8px; padding-top: 12px; border-top: 1px solid #354035; }
 .phone-off .phone-plain { margin-left: -4px; }
 
-/* ---------- Adding a phone ---------- */
-.phone-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 20px; counter-reset: phone-step; }
-.phone-steps > li { position: relative; padding-left: 40px; counter-increment: phone-step; }
-.phone-steps > li::before { content: counter(phone-step); position: absolute; top: 0; left: 0; box-sizing: border-box; display: grid; place-items: center; width: 26px; height: 26px; border: 2px solid #4a5747; border-radius: 50%; color: #c8d3c6; font: 500 12px/1 "DM Mono", ui-monospace, monospace; }
-.phone-steps h3 { line-height: 26px; overflow-wrap: anywhere; }
-.phone-steps .store-buttons { margin-top: 10px; }
-.modal.phone-modal .phone-steps p { margin-top: 2px; color: #adb7aa; font-size: 14px; }
-.phone-or { display: flex; align-items: center; gap: 12px; color: #9aa697; font-size: 13px; }
-.phone-or::before, .phone-or::after { content: ""; flex: 1; height: 1px; background: #354035; }
-.phone-pairing { display: flex; align-items: center; gap: 20px; }
-.phone-pairing .phone-qr { width: 124px; height: 124px; }
-.phone-qr-waiting { background: #1a201b; }
-.modal.phone-modal .phone-pairing p { margin-bottom: 8px; font-size: 14px; }
-.phone-pairing p strong { color: #eff1ed; }
-.phone-code { color: #eff1ed; font: 500 22px/1.2 "DM Mono", ui-monospace, monospace; letter-spacing: 0.06em; user-select: text; }
-.phone-confirm { display: flex; flex-direction: column; gap: 12px; text-align: center; }
-.phone-number { color: #d6ff62; font: 500 40px/1.1 "DM Mono", ui-monospace, monospace; letter-spacing: 0.06em; }
-.phone-confirm .phone-actions { justify-content: center; margin-top: 4px; }
+/* ---------- Adding and changing a device ---------- */
+.phone-wide { justify-content: center; width: 100%; min-height: 46px; font-size: 15px; font-weight: 800; }
+.phone-wide:disabled { opacity: 0.5; }
+.phone-list + .phone-wide, .phone-note + .phone-wide { margin-top: 12px; }
+.phone-form, .phone-field { display: flex; flex-direction: column; }
+.phone-form { gap: 20px; }
+.phone-field { gap: 7px; }
+.phone-field label { color: #c8d3c6; font-size: 13px; font-weight: 700; }
+.modal .phone-field input { width: 100%; box-sizing: border-box; margin: 0; padding: 12px 13px; border: 1px solid #4a5747; border-radius: 8px; background: #151a16; color: #eff1ed; font: 500 15px Manrope, sans-serif; }
+.modal .phone-field input:focus { border-color: #93a37f; outline: none; }
+.phone-share { display: flex; align-items: flex-start; gap: 12px; padding: 14px 16px 15px; border: 1px solid #354035; border-radius: 10px; background: #1a201b; }
+.phone-share:not(:has(:disabled)):hover { border-color: #4a5747; }
+.modal .phone-share input { flex: none; box-sizing: border-box; width: 18px; height: 18px; margin: 2px 0 0; padding: 0; accent-color: #c8ed66; }
+.phone-share strong { display: block; margin-bottom: 3px; color: #f2f5ef; font-size: 15px; font-weight: 700; line-height: 22px; }
+.phone-share span span { display: block; min-height: 39px; color: #adb7aa; font-size: 13px; line-height: 1.5; }
+.phone-form-end { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.phone-form-end .phone-wide { width: auto; min-width: 140px; }
+.phone-remove { color: #f4a69c; }
+.phone-remove:hover { color: #ffc4bc; }
 
-/* ---------- Connecting another device ---------- */
-.modal.phone-small-modal { width: min(420px, calc(100vw - 36px)); }
-.phone-invite { display: flex; flex-direction: column; }
-.phone-invite label { margin-bottom: 7px; color: #c8d3c6; font-size: 13px; font-weight: 700; }
-.modal .phone-invite input { width: 100%; box-sizing: border-box; padding: 12px 13px; border: 1px solid #4a5747; border-radius: 8px; background: #151a16; color: #eff1ed; font: 500 15px Manrope, sans-serif; }
-.modal .phone-invite input:focus { border-color: #93a37f; outline: none; }
-.phone-invite .new { justify-content: center; min-height: 46px; margin-top: 18px; font-size: 15px; font-weight: 800; }
-.phone-invite .new:disabled { opacity: 0.5; }
-.phone-invite-code { padding: 18px; border: 1px solid #354035; border-radius: 10px; background: #1a201b; color: #d6ff62; font: 500 32px/1.2 "DM Mono", ui-monospace, monospace; letter-spacing: 0.06em; text-align: center; user-select: text; }
-.phone-message h3 { margin-bottom: 6px; color: #c8d3c6; font-size: 13px; }
-.modal.phone-modal .phone-message p { padding: 12px 14px; border: 1px solid #354035; border-radius: 10px; background: #1a201b; color: #dfe7da; font-size: 14px; line-height: 1.55; user-select: text; }
+.phone-modal section > h3 { overflow-wrap: anywhere; }
+.phone-modal section > h3 + * { margin-top: 10px; }
+.phone-pairing { display: flex; align-items: center; gap: 20px; }
+.phone-pairing .phone-qr { flex: none; width: 124px; height: 124px; }
+.modal.phone-modal .phone-pairing p { font-size: 14px; }
+.phone-code { display: block; margin: 6px 0 8px; color: #d6ff62; font: 500 24px/1.2 "DM Mono", ui-monospace, monospace; letter-spacing: 0.06em; user-select: text; }
+.modal.phone-modal .phone-pairing .phone-note { font-size: 13px; }
 .phone-send { display: flex; gap: 10px; }
-.phone-send button { min-height: 46px; }
-.phone-send .key-test { padding: 11px 16px; font-size: 14px; }
-.phone-send .new { flex: 1; justify-content: center; font-size: 15px; font-weight: 800; }
+.phone-send .key-test { flex: 1; min-height: 46px; padding: 11px 16px; font-size: 14px; }
+
+.phone-wish { display: flex; align-items: center; gap: 16px; padding: 16px; border: 1px solid #354035; border-radius: 10px; background: #1a201b; }
+.phone-wish > div { flex: 1; }
+.phone-wish h3 { margin-bottom: 3px; }
+.modal.phone-modal .phone-wish p { color: #adb7aa; font-size: 13px; }
+.phone-wish .key-test { display: flex; flex: none; align-items: center; gap: 8px; min-height: 46px; padding: 11px 16px; font-size: 14px; }
+.phone-wish svg { width: 19px; height: 19px; }
 
 .phone-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .phone-actions .new { padding-inline: 18px; font-size: 14px; font-weight: 800; }

@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest'
 import { libraryOf } from '../phone/src/saved'
 import { libraryState, lostOf, statusOf, timeLabel, waitingFor, type ConnectionState } from '../phone/src/status'
 
-const result = { room: 'a'.repeat(22), device: 'device-a-0000000000', key: 'k'.repeat(43), hostName: 'Home computer' }
+const result = { room: 'a'.repeat(22), device: 'device-a-0000000000', key: 'k'.repeat(43), hostName: 'Home computer', library: 'l'.repeat(32) }
 const own = libraryOf('https://phone.example', result, 'mac')
-const guest = libraryOf('https://phone.example', { ...result, guest: true }, 'mac')
+const apart = libraryOf('https://phone.example', { ...result, shares: false }, 'mac')
 const now = new Date(2027, 0, 1, 16, 0).getTime()
 const since = new Date(2027, 0, 1, 14, 32).getTime()
 const time = timeLabel(since, now)
@@ -20,7 +20,7 @@ describe('why a library can’t be watched', () => {
   it('says what the computer last did, and what to do there', () => {
     const asleep = state({ away: { reason: 'asleep', since } })
     expect(statusOf(own, asleep, 'ios', now)).toEqual({ word: 'Asleep', problem: { icon: 'moon', title: 'Home computer is asleep', detail: `Since ${time}. Wake it to watch.` } })
-    expect(statusOf(guest, asleep, 'ios', now)).toEqual(statusOf(own, asleep, 'ios', now))
+    expect(statusOf(apart, asleep, 'ios', now)).toEqual(statusOf(own, asleep, 'ios', now))
     expect(statusOf(own, state({ away: { reason: 'closed', since } }), 'ios', now).problem).toMatchObject({ title: 'Rolla is closed on Home computer' })
     expect(statusOf(own, state({ away: { reason: 'offline', since } }), 'ios', now).problem?.detail).toContain(`Last online ${time}`)
     expect(statusOf(own, state({}), 'ios', now).problem).toMatchObject({ title: 'Home computer can’t be reached' })
@@ -33,8 +33,7 @@ describe('why a library can’t be watched', () => {
   })
 
   it('says how a phone that was removed comes back', () => {
-    expect(statusOf(guest, state({ stage: 'refused' }), 'ios', now).problem).toMatchObject({ title: 'This phone was removed', detail: 'To connect it again, get a new code from Rolla on Home computer.' })
-    expect(statusOf(own, state({ stage: 'refused' }), 'ios', now).problem?.title).toBe('This phone was removed')
+    for (const library of [own, apart]) expect(statusOf(library, state({ stage: 'refused' }), 'ios', now).problem).toMatchObject({ title: 'This phone was removed', detail: 'To connect it again, get a new code from Rolla on Home computer.' })
   })
 })
 

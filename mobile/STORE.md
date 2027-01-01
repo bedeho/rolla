@@ -73,7 +73,7 @@ The simulator can't show these, so they are untested until someone does:
 
 - scanning the code with the camera, on both
 - signing in with an email address, and with the computer asleep: the phone should say so
-- a code for another device, on a phone that is not on your Wi-Fi
+- a code for a device that keeps its own progress, on a phone that is not on your Wi-Fi, then turning sharing on for it under **Edit** while it plays
 - the iPhone's question about devices on the local network: play over Wi-Fi with it allowed, then refused
 - mobile data at one end, and a network that allows no direct connection
 - a long video with the screen left alone, a phone call in the middle, and coming back an hour later
@@ -209,12 +209,12 @@ Version 1.1.2 went in with the buttons' old names, **Type the code** and **Pair*
 > To try it: 1. Install Rolla on a Mac from https://rolla.one and open it. 2. Add any video file as an
 > instructional. 3. Click Phone in the top bar, then "Sign up": any email address works, a code arrives at once and
 > there is no password. Then click "Turn on phone viewing" if it is shown. 4. In this app, type the same email
-> address and the code sent to it. Or tap "Scan a code" and scan the code on the Mac. Or tap "Type a code", type the
-> one shown there, check that both show the same number, and click "Yes, let it in" on the Mac. The video is in the
+> address and the code sent to it. Or, in Phone on the Mac, click "Add a device", give it a name and click "Next", then
+> tap "Scan a code" in this app and scan the code on the Mac, or tap "Type a code" and type it. The video is in the
 > library and plays.
 >
-> Another device can be connected to watch: in Phone on the Mac, click "Connect another device", then type that code in
-> the app on it. It needs no account and can change nothing. The code can be given to another person.
+> Such a code needs no account on the phone. In the same step, "Share progress with this computer" can be unticked:
+> that device then keeps its own progress and can change nothing. The code can be given to another person.
 >
 > Signing in asks for an email address only, and is not needed with a code. The account can be deleted in Settings.
 > The app sells nothing, downloads no videos and doesn't browse the web.

@@ -4,7 +4,7 @@
 // it was signed in, hears there that they belong together.
 import { signalUrl, type SignalMessage } from '../../src/renderer/src/phone-link'
 import { ACCOUNT_ROOM, readComputers, sessionProtocols, type AccountComputer } from '../../src/shared/phone-signal'
-import type { PhonePairing } from '../../src/shared/phone-pairing'
+import { libraryId, type PhonePairing } from '../../src/shared/phone-pairing'
 import { introduceTo } from './pair-link'
 import type { Platform } from './platform'
 import type { SavedLibrary } from './saved'
@@ -15,10 +15,10 @@ const SIGNED_OUT = 4401
 const ASK_AGAIN_MS = 15_000
 
 export interface AccountRoomEvents {
-  /** Whether this computer knows the phone as signed in to the account. */
-  knows(room: string): boolean
-  /** How the phone reaches this computer, if it came with a code. */
-  pairing(room: string): PhonePairing | null
+  /** Whether the computer with this library knows the phone as signed in to the account. */
+  knows(library: string): boolean
+  /** How the phone reaches it, if it came with a code. */
+  pairing(library: string): PhonePairing | null
   /** A computer let the phone in. */
   letIn(library: SavedLibrary): void
   /** What is known of the computers changed. */
@@ -27,13 +27,18 @@ export interface AccountRoomEvents {
   signedOut(): void
 }
 
+/** library: what phones know its library by, whichever room they find it in. */
+type Computer = AccountComputer & { library: string }
+
 export class AccountRoom {
   /** The account's computers, or null until the server has said. */
-  computers: AccountComputer[] | null = null
+  computers: Computer[] | null = null
   /** Why a computer couldn't let the phone in, last time. */
   problem = ''
   private socket: WebSocket | null = null
   private left = false
+  /** Counts what was heard of the computers, so that what came last holds. */
+  private heard = 0
   private attempt = 0
   private timer: ReturnType<typeof setTimeout> | undefined
   private readonly introductions = new Map<string, ReturnType<typeof introduceTo>>()
@@ -50,11 +55,7 @@ export class AccountRoom {
       if (event.data === 'pong') return
       let message: { notice?: { type?: unknown; computers?: unknown }; computer?: unknown; data?: SignalMessage }
       try { message = JSON.parse(String(event.data)) as typeof message } catch { return }
-      if (message.notice?.type === 'computers') {
-        this.computers = readComputers(message.notice.computers)
-        this.meet()
-        this.events.changed()
-      }
+      if (message.notice?.type === 'computers') void this.heardOf(readComputers(message.notice.computers))
       if (message.notice?.type === 'signed-out') { this.leave(); this.events.signedOut(); return }
       if (typeof message.computer === 'string' && message.data) this.introductions.get(message.computer)?.heard(message.data)
     }
@@ -63,25 +64,35 @@ export class AccountRoom {
       if (this.left) return
       if (event.code === SIGNED_OUT) { this.leave(); this.events.signedOut(); return }
       // What it last said may no longer be so.
+      this.heard++
       this.computers = null
       this.events.changed()
       this.timer = setTimeout(() => this.enter(), Math.min(20_000, 1000 * 2 ** this.attempt++))
     }
   }
 
+  private async heardOf(list: AccountComputer[]): Promise<void> {
+    const turn = ++this.heard
+    const computers = await Promise.all(list.map(async computer => ({ ...computer, library: await libraryId(computer.room) })))
+    if (this.left || turn !== this.heard) return
+    this.computers = computers
+    this.meet()
+    this.events.changed()
+  }
+
   /** Asks each computer that doesn't know this phone, and is there, to let it in. */
   meet(): void {
-    for (const { room, online } of this.computers ?? []) {
-      if (!online || this.introductions.has(room) || this.events.knows(room)) continue
-      const introduction = introduceTo(this.platform, this.server, this.events.pairing(room), offer => { if (this.socket?.readyState === WebSocket.OPEN) this.socket.send(JSON.stringify({ computer: room, data: offer })) })
+    for (const { room, online, library } of this.computers ?? []) {
+      if (!online || this.introductions.has(room) || this.events.knows(library)) continue
+      const introduction = introduceTo(this.platform, this.server, this.events.pairing(library), offer => { if (this.socket?.readyState === WebSocket.OPEN) this.socket.send(JSON.stringify({ computer: room, data: offer })) })
       this.introductions.set(room, introduction)
       // Another may have been started in its place: what became of this one no longer matters.
       const over = () => this.left || this.introductions.get(room) !== introduction
-      introduction.library.then(library => {
+      introduction.library.then(opened => {
         if (over()) return
         this.introductions.delete(room)
         this.problem = ''
-        this.events.letIn(library)
+        this.events.letIn(opened)
       }, (error: Error) => {
         if (over()) return
         this.problem = error.message

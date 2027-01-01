@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PhoneDevices, readSavedPhones, type SavedPhones } from '../src/main/phone-devices'
 import {
-  appPairingLink, commitmentTo, formatPairingCode, isKey, isPairingResult, INVITE_HOURS, matchingNumber, MAX_GUESTS, newKey, newPairingCode, PAIRING_MINUTES, pairingLink,
-  phoneName, readPairing, readPairingCode, readPairingLink, roomForCode, roomForSecret, serverOrigin,
+  appPairingLink, CODE_HOURS, commitmentTo, formatPairingCode, isKey, isPairingResult, libraryId, matchingNumber, MAX_DEVICES, newKey, newPairingCode, pairingLink,
+  phoneName, readCodeOffer, readPairing, readPairingCode, readPairingLink, roomForCode, roomForSecret, serverOrigin,
 } from '../src/shared/phone-pairing'
 import { isRoom } from '../src/shared/phone-signal'
 import type { PhoneHostCode } from '../src/shared/types'
@@ -68,6 +68,15 @@ describe('links', () => {
   })
 })
 
+describe('what a code opens', () => {
+  it('is checked, as it comes from the other side', () => {
+    const offer = { kind: 'device', computer: 'Studio', instructionals: 3, covers: ['a', 'b'], shares: false }
+    expect(readCodeOffer(offer)).toEqual(offer)
+    expect(readCodeOffer({ ...offer, covers: ['a', 5, 'b', 'c', 'd'], shares: undefined })).toEqual({ ...offer, covers: ['a', 'b', 'c'], shares: true })
+    for (const wrong of [null, 'device', {}, { ...offer, kind: 'other' }, { ...offer, computer: 1 }, { ...offer, instructionals: '3' }]) expect(readCodeOffer(wrong)).toBeNull()
+  })
+})
+
 describe('a phone’s name', () => {
   it('is what the phone says, cleaned, and told apart from the others', () => {
     expect(phoneName('  My\u202e phone\n', 'ios', [])).toBe('My phone')
@@ -83,88 +92,155 @@ describe('the phones a computer lets in', () => {
   function setUp(saved: unknown = undefined) {
     const phones = readSavedPhones(saved)
     const writes: SavedPhones[] = []
-    const removed: Array<string | null> = []
+    const hungUp: string[] = []
     const codes: PhoneHostCode[][] = []
     const ended: string[] = []
     const rooms: string[][] = []
-    const hangUps: string[][] = []
+    const sessionsEnded: string[][] = []
     const endings: string[][] = []
     /** Sign-ins that ended without this computer. */
     const elsewhere: string[] = []
     let now = 1000, offline = false
     const devices = new PhoneDevices(phones, {
-      phoneUrl: SERVER, hostName: () => 'Studio', save: value => writes.push(structuredClone(value)), onChange: () => undefined, onCodes: value => codes.push(value), onRemoved: device => removed.push(device),
+      phoneUrl: SERVER, hostName: () => 'Studio', save: value => writes.push(structuredClone(value)), onChange: () => undefined, onCodes: value => codes.push(value), onHangUp: device => hungUp.push(device),
       endSession: async session => { if (offline) throw new Error('offline'); ended.push(session) }, now: () => now,
-      onGuestRooms: value => rooms.push(value), onEnded: value => hangUps.push(value), onEndedRooms: value => endings.push(value),
+      onDeviceRooms: value => rooms.push(value), onEnded: value => sessionsEnded.push(value), onEndedRooms: value => endings.push(value),
       endedAmong: async sessions => { if (offline) throw new Error('offline'); return sessions.filter(session => elsewhere.includes(session)) },
     })
     open.push(devices)
-    return { devices, writes, removed, codes, ended, rooms, hangUps, endings, elsewhere, at: (time: number) => { now = time }, goOffline: (value: boolean) => { offline = value } }
+    /** Adds a device and has a phone use its code. */
+    const connect = (name = 'iPhone', { shares = true, older = false } = {}) => devices.accept({ code: devices.addDevice({ name, shares }).code, kind: 'ios', older })
+    return { devices, writes, hungUp, codes, ended, rooms, sessionsEnded, endings, elsewhere, connect, at: (time: number) => { now = time }, goOffline: (value: boolean) => { offline = value } }
   }
+  const SESSION = 'a'.repeat(64)
+  const signIn = { name: 'iPhone', kind: 'ios', session: SESSION, device: null }
 
-  it('pairs a phone that scanned the code, with a key of its own, once', async () => {
-    const { devices, writes } = setUp()
-    devices.startPairing()
-    const result = await devices.pair({ name: 'iPhone', kind: 'ios', number: null })
+  it('adds a device with a code that works once', async () => {
+    const { devices, writes, codes } = setUp()
+    const pending = devices.addDevice({ name: '  Gym phone ', shares: false })
+    expect(pending).toMatchObject({ name: 'Gym phone', shares: false, expiresAt: 1000 + CODE_HOURS * 3_600_000 })
+    const { code, token } = codes.at(-1)![0]
+    expect(readPairingLink(pending.link)).toEqual({ kind: 'pair', server: SERVER, code, token })
+    expect(pending.code).toBe(code)
+    const result = await devices.accept({ code, kind: 'android', older: false })
     expect(isPairingResult(result)).toBe(true)
-    expect(result).toMatchObject({ hostName: 'Studio', room: await roomForSecret(devices.secret()) })
+    // It is the device it was added as, by the same id.
+    expect(result).toMatchObject({ device: pending.id, hostName: 'Studio', shares: false })
     expect(result.key).not.toBe(devices.secret())
-    expect(devices.access(result.device)).toEqual({ key: result.key, guest: false })
-    expect(devices.list()).toMatchObject([{ name: 'iPhone', kind: 'ios', guest: false, unseen: false }])
+    expect(devices.access(result.device)).toEqual({ key: result.key, shares: false })
+    expect(devices.list()).toMatchObject([{ id: pending.id, name: 'Gym phone', kind: 'android', shares: false, canKeepOwn: true, unseen: false }])
+    expect(devices.pending()).toEqual([])
+    expect(codes.at(-1)).toEqual([])
     // The list for Rolla's window has no keys, the settings do, and they read back the same.
     expect(JSON.stringify(devices.list())).not.toContain(result.key)
-    expect(readSavedPhones(writes.at(-1)).devices[0].key).toBe(result.key)
-    expect(devices.status()).toBeNull()
-    await expect(devices.pair({ name: 'Another', kind: 'ios', number: null })).rejects.toThrow('no longer works')
+    expect(readSavedPhones(writes.at(-1)).devices[0]).toMatchObject({ key: result.key, shares: false, room: result.room })
+    await expect(devices.accept({ code, kind: 'ios', older: false })).rejects.toThrow('no longer works')
   })
 
-  it('pairs a phone that typed the code only once the person says the numbers match', async () => {
-    const { devices } = setUp()
-    devices.startPairing()
-    const waiting = devices.pair({ name: 'Pixel', kind: 'android', number: '012345' })
-    expect(devices.status()?.request).toEqual({ name: 'Pixel', number: '012345' })
-    expect(devices.list()).toEqual([])
-    await expect(devices.pair({ name: 'Other', kind: 'ios', number: '999999' })).rejects.toThrow('Another phone')
-    devices.confirm(true)
-    await expect(waiting).resolves.toMatchObject({ hostName: 'Studio' })
-    expect(devices.list().map(device => device.name)).toEqual(['Pixel'])
-  })
-
-  it('pairs nothing when the person says no, the phone leaves, or the code ends', async () => {
-    const { devices } = setUp()
-    devices.startPairing()
-    const refused = devices.pair({ name: 'Pixel', kind: 'android', number: '012345' })
-    devices.confirm(false)
-    await expect(refused).rejects.toThrow('turned down')
-    expect(devices.status()).toBeNull()
-
-    devices.startPairing()
-    const gone = devices.pair({ name: 'Pixel', kind: 'android', number: '012345' })
-    devices.left()
-    await expect(gone).rejects.toThrow('left')
-    expect(devices.status()).toMatchObject({ request: null })
-
-    vi.useFakeTimers()
-    devices.startPairing()
-    const late = devices.pair({ name: 'Pixel', kind: 'android', number: '012345' })
-    const ended = expect(late).rejects.toThrow('ran out')
-    vi.advanceTimersByTime(PAIRING_MINUTES * 60_000 + 1)
-    await ended
+  it('lets nobody in with a code that was cancelled or ran out', async () => {
+    const { devices, at } = setUp()
+    const cancelled = devices.addDevice({ name: 'Phone', shares: true }), late = devices.addDevice({ name: 'Phone', shares: true })
+    expect(late.name).toBe('Phone 2')
+    devices.remove(cancelled.id)
+    expect(devices.pending().map(item => item.id)).toEqual([late.id])
+    await expect(devices.accept({ code: cancelled.code, kind: 'ios', older: false })).rejects.toThrow('no longer works')
+    at(late.expiresAt)
+    await expect(devices.accept({ code: late.code, kind: 'ios', older: false })).rejects.toThrow('no longer works')
     expect(devices.list()).toEqual([])
   })
 
-  it('removes one phone and leaves the others, and unpairs them all with a new room', async () => {
-    const { devices, removed, at } = setUp()
-    const pair = async (name: string, time: number) => { at(time); devices.startPairing(); return devices.pair({ name, kind: 'ios', number: null }) }
-    const one = await pair('iPhone', 1), two = await pair('iPhone', 2)
+  it('keeps codes over a restart, and drops those that ran out meanwhile', () => {
+    const first = setUp()
+    const pending = first.devices.addDevice({ name: 'Phone', shares: false })
+    expect(setUp(first.writes.at(-1)).devices.pending()).toEqual([pending])
+    const saved = first.writes.at(-1)!
+    expect(setUp({ ...saved, pending: [{ ...saved.pending[0], expiresAt: 999 }] }).devices.pending()).toEqual([])
+  })
+
+  it('wants a name, and has room for so many', async () => {
+    const { devices, connect } = setUp()
+    expect(() => devices.addDevice({ name: '  ' })).toThrow('name')
+    for (let number = 1; number < MAX_DEVICES; number++) devices.addDevice({ name: 'Phone', shares: true })
+    await connect()
+    expect(() => devices.addDevice({ name: 'One more' })).toThrow(`${MAX_DEVICES} devices`)
+    // One that signs in isn't kept out.
+    await expect(devices.signedIn(signIn)).resolves.toBeTruthy()
+    devices.remove(devices.pending()[0].id)
+    devices.remove(devices.pending()[0].id)
+    expect(devices.addDevice({ name: 'One more' }).name).toBe('One more')
+  })
+
+  it('changes what a device will be before it connects', async () => {
+    const { devices, hungUp } = setUp()
+    const { id, code } = devices.addDevice({ name: 'Phone', shares: true })
+    devices.edit(id, { name: 'Gym phone', shares: false })
+    expect(devices.pending()).toMatchObject([{ id, code, name: 'Gym phone', shares: false }])
+    expect(await devices.accept({ code, kind: 'ios', older: false })).toMatchObject({ shares: false })
+    expect(hungUp).toEqual([])
+  })
+
+  it('turns sharing progress on and off, and has the phone connect again to hear of it', async () => {
+    const { devices, hungUp, writes, connect } = setUp()
+    const { device, key } = await connect('iPhone')
+    await connect('Other')
+    devices.edit(device, { name: 'iPhone', shares: false })
+    expect(devices.access(device)).toEqual({ key, shares: false })
+    expect(readSavedPhones(writes.at(-1)).devices[0].shares).toBe(false)
+    expect(hungUp).toEqual([device])
+    devices.edit(device, { name: 'Ana’s iPhone', shares: true })
+    expect(devices.access(device)).toEqual({ key, shares: true })
+    expect(hungUp).toEqual([device, device])
+    // A name alone interrupts nothing, and its own name isn't taken.
+    devices.edit(device, { name: 'Ana’s iPhone', shares: true })
+    devices.edit(device, { name: 'Other', shares: true })
+    expect(devices.list().find(item => item.id === device)?.name).toBe('Other 2')
+    expect(hungUp).toHaveLength(2)
+    expect(() => devices.edit(device, { name: '', shares: true })).toThrow('name')
+    expect(() => devices.edit('nobody-here', { name: 'X' })).toThrow('no longer in the list')
+  })
+
+  it('lets in an app from before codes were for one device each, if it is to share progress', async () => {
+    const { devices, rooms, connect } = setUp()
+    const pending = devices.addDevice({ name: 'Gym phone', shares: false })
+    await expect(devices.accept({ code: pending.code, kind: 'ios', older: true })).rejects.toThrow('Update the Rolla app')
+    // The code still works, as for the same phone once it is updated.
+    await expect(devices.accept({ code: pending.code, kind: 'ios', older: false })).resolves.toBeTruthy()
+    rooms.length = 0
+    const old = await connect('iPhone', { older: true })
+    // It knows the library by its room alone, which has to be the one the account's room names too.
+    expect(old.room).toBe(await roomForSecret(devices.secret()))
+    expect(rooms).toEqual([])
+    // It can't keep its own progress until the app is a newer one, which the phone says as it connects.
+    expect(() => devices.edit(old.device, { name: 'iPhone', shares: false })).toThrow('Update the Rolla app')
+    devices.heardApp(old.device, 2)
+    expect(devices.list().find(item => item.id === old.device)).toMatchObject({ canKeepOwn: false })
+    devices.heardApp(old.device, 3)
+    devices.edit(old.device, { name: 'iPhone', shares: false })
+    expect(devices.access(old.device)).toMatchObject({ shares: false })
+  })
+
+  it('takes over the phones of an older Rolla, which all shared progress', () => {
+    const device = { id: 'device-0000000001', key: newKey(), kind: 'ios', name: 'iPhone', pairedAt: 5, lastSeenAt: 6 }
+    const { devices } = setUp({ enabled: true, secret: newKey(), sharedLink: false, devices: [device] })
+    expect(devices.list()).toEqual([{ id: device.id, kind: 'ios', name: 'iPhone', pairedAt: 5, lastSeenAt: 6, shares: true, canKeepOwn: false, unseen: false }])
+    expect(devices.deviceRooms()).toEqual([])
+  })
+
+  it('removes one device and leaves the others, and unpairs them all with a new room', async () => {
+    const { devices, hungUp, connect, at } = setUp()
+    const one = await connect()
+    at(2000)
+    const two = await connect()
     expect(devices.list().map(device => device.name)).toEqual(['iPhone 2', 'iPhone'])
     devices.remove(one.device)
-    expect(removed).toEqual([one.device])
+    expect(hungUp).toEqual([one.device])
     expect(devices.access(one.device)).toBeNull()
     expect(devices.access(two.device)?.key).toBe(two.key)
+    devices.addDevice({ name: 'Another', shares: true })
     const secret = devices.secret()
     devices.removeAll()
     expect(devices.list()).toEqual([])
+    expect(devices.pending()).toEqual([])
     expect(devices.secret()).not.toBe(secret)
   })
 
@@ -184,117 +260,112 @@ describe('the phones a computer lets in', () => {
   })
 
   it('knows a phone by its exact id and nothing like it', async () => {
-    const { devices } = setUp()
-    const { device } = await devices.accept({ code: devices.invite('Tom').code, kind: 'ios' })
-    expect(devices.access(device)).toMatchObject({ guest: true })
+    const { devices, connect } = setUp()
+    const { device } = await connect('Gym phone', { shares: false })
+    expect(devices.access(device)).toMatchObject({ shares: false })
     for (const other of [[device], { id: device }, '', undefined, 0, true, `${device} `]) expect(devices.access(other), JSON.stringify(other)).toBeNull()
     // Nobody in particular is let in only where phones still share an older Rolla's link, until they are unpaired.
     expect(devices.access(null)).toBeNull()
     const secret = newKey()
     const old = setUp({ enabled: true, secret })
-    expect(old.devices.access(null)).toEqual({ key: secret, guest: false })
+    expect(old.devices.access(null)).toEqual({ key: secret, shares: true })
     old.devices.removeAll()
     expect(old.devices.access(null)).toBeNull()
   })
 
-  const SESSION = 'a'.repeat(64)
   it('lets in a phone that signed in to the account, and says so until the person has seen it', async () => {
     const { devices, writes } = setUp()
-    const result = await devices.signedIn({ name: 'Ana’s iPhone', kind: 'ios', session: SESSION, device: null })
+    const result = await devices.signedIn({ ...signIn, name: 'Ana’s iPhone' })
     expect(isPairingResult(result)).toBe(true)
-    expect(devices.list()).toMatchObject([{ name: 'Ana’s iPhone', guest: false, unseen: true }])
+    expect(result).toMatchObject({ shares: true })
+    expect(devices.list()).toMatchObject([{ name: 'Ana’s iPhone', shares: true, unseen: true }])
     // Still to be seen after a restart. The window isn't told the sign-in.
     expect(readSavedPhones(writes.at(-1)).devices[0]).toMatchObject({ unseen: true, session: SESSION })
     expect(JSON.stringify(devices.list())).not.toContain(SESSION)
     devices.noticed(result.device)
     expect(devices.list()).toMatchObject([{ unseen: false }])
     // The same sign-in once more, after the phone lost its key, is the same phone.
-    const again = await devices.signedIn({ name: 'Ana’s iPhone', kind: 'ios', session: SESSION, device: null })
+    const again = await devices.signedIn({ ...signIn, name: 'Ana’s iPhone' })
     expect(devices.list()).toMatchObject([{ id: again.device, name: 'Ana’s iPhone' }])
     expect(devices.access(result.device)).toBeNull()
   })
 
   it('ends the sign-in of a phone that is removed, and doesn’t let it back in with it', async () => {
     const { devices, ended, writes, goOffline } = setUp()
-    const one = await devices.signedIn({ name: 'iPhone', kind: 'ios', session: SESSION, device: null })
+    const one = await devices.signedIn(signIn)
     goOffline(true)
     devices.remove(one.device)
     await vi.waitFor(() => expect(readSavedPhones(writes.at(-1)).toEnd).toEqual([SESSION]))
-    await expect(devices.signedIn({ name: 'iPhone', kind: 'ios', session: SESSION, device: null })).rejects.toThrow('removed')
+    await expect(devices.signedIn(signIn)).rejects.toThrow('removed')
     // The server was out of reach: it is asked again later, and then no more.
     goOffline(false)
     await devices.endOldSessions()
     await devices.endOldSessions()
     expect(ended).toEqual([SESSION])
-    await expect(devices.signedIn({ name: 'iPhone', kind: 'ios', session: SESSION, device: null })).rejects.toThrow('removed')
+    await expect(devices.signedIn(signIn)).rejects.toThrow('removed')
     // One that signed out by itself may sign in again.
-    const other = 'b'.repeat(64)
-    const two = await devices.signedIn({ name: 'iPhone', kind: 'ios', session: other, device: null })
+    const other = { ...signIn, session: 'b'.repeat(64) }
+    const two = await devices.signedIn(other)
     devices.remove(two.device, true)
     expect(ended).toEqual([SESSION])
-    await expect(devices.signedIn({ name: 'iPhone', kind: 'ios', session: other, device: null })).resolves.toBeTruthy()
+    await expect(devices.signedIn(other)).resolves.toBeTruthy()
   })
 
   it('learns the sign-in of a phone that came with a code first, so that removing it is final too', async () => {
-    const { devices, ended, hangUps } = setUp()
-    devices.startPairing()
-    const paired = await devices.pair({ name: 'iPhone', kind: 'ios', number: null })
-    expect(await devices.signedIn({ name: 'iPhone', kind: 'ios', session: SESSION, device: paired.device, proved: true })).toEqual(paired)
+    const { devices, ended, sessionsEnded, connect } = setUp()
+    const came = await connect()
+    expect(await devices.signedIn({ ...signIn, device: came.device, proved: true })).toEqual(came)
     // The person let it in themselves: there is nothing new to see.
-    expect(devices.list()).toMatchObject([{ id: paired.device, unseen: false }])
-    devices.remove(paired.device)
+    expect(devices.list()).toMatchObject([{ id: came.device, unseen: false }])
+    devices.remove(came.device)
     await vi.waitFor(() => expect(ended).toEqual([SESSION]))
-    expect(hangUps).toEqual([[SESSION]])
-    await expect(devices.signedIn({ name: 'iPhone', kind: 'ios', session: SESSION, device: paired.device })).rejects.toThrow('removed')
+    expect(sessionsEnded).toEqual([[SESSION]])
+    await expect(devices.signedIn({ ...signIn, device: came.device })).rejects.toThrow('removed')
     expect(devices.list()).toEqual([])
   })
 
+  it('leaves a device as the person set it when it signs in', async () => {
+    const { devices, connect } = setUp()
+    const came = await connect('Gym phone', { shares: false })
+    expect(await devices.signedIn({ ...signIn, device: came.device, proved: true })).toMatchObject({ device: came.device, room: came.room, shares: false })
+    expect(devices.list()).toMatchObject([{ name: 'Gym phone', shares: false }])
+  })
+
   it('doesn’t let a removed phone back in because it signed in while this computer was away', async () => {
-    const { devices, ended, writes } = setUp()
-    devices.startPairing()
-    const paired = await devices.pair({ name: 'iPhone', kind: 'ios', number: null })
-    devices.remove(paired.device)
+    const { devices, ended, writes, connect } = setUp()
+    const came = await connect()
+    devices.remove(came.device)
     // Its key is gone, so it can prove nothing, but it says which phone it is. Also after a restart.
     const later = setUp(writes.at(-1))
-    await expect(later.devices.signedIn({ name: 'iPhone', kind: 'ios', session: SESSION, device: paired.device, proved: false })).rejects.toThrow('removed')
+    await expect(later.devices.signedIn({ ...signIn, device: came.device, proved: false })).rejects.toThrow('removed')
     await vi.waitFor(() => expect(later.ended).toEqual([SESSION]))
     expect(later.devices.list()).toEqual([])
     expect(ended).toEqual([])
   })
 
   it('lets in as new a phone it forgot for another reason, and believes none that only says which it is', async () => {
-    const { devices } = setUp()
-    devices.startPairing()
-    const paired = await devices.pair({ name: 'iPhone', kind: 'ios', number: null })
-    const liar = await devices.signedIn({ name: 'iPhone', kind: 'ios', session: SESSION, device: paired.device, proved: false })
-    expect(liar.device).not.toBe(paired.device)
+    const { devices, connect } = setUp()
+    const came = await connect()
+    const liar = await devices.signedIn({ ...signIn, device: came.device, proved: false })
+    expect(liar.device).not.toBe(came.device)
     devices.remove(liar.device, true)
-    await expect(devices.signedIn({ name: 'iPhone', kind: 'ios', session: 'b'.repeat(64), device: liar.device, proved: false })).resolves.toBeTruthy()
+    await expect(devices.signedIn({ ...signIn, session: 'b'.repeat(64), device: liar.device, proved: false })).resolves.toBeTruthy()
   })
 
   it('takes the place of the phone with the same sign-in when a code let it in again', async () => {
-    const { devices } = setUp()
-    const first = await devices.signedIn({ name: 'iPhone', kind: 'ios', session: SESSION, device: null })
-    devices.startPairing()
-    const second = await devices.pair({ name: 'iPhone', kind: 'ios', number: null })
-    await devices.signedIn({ name: 'iPhone', kind: 'ios', session: SESSION, device: second.device, proved: true })
+    const { devices, connect } = setUp()
+    const first = await devices.signedIn(signIn)
+    const second = await connect()
+    await devices.signedIn({ ...signIn, device: second.device, proved: true })
     expect(devices.access(first.device)).toBeNull()
     expect(devices.list().map(device => device.id)).toEqual([second.device])
   })
 
-  it('doesn’t make a guest the owner’s phone', async () => {
-    const { devices } = setUp()
-    const guest = await devices.accept({ code: devices.invite('Tom').code, kind: 'ios' })
-    const own = await devices.signedIn({ name: 'iPhone', kind: 'ios', session: SESSION, device: guest.device, proved: true })
-    expect(own.device).not.toBe(guest.device)
-    expect(devices.access(guest.device)).toMatchObject({ guest: true })
-  })
-
   it('lets go of phones whose sign-in ended elsewhere, and of no other', async () => {
-    const { devices, ended, elsewhere, goOffline } = setUp()
-    const one = await devices.signedIn({ name: 'iPhone', kind: 'ios', session: SESSION, device: null })
-    const two = await devices.signedIn({ name: 'Pixel', kind: 'android', session: 'b'.repeat(64), device: null })
-    const guest = await devices.accept({ code: devices.invite('Tom').code, kind: 'ios' })
+    const { devices, ended, elsewhere, goOffline, connect } = setUp()
+    const one = await devices.signedIn(signIn)
+    const two = await devices.signedIn({ ...signIn, name: 'Pixel', kind: 'android', session: 'b'.repeat(64) })
+    const three = await connect('Gym phone')
     elsewhere.push(SESSION)
     goOffline(true)
     expect(await devices.dropSignedOut()).toBe(false)
@@ -302,32 +373,30 @@ describe('the phones a computer lets in', () => {
     goOffline(false)
     expect(await devices.dropSignedOut()).toBe(true)
     expect(devices.access(one.device)).toBeNull()
-    expect(devices.list().map(device => device.id).sort()).toEqual([two.device, guest.device].sort())
+    expect(devices.list().map(device => device.id).sort()).toEqual([two.device, three.device].sort())
     // It had ended already.
     expect(ended).toEqual([])
   })
 
-  it('waits for each guest in a room of their own, until they are removed', async () => {
-    const { devices, rooms, writes } = setUp()
-    const one = await devices.accept({ code: devices.invite('Tom').code, kind: 'ios' })
-    const two = await devices.accept({ code: devices.invite('Mia').code, kind: 'android' })
+  it('waits for each device that came with a code in a room of its own, until it is removed', async () => {
+    const { devices, rooms, writes, connect } = setUp()
+    const one = await connect('One'), two = await connect('Two', { shares: false })
     for (const { room } of [one, two]) expect(isRoom(room)).toBe(true)
-    // Neither is told where the owner's phones meet the computer, nor the other guests.
-    expect(new Set([one.room, two.room, await roomForSecret(devices.secret())]).size).toBe(3)
-    // Both know the library by the same name, which is no room.
-    expect(two.library).toBe(one.library)
-    expect([one.room, two.room, await roomForSecret(devices.secret())]).not.toContain(one.library)
-    expect(isPairingResult(one)).toBe(true)
-    expect(isPairingResult({ ...one, library: undefined })).toBe(false)
-    expect(setUp(writes.at(-1)).devices.guestRooms()).toEqual([one.room, two.room])
+    // Neither is told where the others meet the computer.
+    const shared = await roomForSecret(devices.secret())
+    expect(new Set([one.room, two.room, shared]).size).toBe(3)
+    // All know the library by the same name, which is no room, and which a phone in the account's room works out.
+    for (const { library } of [one, two, await devices.signedIn(signIn)]) expect(library).toBe(await libraryId(shared))
+    expect([one.room, two.room, shared]).not.toContain(one.library)
+    expect(isPairingResult({ ...one, library: 'no name' })).toBe(false)
+    expect(setUp(writes.at(-1)).devices.deviceRooms()).toEqual([one.room, two.room])
     devices.remove(one.device)
     expect(rooms.at(-1)).toEqual([two.room])
   })
 
-  it('remembers the rooms of removed guests until the phone server was told', async () => {
-    const { devices, endings, writes } = setUp()
-    const one = await devices.accept({ code: devices.invite('Tom').code, kind: 'ios' })
-    const two = await devices.accept({ code: devices.invite('Mia').code, kind: 'android' })
+  it('remembers the rooms of removed devices until the phone server was told', async () => {
+    const { devices, endings, writes, connect } = setUp()
+    const one = await connect('One'), two = await connect('Two')
     devices.remove(one.device)
     expect(endings).toEqual([[one.room]])
     devices.removeAll()
@@ -336,49 +405,5 @@ describe('the phones a computer lets in', () => {
     later.roomEnded(one.room)
     later.roomEnded('no such room')
     expect(later.endedRooms()).toEqual([two.room])
-  })
-
-  it('connects another device with a code that works once', async () => {
-    const { devices, codes } = setUp()
-    const invite = devices.invite('  Tom ')
-    expect(invite).toMatchObject({ name: 'Tom', expiresAt: 1000 + INVITE_HOURS * 3_600_000 })
-    expect(codes.at(-1)).toEqual([{ kind: 'invite', code: invite.code, expiresAt: invite.expiresAt }])
-    const result = await devices.accept({ code: invite.code, kind: 'android' })
-    expect(result).toMatchObject({ guest: true, hostName: 'Studio' })
-    expect(devices.access(result.device)).toEqual({ key: result.key, guest: true })
-    expect(devices.list()).toMatchObject([{ name: 'Tom', kind: 'android', guest: true }])
-    expect(devices.invites()).toEqual([])
-    expect(codes.at(-1)).toEqual([])
-    await expect(devices.accept({ code: invite.code, kind: 'ios' })).rejects.toThrow('no longer works')
-  })
-
-  it('lets nobody in with an invite that was cancelled or ran out', async () => {
-    const { devices, at } = setUp()
-    const cancelled = devices.invite('Tom'), late = devices.invite('Tom')
-    expect(late.name).toBe('Tom 2')
-    devices.cancelInvite(cancelled.id)
-    await expect(devices.accept({ code: cancelled.code, kind: 'ios' })).rejects.toThrow('no longer works')
-    at(late.expiresAt)
-    await expect(devices.accept({ code: late.code, kind: 'ios' })).rejects.toThrow('no longer works')
-    expect(devices.list()).toEqual([])
-  })
-
-  it('has room for five guests, counting codes that are still out', async () => {
-    const { devices } = setUp()
-    const invites = Array.from({ length: MAX_GUESTS }, (_, index) => devices.invite(`Friend ${index}`))
-    await devices.accept({ code: invites[0].code, kind: 'ios' })
-    expect(() => devices.invite('One more')).toThrow('5 devices')
-    devices.cancelInvite(invites[1].id)
-    expect(devices.invite('One more').name).toBe('One more')
-    expect(() => devices.invite('  ')).toThrow('name')
-  })
-
-  it('keeps invites over a restart, and drops those that ran out meanwhile', () => {
-    const first = setUp()
-    const invite = first.devices.invite('Tom')
-    const later = setUp(first.writes.at(-1))
-    expect(later.devices.codes()).toEqual([{ kind: 'invite', code: invite.code, expiresAt: invite.expiresAt }])
-    const saved = { ...first.writes.at(-1)!, invites: [{ ...invite, expiresAt: 999 }] }
-    expect(setUp(saved).devices.invites()).toEqual([])
   })
 })

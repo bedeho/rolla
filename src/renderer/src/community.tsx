@@ -103,7 +103,7 @@ export function CommunityButtons({ children }: { children?: ReactNode }): ReactE
   return (
     <div className="community-buttons">
       {children}
-      <PhoneButton />
+      <PhoneButton onFeedback={() => setFeedbackOpen(true)} />
       <button type="button" className="nav" title="Send feedback" onClick={() => setFeedbackOpen(true)}>
         <MessageCircleHeart /> <span className="community-label">Feedback</span>
       </button>

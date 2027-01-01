@@ -5,19 +5,6 @@
 .print-dialog > header { display: flex; align-items: center; justify-content: space-between; gap: 16px; height: auto; min-height: 0; padding: 0; border: 0; background: none; }
 .modal.print-dialog h2 { font-size: 21px; font-weight: 800; letter-spacing: -0.01em; line-height: 1.25; outline: none; }
 
-.print-steps { display: flex; align-items: center; gap: 12px; margin: 0; padding: 0; list-style: none; color: #9aa698; font: 600 14px Manrope, sans-serif; }
-.print-steps li { display: flex; align-items: center; gap: 12px; }
-.print-steps li + li::before { width: clamp(12px, 4vw, 44px); height: 2px; border-radius: 1px; background: #414d3f; content: ""; }
-.print-steps .done + li::before { background: #d6ff62; }
-.print-steps :is(button, span) { display: flex; align-items: center; gap: 8px; padding: 4px 6px; margin: 0 -6px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; }
-.print-steps button:is(:hover, :focus-visible) { background: #2c352b; }
-.print-steps i { display: grid; flex: none; box-sizing: border-box; width: 25px; height: 25px; place-items: center; border: 2px solid #4a5747; border-radius: 50%; font-size: 13px; font-style: normal; font-weight: 800; }
-.print-steps i svg { width: 14px; height: 14px; stroke-width: 3.4; }
-.print-steps .done { color: #eff1ed; }
-.print-steps .done i { border-color: #d6ff62; color: #d6ff62; }
-.print-steps .now { color: #eff1ed; font-weight: 800; }
-.print-steps .now i { border-color: #d6ff62; background: #d6ff62; color: #172008; }
-
 .print-dialog input { box-sizing: border-box; flex: none; width: 18px; height: 18px; margin: 0; padding: 0; accent-color: #d6ff62; }
 
 .print-starts { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 20px; margin: 0 -8px; }

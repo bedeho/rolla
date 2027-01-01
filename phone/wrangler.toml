@@ -48,7 +48,7 @@ service = "rolla-credits"
 [vars]
 # "true": a computer needs a Rolla account to connect phones. "false": any computer may.
 REQUIRE_ACCOUNT = "true"
-# Phones one room lets in at once: the owner's own, some of them about to reconnect. Each guest has another room.
+# Phones one room lets in at once: those signed in to the account, some of them about to reconnect. A device that came with a code has a room of its own.
 MAX_PHONES_PER_ROOM = "16"
 # Computers signed in to one account that wait for its phones at once.
 MAX_COMPUTERS_PER_ACCOUNT = "10"

@@ -183,7 +183,7 @@ export function codeScreen(platform: Platform, actions: CodeActions, given: Code
       // A scanned code works once more if it fails for another reason than being used.
       const opened = await openCode(platform, target, own.signal)
       if (own !== running) { opened.close(); return }
-      if (opened.offer.kind === 'invite') joinScreen(platform, actions, target, opened, opened.offer)
+      if (opened.offer.kind === 'device') joinScreen(platform, actions, target, opened, opened.offer)
       else await take(platform, actions, target, opened)
     },
   })
@@ -196,7 +196,7 @@ export function codeScreen(platform: Platform, actions: CodeActions, given: Code
   else input.focus()
 }
 
-/** Gets the library the code is for. A typed code from the person's own computer also takes comparing a number. */
+/** Gets the library of a code from Rolla 0.3.19 or older. A typed one also takes comparing a number. */
 async function take(platform: Platform, actions: CodeActions, target: Code, opened: OpenedCode): Promise<void> {
   const own = running
   let compared = false
@@ -221,8 +221,8 @@ async function take(platform: Platform, actions: CodeActions, target: Code, open
   } finally { opened.close() }
 }
 
-/** The computer an invite's code connects to, before it is used. */
-function joinScreen(platform: Platform, actions: CodeActions, target: Code, opened: OpenedCode, offer: Extract<CodeOffer, { kind: 'invite' }>): void {
+/** The computer a code connects to, before it is used. */
+function joinScreen(platform: Platform, actions: CodeActions, target: Code, opened: OpenedCode, offer: Extract<CodeOffer, { kind: 'device' }>): void {
   const own = running
   const covers = h('div', { class: 'fan', 'aria-hidden': 'true' })
   const urls: string[] = []
@@ -261,5 +261,5 @@ function joinScreen(platform: Platform, actions: CodeActions, target: Code, open
     title(`Connect to ${offer.computer}`),
     h('p', {}, `This phone can then watch everything in its library: ${many}.`),
     h('div', { class: 'entry-actions' }, why, open, quiet(null, 'Not now', () => { leave(); actions.onBack() })),
-    h('p', { class: 'small' }, 'Progress and favourites stay on this phone. Rolla on that computer shows when this phone is connected.'))
+    h('p', { class: 'small' }, `${offer.shares ? 'Progress, favourites and quiz answers are shared with that computer.' : 'Progress and favourites stay on this phone.'} Rolla on that computer shows when this phone is connected.`))
 }

@@ -29,20 +29,20 @@ import {
 import { scrubPreview } from './scrub'
 import { allow, allowed, answered } from './consent'
 import {
-  askForRelay, connectionState, connectTo, disconnect, onConnected, onEvent, onHost, onRefused, openMedia, rpc,
+  askForRelay, beforeSwitch, connectionState, connectTo, disconnect, onConnected, onEvent, onHost, onRefused, openMedia, rpc,
   serverStatus, setUpConnection, stageListeners, tryAgain, useLocal, wantsRelay,
 } from './connection'
 import { app, calm, enterAs, fill, h, icon, leave, link, problem, show, skeletonCards, skeletonRows, slide, smoothly, spinner, toast, type Child } from './dom'
 import { pastGap } from './buffer-gap'
-import { guestRequests } from './guest'
 import {
   account, accountComputers, added, askAccountAgain, checkComputers, choose, computerOf, current as openLibrary, deleteAccount, heard, leaveLibrary, libraries, openDemo, signedIn, signInServer, signOut, startLibraries, wasRefused,
 } from './libraries'
 import type { Code } from './pair-link'
 import { blocksRow, countdownRing, finishPage, nextLabel, nextUp, progressLine, statusMark, still } from './path'
 import type { Platform } from './platform'
+import { ownProgress } from './own-progress'
 import { questionReport, type ReportReason } from './report'
-import { computerName, libraryName, type Saved, type SavedLibrary } from './saved'
+import { computerName, isOwn, libraryName, type Saved, type SavedLibrary } from './saved'
 import { codeScreen, emailCodeScreen, firstScreen, readCode, scanCode, stopCode, waitingScreen, type CodeActions } from './sign-in'
 import { libraryState, lostOf, statusOf, type Status } from './status'
 import { swipeable } from './swipe'
@@ -53,8 +53,8 @@ const connected = () => connectionState().stage === 'connected'
 /** The open library's computer, in a sentence. */
 const computer = () => computerName(openLibrary())
 const inDemo = () => openLibrary()?.kind === 'demo'
-/** Another computer's library, connected with an invite's code, is only to watch: it has no quizzes. */
-const isGuest = () => openLibrary()?.kind === 'guest'
+/** Whether progress in the open library is shared with its computer. If not, the phone keeps its own, and there are no quizzes. */
+const shares = () => openLibrary()?.shares !== false
 /** Whether quizzes may be asked. Those of the sample library come with it: nothing is sent to anyone for them. */
 const quizAllowed = () => inDemo() || allowed('quiz')
 
@@ -145,16 +145,19 @@ function loadCover(image: HTMLImageElement): void {
 
 // ---------- Shared state ----------
 //
-// The computer's database is the one state that Rolla's window and its owner's phones share: what was
+// The computer's database is the one state that Rolla's window and the phones share: what was
 // watched, where each instructional was left off, favourites, chapter marks and the player's
 // settings (phone-link.ts). The phone keeps copies of what it shows, changes them through the
-// computer, and reloads them when the computer says they changed, on any device. In a library that is only to watch
-// this phone has that state itself, and answers for the computer (guest.ts): nothing here differs.
+// computer, and reloads them when the computer says they changed, on any device. A phone that
+// keeps its own progress has that state itself, and answers for the computer (own-progress.ts): nothing
+// here differs. The computer says which it is as they connect, since the person can change it there.
 
 let preferences: PlayerPreferences = DEFAULT_PREFERENCES
 const preferenceListeners = new Set<() => void>()
 /** What the screen on show wants to hear of changes; cleared with each new screen. */
 const changeListeners = new Set<(event: PhoneEvent) => void>()
+/** Notes what was watched until now and where, while a video is open. */
+let noteWatched: () => void = () => undefined
 
 function changed(event: PhoneEvent): void {
   if (event.what === 'preferences') { void loadPreferences(); return }
@@ -178,7 +181,7 @@ function setPreference(patch: Partial<PlayerPreferences>): void {
   preferences = { ...preferences, ...patch }
   for (const listener of [...preferenceListeners]) listener()
   // It holds here until the player asks the computer again.
-  void rpc('setPreferences', patch).then(saved => { preferences = saved }, () => toast(isGuest() ? "That wasn't saved." : `That wasn't saved on ${computer()}.`))
+  void rpc('setPreferences', patch).then(saved => { preferences = saved }, () => toast(!shares() ? "That wasn't saved." : `That wasn't saved on ${computer()}.`))
 }
 
 /**
@@ -202,11 +205,11 @@ function keepDetail(fresh: PhoneInstructionalDetail): PhoneInstructionalDetail {
   return fresh
 }
 
-/** What was watched while the connection was gone, to send once it is back. */
+/** What was watched while the connection was gone, to send once it is back. The computer wants it only while progress is shared. */
 let unsent: Array<{ videoId: string; startMs: number; endMs: number }> = []
 function recordWatched(part: (typeof unsent)[number]): void { void rpc('record', part).catch(() => { unsent.push(part) }) }
 function sendUnsent(): void {
-  const parts = unsent
+  const parts = shares() ? unsent : []
   unsent = []
   for (const part of parts) recordWatched(part)
 }
@@ -534,6 +537,7 @@ function render(next: Screen): void {
   document.body.dataset.screen = next.name
   stageListeners.clear()
   changeListeners.clear()
+  noteWatched = () => undefined
   libraryListeners.clear()
   coversMissing.clear()
   // Signed in by now, or an app without accounts.
@@ -642,9 +646,15 @@ function connectToOpen(): void {
   const library = openLibrary()
   if (library?.kind === 'demo') { if (platform.demo) useLocal(platform.demo); return }
   if (library?.pairing) connectTo(library.pairing, {
-    computer, platform: library.platform,
-    ...(library.kind === 'guest' ? { between: (ask, tell) => guestRequests(ask, { library: library.id, storage: localStorage, changed: tell }) } : {}),
+    computer, platform: library.platform, shares: library.shares,
+    own: (ask, tell) => ownProgress(ask, { library: library.id, storage: localStorage, changed: tell }),
   })
+}
+/** Progress is now shared with the computer, or no longer: what is on show, also a video that is playing, goes on with the other. */
+function progressSwitched(): void {
+  details.clear()
+  answersOf.clear()
+  for (const what of ['library', 'labels', 'preferences', 'favourites', 'marks', 'watch', 'quiz'] as const) changed({ event: 'changed', what })
 }
 /** The phone's copy of the open library, to show at once. */
 async function readCopy(): Promise<void> {
@@ -750,9 +760,9 @@ function leaveRow(library: SavedLibrary): { text: string; ask(): void } | null {
   const name = libraryName(library, libraries())
   const run = () => leaveLibrary(library.id)
   if (library.kind === 'demo') return { text: 'Leave', ask: () => void run() }
-  if (library.kind === 'guest') return { text: 'Disconnect', ask: () => confirmDanger(`Disconnect from ${name}?`, 'To connect again, you need a new code. Your progress in its library is removed from this phone.', 'Disconnect', run) }
   // A computer of the account's comes back by itself as long as it is there.
   if (library.byAccount && computerOf(library)?.online !== false) return null
+  if (!library.shares) return { text: 'Disconnect', ask: () => confirmDanger(`Disconnect from ${name}?`, 'To connect again, you need a new code. Your progress in its library is removed from this phone.', 'Disconnect', run) }
   return { text: 'Remove', ask: () => confirmDanger(`Remove ${library.computer ?? 'your library'} from this phone?`, 'Your instructionals and progress stay on the computer. You can add it again at any time.', 'Remove', run) }
 }
 
@@ -776,7 +786,7 @@ function renderSettings(): void {
       h('span', { class: 'library-text' }, h('strong', {}, who.handle ? `@${who.handle}` : who.email), who.handle !== null && h('span', {}, who.email)),
       h('button', { class: 'text-button', onclick: (event: Event) => { (event.currentTarget as HTMLButtonElement).replaceChildren(spinner()); void signOut() } }, 'Sign out'))
     return signInServer() && h('section', { class: 'account-box' }, icon('person'),
-      h('span', { class: 'library-text' }, h('strong', {}, 'Open your own library'), h('span', {}, 'With the email you have in Rolla')),
+      h('span', { class: 'library-text' }, h('strong', {}, libraries().some(isOwn) ? 'Your Rolla account' : 'Open your own library'), h('span', {}, 'With the email you have in Rolla')),
       h('button', { class: 'text-button', onclick: () => go({ name: 'email' }) }, 'Sign in'))
   }
   let shown = ''
@@ -784,7 +794,7 @@ function renderSettings(): void {
     const now = JSON.stringify([account(), librariesSay()])
     if (now === shown) return
     shown = now
-    const own = libraries().some(library => library.kind === 'own')
+    const own = libraries().some(isOwn)
     fill(page,
       accountBox(),
       h('section', {},
@@ -794,7 +804,7 @@ function renderSettings(): void {
         ...libraries().map(library => {
           const leaving = leaveRow(library)
           const name = libraryName(library, libraries())
-          const computerBefore = library.kind === 'own' && library.computer && name !== library.computer ? library.computer : ''
+          const computerBefore = isOwn(library) && library.computer && name !== library.computer ? library.computer : ''
           return h('div', { class: 'settings-library' },
             h('span', { class: 'library-text' }, h('strong', {}, name), stateLine(library, computerBefore)),
             leaving && h('button', { class: 'text-button', 'aria-label': `${leaving.text} ${name}`, onclick: leaving.ask }, leaving.text))
@@ -802,7 +812,7 @@ function renderSettings(): void {
         row('Connect to another computer', 'plus', () => go({ name: 'code' }))),
       h('section', {},
         heading('Watching'),
-        own && quizzes.button,
+        libraries().some(library => library.kind === 'computer' && library.shares) && quizzes.button,
         count.button),
       h('section', {},
         heading('About'),
@@ -2080,8 +2090,8 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
         if (wanted() !== current.requested) current.switchTo(wanted(), 'soon')
       }),
       chips<PlayerPreferences['subtitleSize']>('Subtitles', [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']], preferences.subtitleSize, size => setPreference({ subtitleSize: size })),
-      // Questions while watching, for this instructional: off, or one of the two modes. One that is only to watch has none.
-      ...(isGuest() ? [] : [chips<'off' | WatchQuizMode>('Quiz', [['off', 'Off'], ['chapter', 'After chapters'], ['random', 'At random']], !quizSetting ? null as never : quizSetting.enabled && (quizAllowed() || answered('quiz') === null) ? quizSetting.mode : 'off', setQuiz),
+      // Questions while watching, for this instructional: off, or one of the two modes. There are none while this phone keeps its own progress.
+      ...(!shares() ? [] : [chips<'off' | WatchQuizMode>('Quiz', [['off', 'Off'], ['chapter', 'After chapters'], ['random', 'At random']], !quizSetting ? null as never : quizSetting.enabled && (quizAllowed() || answered('quiz') === null) ? quizSetting.mode : 'off', setQuiz),
       h('div', { class: 'sheet-row' }, h('span', { class: 'sheet-label' }),
         h('div', { class: 'sheet-note' },
           // Only when there will be no questions: otherwise they simply come.
@@ -2408,6 +2418,7 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
     }
     rangeStart = null
   }
+  noteWatched = () => { flush(); savePlace() }
   let playing = partKey(currentPart())
   video.addEventListener('timeupdate', () => {
     const time = video.currentTime
@@ -2507,7 +2518,8 @@ export async function start(on: Platform, saved: Saved, linkOpened: string | nul
   setUpConnection(platform)
   onConnected(() => { catalogueStale = true; void loadPreferences(); sendUnsent() })
   onEvent(changed)
-  onHost(heard)
+  beforeSwitch(() => noteWatched())
+  onHost(host => { if (heard(host)) progressSwitched() })
   onRefused(wasRefused)
   startLibraries(platform, saved, { opened, changed: () => { for (const listener of [...libraryListeners]) listener() } })
   // After a reload (phones reload pages left in the background), the screen it was on, and the

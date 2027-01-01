@@ -1,0 +1,13 @@
+/* How far along the person is in something with a few steps (steps.tsx). */
+.progress-steps { display: flex; align-items: center; gap: 12px; margin: 0; padding: 0; list-style: none; color: #9aa698; font: 600 14px Manrope, sans-serif; }
+.progress-steps li { display: flex; align-items: center; gap: 12px; }
+.progress-steps li + li::before { width: clamp(12px, 4vw, 44px); height: 2px; border-radius: 1px; background: #414d3f; content: ""; }
+.progress-steps .done + li::before { background: #d6ff62; }
+.progress-steps :is(button, span) { display: flex; align-items: center; gap: 8px; padding: 4px 6px; margin: 0 -6px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; }
+.progress-steps button:is(:hover, :focus-visible) { background: #2c352b; }
+.progress-steps i { display: grid; flex: none; box-sizing: border-box; width: 25px; height: 25px; place-items: center; border: 2px solid #4a5747; border-radius: 50%; font-size: 13px; font-style: normal; font-weight: 800; }
+.progress-steps i svg { width: 14px; height: 14px; stroke-width: 3.4; }
+.progress-steps .done { color: #eff1ed; }
+.progress-steps .done i { border-color: #d6ff62; color: #d6ff62; }
+.progress-steps .now { color: #eff1ed; font-weight: 800; }
+.progress-steps .now i { border-color: #d6ff62; background: #d6ff62; color: #172008; }

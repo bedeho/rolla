@@ -9,7 +9,7 @@ import { diagnoseFailure, sdpCandidates, type FailureCause, type HostPlatform, t
 import { PHONE_PROTOCOL, type PhonePairing } from '../../src/shared/phone-pairing'
 import { readHostNotice, type Away, type HostNotice } from '../../src/shared/phone-signal'
 import { allowed } from './consent'
-import type { Ask } from './guest'
+import type { Ask } from './own-progress'
 import type { Platform } from './platform'
 import type { ConnectionState, Stage } from './status'
 
@@ -28,8 +28,10 @@ const TRIES_BEFORE_LOST = 3
 
 let platform: Platform
 let pairing: PhonePairing | null = null
-/** Answers the screens' requests: the computer, or for a library that is only to watch also the phone (guest.ts). */
+/** Answers the screens' requests: the computer, and what is only on the phone while progress isn't shared with it (own-progress.ts). */
 let answers: Ask = (method, params) => ask(method, params)
+/** The two to choose from, while there is a computer. */
+let layers: { direct: Ask; own: Ask } | null = null
 /** The computer, in a sentence. */
 let computer: () => string = () => 'your computer'
 let hostKind: HostPlatform | null = null
@@ -74,15 +76,24 @@ export const connectionState = (): ConnectionState & { server: string | null } =
   noInternet: stage !== 'connected' && !local && !navigator.onLine, serverLost: lostTries >= TRIES_BEFORE_LOST,
 })
 
-/** The computer's own name and kind. */
-type HostListener = (name: string | null, kind: HostPlatform | null) => void
+/** The computer's own name and kind, and whether this phone shares progress with it, as far as it has said. */
+export interface HostSays { name: string | null; kind: HostPlatform | null; shares: boolean | null }
+type HostListener = (host: HostSays) => void
 const hostListeners = new Set<HostListener>()
 /** Runs the listener each time the computer says what it is. */
 export function onHost(listener: HostListener): void { hostListeners.add(listener) }
-function heardHost(name: string | null, kind: HostPlatform | null): void {
-  if (kind) hostKind = kind
-  for (const listener of hostListeners) listener(name, kind)
+function heardHost(host: HostSays): void {
+  if (host.kind) hostKind = host.kind
+  if (host.shares !== null && layers && answers !== (host.shares ? layers.direct : layers.own)) {
+    for (const listener of switchListeners) listener()
+    shareProgress(host.shares)
+  }
+  for (const listener of hostListeners) listener(host)
 }
+const switchListeners = new Set<() => void>()
+/** Runs the listener just before progress goes to the computer that stayed on this phone until then, or the other way round. */
+export function beforeSwitch(listener: () => void): void { switchListeners.add(listener) }
+function shareProgress(shares: boolean): void { if (layers) answers = shares ? layers.direct : layers.own }
 const refusedListeners = new Set<() => void>()
 /** Runs the listener when the computer turns this phone away. */
 export function onRefused(listener: () => void): void { refusedListeners.add(listener) }
@@ -113,8 +124,10 @@ export interface ConnectOptions {
   /** The computer, in a sentence. */
   computer(): string
   platform: HostPlatform | null
-  /** Stands between the screens and the computer. */
-  between?(ask: Ask, changed: (event: PhoneEvent) => void): Ask
+  /** Whether progress is shared with it, as far as the phone knows: it says so each time they connect. */
+  shares: boolean
+  /** Stands between the screens and the computer while progress isn't shared. */
+  own(ask: Ask, changed: (event: PhoneEvent) => void): Ask
 }
 
 /** Connects to a library's computer, dropping any connection before it. */
@@ -125,7 +138,8 @@ export function connectTo(next: PhonePairing, options: ConnectOptions): void {
   computer = options.computer
   hostKind = options.platform
   const direct: Ask = (method, params) => ask(method, params)
-  answers = options.between?.(direct, event => { if (own === session) tellEvent(event) }) ?? direct
+  layers = { direct, own: options.own(direct, event => { if (own === session) tellEvent(event) }) }
+  shareProgress(options.shares)
   connectSignaling(session)
 }
 const tellEvent = (event: PhoneEvent): void => { for (const listener of [...eventListeners]) listener(event) }
@@ -151,6 +165,7 @@ export function disconnect(): void {
   hostNeedsAccount = false
   away = null
   lostTries = 0
+  layers = null
   answers = (method, params) => ask(method, params)
   retries = 0
   failureCause = null
@@ -300,7 +315,8 @@ async function greet(peer: RTCPeerConnection): Promise<void> {
   try {
     const hello = await ask('hello', { protocol: PHONE_PROTOCOL, kind: platform.kind, version: platform.version })
     if (connection !== peer) return
-    heardHost(hello.hostName, hello.platform)
+    // Up to Rolla 0.3.19 every phone shares, and isn't told.
+    heardHost({ name: hello.hostName, kind: hello.platform, shares: hello.shares !== false })
     if (hello.oldestPhone > PHONE_PROTOCOL) { closePeer(); setStage('outdated'); return }
   } catch { /* an older Rolla */ }
   if (connection !== peer) return
@@ -312,7 +328,7 @@ async function acceptAnswer(message: Extract<SignalMessage, { type: 'answer' }>)
   const peer = connection
   if (!peer || !pairing || peer.remoteDescription) return
   if (!(await verifyDescription(pairing.key, 'host', message.sdp, message.proof))) { closePeer(); setStage('refused', 'Another computer answered.'); return }
-  if (message.platform) heardHost(null, message.platform)
+  if (message.platform) heardHost({ name: null, kind: message.platform, shares: null })
   await peer.setRemoteDescription({ type: 'answer', sdp: message.sdp })
 }
 
