@@ -525,12 +525,13 @@ body,
 .videos-page .eyebrow {
   margin: 0 0 7px;
 }
-/* The conversation runs in the same centred column as the chat box below it, up to 960px. The
+/* The conversation runs in the same centred column as the chat box below it: 640px, about 80
+   characters a line. cqw is the chat's own width, also where an answer's parts read the gutter. The
    scrollbar's 12px always comes out of the right padding, so the edges line up either way.
    Sticky things stop below the top padding, which would leave a strip of the chart showing above
    its bar: --trail-top (answers.css) takes the bar back up over it. */
 .messages {
-  --chat-gutter: max(30px, calc((100% - 960px) / 2));
+  --chat-gutter: max(30px, calc((100cqw - 640px) / 2));
   --chat-top: 30px;
   --trail-top: calc(-1 * var(--chat-top));
   padding: var(--chat-top) calc(var(--chat-gutter) - 12px) 30px var(--chat-gutter);
@@ -566,7 +567,7 @@ body,
 .composer {
   position: relative;
   z-index: 2;
-  width: min(calc(100% - 60px), 960px);
+  width: min(calc(100% - 60px), 640px);
   margin: 0 auto 25px;
   display: flex;
   align-items: center;
@@ -1295,7 +1296,7 @@ body,
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  width: min(calc(100% - 60px), 960px);
+  width: min(calc(100% - 60px), 640px);
   margin: 0 auto 8px;
   padding: 9px 10px 9px 14px;
   border: 1px solid #5b4a26;

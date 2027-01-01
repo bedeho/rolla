@@ -11,7 +11,7 @@ import type { ChapterAccess } from "./chapter-maker-panel";
 import type { ChatBlocker } from "./quizzes";
 import { useResource } from "./feedback";
 import { ErrorNotice } from "./feedback-ui";
-import { WatchOpenerContext, type WatchOpener } from "./watch-opener";
+import { ClipHomeContext, WatchOpenerContext, type WatchOpener } from "./watch-opener";
 
 /** What the app shell hands every instructional's conversation. */
 export type WatchChatSettings = {
@@ -73,6 +73,7 @@ export function WatchConversation({ instructional, videos, hidden, tools, settin
   const empty = !!sessionId && !chat.loading && chat.error === null && !chat.messages.length && !busy;
   return (
     <WatchOpenerContext.Provider value={opener}>
+    <ClipHomeContext.Provider value={instructional.id}>
         <section className={`chat watch-chat${empty ? " welcome" : !sessionId || chat.loading ? " opening" : ""}`} aria-label={`Conversation about ${instructional.title}`} hidden={hidden}>
           {tools && !hidden && chat.messages.length > 0 && createPortal(
             <button type="button" className="chat-clear" onClick={() => void chat.clear(`the conversation about “${instructional.title}”`)} disabled={busy || chat.clearing} aria-label="Clear this conversation" title={busy ? "Wait for the answer before clearing" : "Clear this conversation"}>
@@ -121,6 +122,7 @@ export function WatchConversation({ instructional, videos, hidden, tools, settin
             inputRef={field}
           />
         </section>
+    </ClipHomeContext.Provider>
     </WatchOpenerContext.Provider>
   );
 }

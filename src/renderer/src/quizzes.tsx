@@ -348,7 +348,7 @@ export function Quizzes({
                 <h3>{feedback.correct ? "Correct" : "Not quite"}</h3>
                 <p>{feedback.explanation}</p>
               </div>
-              <CitationChip citation={feedback.citation} onOpen={onOpenClip} />
+              <CitationChip quoted citation={feedback.citation} onOpen={onOpenClip} />
               <footer>
                 <button className="new" type="button" disabled={advancing} onClick={() => void nextQuestion()}>
                   {advancing ? <><LoaderCircle className="spin" size={16} /> Loading…</> : attempt.status === "completed" ? "View results" : "Next question"}
@@ -392,7 +392,7 @@ export function Quizzes({
             <div className="right"><dt>{answer.correct ? <><CircleCheck size={13} /> Your answer</> : "Right answer"}</dt><dd>{correct}</dd></div>
           </dl>
           <p>{answer.explanation}</p>
-          <CitationChip citation={answer.citation} onOpen={onOpenClip} />
+          <CitationChip quoted citation={answer.citation} onOpen={onOpenClip} />
         </article>;
       })}</div>
       {stepNotice && <div className="quiz-review-error">{stepNotice}</div>}
