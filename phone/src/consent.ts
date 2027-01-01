@@ -5,7 +5,9 @@
 // quiz: having the computer send a video's transcript and chapter titles to OpenAI, which writes the
 //   questions asked while watching (src/shared/watch-quiz.ts). For what is played on this phone only:
 //   the setting on the computer is its own.
-export type Consent = 'count' | 'quiz'
+// alerts: having the phone server keep what Apple calls Rolla on this phone, to alert it when the person's
+//   computer goes away and when it is back (alerts.ts).
+export type Consent = 'count' | 'quiz' | 'alerts'
 const key = (what: Consent) => `rolla-allow-${what}`
 
 /** The answer, or null while it wasn't asked for yet. */

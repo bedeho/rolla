@@ -19,6 +19,11 @@
 // a room, as when a device was removed, says that too, later if it can't at the time. Who may speak for a
 // computer: presence.ts.
 //
+// Alerts (away-alerts.ts, apns.ts): a phone can ask a room, with POST /alerts/<room>, to be alerted when its
+// computer goes away and when it is back, also while Rolla is closed on the phone. The room then keeps what
+// Apple calls the app on that phone, for ALERT_DAYS after it last asked. GET /status says whether this
+// server can send alerts, and GET /alerts/check, with the STATS_TOKEN secret, whether Apple takes them.
+//
 // Counting (src/shared/phone-outcome.ts): a phone reports through its room how its connection turned
 // out, and can say once that a relay would help it. The count keeps only the day, the outcome, the
 // cause of a failure, the kind of computer and of phone, and Wi-Fi or mobile data: no addresses,
@@ -36,13 +41,16 @@
 import * as Sentry from '@sentry/cloudflare'
 import { DurableObject } from 'cloudflare:workers'
 import { isOutcomeReport, type OutcomeReport } from '../../src/shared/phone-outcome'
-import { ACCOUNT_ROOM, isRoom, ROOM_ENDED, sessionIn, SIGNAL_PROTOCOL, type AccountComputer, type AccountNotice, type AwayReason, type HostNotice } from '../../src/shared/phone-signal'
+import { ACCOUNT_ROOM, isRoom, readAlertRequest, ROOM_ENDED, sessionIn, SIGNAL_PROTOCOL, type AccountComputer, type AccountNotice, type AlertRequest, type AwayReason, type HostNotice } from '../../src/shared/phone-signal'
 import { workerSentryOptions } from '../../src/shared/worker-sentry'
+import { sendAlert, signature, SIGNATURE_MS, type ApnsAlert, type ApnsKey, type ApnsPhone, type ApnsResult } from './apns'
+import { ALERTS, nextAlert, standingOf, type Told } from './away-alerts'
 import { isHeard, isImpostor, isLive, noticeOf, type Remembered } from './presence'
 
 interface Env {
   ROOMS: DurableObjectNamespace<SignalRoomObject>
   STATS: DurableObjectNamespace<ConnectionStatsObject>
+  ALERTS: DurableObjectNamespace<AlertSenderObject>
   /** The credits server (server/), which holds the accounts. */
   CREDITS?: Fetcher
   /** "true": a computer needs a Rolla account to connect phones. "false": anyone's may, for a server without accounts. */
@@ -54,6 +62,21 @@ interface Env {
   HOST_SILENT_SECONDS: string
   /** How long a room remembers when its computer was last there. */
   ROOM_MEMORY_DAYS: string
+  /** How long a computer has to be away before phones are alerted. */
+  ALERT_AFTER_SECONDS: string
+  /** How often a room looks for a computer gone silent when only alerts depend on it. */
+  ALERT_CHECK_SECONDS: string
+  /** How long after a phone last asked for alerts it gets them. */
+  ALERT_DAYS: string
+  /** Apple's push service, and its sandbox. */
+  APNS_URL: string
+  APNS_SANDBOX_URL: string
+  /** The iPhone app's bundle id. */
+  IOS_APP_ID: string
+  /** The key that alerts are sent with, its id and the Apple team it belongs to: secrets, set by each deploy. Without them there are no alerts. */
+  APNS_KEY_P8?: string
+  APNS_KEY_ID?: string
+  APNS_TEAM_ID?: string
   /** Pages the phones are told of (GET /status). Empty: there is none yet. */
   RELAY_PAGE: string
   IOS_APP_PAGE: string
@@ -65,7 +88,7 @@ interface Env {
 }
 
 /** A room's name could let someone join it, so reports say only that a room was asked for. */
-const hideRoom = (path: string) => path.replace(/\/(signal|status)\/[^/?#\s]+/g, '/$1/:room')
+const hideRoom = (path: string) => path.replace(/\/(signal|status|alerts)\/[^/?#\s]+/g, '/$1/:room')
 const sentryOptions = (env: Env) => workerSentryOptions({ worker: 'phone', dsn: env.SENTRY_DSN, hidePath: hideRoom })
 
 /** How long the credits server gets to say whose a session is. */
@@ -94,6 +117,12 @@ type Attachment =
 type HostAttachment = Extract<Attachment, { computer: string }>
 
 const AWAY = 'away:'
+/** Before what Apple calls the app on a phone that asked for alerts. */
+const ALERT = 'alert:'
+/** What the phones that asked were last alerted of. */
+const TOLD = 'told'
+/** until: when it gets no more, unless it asks again. */
+interface AlertPhone { until: number; sandbox?: boolean }
 
 /** Sends to a connection, unless it is just closing: then nobody is left to hear it. */
 function tell(socket: WebSocket, message: object): void {
@@ -159,7 +188,11 @@ class SignalRoomObject extends DurableObject<Env> {
   /** The computer is done with the room. An account's room just forgets a computer that is no longer the account's. */
   private async end(host: HostAttachment): Promise<void> {
     if (host.computer) await this.ctx.storage.delete(AWAY + host.computer)
-    else await this.ctx.storage.put<Remembered>(AWAY, { ended: true, until: this.forgetAt(host, Date.now()) })
+    else {
+      await this.ctx.storage.put<Remembered>(AWAY, { ended: true, until: this.forgetAt(host, Date.now()) })
+      // A device that was removed hears no more of the computer.
+      await this.ctx.storage.delete([TOLD, ...(await this.ctx.storage.list({ prefix: ALERT })).keys()])
+    }
     await this.toPhones()
     await this.schedule()
   }
@@ -257,7 +290,7 @@ class SignalRoomObject extends DurableObject<Env> {
     // or that it is back without an account.
     if (!others.length && !(await this.ctx.storage.get(AWAY + who.computer))) await this.remember(who, 'offline', at)
     await this.toPhones(socket)
-    await this.schedule()
+    await this.schedule(socket)
   }
 
   // ---------- The computers, and whether they are there ----------
@@ -294,12 +327,14 @@ class SignalRoomObject extends DurableObject<Env> {
     }
   }
 
-  /** Wakes the room to look for a computer gone silent, only while a phone would want to know, or to forget what it need not remember. */
-  private async schedule(): Promise<void> {
+  /** Alerts phones if it is time to, and wakes the room to look for a computer gone silent, only while a phone would want to know, or to forget what it need not remember. */
+  private async schedule(leaving?: WebSocket): Promise<void> {
     const silentMs = positive(this.env.HOST_SILENT_SECONDS, 'HOST_SILENT_SECONDS') * 1000
     const away = [...(await this.remembered()).values()]
-    const times = away.map(item => item.until)
-    if (this.live().length && this.ctx.getWebSockets('phone').length) times.push(Date.now() + silentMs / 2)
+    const alerts = await this.alertPhones(leaving)
+    const times = [...away.map(item => item.until), ...alerts.times]
+    if (this.live(leaving).length && this.ctx.getWebSockets('phone').length) times.push(Date.now() + silentMs / 2)
+    else if (this.live(leaving).length && alerts.wanted) times.push(Date.now() + positive(this.env.ALERT_CHECK_SECONDS, 'ALERT_CHECK_SECONDS') * 1000)
     if (times.length) await this.ctx.storage.setAlarm(Math.min(...times))
     else await this.ctx.storage.deleteAlarm()
   }
@@ -308,6 +343,56 @@ class SignalRoomObject extends DurableObject<Env> {
     await this.dropSilent()
     for (const [computer, { until }] of await this.remembered()) if (until <= Date.now()) await this.ctx.storage.delete(AWAY + computer)
     await this.schedule()
+  }
+
+  // ---------- Alerts on phones, also while Rolla is closed there ----------
+
+  /** A phone wants alerts of this room's computer, or no more. False: no computer was ever here, or it is done with the room. */
+  async wantAlerts({ token, on }: AlertRequest): Promise<boolean> {
+    const key = ALERT + token
+    if (!on) {
+      await this.ctx.storage.delete(key)
+      await this.schedule()
+      return true
+    }
+    await this.dropSilent()
+    const notice = noticeOf(this.liveHosts(), await this.remembered(), Date.now())
+    if (notice.ended || !(notice.online || notice.away || notice.needsAccount)) return false
+    const phones = await this.ctx.storage.list<AlertPhone>({ prefix: ALERT })
+    if (!phones.has(key) && phones.size >= positive(this.env.MAX_PHONES_PER_ROOM, 'MAX_PHONES_PER_ROOM')) return false
+    await this.ctx.storage.put<AlertPhone>(key, { ...phones.get(key), until: Date.now() + positive(this.env.ALERT_DAYS, 'ALERT_DAYS') * DAY_MS })
+    // The phone shows how the computer stands as it asks: it is alerted of what comes after.
+    if (!(await this.ctx.storage.get(TOLD))) await this.ctx.storage.put<Told>(TOLD, { there: notice.online, changedAt: null })
+    await this.schedule()
+    return true
+  }
+
+  /** Alerts the phones that asked if the computer has been away, or back, for long enough. times: when to look again. */
+  private async alertPhones(leaving?: WebSocket): Promise<{ wanted: boolean; times: number[] }> {
+    const now = Date.now()
+    const phones = await this.ctx.storage.list<AlertPhone>({ prefix: ALERT })
+    for (const [key, { until }] of phones) if (until <= now) { phones.delete(key); await this.ctx.storage.delete(key) }
+    if (!phones.size) { await this.ctx.storage.delete(TOLD); return { wanted: false, times: [] } }
+    const times = [...phones.values()].map(phone => phone.until)
+    const standing = standingOf(noticeOf(this.liveHosts(leaving), await this.remembered(), now))
+    if (!standing) return { wanted: false, times }
+    const before = await this.ctx.storage.get<Told>(TOLD) ?? { there: true, changedAt: null }
+    const { told, tell, at } = nextAlert(before, standing === 'there', now, positive(this.env.ALERT_AFTER_SECONDS, 'ALERT_AFTER_SECONDS') * 1000)
+    if (told.there !== before.there || told.changedAt !== before.changedAt) await this.ctx.storage.put<Told>(TOLD, told)
+    if (tell) this.ctx.waitUntil(this.sendAlerts(phones, { ...ALERTS[standing], thread: `computer-${this.ctx.id.toString().slice(0, 12)}`, sound: standing !== 'there' }))
+    return { wanted: true, times: at === null ? times : [...times, at] }
+  }
+
+  private async sendAlerts(phones: ReadonlyMap<string, AlertPhone>, alert: ApnsAlert): Promise<void> {
+    const keys = [...phones.keys()]
+    const results = await this.env.ALERTS.get(this.env.ALERTS.idFromName('all')).send(keys.map(key => ({ token: key.slice(ALERT.length), sandbox: phones.get(key)!.sandbox })), alert)
+    for (const [index, result] of results.entries()) {
+      const key = keys[index]
+      const phone = await this.ctx.storage.get<AlertPhone>(key)
+      if (!phone) continue
+      if ('gone' in result) await this.ctx.storage.delete(key)
+      else if ('sent' in result && phone.sandbox !== result.sandbox) await this.ctx.storage.put<AlertPhone>(key, { ...phone, sandbox: result.sandbox })
+    }
   }
 
   /** What this room's phones are told of its computer, or of the account's computers. */
@@ -397,6 +482,37 @@ class ConnectionStatsObject extends DurableObject<Env> {
   }
 }
 
+/** The key that alerts are sent with, or null: then this server sends none. */
+const apnsKey = (env: Env): ApnsKey | null => (env.APNS_KEY_P8 && env.APNS_KEY_ID && env.APNS_TEAM_ID ? { key: env.APNS_KEY_P8, keyId: env.APNS_KEY_ID, teamId: env.APNS_TEAM_ID } : null)
+
+/** Sends every room's alerts: one instance, named "all", since Apple wants a sender to keep to one signature for a while. It keeps nothing of the phones. */
+class AlertSenderObject extends DurableObject<Env> {
+  async send(phones: ApnsPhone[], alert: ApnsAlert): Promise<ApnsResult[]> {
+    const key = apnsKey(this.env)
+    if (!key) return phones.map(() => ({ failed: 'This server has no key for alerts.' }))
+    const signed = await this.signature(key)
+    const { APNS_URL: production, APNS_SANDBOX_URL: sandbox, IOS_APP_ID: app } = this.env
+    const results = await Promise.all(phones.map(phone => sendAlert(phone, alert, { signed, servers: { production, sandbox }, app })))
+    for (const result of results) if ('failed' in result) console.error('[alerts] Apple did not take an alert:', result.failed)
+    return results
+  }
+
+  private async signature(key: ApnsKey): Promise<string> {
+    const now = Date.now()
+    const kept = await this.ctx.storage.get<{ signed: string; at: number; keyId: string }>('signature')
+    if (kept && kept.keyId === key.keyId && now - kept.at < SIGNATURE_MS) return kept.signed
+    const signed = await signature(key, now)
+    await this.ctx.storage.put('signature', { signed, at: now, keyId: key.keyId })
+    return signed
+  }
+
+  /** Whether alerts would arrive: Apple is sent one for a phone that doesn't exist. Only with a good key does it say that the phone is the problem. */
+  async check(): Promise<{ works: boolean; detail: string }> {
+    const [result] = await this.send([{ token: '0'.repeat(64) }], { title: 'Rolla', body: 'Check', thread: 'check', sound: false })
+    return 'gone' in result ? { works: true, detail: 'Apple takes alerts from this server.' } : { works: false, detail: 'failed' in result ? result.failed : 'Apple took an alert for a phone that does not exist.' }
+  }
+}
+
 const today = () => new Date().toISOString().slice(0, 10)
 
 /** Whether a request carries the stats token, compared in constant time. */
@@ -405,6 +521,17 @@ function hasStatsToken(request: Request, token: string | undefined): boolean {
   const given = new TextEncoder().encode(request.headers.get('Authorization')?.replace(/^Bearer\s+/i, '') ?? '')
   const wanted = new TextEncoder().encode(token)
   return given.byteLength === wanted.byteLength && crypto.subtle.timingSafeEqual(given, wanted)
+}
+
+/** A phone asks for a room's alerts, or for none any more. It sends plain text, which a page may send elsewhere without asking first. */
+async function alerts(request: Request, room: string, env: Env): Promise<Response> {
+  const answer = (status: number) => new Response(null, { status, headers: { 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' } })
+  if (request.method !== 'POST') return answer(405)
+  let wanted: AlertRequest | null = null
+  try { const text = await request.text(); if (text.length <= 1024) wanted = readAlertRequest(JSON.parse(text)) } catch { /* not a request */ }
+  if (!wanted) return answer(400)
+  if (wanted.on && !apnsKey(env)) return answer(503)
+  return answer(await env.ROOMS.get(env.ROOMS.idFromName(room)).wantAlerts(wanted) ? 204 : 404)
 }
 
 /** account, session: what the credits server calls them, which says nothing of whose they are. unknown: it couldn't be asked. */
@@ -438,6 +565,7 @@ function signedOut(): Response {
 }
 
 export const SignalRoom = Sentry.instrumentDurableObjectWithSentry(sentryOptions, SignalRoomObject)
+export const AlertSender = Sentry.instrumentDurableObjectWithSentry(sentryOptions, AlertSenderObject)
 export const ConnectionStats = Sentry.instrumentDurableObjectWithSentry(sentryOptions, ConnectionStatsObject)
 
 const worker = {
@@ -451,13 +579,19 @@ const worker = {
     }
     if (url.pathname === '/status') {
       // For the phone app, whose pages are not on this address, as well as the page here. Nothing in it is private.
-      const status = { relay: env.RELAY_PAGE || null, app: { ios: env.IOS_APP_PAGE || null, android: env.ANDROID_APP_PAGE || null } }
+      const status = { relay: env.RELAY_PAGE || null, alerts: { ios: apnsKey(env) !== null }, app: { ios: env.IOS_APP_PAGE || null, android: env.ANDROID_APP_PAGE || null } }
       return Response.json(status, { headers: { 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'public, max-age=300' } })
     }
     const [, page, room, rest] = url.pathname.split('/')
     if (page === 'status' && isRoom(room) && rest === undefined) {
       return Response.json(await env.ROOMS.get(env.ROOMS.idFromName(room)).look(), { headers: { 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' } })
     }
+    if (page === 'alerts' && room === 'check' && rest === undefined) {
+      if (!env.STATS_TOKEN) return new Response('Not found', { status: 404 })
+      if (!hasStatsToken(request, env.STATS_TOKEN)) return new Response('Unauthorized', { status: 401, headers: { 'WWW-Authenticate': 'Bearer' } })
+      return Response.json(await env.ALERTS.get(env.ALERTS.idFromName('all')).check(), { headers: { 'Cache-Control': 'no-store' } })
+    }
+    if (page === 'alerts' && isRoom(room) && rest === undefined) return alerts(request, room, env)
     const needed = env.REQUIRE_ACCOUNT === 'true'
     if (page !== 'signal' || rest !== undefined || !(isRoom(room) || (room === ACCOUNT_ROOM && needed))) return new Response('Not found', { status: 404 })
     if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') return new Response('Expected a WebSocket', { status: 426 })

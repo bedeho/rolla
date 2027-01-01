@@ -79,5 +79,15 @@ export function readComputers(value: unknown): AccountComputer[] {
   })
 }
 
+/**
+ * Asks for alerts on this phone when a room's computer goes away and when it is back, or for none any more
+ * (POST /alerts/<room>). token: what Apple calls Rolla on this phone.
+ */
+export interface AlertRequest { token: string; on: boolean }
+export function readAlertRequest(value: unknown): AlertRequest | null {
+  const request = value as Partial<AlertRequest> | null | undefined
+  return typeof request?.token === 'string' && /^[0-9a-f]{32,256}$/i.test(request.token) && typeof request.on === 'boolean' ? { token: request.token.toLowerCase(), on: request.on } : null
+}
+
 /** A room's name, as it goes in the address. */
 export const isRoom = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9_-]{32}$/.test(value)

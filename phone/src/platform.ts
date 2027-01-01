@@ -10,6 +10,19 @@ import type { Saved } from './saved'
 
 export type ScanResult = { text: string } | { cancelled: true }
 
+export interface PhoneAlerts {
+  /** Whether the phone lets Rolla show alerts. ask: the person hasn't been asked. */
+  permission(): Promise<'ask' | 'allowed' | 'blocked'>
+  /** Has the phone ask the person, which it does once. */
+  ask(): Promise<boolean>
+  /** Where alerts for Rolla on this phone are sent: what the phone's maker calls it. Fails without internet. */
+  address(): Promise<string>
+  /** Takes no more alerts, whoever still sends them. */
+  stop(): Promise<void>
+  /** Opens the phone's own settings for Rolla's alerts. */
+  settings(): void
+}
+
 export interface Platform {
   kind: PhoneKind
   /** The client's own version, which the computer is told. */
@@ -29,6 +42,8 @@ export interface Platform {
   network(): Promise<PhoneNetwork>
   /** Runs the listener when the person comes back to Rolla, or the phone's network changes. */
   onReturn(listener: () => void): void
+  /** Alerts the phone shows also while Rolla is closed (alerts.ts), or null where the app can't get any. */
+  alerts: PhoneAlerts | null
   /** Scans a QR code with the camera. Fails with a message for the person when it can't. */
   scan(): Promise<ScanResult>
   /** Keeps the screen on, or lets it turn off again. */

@@ -595,7 +595,7 @@ async function bootstrap(): Promise<void> {
   })
   powerMonitor.on('suspend', () => viewer.asleep(true))
   // The computer shuts down, and waits for no answer. Windows doesn't ask Rolla to quit then.
-  if (process.platform !== 'win32') powerMonitor.on('shutdown', () => { quitAgreed = true })
+  if (process.platform !== 'win32') powerMonitor.on('shutdown', () => { console.info('[app] The computer shuts down.'); quitAgreed = true })
   powerMonitor.on('resume', () => { viewer.asleep(false); downloads.connectionMayBeBack(); chapterMaker?.connectionMayBeBack(); chartMaker?.connectionMayBeBack() })
   // A moment after opening: a download that outlived a crash of Rolla ends by itself first.
   setTimeout(() => { downloads.recover(); chapterMaker?.recover(); chartMaker?.recover() }, 3000)
@@ -832,14 +832,14 @@ if (!isPrimaryInstance) app.quit()
 else {
   // Opening Rolla while it runs, perhaps with its window closed.
   app.on('second-instance', showWindow)
-  app.whenReady().then(async () => { const icon = appIconPath(); if (icon && process.platform === 'darwin') app.dock?.setIcon(icon); await bootstrap(); const rootArg = process.argv.find(value => value.startsWith('--import-instructionals-root=')); if (rootArg) { const root = rootArg.slice('--import-instructionals-root='.length); const imports = await importInstructionalRoot(root); console.info(`[import] Imported ${imports.length} instructionals from ${root}.`); app.quit(); return } createWindow(); if (process.platform !== 'darwin') { addTray(appIconPath(), showWindow); refreshMenus() } backfillCoverThumbnails(); startPackagedServices(); labels.schedule(3000); const thumbnailRetry = setInterval(backfillCoverThumbnails, 5 * 60_000); thumbnailRetry.unref(); app.on('activate', () => { if (!window?.isVisible()) showWindow() }) }).catch(error => { console.error('[import] Failed:', error instanceof Error ? error.message : error); app.exit(1) })
+  app.whenReady().then(async () => { const icon = appIconPath(); if (icon && process.platform === 'darwin') app.dock?.setIcon(icon); console.info(`[app] Rolla ${app.getVersion()} starts.`); await bootstrap(); const rootArg = process.argv.find(value => value.startsWith('--import-instructionals-root=')); if (rootArg) { const root = rootArg.slice('--import-instructionals-root='.length); const imports = await importInstructionalRoot(root); console.info(`[import] Imported ${imports.length} instructionals from ${root}.`); app.quit(); return } createWindow(); if (process.platform !== 'darwin') { addTray(appIconPath(), showWindow); refreshMenus() } backfillCoverThumbnails(); startPackagedServices(); labels.schedule(3000); const thumbnailRetry = setInterval(backfillCoverThumbnails, 5 * 60_000); thumbnailRetry.unref(); app.on('activate', () => { if (!window?.isVisible()) showWindow() }) }).catch(error => { console.error('[import] Failed:', error instanceof Error ? error.message : error); app.exit(1) })
 }
 let quitting = false
 // Whether quitting is settled: the person was asked, or the computer shuts down and waits for nobody.
 let quitAgreed = false
 // Told to stop by the system or a terminal, where a question in the window would go unanswered.
 for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) process.on(signal, () => { quitAgreed = true; app.quit() })
-/** Asks before quitting cuts off phones that are connected, or that should always get through. */
+/** Asks before quitting cuts off the person's phones. */
 async function mayQuit(): Promise<boolean> {
   const question = quitAgreed || HIDE_WINDOW || !window ? null : phone?.quitQuestion()
   // Asked to quit once more while the question is open: that is the answer.
@@ -853,6 +853,7 @@ const STOP_WORK_TIMEOUT_MS = 20_000
 /** Ends background work, saving what the next start continues. Runs once, whether for quitting or for an update. */
 function stopWork(): Promise<void> {
   return stopping ??= (async () => {
+    console.info(`[app] Rolla ${app.getVersion()} stops.`)
     stopPlaybackStreams()
     previews?.stop()
     fanatics?.shutdown()

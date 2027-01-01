@@ -67,15 +67,16 @@ button { background: none; border: 0; padding: 0; cursor: pointer; text-align: l
 
 /* Turned sideways, the player is the whole screen: just the video and its controls, clear of the notch. */
 @media (orientation: landscape) and (max-height: 600px) {
+  .out .entry-icon { display: none; }
   body[data-screen="player"] { overflow: hidden; background: #000; }
-  body[data-screen="player"] .bar, body[data-screen="player"] .player-page { display: none; }
+  body[data-screen="player"] .bar, body[data-screen="player"] .strip, body[data-screen="player"] .player-page { display: none; }
   body[data-screen="player"] .player { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; }
   body[data-screen="player"] .video { width: 100%; height: 100dvh; aspect-ratio: auto; object-fit: contain; }
   body[data-screen="player"] .ov-bottom { padding-left: max(14px, var(--safe-left)); padding-right: max(14px, var(--safe-right)); }
 }
 /* Full screen in the phone app, which hides the phone's own bars too. */
 body.full[data-screen="player"] { overflow: hidden; background: #000; }
-body.full[data-screen="player"] .bar, body.full[data-screen="player"] .player-page { display: none; }
+body.full[data-screen="player"] .bar, body.full[data-screen="player"] .strip, body.full[data-screen="player"] .player-page { display: none; }
 body.full[data-screen="player"] .player { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; }
 body.full[data-screen="player"] .video { width: 100%; height: 100dvh; aspect-ratio: auto; object-fit: contain; }
 
@@ -83,6 +84,16 @@ body.full[data-screen="player"] .video { width: 100%; height: 100dvh; aspect-rat
 .status-mark { width: 64px; height: 64px; margin-bottom: 12px; }
 .status h2 { margin: 0; font-size: 20px; }
 .status p { margin: 0 0 8px; max-width: 32ch; color: var(--soft); }
+/* The computer is out of reach: there is nothing else on the screen. */
+.out { min-height: calc(100dvh - var(--safe-top) - var(--safe-bottom) - 60px); gap: 8px; }
+.out .entry-icon { border-color: color-mix(in srgb, var(--amber) 45%, transparent); }
+.out .entry-icon .icon { color: var(--amber); }
+.out h2 { max-width: 20ch; font-size: 24px; line-height: 1.2; text-wrap: balance; }
+.out p { font-size: 16px; text-wrap: pretty; }
+.out .wide-quiet { max-width: 320px; margin-top: 10px; }
+.out .alert-on { display: flex; align-items: center; gap: 8px; margin-top: 10px; color: var(--bone); font-size: 15px; }
+.out .alert-on .icon { flex: none; width: 18px; height: 18px; color: var(--amber); }
+.out .small { margin-top: 14px; max-width: 38ch; font-size: 13px; }
 
 .link { color: var(--lime); }
 .quiet { display: inline-block; padding: 11px 18px; border: 1px solid var(--line); border-radius: 10px; color: var(--soft); font-weight: 600; text-decoration: none; }
@@ -147,7 +158,6 @@ a.primary { text-decoration: none; }
 .strip { display: flex; flex-direction: column; gap: 2px; padding: 11px 16px 12px; border-bottom: 1px solid var(--line); background: var(--raised); color: var(--soft); font-size: 13px; line-height: 1.4; }
 .strip strong { display: flex; align-items: center; gap: 7px; color: var(--amber); font-size: 15px; font-weight: 600; line-height: 1.35; }
 .strip strong .icon { flex: none; width: 15px; height: 15px; stroke-width: 2.2; }
-.strip-actions { display: flex; flex-wrap: wrap; gap: 0 16px; margin: 0 -6px -8px; }
 
 /* Settings. */
 .settings { max-width: 640px; margin: 0 auto; }
@@ -570,12 +580,6 @@ body:not(.filling) .ov-volume { display: none; }
 .status .problem { align-items: center; }
 .player-problem { position: absolute; inset: 0; z-index: 6; display: grid; place-items: center; padding: 12px; background: rgba(6, 8, 6, 0.86); text-align: center; }
 .player-problem .problem { align-items: center; margin: 0; }
-/* The computer went away: the picture it stopped at stays, dimmed. */
-.player-problem.lost { background: rgba(11, 14, 11, 0.72); }
-.player-problem.lost > div { display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 0 20px; }
-.player-problem.lost .icon { width: 26px; height: 26px; color: var(--amber); }
-.player-problem.lost strong { margin-top: 5px; font-size: 17px; }
-.player-problem.lost span { color: #dfe7da; font-size: 14px; }
 
 /* ---------- Motion ---------- */
 @keyframes turn { to { transform: rotate(1turn); } }

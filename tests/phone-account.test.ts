@@ -159,11 +159,19 @@ describe('a computer that phones can always reach', () => {
 
   it('asks before Rolla quits under a phone, naming who watches', () => {
     const { instance, ask } = viewer(signedIn, [{ ...phone, name: 'Gym phone', shares: false, room: 'm'.repeat(32) }], true, { keepAwake: false })
-    expect(instance.quitQuestion()).toBeNull()
+    const question = { detail: 'Your devices can’t connect until you open Rolla again.', confirm: 'Keep it open', yesWhenLeft: true }
     ask('phone-host:report', connected(false))
-    expect(instance.quitQuestion()).toMatchObject({ detail: 'Your devices can’t connect until you open Rolla again.', confirm: 'Keep it open', yesWhenLeft: true })
+    expect(instance.quitQuestion()).toMatchObject(question)
     ask('phone-host:report', connected(true))
     expect(instance.quitQuestion()?.detail).toBe('Gym phone is watching. Your devices can’t connect until you open Rolla again.')
+  })
+
+  it('asks before Rolla quits while no phone is connected too, but only if one could be', () => {
+    expect(viewer(signedIn, [phone], true, { keepAwake: false }).instance.quitQuestion()).toMatchObject({ detail: 'Your devices can’t connect until you open Rolla again.' })
+    expect(viewer(signedIn, [], true, { keepAwake: true, atLogin: true }).instance.quitQuestion()).toBeNull()
+    const { instance } = viewer(signedIn, [phone])
+    instance.setEnabled(false)
+    expect(instance.quitQuestion()).toBeNull()
   })
 
   it('tells the phones\' rooms before it sleeps, quits or is turned off', async () => {

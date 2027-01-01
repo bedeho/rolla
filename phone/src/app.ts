@@ -27,6 +27,7 @@ import {
   type QuizSegmentResult, type WatchQuizMode, type WatchQuizQuestion, type WatchQuizSetting, type WatchQuizVideo,
 } from '../../src/shared/watch-quiz'
 import { scrubPreview } from './scrub'
+import { alertsState, openAlertSettings, turnAlertsOff, turnAlertsOn } from './alerts'
 import { allow, allowed, answered } from './consent'
 import {
   askForRelay, beforeSwitch, connectionState, connectTo, disconnect, onConnected, onEvent, onHost, onRefused, openMedia, rpc,
@@ -44,7 +45,7 @@ import { ownProgress } from './own-progress'
 import { questionReport, type ReportReason } from './report'
 import { computerName, isOwn, libraryName, type Saved, type SavedLibrary } from './saved'
 import { codeScreen, emailCodeScreen, firstScreen, readCode, scanCode, stopCode, waitingScreen, type CodeActions } from './sign-in'
-import { libraryState, lostOf, statusOf, type Status } from './status'
+import { libraryState, lostOf, preventionOf, statusOf, type Status } from './status'
 import { swipeable } from './swipe'
 import { DEFAULT_PREFERENCES } from './watch-state'
 
@@ -393,8 +394,8 @@ function outlineList(detail: PhoneInstructionalDetail, options: OutlineOptions):
 type Tab = 'home' | 'library' | 'favourites'
 /** Instructionals picked out of the library: by a label or technique area, those without either, or by when they were added or watched. */
 type ListRef = { kind: 'label' | 'area'; id: string } | { kind: 'without'; id: Grouping } | { kind: 'added' | 'watched'; id: '' }
-/** videoId null: where the instructional was left off, or its first unwatched video. */
-type Screen = { name: Tab } | { name: 'settings' } | { name: 'about' } | { name: 'email' } | { name: 'email-code'; email: string } | { name: 'code' } | { name: 'list'; list: ListRef } | { name: 'player'; instructionalId: string; videoId: string | null; startMs: number | null }
+/** videoId null: where the instructional was left off, or its first unwatched video. held: the computer went away during the video, which goes on from startMs, or waits there if it was paused. */
+type Screen = { name: Tab } | { name: 'settings' } | { name: 'about' } | { name: 'email' } | { name: 'email-code'; email: string } | { name: 'code' } | { name: 'list'; list: ListRef } | { name: 'player'; instructionalId: string; videoId: string | null; startMs: number | null; held?: 'playing' | 'paused' }
 let screen: Screen = { name: 'home' }
 let library: PhoneInstructional[] | null = null
 let player: StreamPlayer | null = null
@@ -462,8 +463,8 @@ function header(title: string, back: () => void, action?: HTMLElement): HTMLElem
   )
 }
 
-/** On the library's own pages: which library it is, and the way to the others. */
-function libraryHeader(): HTMLElement {
+/** On the library's own pages: which library it is, and the way to the others. word: how the connection is doing. */
+function libraryHeader(word = true): HTMLElement {
   const name = h('span', {})
   const button = h('button', { class: 'library-name', 'aria-haspopup': 'dialog', onclick: openLibraries }, h('h1', {}, name), icon('down'))
   const draw = () => {
@@ -475,7 +476,7 @@ function libraryHeader(): HTMLElement {
   draw()
   return h('header', { class: 'bar' },
     button,
-    signalWord(true),
+    word && signalWord(true),
     h('button', { class: 'gear', 'aria-label': 'Settings', onclick: () => go({ name: 'settings' }) }, icon('settings')),
   )
 }
@@ -497,29 +498,90 @@ function relayOffer(server: string | null): HTMLElement {
   return box
 }
 
-/** In place of a page that needs the computer: what keeps it. */
-function statusScreen(): HTMLElement {
-  const { problem } = status()
-  return h('main', { class: 'status' },
+/**
+ * The open library's computer is out of reach, and Rolla is about nothing else until it is back. Once it is
+ * so, it stays so through the tries in between, or the library would come and go with them.
+ */
+let outOfReach = false
+function isOutOfReach(): boolean {
+  if (connected() || !openLibrary()) outOfReach = false
+  else if (status().problem) outOfReach = true
+  return outOfReach
+}
+
+/** Turns alerts on or off, or says what is in the way. */
+async function switchAlerts(on: boolean): Promise<void> {
+  if (!on) { turnAlertsOff(); return }
+  if (!(await turnAlertsOn())) toast('Allow notifications for Rolla in your phone’s settings.')
+}
+/** Whether this phone alerts the person once the computer is back, and the way to have it do so. */
+function alertOffer(): HTMLElement | null {
+  const state = alertsState(openLibrary())
+  if (state === null) return null
+  if (state === 'on') return h('p', { class: 'alert-on' }, icon('bell'), 'You’ll get an alert when it is back.')
+  return h('button', { class: 'wide-quiet', onclick: () => { if (state === 'blocked') openAlertSettings(); else void switchAlerts(true) } }, icon('bell'), state === 'blocked' ? 'Allow alerts in Settings' : 'Alert me when it is back')
+}
+
+/** A video without a computer has run out once it has stood still for this long. */
+const RAN_OUT_MS = 1000
+
+/** All there is while the computer is out of reach: what is wrong, and what to do about it. */
+function outOfReachScreen(): HTMLElement {
+  const { stage, noInternet } = connectionState()
+  const held = screen.name === 'player' && screen.held && screen.startMs !== null && screen.startMs >= 1000 ? clock(screen.startMs / 1000) : null
+  const problem = held === null ? status().problem : lostOf(openLibrary()!, connectionState(), platform.kind, held)
+  const away = stage === 'host-offline' && !noInternet
+  const notes = [
+    away && held === null && 'Your library opens here by itself once it is back.',
+    preventionOf(openLibrary()!, connectionState()),
+  ].filter(Boolean).join(' ')
+  return h('main', { class: 'status out', role: 'status' },
     problem ? h('span', { class: 'entry-icon' }, icon(problem.icon)) : spinner(),
     h('h2', {}, problem?.title ?? `Connecting to ${computer()}…`),
     problem && h('p', {}, problem.detail),
     ...failedActions(),
-  )
+    away && alertOffer(),
+    notes && h('p', { class: 'small' }, notes))
 }
 
-/** Over the library while it is only this phone's copy: why videos don't play. */
+/** For a page that needs the computer while the phone is connecting to it. */
+const connectingScreen = (): HTMLElement => h('main', { class: 'status' }, spinner(), h('h2', {}, `Connecting to ${computer()}…`))
+
+/** In place of a page, until the phone is connected: that it is on its way, or that the computer is out of reach. */
+function renderUnconnected(next: Screen): void {
+  const back = next.name === 'player' || next.name === 'list'
+  let wasOut: boolean | null = null
+  let shown = ''
+  const draw = () => {
+    const out = isOutOfReach()
+    // Drawn again only when it says something else: the connection is measured every few seconds.
+    const says = JSON.stringify([out, status().problem, alertsState(openLibrary())])
+    if (says === shown) return
+    shown = says
+    const page = out ? outOfReachScreen() : connectingScreen()
+    if (out === wasOut) { app.querySelector('.status')?.replaceWith(page); return }
+    wasOut = out
+    // Not the player's look, which hides the bar when the phone is sideways.
+    if (out) { document.body.dataset.screen = 'out'; show(libraryHeader(false), page) }
+    else show(back ? header(entryOf(next.name === 'player' ? next.instructionalId : '')?.title ?? '', goBack) : libraryHeader(), page, ...(back ? [] : [tabBar()]))
+  }
+  draw()
+  stageListeners.add(() => {
+    if (!connected()) { draw(); return }
+    if (wasOut) toast(`Connected to ${computer()}.`)
+    // Back in touch: carry on where the player was, not where it was opened.
+    render(screen.name === 'player' && !screen.held ? { ...screen, startMs: null } : screen)
+  })
+  libraryListeners.add(() => { if (!connected()) draw() })
+}
+
+/** Over a video that plays on with what has arrived: that the computer is gone. */
 function statusStrip(): HTMLElement {
   const strip = h('div', { class: 'strip', role: 'status' })
-  let shown = ''
   const draw = () => {
     const { problem } = status()
     strip.hidden = !problem
-    const text = problem ? `${problem.title}|${problem.detail}|${connectionState().stage}` : ''
-    if (text === shown) return
-    shown = text
-    const actions = failedActions()
-    if (problem) fill(strip, h('strong', {}, icon(problem.icon), problem.title), h('span', {}, problem.detail), actions.length > 0 && h('span', { class: 'strip-actions' }, ...actions))
+    if (problem) fill(strip, h('strong', {}, icon(problem.icon), problem.title), h('span', {}, 'This plays on with what has already arrived.'))
   }
   stageListeners.add(draw)
   draw()
@@ -547,38 +609,35 @@ function render(next: Screen): void {
   if (next.name === 'about') { renderAbout(); return }
   if (next.name === 'settings' && (openLibrary() || account())) { renderSettings(); return }
   if (!openLibrary()) { renderEntry(); return }
-  // A list can be shown from the phone's copy; a video needs the computer.
-  if (!connected() && (next.name === 'player' || !library)) {
-    const back = next.name === 'player' || next.name === 'list'
-    const draw = () => show(back ? header(entryOf(next.name === 'player' ? next.instructionalId : '')?.title ?? '', goBack) : libraryHeader(), statusScreen(), ...(back ? [] : [tabBar()]))
-    draw()
-    // Drawn again only when it says something else: the connection is measured every few seconds.
-    const said = () => JSON.stringify(status().problem)
-    let shown = said()
-    stageListeners.add(() => {
-      // Back in touch: carry on where the player was, not where it was opened.
-      if (connected()) { render(screen.name === 'player' ? { ...screen, startMs: null } : screen); return }
-      if (said() !== shown) { shown = said(); app.querySelector('.status')?.replaceWith(statusScreen()) }
-    })
-    return
-  }
+  // A list is shown from the phone's copy for the moment that connecting takes; a video needs the computer.
+  if (isOutOfReach() || (!connected() && (next.name === 'player' || !library))) { renderUnconnected(next); return }
   if (next.name === 'player') {
-    // What is buffered plays on while the computer is away (StreamPlayer.reconnect); after that the player says why.
+    // What is buffered plays on while the computer is away (StreamPlayer.reconnect); then the player gives way (hold).
     void renderPlayer(next).catch((error: unknown) => {
       console.error(error)
       if (screen !== next) return
       leaveFullScreen()
       show(header('Rolla', goBack), h('main', { class: 'page' }, problem("Couldn't play this video.", () => render(next))))
     })
-  } else if (next.name === 'list') renderList(next.list)
-  else ({ home: renderHome, library: renderLibrary, favourites: renderFavourites })[next.name as Tab]()
-  if (next.name !== 'player') askToCount()
+  } else {
+    stageListeners.add(() => { if (screen === next && isOutOfReach()) render(next) })
+    if (next.name === 'list') renderList(next.list)
+    else ({ home: renderHome, library: renderLibrary, favourites: renderFavourites })[next.name as Tab]()
+    askToCount()
+    askToAlert()
+    libraryListeners.add(askToAlert)
+  }
 }
 
 /** Asks once, on the first page of a library, whether connections may be counted. It stays until it is answered. */
 function askToCount(): void {
   if (inDemo() || answered('count') !== null || document.querySelector('.consent')) return
   consentSheet('Help more phones connect?', `${COUNT_NOTE} You can change this in Settings.`, "Don't share", 'Share', yes => allow('count', yes))
+}
+/** Asks once whether the person wants alerts, when their computer is there and nothing else is being asked. */
+function askToAlert(): void {
+  if (!connected() || answered('count') === null || answered('alerts') !== null || alertsState(openLibrary()) !== 'off' || document.querySelector('.consent')) return
+  consentSheet('Know when your computer is out of reach?', ALERTS_NOTE, 'No alerts', 'Turn on', yes => { if (yes) void switchAlerts(true); else allow('alerts', false) })
 }
 /** A question about sending something, whose answers look the same. */
 function consentSheet(title: string, note: string, no: string, yes: string, answer: (yes: boolean) => void): void {
@@ -635,6 +694,7 @@ const libraryListeners = new Set<() => void>()
 /** Another library is open now, or none: everything shown of the one before goes. */
 function opened(): void {
   const id = openLibrary()?.id ?? null
+  outOfReach = false
   disconnect()
   forgetShown()
   stageListeners.clear()
@@ -754,6 +814,7 @@ function confirmDanger(title: string, detail: string, action: string, run: () =>
 const confirmDeleteAccount = () => confirmDanger('Delete your Rolla account?', 'Your handle, your email and the credit you have left are gone for good, and your phones disconnect. Your instructionals stay on your computer.', 'Delete account', deleteAccount)
 
 const COUNT_NOTE = 'Shares whether connecting worked, on Wi-Fi or mobile data, and the kind of phone and computer. No names, addresses or videos.'
+const ALERTS_NOTE = 'Get an alert when Rolla closes or your computer goes to sleep, in time to fix it, and when it is back. For this, Rolla’s server keeps the address of this phone for notifications.'
 const QUIZ_NOTE = 'To write the questions, your computer sends the transcript and chapter titles of videos you play here to OpenAI.'
 const VIDEOS_NOTE = 'Rolla doesn’t supply, host or sell videos. You are responsible for having the right to use any video you add. Rolla is not intended for use with infringing copies.'
 
@@ -781,6 +842,8 @@ function renderSettings(): void {
   }
   // Turned on here, each says what is sent first, as when it is first asked for.
   const quizzes = toggle('Quizzes', 'quiz', () => consentSheet('Quizzes while you watch?', QUIZ_NOTE, 'No quizzes', 'Allow quizzes', quizzes.answer))
+  const alertsValue = h('span', { class: 'settings-value' })
+  const alertsRow = h('button', { class: 'settings-row', role: 'switch', onclick: () => { const state = alertsState(); if (state === 'blocked') openAlertSettings(); else if (state === 'on') void switchAlerts(false); else consentSheet('Know when your computer is out of reach?', ALERTS_NOTE, 'No alerts', 'Turn on', yes => void switchAlerts(yes)) } }, h('span', {}, 'Alerts about your computer'), alertsValue)
   const count = toggle('Share how connecting went', 'count', () => consentSheet('Help more phones connect?', COUNT_NOTE, "Don't share", 'Share', count.answer))
   const accountBox = (): HTMLElement | null => {
     const who = account()
@@ -793,10 +856,13 @@ function renderSettings(): void {
   }
   let shown = ''
   const draw = () => {
-    const now = JSON.stringify([account(), librariesSay()])
+    const alerts = alertsState()
+    const now = JSON.stringify([account(), librariesSay(), alerts])
     if (now === shown) return
     shown = now
     const own = libraries().some(isOwn)
+    alertsValue.textContent = alerts === 'on' ? 'On' : alerts === 'blocked' ? 'Blocked' : 'Off'
+    alertsRow.setAttribute('aria-checked', String(alerts === 'on'))
     fill(page,
       accountBox(),
       h('section', {},
@@ -814,6 +880,7 @@ function renderSettings(): void {
         row('Connect to another computer', 'plus', () => go({ name: 'code' }))),
       h('section', {},
         heading('Watching'),
+        alerts !== null && alertsRow,
         libraries().some(library => library.kind === 'computer' && library.shares) && quizzes.button,
         count.button),
       h('section', {},
@@ -1084,7 +1151,7 @@ function libraryPage(title: string, back: (() => void) | undefined, page: HTMLEl
     if (body.firstChild !== page[0]) body.replaceChildren(...page)
     draw()
   }
-  show(back ? header(title, back) : libraryHeader(), statusStrip(), h('main', { class: 'page' }, body), tabBar())
+  show(back ? header(title, back) : libraryHeader(), h('main', { class: 'page' }, body), tabBar())
   update()
   const load = async (asked = false) => {
     if (!library) fill(notice, skeletonCards())
@@ -1748,27 +1815,40 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
   // ----- Waiting for video, and what went wrong with it -----
   let trouble = ''
   let waitTimer: ReturnType<typeof setTimeout> | undefined
-  /** The computer went away, as it is said over the picture. It goes by itself once the computer is back. */
-  const lost = () => (connected() ? null : lostOf(openLibrary()!, connectionState(), platform.kind, clock(video.readyState === HTMLMediaElement.HAVE_NOTHING ? startMs / 1000 : video.currentTime)))
+  let outTimer: ReturnType<typeof setTimeout> | undefined
+  /** It has been told to play: until then, whether it should is as it was opened. */
+  let begun = false
+  /** Gives way to the page that says the computer is out of reach. Once it is back, the video goes on from here. */
+  const hold = () => {
+    // Before it is drawn over: what was watched is sent once connected again.
+    noteWatched()
+    const paused = begun ? video.paused && !video.ended : target.held === 'paused'
+    const held: Screen = { name: 'player', instructionalId: detail!.id, videoId: info.id, startMs: Math.round(positionMs()), held: paused ? 'paused' : 'playing' }
+    history.replaceState(held, '')
+    render(held)
+  }
   let stuckOn = ''
   const drawWaiting = () => {
+    if (player !== current) return
     const starved = !video.ended && (video.seeking || video.readyState < HTMLMediaElement.HAVE_FUTURE_DATA)
-    // What has arrived plays on; the problem shows once it runs out.
-    const gone = starved ? lost() : null
-    const stuck = gone !== null || (starved && trouble !== '')
-    const text = stuck ? gone ? JSON.stringify(gone) : trouble : ''
+    // What has arrived plays on until it runs out. Skipping within it also takes a moment.
+    const out = isOutOfReach()
+    if (out && video.paused) { hold(); return }
+    if (!out || !starved) { clearTimeout(outTimer); outTimer = undefined }
+    else outTimer ??= setTimeout(() => { if (player === current && isOutOfReach()) hold() }, RAN_OUT_MS)
+    // Without a connection, that is why, and it is being made again.
+    const stuck = starved && trouble !== '' && connected()
+    const text = stuck ? trouble : ''
     if (text !== stuckOn) {
       stuckOn = text
       problemBox.hidden = !stuck
-      problemBox.classList.toggle('lost', gone !== null)
-      if (gone) fill(problemBox, h('div', { role: 'status' }, icon(gone.icon), h('strong', {}, gone.title), h('span', {}, gone.detail)))
-      else if (stuck) fill(problemBox, problem(trouble, () => go({ ...target, startMs: Math.round((video.readyState === HTMLMediaElement.HAVE_NOTHING ? startMs / 1000 : video.currentTime) * 1000) }, true)))
+      if (stuck) fill(problemBox, problem(trouble, () => go({ ...target, startMs: Math.round((video.readyState === HTMLMediaElement.HAVE_NOTHING ? startMs / 1000 : video.currentTime) * 1000) }, true)))
     }
     if (!starved || stuck) { clearTimeout(waitTimer); waitTimer = undefined; playerBox.classList.remove('waiting') }
     // Most waits are over before anyone would notice.
     else waitTimer ??= setTimeout(() => playerBox.classList.add('waiting'), 300)
   }
-  for (const name of ['waiting', 'seeking', 'seeked', 'canplay', 'playing', 'timeupdate', 'ended']) video.addEventListener(name, drawWaiting)
+  for (const name of ['waiting', 'seeking', 'seeked', 'canplay', 'playing', 'pause', 'timeupdate', 'ended']) video.addEventListener(name, drawWaiting)
 
   // ----- How far into the whole instructional, and what comes next (src/shared/watch-path.ts) -----
   let segments: QuizSegmentResult[] = answersOf.get(detail.id) ?? []
@@ -2363,6 +2443,7 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
 
   show(
     header(displayTitle(detail.title).title, goBack, star),
+    statusStrip(),
     playerBox,
     // Beside the picture, not in it: inside, iPhones cut the sheet off at the picture's edge.
     sheet,
@@ -2404,7 +2485,8 @@ async function renderPlayer(target: Extract<Screen, { name: 'player' }>): Promis
   drawTime()
   await current.start(startMs)
   applyRate()
-  void video.play().catch(() => undefined)
+  begun = true
+  if (target.held !== 'paused') void video.play().catch(() => undefined)
 
 
   // ----- What was watched, and where: shared with Rolla on the computer -----
@@ -2526,7 +2608,7 @@ export async function start(on: Platform, saved: Saved, linkOpened: string | nul
   // After a reload (phones reload pages left in the background), the screen it was on, and the
   // player where the instructional was left off rather than where it was opened.
   const before = screenFrom(history.state)
-  screen = before.name === 'player' ? { ...before, startMs: null } : before
+  screen = before.name === 'player' ? { ...before, startMs: null, held: undefined } : before
   history.replaceState(screen, '')
   if (openLibrary()) {
     connectToOpen()

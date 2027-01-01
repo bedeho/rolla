@@ -3,6 +3,7 @@
 import { readHostNotice, type HostNotice } from '../../src/shared/phone-signal'
 import { accountServer, SignedOut, type AccountServer } from './account'
 import { AccountRoom } from './account-room'
+import { setUpAlerts, syncAlerts } from './alerts'
 import { connectionState, rpc, type HostSays } from './connection'
 import { forgetDemo } from './demo'
 import { toast } from './dom'
@@ -46,6 +47,7 @@ export function startLibraries(on: Platform, before: Saved, tell: LibrariesEvent
   // Without a phone server to meet the computers at, an account is of no use here.
   server = platform.credits && platform.server ? accountServer(platform.credits) : null
   platform.onReturn(() => { room?.wake(); void checkAccount() })
+  setUpAlerts(platform, libraries, () => events.changed())
   enterRoom()
   void checkAccount()
 }
@@ -53,6 +55,8 @@ export function startLibraries(on: Platform, before: Saved, tell: LibrariesEvent
 function save(next: Saved): void {
   saved = next
   void platform.save(saved).catch(() => toast('Couldn’t save this on your phone. You may have to do it again next time.'))
+  // A computer came or went, and with it its alerts.
+  void syncAlerts()
 }
 
 // ---------- The account ----------

@@ -7,3 +7,10 @@ REQUIRE_ACCOUNT="false"
 
 # Optional. The bearer token GET /stats asks for: any long random text. Without it, /stats is not served.
 STATS_TOKEN=""
+
+# Alerts (README.md) need Apple's HTTP/2, which `wrangler dev` doesn't have. To try the rest of it, set all
+# three to a throwaway key (APNS_KEY_P8: a P-256 key in PKCS #8, in one line) and APNS_URL and
+# APNS_SANDBOX_URL to a server of your own that stands in for Apple.
+# APNS_KEY_P8=""
+# APNS_KEY_ID=""
+# APNS_TEAM_ID=""

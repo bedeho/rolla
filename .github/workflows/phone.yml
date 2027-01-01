@@ -15,11 +15,16 @@ name: Phone
 # The Worker's own secret STATS_TOKEN (for GET /stats) stays in Cloudflare and is not needed here.
 # SENTRY_DSN (optional, repository secret, shared with the credits server) is where error reports
 # go: each deploy sets it on the Worker. Without it, no reports are sent.
+# APNS_KEY_P8 (the whole .p8 file), APNS_KEY_ID and APNS_TEAM_ID (optional, secrets of the "server"
+# environment) are what alerts to iPhones are sent with (phone/README.md, Alerts): each deploy sets
+# them too. Without all three, the server sends no alerts and the app doesn't offer them.
 on:
   push:
     branches: [main]
     paths:
       - phone/public/**
+      - phone/src/apns.ts
+      - phone/src/away-alerts.ts
       - phone/src/presence.ts
       - phone/src/worker.ts
       - phone/tsconfig.json
@@ -69,7 +74,7 @@ jobs:
           npx tsc -p tsconfig.json --noEmit
 
       - name: Tests
-        run: npm test -- tests/phone-link.test.ts tests/phone-outcome.test.ts tests/phone-pairing.test.ts tests/phone-signal.test.ts
+        run: npm test -- tests/phone-alerts-server.test.ts tests/phone-link.test.ts tests/phone-outcome.test.ts tests/phone-pairing.test.ts tests/phone-signal.test.ts
 
   deploy:
     name: Deploy to Cloudflare
@@ -81,6 +86,9 @@ jobs:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+      APNS_KEY_P8: ${{ secrets.APNS_KEY_P8 }}
+      APNS_KEY_ID: ${{ secrets.APNS_KEY_ID }}
+      APNS_TEAM_ID: ${{ secrets.APNS_TEAM_ID }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
@@ -96,17 +104,18 @@ jobs:
             exit 1
           fi
           [ -n "$SENTRY_DSN" ] || echo "::warning::SENTRY_DSN is not set on GitHub: the phone viewer sends no error reports."
+          [ -n "$APNS_KEY_P8" ] && [ -n "$APNS_KEY_ID" ] && [ -n "$APNS_TEAM_ID" ] || echo "::warning::APNS_KEY_P8, APNS_KEY_ID and APNS_TEAM_ID are not all set on GitHub: phones get no alerts."
 
       - name: Install dependencies
         run: npm ci --ignore-scripts
 
       - name: Deploy the Worker
         working-directory: phone
-        # SENTRY_DSN goes up with the code, when it is set. Secrets left out of the file, such as
-        # STATS_TOKEN, are kept. The file is outside the checkout and is removed either way.
+        # SENTRY_DSN and the APNS_ secrets go up with the code, those that are set. Secrets left out of
+        # the file, such as STATS_TOKEN, are kept. The file is outside the checkout and is removed either way.
         run: |
-          if [ -z "$SENTRY_DSN" ]; then npx --yes "$WRANGLER" deploy; exit; fi
           file="$RUNNER_TEMP/worker-secrets.json"
           trap 'rm -f "$file"' EXIT
-          ( umask 077; node -e 'process.stdout.write(JSON.stringify({ SENTRY_DSN: process.env.SENTRY_DSN }))' > "$file" )
+          ( umask 077; node -e 'process.stdout.write(JSON.stringify(Object.fromEntries(["SENTRY_DSN", "APNS_KEY_P8", "APNS_KEY_ID", "APNS_TEAM_ID"].filter(name => process.env[name]).map(name => [name, process.env[name]]))))' > "$file" )
+          if [ "$(cat "$file")" = "{}" ]; then npx --yes "$WRANGLER" deploy; exit; fi
           npx --yes "$WRANGLER" deploy --secrets-file "$file"

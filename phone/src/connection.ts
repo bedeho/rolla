@@ -25,6 +25,8 @@ export interface LocalLibrary {
 
 /** The phone server didn't answer this many times in a row: said so, rather than connecting for ever. */
 const TRIES_BEFORE_LOST = 3
+/** Connecting takes a second or two. After this long the person is told that it isn't working. */
+export const SLOW_MS = 8000
 
 let platform: Platform
 let pairing: PhonePairing | null = null
@@ -49,6 +51,9 @@ let hostNeedsAccount = false
 let away: Away | null = null
 /** Times in a row that the phone server couldn't be reached. */
 let lostTries = 0
+/** It has been connecting for longer than it should. */
+let slow = false
+let slowTimer: ReturnType<typeof setTimeout> | undefined
 let failureCause: FailureCause | null = null
 /** Counts the times a pairing was taken up, so what belongs to an earlier one stops. */
 let session = 0
@@ -73,7 +78,7 @@ export function onEvent(listener: (event: PhoneEvent) => void): void { eventList
 export const connectionState = (): ConnectionState & { server: string | null } => ({
   stage, detail: stageDetail, hostNeedsAccount, away, failureCause, route: route?.route ?? null, server: pairing?.server ?? null,
   // A connection over the home network lives on without the internet.
-  noInternet: stage !== 'connected' && !local && !navigator.onLine, serverLost: lostTries >= TRIES_BEFORE_LOST,
+  noInternet: stage !== 'connected' && !local && !navigator.onLine, serverLost: lostTries >= TRIES_BEFORE_LOST, slow,
 })
 
 /** The computer's own name and kind, and whether this phone shares progress with it, as far as it has said. */
@@ -100,10 +105,17 @@ export function onRefused(listener: () => void): void { refusedListeners.add(lis
 
 // ---------- Connecting ----------
 
+/** Starts or ends the wait for a connection, as the stage has it. */
+function timeConnecting(): void {
+  if (stage !== 'signaling' && stage !== 'connecting') { clearTimeout(slowTimer); slowTimer = undefined; slow = false; return }
+  slowTimer ??= setTimeout(() => { slow = true; for (const listener of [...stageListeners]) listener() }, SLOW_MS)
+}
+
 function setStage(next: Stage, detail = ''): void {
   const before = stage
   stage = next
   stageDetail = detail
+  timeConnecting()
   if (next === 'connected') { offlineSettledAt = Date.now(); clearTimeout(offlineTimer) }
   for (const listener of [...stageListeners]) listener()
   if (next === 'connected' && before !== 'connected') for (const listener of [...connectedListeners]) listener()
@@ -140,6 +152,7 @@ export function connectTo(next: PhonePairing, options: ConnectOptions): void {
   const direct: Ask = (method, params) => ask(method, params)
   layers = { direct, own: options.own(direct, event => { if (own === session) tellEvent(event) }) }
   shareProgress(options.shares)
+  timeConnecting()
   connectSignaling(session)
 }
 const tellEvent = (event: PhoneEvent): void => { for (const listener of [...eventListeners]) listener(event) }
@@ -170,6 +183,9 @@ export function disconnect(): void {
   retries = 0
   failureCause = null
   clearTimeout(offlineTimer)
+  clearTimeout(slowTimer)
+  slowTimer = undefined
+  slow = false
   stage = 'signaling'
   stageDetail = ''
 }

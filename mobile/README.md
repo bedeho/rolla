@@ -7,7 +7,11 @@ remembered is remembered there.
 - Sign in once with the email of your Rolla account, or scan or type a code from your computer.
 - It connects to several computers: your own, and others with a code. It shows one library at a time.
 - It says why a library can't be reached: the computer is asleep, Rolla is closed, or there is no network.
-- It opens at once with a copy of the library, and can be browsed while the computer is off.
+  Then it shows only that and what to do about it, until the library is back. A video plays on with what has
+  arrived first, and goes on from the same place afterwards.
+- On the iPhone it can send an alert when the computer goes away and when it is back, also while it is closed
+  ([phone/README.md](../phone/README.md#alerts)).
+- It opens at once with a copy of the library, while it connects.
 - The code DEMO-2026 opens a small sample library, without a computer.
 - It scans the code itself, keeps its sign-in and keys in the Keychain or Keystore, turns the screen
   sideways for full screen, and keeps it on while a video plays.
@@ -18,7 +22,7 @@ remembered is remembered there.
 | Its styles | `assets/app.css` |
 | What the app gives it | `src/main.ts` |
 | The sample library | `../phone/src/demo.ts`, texts and pictures in `demo/`, videos made by `build-demo.mjs` |
-| iPhone: Keychain, scanner, full screen | `ios/App/App/RollaNative.swift`, `ScannerViewController.swift`, `RollaViewController.swift` |
+| iPhone: Keychain, scanner, full screen, alerts | `ios/App/App/RollaNative.swift`, `ScannerViewController.swift`, `RollaViewController.swift` |
 | Android: Keystore, scanner, full screen | `android/app/src/main/java/one/rolla/app/` |
 
 It needs iOS 17.1 (the first with Managed Media Source, which playback uses) or Android 8.
@@ -77,6 +81,8 @@ With several iPhones, add the name: `npm run iphone -- "My iPhone"`.
   the same.
 - The first time, connect the phone with a cable and press Run once in Xcode, which registers the phone and
   makes the certificate. Do that again if signing fails: what it is signed with expires after a year.
+- Alerts need the Push Notifications capability, which Apple gives only to teams in the paid Apple Developer
+  Program. The command has Xcode ask for it. With a free team, build without: `ROLLA_NO_ALERTS=1 npm run iphone`.
 
 ### Builds on GitHub
 
