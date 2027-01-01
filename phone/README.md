@@ -214,9 +214,9 @@ and one with another account, or whose account couldn't be checked, can't take i
 While phone viewing is on, Rolla stops the computer from going to sleep when idle (Electron's power save
 blocker, on macOS, Windows and Linux). The display can still turn off. **Always reachable**, in the Phone
 dialog, also opens Rolla when the person logs in to the computer, without a window
-(`src/main/login-item.ts`), and has Rolla ask before it quits. Nothing is changed in the computer's login
-items until the person turns it on, and turned off it stops both: the computer is then kept awake only
-while a phone is watching. A laptop with its lid closed usually still sleeps, and nothing here turns on a
+(`src/main/login-item.ts`). Nothing is changed in the computer's login items until the person turns it on,
+and turned off it stops both: the computer is then kept awake only while a phone is watching. Rolla asks
+before it quits whenever a phone is let in, connected or not. A laptop with its lid closed usually still sleeps, and nothing here turns on a
 computer that is off.
 
 While its computer is out of reach, the phone shows only that, what to do about it and how to keep it from

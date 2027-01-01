@@ -218,12 +218,10 @@ export class PhoneViewer {
     return this.status()
   }
 
-  /** What to ask before Rolla quits: null when no phone is connected and none counts on getting through. */
+  /** What to ask before Rolla quits: null when there is no phone that could connect. One that isn't connected now is cut off too, and only notices once away from here. */
   quitQuestion(): Question | null {
-    if (!this.on) return null
-    const connected = this.report.phones.filter(phone => phone.state === 'connected')
-    if (!connected.length && !this.status().alwaysReachable) return null
-    const playing = new Set(connected.filter(phone => phone.watching).map(phone => phone.device))
+    if (!this.on || !(this.devices.list().length || this.devices.sharedLink)) return null
+    const playing = new Set(this.report.phones.filter(phone => phone.state === 'connected' && phone.watching).map(phone => phone.device))
     const [name, ...others] = this.devices.list().filter(device => playing.has(device.id)).sort((a, b) => Number(a.shares) - Number(b.shares)).map(device => device.name)
     const watching = !name ? '' : !others.length ? `${name} is watching. ` : `${name} and ${others.length === 1 ? others[0] : `${others.length} others`} are watching. `
     return {

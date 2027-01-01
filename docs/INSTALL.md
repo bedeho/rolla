@@ -28,6 +28,8 @@ Closing the window only hides it: Rolla keeps running, so transcription, downloa
 - **macOS:** click Rolla in the Dock to bring it back. To quit, choose **Quit Rolla** in the Rolla menu (⌘Q).
 - **Windows and Linux:** click Rolla's icon beside the clock to bring it back (Windows may keep it under the **^** arrow). To quit, right-click the icon and choose **Quit Rolla**. A Linux desktop that shows no such icons brings the window back when you open Rolla again, and quits with Ctrl+Q.
 
+Rolla asks before it quits if you watch on a phone, which can't connect until you open Rolla again.
+
 ## Updates
 
 The Microsoft Store updates the Rolla you got there. Any other Rolla checks for new versions by itself, shortly after it opens and then every hour. It downloads them in the background, with the progress in the top bar, and installs them the next time you quit; **Restart to update** in the top bar installs one at once, and asks first if that would interrupt something.

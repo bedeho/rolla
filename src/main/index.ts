@@ -839,7 +839,7 @@ let quitting = false
 let quitAgreed = false
 // Told to stop by the system or a terminal, where a question in the window would go unanswered.
 for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) process.on(signal, () => { quitAgreed = true; app.quit() })
-/** Asks before quitting cuts off phones that are connected, or that should always get through. */
+/** Asks before quitting cuts off the person's phones. */
 async function mayQuit(): Promise<boolean> {
   const question = quitAgreed || HIDE_WINDOW || !window ? null : phone?.quitQuestion()
   // Asked to quit once more while the question is open: that is the answer.
