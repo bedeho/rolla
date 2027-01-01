@@ -9,10 +9,9 @@
 .watch-flowcharts .chart-card-words { flex: none; }
 .watch-flowcharts .chart-card-words button { opacity: 0; transition: opacity var(--motion-fast) ease; }
 .watch-flowcharts .chart-card:is(:hover, :focus-within) .chart-card-words button { opacity: 1; }
-.watch-flowcharts-empty { max-width: 360px; margin: 8vh auto 10px; color: #b1baaf; text-align: center; }
-.watch-flowcharts-empty svg { color: #d6ff62; }
-.watch-flowcharts-empty h2 { margin: 12px 0 5px; color: #f2f5ef; font-size: 18px; }
-.watch-flowcharts-empty p { margin: 0; font-size: 14px; line-height: 1.6; }
-.watch-flowcharts-empty + .make-chart { justify-items: center; width: 100%; max-width: 400px; margin: 8px auto 0; text-align: center; }
+.watch-flowcharts-empty { margin: auto auto 0; text-align: center; }
+.watch-flowcharts-empty h2 { margin: 0 0 6px; color: #f2f5ef; font-size: 20px; }
+.watch-flowcharts-empty p { margin: 0; color: #b1baaf; font-size: 14px; line-height: 1.5; }
+.watch-flowcharts-empty + .make-chart { justify-items: center; gap: 14px; margin: 12px auto auto; text-align: center; }
 /* Being made, with nothing else in the tab. */
 .watch-flowcharts > .making-chart:only-child { width: 100%; max-width: 540px; margin: auto; }
