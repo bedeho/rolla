@@ -3,14 +3,14 @@
 // in front, do as well.
 //
 // ROLLA_PHONE_URL: the phone server, where a typed code is looked up (a scanned code names its own server).
-// ROLLA_CREDITS_URL: the credits server, which emails reports of quiz questions to its owner. "off" for none.
+// ROLLA_CREDITS_URL: the credits server, which has the accounts and emails reports of quiz questions to its owner. "off" for none.
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseEnv } from 'node:util'
 import { ROOT } from '../scripts/lib/common.mjs'
 
-export const NO_PHONE_SERVER = 'The app will have no "Type the code" button, only scanning: set ROLLA_PHONE_URL to the address of your phone server to add it.'
-export const NO_CREDITS_SERVER = 'The app will have no "Report question" button, which Google Play asks for: set ROLLA_CREDITS_URL to the address of your credits server to add it.'
+export const NO_PHONE_SERVER = 'The app will have no "Type a code" button, only scanning: set ROLLA_PHONE_URL to the address of your phone server to add it.'
+export const NO_CREDITS_SERVER = 'The app will have no email sign-in and no "Report question" button, which Google Play asks for: set ROLLA_CREDITS_URL to the address of your credits server to add it.'
 
 /** A server's address, or null when none is set. */
 function address(name, env, dotenv) {

@@ -136,6 +136,14 @@ export function Videos({
   onProcessingOpenChange: (open: boolean) => void;
 }): ReactElement {
   const [dragging, setDragging] = useState(false);
+  // The page is not told that a drag has left if what was under it went away meanwhile. The pointer
+  // only moves again once the drag is over.
+  useEffect(() => {
+    if (!dragging) return;
+    const over = () => setDragging(false);
+    window.addEventListener("pointermove", over);
+    return () => window.removeEventListener("pointermove", over);
+  }, [dragging]);
   // The label manager, over the page.
   const [labelsOpen, setLabelsOpen] = useState(false);
   const labelManager = usePresence(labelsOpen);
@@ -477,7 +485,8 @@ export function Videos({
         setDragging(true);
       }}
       onDragLeave={(event) => {
-        if (event.currentTarget === event.target) setDragging(false);
+        // Also sent from one thing on the page to the next; out of the page, or the window, is what counts.
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false);
       }}
       onDrop={(event) => {
         if (!event.dataTransfer.types.includes("Files")) return;
@@ -816,7 +825,7 @@ export function Videos({
                 ))}
               </LoadingRegion>
               <div className="folder-import-actions">
-                <button type="button" onClick={cancelReview}>
+                <button type="button" className="key-test" onClick={cancelReview}>
                   Cancel
                 </button>
               </div>
@@ -845,7 +854,7 @@ export function Videos({
               <h2>Name instructional</h2>
               <p>
                 {shownName.paths.length
-                  ? `${shownName.paths.length} dropped videos will be added to this instructional.`
+                  ? `${shownName.paths.length} ${shownName.paths.length === 1 ? "video" : "videos"} will be added to this instructional.`
                   : "Create an empty instructional, then add videos."}
               </p>
               <input
@@ -976,6 +985,7 @@ export function Videos({
               <div className="folder-import-actions">
                 <button
                   type="button"
+                  className="key-test"
                   onClick={() => {
                     setFolderDialog(null);
                     setPendingLooseMedia(null);

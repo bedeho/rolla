@@ -65,13 +65,12 @@ function hostIn(text: string | null): { name?: unknown; platform?: unknown } | n
 
 /**
  * What was saved, checked. An app from before accounts kept one pairing, or the sample library, and the
- * computer's name apart from it. withDemo: whether this app has a sample library.
+ * computer's name apart from it.
  */
-export async function readSaved(text: string | null, withDemo: boolean, oldHost: string | null = null): Promise<Saved> {
+export async function readSaved(text: string | null, oldHost: string | null = null): Promise<Saved> {
   let value: unknown
   try { value = JSON.parse(text ?? 'null') } catch { return NOTHING_SAVED }
-  const keep = (library: SavedLibrary | null): library is SavedLibrary => library !== null && (library.kind !== 'demo' || withDemo)
-  if (value === DEMO) return withDemo ? { account: null, libraries: [DEMO_LIBRARY], current: DEMO } : NOTHING_SAVED
+  if (value === DEMO) return { account: null, libraries: [DEMO_LIBRARY], current: DEMO }
   const old = readPairing(value)
   if (old) {
     const host = hostIn(oldHost), id = await libraryId(old.room)
@@ -79,7 +78,7 @@ export async function readSaved(text: string | null, withDemo: boolean, oldHost:
   }
   const saved = value as Partial<Saved> | null
   if (typeof saved !== 'object' || saved === null) return NOTHING_SAVED
-  const libraries = (Array.isArray(saved.libraries) ? saved.libraries : []).map(readLibrary).filter(keep)
+  const libraries = (Array.isArray(saved.libraries) ? saved.libraries : []).map(readLibrary).filter(library => library !== null)
     .filter((library, index, all) => all.findIndex(other => other.id === library.id) === index)
   return { account: readAccount(saved.account), libraries, current: libraries.find(library => library.id === saved.current)?.id ?? libraries[0]?.id ?? null }
 }

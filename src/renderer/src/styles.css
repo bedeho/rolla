@@ -832,6 +832,9 @@ body,
 .drop-empty:not(.search-empty) {
   margin: auto;
 }
+/* Every dialog is above the page, whose cards, arrows and drawer have layers of their own. In :where(),
+   so that a dialog that names its own layer wins, whichever file it is in. */
+:where(.modal-backdrop) { z-index: 850; }
 .modal-backdrop {
   position: fixed;
   inset: 0;
@@ -871,14 +874,17 @@ body,
   width: min(680px, calc(100vw - 36px));
   max-height: min(760px, calc(100vh - 36px));
 }
+/* Only the list gives way when there are more folders than fit. */
+.folder-import-modal > :not(.folder-import-list) { flex: none; }
 .folder-import-list {
   width: 100%;
   overflow: auto;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding-right: 3px;
+  scrollbar-color: #71816d transparent;
 }
+.folder-import-row { flex: none; }
 .folder-import-row {
   width: 100%;
   box-sizing: border-box;
@@ -902,10 +908,10 @@ body,
 }
 .folder-cover-placeholder { display: grid; place-items: center; color: #a7b79b; }
 .folder-import-details { min-width: 0; display: flex; flex-direction: column; gap: 5px; }
-.folder-import-details input { box-sizing: border-box; font-weight: 650; }
+.import-backdrop .modal input:not([type="checkbox"]) { box-sizing: border-box; font: 600 14px Manrope, sans-serif; }
 .folder-import-details small { color: #9eaa9a; font-size: 11px; }
-.folder-import-actions { width: 100%; display: flex; justify-content: flex-end; gap: 9px; }
-.folder-import-actions button:not(.new) { background: #343d33; }
+.folder-import-actions { width: 100%; display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+.import-backdrop .modal :is(.new, .key-test) { padding: 10px 14px; font: 700 13px Manrope, sans-serif; }
 .close {
   position: absolute;
   right: 15px;

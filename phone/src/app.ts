@@ -12,7 +12,7 @@ import { addWatchRange, rangeCoverage, VIEWED_SHARE, watchedTotal } from '../../
 import { filterTerms, matchesTerms } from '../../src/shared/chapter-filter'
 import { displayTitle } from '../../src/shared/instructional-title'
 import { buildShelves, labelGroups, LIBRARY_SORTS, runtimeLabel, sortEntries, type LibraryAreaSort, type LibraryEntry } from '../../src/shared/library-view'
-import { lastWatched, resumePoint, startingPoint, watchShelves, watchStatus, type WatchStatus } from '../../src/shared/watch-next'
+import { lastWatched, resumePoint, startingPoint, timeLeft, watchShelves, watchStatus, type WatchStatus } from '../../src/shared/watch-next'
 import {
   AUDIO_KBPS, closestQuality, CONVERTED_QUALITIES, isPlaybackQuality, QUALITY_SIZES,
   type ConvertedQuality, type PlaybackOptions, type PlaybackQuality,
@@ -307,7 +307,7 @@ function outlineList(detail: PhoneInstructionalDetail, options: OutlineOptions):
   const open = new Set([options.current().videoId])
   const parts = groups.flatMap(group => group.parts)
   const marked = () => { draw(); options.onMark() }
-  let timeLeft: HTMLElement | null = null
+  let playingTime: HTMLElement | null = null
   const row = (part: PathPart, first: boolean, last: boolean): HTMLElement => {
     const key = partKey(part)
     const playing = key === partKey(options.current()), next = options.next(), follows = next !== null && key === partKey(next)
@@ -316,7 +316,7 @@ function outlineList(detail: PhoneInstructionalDetail, options: OutlineOptions):
     const missed = !playing && !follows && options.results().get(key)?.result === 'missed'
     const { ring, star } = markButtons(detail, part, playing, marked)
     const time = h('span', { class: 'time' }, playing ? options.left() : missed ? 'Watch again' : lengthLabel(partLength(part)))
-    if (playing) timeLeft = time
+    if (playing) playingTime = time
     const showNext = follows && !compact
     const idea = (compact && (playing || follows)) ? options.idea(part) : ''
     const classes = [
@@ -336,7 +336,7 @@ function outlineList(detail: PhoneInstructionalDetail, options: OutlineOptions):
   const list = (group: PathGroup, id?: string) => h('ol', { class: 'chapters', 'data-volume': id }, ...group.parts.map((part, at) => row(part, at === 0, at === group.parts.length - 1)))
   const draw = () => {
     rows.clear()
-    timeLeft = null
+    playingTime = null
     drawn = position()
     element.replaceChildren(...groups.map(group => {
       if (!folds(group)) return h('section', {}, group.title !== null && !chaptered && h('h2', { class: 'section-name' }, group.title), list(group))
@@ -383,7 +383,7 @@ function outlineList(detail: PhoneInstructionalDetail, options: OutlineOptions):
   }
   const markCurrent = () => {
     if (position() !== drawn) redraw()
-    else if (timeLeft && timeLeft.textContent !== options.left()) timeLeft.textContent = options.left()
+    else if (playingTime && playingTime.textContent !== options.left()) playingTime.textContent = options.left()
   }
   return { element, redraw, markCurrent, reveal }
 }
@@ -674,7 +674,7 @@ function renderEntry(): void {
     const text = JSON.stringify([room, navigator.onLine])
     if (text === shown) return
     shown = text
-    waitingScreen(who, room, { onType: () => go({ name: 'code' }), onSignOut: () => void signOut(), onTryAgain: askAccountAgain })
+    waitingScreen(who, room, { onType: () => go({ name: 'code' }), onSignOut: () => void signOut(), onDelete: confirmDeleteAccount, onTryAgain: askAccountAgain })
   }
   libraryListeners.add(draw)
   draw()
@@ -704,7 +704,7 @@ function opened(): void {
 }
 function connectToOpen(): void {
   const library = openLibrary()
-  if (library?.kind === 'demo') { if (platform.demo) useLocal(platform.demo); return }
+  if (library?.kind === 'demo') { useLocal(platform.demo); return }
   if (library?.pairing) connectTo(library.pairing, {
     computer, platform: library.platform, shares: library.shares,
     own: (ask, tell) => ownProgress(ask, { library: library.id, storage: localStorage, changed: tell }),
@@ -811,6 +811,8 @@ function confirmDanger(title: string, detail: string, action: string, run: () =>
   no.focus({ preventScroll: true })
 }
 
+const confirmDeleteAccount = () => confirmDanger('Delete your Rolla account?', 'Your handle, your email and the credit you have left are gone for good, and your phones disconnect. Your instructionals stay on your computer.', 'Delete account', deleteAccount)
+
 const COUNT_NOTE = 'Shares whether connecting worked, on Wi-Fi or mobile data, and the kind of phone and computer. No names, addresses or videos.'
 const ALERTS_NOTE = 'Get an alert when Rolla closes or your computer goes to sleep, in time to fix it, and when it is back. For this, Rolla’s server keeps the address of this phone for notifications.'
 const QUIZ_NOTE = 'To write the questions, your computer sends the transcript and chapter titles of videos you play here to OpenAI.'
@@ -884,7 +886,7 @@ function renderSettings(): void {
       h('section', {},
         heading('About'),
         row('Help and privacy', 'onward', () => go({ name: 'about' })),
-        account() && h('button', { class: 'settings-row danger', onclick: () => confirmDanger('Delete your Rolla account?', 'Your handle, your email and the credit you have left are gone for good, and your phones disconnect. Your instructionals stay on your computer.', 'Delete account', deleteAccount) }, 'Delete account')),
+        account() && h('button', { class: 'settings-row danger', onclick: confirmDeleteAccount }, 'Delete account')),
     )
   }
   libraryListeners.add(draw)
@@ -1021,8 +1023,7 @@ function continueCard(entry: Entry): HTMLElement {
   const at = item.resume ?? null
   const positionMs = at?.positionMs ?? item.place?.positionMs ?? 0
   const share = at?.durationMs ? Math.min(1, positionMs / at.durationMs) : 0
-  const left = at?.durationMs ? formatDuration(at.durationMs - positionMs) || 'under a minute' : ''
-  const where = positionMs === 0 ? 'Up next' : left ? `${left} left` : `Left at ${clock(positionMs / 1000)}`
+  const where = positionMs === 0 ? 'Up next' : timeLeft(positionMs, at?.durationMs ?? null) ?? `Left at ${clock(positionMs / 1000)}`
   return h('button', { class: 'continue', onclick: () => openInstructional(item.id) },
     coverBox(entry),
     h('span', { class: 'continue-text' },

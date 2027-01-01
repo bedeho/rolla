@@ -12,7 +12,7 @@ remembered is remembered there.
 - On the iPhone it can send an alert when the computer goes away and when it is back, also while it is closed
   ([phone/README.md](../phone/README.md#alerts)).
 - It opens at once with a copy of the library, while it connects.
-- On Android, the code DEMO-2026 opens a small sample library, without a computer.
+- The code DEMO-2026 opens a small sample library, without a computer.
 - It scans the code itself, keeps its sign-in and keys in the Keychain or Keystore, turns the screen
   sideways for full screen, and keeps it on while a video plays.
 
@@ -21,7 +21,7 @@ remembered is remembered there.
 | The interface: screens, player, connection | `../phone/src/` |
 | Its styles | `assets/app.css` |
 | What the app gives it | `src/main.ts` |
-| Android's sample library | `../phone/src/demo.ts`, texts and pictures in `demo/`, videos made by `build-demo.mjs` |
+| The sample library | `../phone/src/demo.ts`, texts and pictures in `demo/`, videos made by `build-demo.mjs` |
 | iPhone: Keychain, scanner, full screen, alerts | `ios/App/App/RollaNative.swift`, `ScannerViewController.swift`, `RollaViewController.swift` |
 | Android: Keystore, scanner, full screen | `android/app/src/main/java/one/rolla/app/` |
 
@@ -36,7 +36,7 @@ npm run sync
 ```
 
 That builds `www/` and copies it into both projects. `www/`, the copies, the sample library's videos
-(`android/demo/`) and the iPhone icon are generated and never committed.
+(`demo-built/`) and the iPhone icon are generated and never committed.
 
 The build needs the addresses of the servers your Rolla uses. Put them in `.env`, at the top of the
 repository, once:
@@ -58,15 +58,13 @@ type the code, or open the link with `xcrun simctl openurl booted 'rolla://pair?
 
 ### The sample library
 
-Google's reviewers must be able to use the whole app at any time, without a computer. So the Android app has
-two short drawn lessons inside it: tap **Type a code** and type `DEMO-2026`. No computer ever shows that
-code: it has an O and a 0 in it, which a computer's codes leave out. The code is no secret, and Google Play's
-description gives it: Google allows no hidden features, and an app must work the same for its reviewers as for
-everyone.
+The stores' reviewers must be able to use the app at any time, without a computer. So it has two short drawn
+lessons inside it: tap **Type a code** and type `DEMO-2026`. No computer ever shows that code: it has an O and a 0
+in it, which a computer's codes leave out. The code is no secret, and the description in both stores gives it:
+neither allows hidden features, and an app must work the same for its reviewers as for everyone.
 
 It answers the same requests as a computer (`PhoneRpc`), so a request added there needs an answer in
-`demo.ts` too, which the type check asks for. The iPhone app has no sample library: there, the code is like any
-wrong one.
+`demo.ts` too, which the type check asks for.
 
 ### Put it on your iPhone
 

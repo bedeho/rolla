@@ -126,7 +126,7 @@ the server that introduces the two. **Prototype.**
 | Alerts: on the phone; when and what; through Apple | `phone/src/alerts.ts`; `phone/src/away-alerts.ts`; `phone/src/apns.ts` |
 | Whether a computer is there, as this server sees it | `phone/src/presence.ts` |
 | The phone's side of the connection | `phone/src/connection.ts` |
-| The Android app's sample library, in place of a computer | `phone/src/demo.ts` ([mobile/README.md](../mobile/README.md#the-sample-library)) |
+| The sample library, in place of a computer | `phone/src/demo.ts` ([mobile/README.md](../mobile/README.md#the-sample-library)) |
 | Reporting a quiz question to the Rolla team | `phone/src/report.ts`, sent by `mobile/src/main.ts` |
 | What the viewer needs from the app | `phone/src/platform.ts`, `mobile/src/main.ts` |
 | The protocol both sides share | `src/renderer/src/phone-link.ts` |
