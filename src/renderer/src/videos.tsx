@@ -825,7 +825,7 @@ export function Videos({
                 ))}
               </LoadingRegion>
               <div className="folder-import-actions">
-                <button type="button" onClick={cancelReview}>
+                <button type="button" className="key-test" onClick={cancelReview}>
                   Cancel
                 </button>
               </div>
@@ -854,7 +854,7 @@ export function Videos({
               <h2>Name instructional</h2>
               <p>
                 {shownName.paths.length
-                  ? `${shownName.paths.length} dropped videos will be added to this instructional.`
+                  ? `${shownName.paths.length} ${shownName.paths.length === 1 ? "video" : "videos"} will be added to this instructional.`
                   : "Create an empty instructional, then add videos."}
               </p>
               <input
@@ -985,6 +985,7 @@ export function Videos({
               <div className="folder-import-actions">
                 <button
                   type="button"
+                  className="key-test"
                   onClick={() => {
                     setFolderDialog(null);
                     setPendingLooseMedia(null);
