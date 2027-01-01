@@ -1,6 +1,6 @@
 // A small sample library inside the app, for looking around before there is a computer to pair with. It
-// opens with a code of its own, which works at any time and on any phone: Google's reviewers need one,
-// and Google Play's description tells everyone else. Only the Android app has it (mobile/src/main.ts).
+// opens with a code of its own, which works at any time and on any phone: the stores' reviewers need one,
+// and the descriptions in the stores tell everyone else.
 //
 // It answers what a computer would (PhoneRpc in src/renderer/src/phone-link.ts), so every screen works as
 // it does with one. The instructor and his instructionals are made up; their texts and pictures are in

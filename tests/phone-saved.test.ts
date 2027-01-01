@@ -12,30 +12,30 @@ const apart = (letter: string, more = {}) => libraryOf('https://phone.example', 
 describe('what the phone has saved', () => {
   it('comes back as it was', async () => {
     const saved: Saved = { account: { session: 's', email: 'ana@example.com', handle: 'ana' }, libraries: [own('a', true), apart('b')], current: apart('b').id }
-    expect(await readSaved(JSON.stringify(saved), false)).toEqual(saved)
+    expect(await readSaved(JSON.stringify(saved))).toEqual(saved)
   })
 
   it('takes over the one computer an app from before accounts was paired with', async () => {
     const { pairing } = own('a')
     // That app knew one room, which the library is known by from now on, also to the account's computers.
     const id = await libraryId(room('a'))
-    const saved = await readSaved(JSON.stringify(pairing), false, JSON.stringify({ name: 'Home computer', platform: 'mac' }))
+    const saved = await readSaved(JSON.stringify(pairing), JSON.stringify({ name: 'Home computer', platform: 'mac' }))
     expect(saved).toEqual({ account: null, current: id, libraries: [{ ...own('a'), id, computer: 'Home computer' }] })
-    expect((await readSaved(JSON.stringify(pairing), false, 'not json')).libraries[0]).toMatchObject({ pairing, computer: null, platform: null })
+    expect((await readSaved(JSON.stringify(pairing), 'not json')).libraries[0]).toMatchObject({ pairing, computer: null, platform: null })
   })
 
-  it('takes over the sample library, only in an app that has one', async () => {
-    expect(await readSaved('"demo"', true)).toEqual({ account: null, libraries: [DEMO_LIBRARY], current: 'demo' })
-    expect(await readSaved('"demo"', false)).toEqual(NOTHING_SAVED)
-    expect(await readSaved(JSON.stringify({ account: null, libraries: [DEMO_LIBRARY], current: 'demo' }), false)).toEqual(NOTHING_SAVED)
+  it('takes over the sample library', async () => {
+    expect(await readSaved('"demo"')).toEqual({ account: null, libraries: [DEMO_LIBRARY], current: 'demo' })
+    const saved: Saved = { account: null, libraries: [DEMO_LIBRARY], current: 'demo' }
+    expect(await readSaved(JSON.stringify(saved))).toEqual(saved)
   })
 
   it('is nothing when it can’t be read', async () => {
-    for (const text of [null, '', '{', '7', '[]', '{"libraries":{}}', '{"libraries":[null,{"kind":"computer"}],"account":{"session":""}}', JSON.stringify({ libraries: [{ ...apart('b'), id: 'b' }] })]) expect(await readSaved(text, true), String(text)).toEqual(NOTHING_SAVED)
+    for (const text of [null, '', '{', '7', '[]', '{"libraries":{}}', '{"libraries":[null,{"kind":"computer"}],"account":{"session":""}}', JSON.stringify({ libraries: [{ ...apart('b'), id: 'b' }] })]) expect(await readSaved(text), String(text)).toEqual(NOTHING_SAVED)
   })
 
   it('opens another library when the open one can’t be read', async () => {
-    expect((await readSaved(JSON.stringify({ account: null, libraries: [own('a')], current: 'gone' }), false)).current).toBe(own('a').id)
+    expect((await readSaved(JSON.stringify({ account: null, libraries: [own('a')], current: 'gone' }))).current).toBe(own('a').id)
   })
 })
 

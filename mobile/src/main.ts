@@ -27,10 +27,11 @@ declare const ROLLA_VERSION: string
 declare const ROLLA_PHONE_URL: string | null
 declare const ROLLA_CREDITS_URL: string | null
 
-/** A file of the sample library, which only the Android app has inside it (build-demo.mjs). */
+/** A file of the sample library, which is inside the app (build-demo.mjs). */
 async function demoFile(file: string): Promise<ArrayBuffer> {
   const answer = await fetch(`demo/${file}`)
-  if (!answer.ok) throw new Error(`The app has no ${file}.`)
+  // On iPhone, Capacitor gives a video no status at all, which reads as 0. A file that isn't there fails there.
+  if (!answer.ok && answer.status !== 0) throw new Error(`The app has no ${file}.`)
   return answer.arrayBuffer()
 }
 
@@ -61,7 +62,7 @@ async function open(): Promise<void> {
     version: ROLLA_VERSION,
     deviceName: name,
     server: ROLLA_PHONE_URL,
-    demo: kind === 'android' ? changed => demoLibrary({ load: demoFile, changed, storage: localStorage }) : null,
+    demo: changed => demoLibrary({ load: demoFile, changed, storage: localStorage }),
     report: ROLLA_CREDITS_URL === null ? null : message => sendReport(ROLLA_CREDITS_URL, message, kind === 'android' ? 'Android phone' : 'iPhone'),
     credits: ROLLA_CREDITS_URL === null ? null : askCredits(ROLLA_CREDITS_URL),
     save: saved => native.savePairing({ value: saved.account || saved.libraries.length ? JSON.stringify(saved) : null }),
@@ -83,7 +84,7 @@ async function open(): Promise<void> {
   }
   // Only links with a code: anything else that opens the app just opens it.
   const pairs = (url: string | undefined): url is string => url !== undefined && readPairingLink(url)?.kind === 'pair'
-  const saved = await readSaved(value, platform.demo !== null, localStorage.getItem('rolla-host'))
+  const saved = await readSaved(value, localStorage.getItem('rolla-host'))
   // A reload of the page (iOS ends the page of an app in the background when memory runs low) keeps
   // the launch link, whose code was used: it is acted on once.
   const usedLink = sessionStorage.getItem('rolla-launch-link')

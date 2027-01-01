@@ -18,8 +18,8 @@ export interface Platform {
   deviceName: string
   /** The phone server a typed code is for, and where the computers of an account are found, or null when the app was built without one. A scanned code names its own. */
   server: string | null
-  /** Opens the sample library inside the app, for its code (demo.ts), or null where the app has none. */
-  demo: ((changed: (event: PhoneEvent) => void) => LocalLibrary) | null
+  /** Opens the sample library inside the app, for its code (demo.ts). */
+  demo(changed: (event: PhoneEvent) => void): LocalLibrary
   /** Asks the credits server, which has the accounts, or null when the app was built without one: then there is no signing in, only codes. */
   credits: CreditsRequest | null
   /** Sends a report to the Rolla team (report.ts), or null when the app was built without a server that takes them. Fails with a message for the person. */

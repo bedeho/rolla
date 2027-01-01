@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Builds what goes inside the app into www/: the phone client with this app's entry (src/main.ts) and
-// its styles (assets/). Also makes the Android app's sample library (build-demo.mjs), and draws the iPhone's
+// its styles (assets/). Also makes the sample library (build-demo.mjs), and draws the iPhone's
 // app icon from the brand artwork if it is missing. `npm run sync` then copies www/ into the iOS and Android projects.
 //
 // ROLLA_PHONE_URL: the phone server a typed code is for (phone-server.mjs). Without it, the app only scans codes.
@@ -57,8 +57,10 @@ await build({
   logLevel: 'info',
 })
 
-// Not in www/, which both apps get: Gradle adds it to the Android app alone (android/app/build.gradle).
-await buildDemo(join(here, 'android/demo/public/demo'), ffmpeg)
+// Made apart, since www/ starts empty every time and the videos take a while.
+const demo = join(here, 'demo-built')
+await buildDemo(demo, ffmpeg)
+cpSync(demo, join(www, 'demo'), { recursive: true })
 
 const icon = join(here, 'ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png')
 if (!process.env.ROLLA_SKIP_ICON && !existsSync(icon)) {

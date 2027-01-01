@@ -1,4 +1,6 @@
 node_modules/
 www/
+# The sample library, made by build-demo.mjs
+demo-built/
 # Drawn from resources/brand by build.mjs
 ios/App/App/Assets.xcassets/AppIcon.appiconset/*.png

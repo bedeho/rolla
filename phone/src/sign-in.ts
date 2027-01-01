@@ -112,7 +112,7 @@ export function emailCodeScreen(server: AccountServer, email: string, actions: {
 }
 
 /** Signed in, and no computer has let this phone in yet. It is drawn again as what is known of them changes. */
-export function waitingScreen(account: SavedAccount, room: { computers: AccountComputer[] | null; problem: string }, actions: { onType(): void; onSignOut(): void; onTryAgain(): void }): void {
+export function waitingScreen(account: SavedAccount, room: { computers: AccountComputer[] | null; problem: string }, actions: { onType(): void; onSignOut(): void; onDelete(): void; onTryAgain(): void }): void {
   if (!room.computers) { page({ pattern: true, label: 'Signing in' }, h('div', { class: 'entry-high' }, spinner()), navigator.onLine ? null : h('p', {}, 'This phone has no internet. Check Wi-Fi or mobile data.'), textButton('Sign out', actions.onSignOut)); return }
   const waiting = waitingFor(room.computers)
   // A handle is chosen on a computer, so Rolla is there already, and has never let phones in.
@@ -129,7 +129,8 @@ export function waitingScreen(account: SavedAccount, room: { computers: AccountC
     h('div', { class: 'entry-actions' },
       opening && room.problem ? h('button', { class: 'wide-primary', onclick: actions.onTryAgain }, 'Try again') : !waiting && first && getRolla('wide-primary'),
       !(opening && !room.problem) && quiet('keyboard', 'Type a code instead', actions.onType)),
-    textButton('Sign out', actions.onSignOut))
+    // Signing in here may have made the account, and Settings can't be reached without a library.
+    h('div', { class: 'two-links' }, textButton('Sign out', actions.onSignOut), textButton('Delete account', actions.onDelete)))
 }
 
 // ---------- Codes ----------
@@ -137,7 +138,7 @@ export function waitingScreen(account: SavedAccount, room: { computers: AccountC
 export interface CodeActions {
   /** The phone was let into a library. */
   onLibrary(library: SavedLibrary): void
-  /** Open the sample library: its code was typed, in an app that has it. */
+  /** Open the sample library: its code was typed. */
   onDemo(): void
   onBack(): void
 }
@@ -174,7 +175,7 @@ export function codeScreen(platform: Platform, actions: CodeActions, given: Code
   const { element, send } = form({
     label: 'Code', button: 'Continue', input, problem,
     submit: async () => {
-      if (platform.demo && isDemoCode(input.value)) { actions.onDemo(); return }
+      if (isDemoCode(input.value)) { actions.onDemo(); return }
       const code = readPairingCode(input.value)
       const server = token ? given!.server : platform.server
       if (!code) throw new Error('Check the code. It has 8 letters and numbers.')

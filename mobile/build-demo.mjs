@@ -1,4 +1,4 @@
-// Makes the videos and timeline pictures of the sample library the Android app has inside it
+// Makes the videos and timeline pictures of the sample library inside the app
 // (phone/src/demo.ts), from the pictures and texts in demo/. The pictures were drawn for Rolla: the
 // instructor and his instructionals are made up. The videos move slowly over them and have no sound.
 import { execFile } from 'node:child_process'
