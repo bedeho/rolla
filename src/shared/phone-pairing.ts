@@ -20,8 +20,8 @@
 //   to its part before it sees the other's (the phone sends a hash first), so nobody can keep
 //   trying until the numbers happen to agree: one try, one chance in a million.
 //
-// Either way the computer then sends the phone its key and the computer's room over the encrypted
-// connection, never through the server. Used by Rolla's main process, its hidden phone page and
+// Either way the computer then sends the phone its key and the room to find the computer in over the
+// encrypted connection, never through the server. Used by Rolla's main process, its hidden phone page and
 // the phone app, so it uses Web Crypto only.
 
 /**
@@ -95,10 +95,17 @@ export function readPairingCode(typed: string): string | null {
 /** As it is shown: ABCD-EFGH. */
 export const formatPairingCode = (code: string): string => `${code.slice(0, 4)}-${code.slice(4)}`
 
-/** The room the computer waits in for its paired phones: a hash of its secret, so the server can't work the secret out. */
+/** The room the computer waits in for its owner's phones: a hash of its secret, so the server can't work the secret out. */
 export async function roomForSecret(secret: string): Promise<string> {
   return base64Url(await sha256(`rolla-phone-room|${secret}`)).slice(0, 32)
 }
+
+/** What a computer's guests know its library by, so that a second invite takes the place of the first. It gives away none of its rooms. */
+export async function guestLibraryId(secret: string): Promise<string> {
+  return base64Url(await sha256(`rolla-phone-guests|${secret}`)).slice(0, 32)
+}
+/** A room for one guest. */
+export const newGuestRoom = (): string => newKey().slice(0, 32)
 
 /** The room the computer waits in for a phone with this code. */
 export async function roomForCode(code: string): Promise<string> {
@@ -123,12 +130,13 @@ export const formatMatchingNumber = (number: string): string => `${number.slice(
 /** How a phone reaches its computer again. device null: paired through a link made by Rolla 0.3.6 or older, which every such phone shares. */
 export interface PhonePairing { server: string; room: string; device: string | null; key: string }
 
-/** What the computer sends a phone it has let in. guest: it came with an invite, and can only watch. owner: whose library it is, for a guest. */
-export interface PairingResult { room: string; device: string; key: string; hostName: string; guest?: boolean; owner?: string }
+/** What the computer sends a phone it has let in. guest: it came with an invite, and can only watch. owner and library: whose library it is, and what this computer's guests know it by, for a guest. */
+export interface PairingResult { room: string; device: string; key: string; hostName: string; guest?: boolean; owner?: string; library?: string }
 
 export function isPairingResult(value: unknown): value is PairingResult {
   const result = value as Partial<PairingResult> | null
   return typeof result === 'object' && result !== null && typeof result.room === 'string' && ROOM.test(result.room) && isDeviceId(result.device) && isKey(result.key) && typeof result.hostName === 'string'
+    && (!result.guest || (typeof result.library === 'string' && ROOM.test(result.library)))
 }
 
 /** What a code is for, which the computer says before anything is decided. covers: instructionals whose cover may be asked for, to show what the invite is to. */

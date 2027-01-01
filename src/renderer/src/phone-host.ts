@@ -1,20 +1,21 @@
 // The hidden page that connects phones to this computer (src/main/phone-viewer.ts opens it).
 //
-// It stays in this computer's signaling room, answers each phone that proves it holds its key, and
-// then serves the phone over WebRTC data channels: library requests on the "rpc" channel, and videos
-// and covers on a channel each (protocol in phone-link.ts).
+// It stays in this computer's signaling rooms, one for the owner's phones and one for each guest, answers
+// each phone that proves it holds its key, and then serves the phone over WebRTC data channels: library
+// requests on the "rpc" channel, and videos and covers on a channel each (protocol in phone-link.ts).
+// What a phone may have, Rolla's main process decides at every request.
 //
 // It also waits wherever a new phone may come from: the room of the account, for phones signed in to it,
 // and the room of each code given out, on the screen or in an invite. There a phone can do nothing but
 // be let in (src/shared/phone-pairing.ts).
-import type { PhoneConnection, PhoneHostApi, PhoneHostCode, PhoneHostConfig, PhoneHostReport } from "../../shared/types";
+import type { PhoneAsker, PhoneConnection, PhoneHostApi, PhoneHostCode, PhoneHostConfig, PhoneHostReport } from "../../shared/types";
 import {
   connectionRoute, iceGatheringDone, MEDIA_CHUNK_BYTES, parseMediaLabel, PHONE_ICE_SERVERS, RPC_CHANNEL,
   sdpFingerprints, signalUrl, signDescription, verifyDescription, type MediaRequest, type PhoneEvent, type PhoneRpcRequest, type ServerNotice, type SignalMessage, type StreamStart,
 } from "./phone-link";
 import { diagnoseFailure, sdpCandidates } from "../../shared/phone-outcome";
-import { commitmentTo, isKey, isPhoneKind, matchingNumber, newKey, roomForCode, roomForSecret, type CodeOffer, type PhoneKind } from "../../shared/phone-pairing";
-import { ACCOUNT_ROOM, sessionProtocols, type AccountNotice, type HostMessage } from "../../shared/phone-signal";
+import { commitmentTo, isKey, isPhoneKind, matchingNumber, newKey, roomForCode, type CodeOffer, type PhoneKind } from "../../shared/phone-pairing";
+import { ACCOUNT_ROOM, ROOM_ENDED, sessionProtocols, type AccountNotice, type HostMessage } from "../../shared/phone-signal";
 
 declare global { interface Window { rollaHost: PhoneHostApi } }
 const host = window.rollaHost;
@@ -28,6 +29,9 @@ const PONG_MS = 5000;
 const PLAYED_OUT_MS = 90_000;
 /** How long a phone that couldn't connect stays listed, with the reason, in Rolla's window. */
 const FAILED_SHOWN_MS = 120_000;
+
+/** How long a guest's phone waits for its key until this computer is in its room. */
+const ENTER_MS = 4000;
 
 interface Phone { id: string; connection: RTCPeerConnection; info: PhoneConnection; guest: boolean; playing: number }
 const phones = new Map<string, Phone>();
@@ -56,6 +60,9 @@ class Room {
   private attempt = 0;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private waitingForPong: ReturnType<typeof setTimeout> | undefined;
+  private isEntered: () => void = () => undefined;
+  /** Once this computer was in the room for the first time. */
+  readonly entered = new Promise<void>((resolve) => { this.isEntered = resolve; });
 
   /** query: what else the server is told of this computer as it enters. */
   constructor(private readonly config: PhoneHostConfig, private readonly name: string, private readonly query: Record<string, string>, private readonly events: RoomEvents) {
@@ -85,8 +92,8 @@ class Room {
     this.waitingForPong = setTimeout(() => { if (this.socket === socket) { this.detach(socket); this.enter(); } }, PONG_MS);
   }
 
-  /** Whether everything sent has gone out. */
-  get flushed(): boolean { return this.socket?.readyState !== WebSocket.OPEN || this.socket.bufferedAmount === 0; }
+  /** Whether everything sent has gone out, also of a room that is being left. */
+  get flushed(): boolean { return !this.socket || this.socket.readyState === WebSocket.CLOSED || this.socket.bufferedAmount === 0; }
 
   /** Lets go of a dead connection, whose close event may come minutes later. */
   private detach(socket: WebSocket): void {
@@ -104,6 +111,7 @@ class Room {
     let ping: ReturnType<typeof setInterval> | undefined;
     socket.onopen = () => {
       this.attempt = 0;
+      this.isEntered();
       if (away) this.tell({ away });
       ping = setInterval(() => (socket.readyState === WebSocket.OPEN ? socket.send("ping") : clearInterval(ping)), PING_MS);
       this.events.open?.();
@@ -129,7 +137,6 @@ class Room {
 async function start(): Promise<void> {
   const config = await host.config();
   if (!config) return;
-  const room = await roomForSecret(config.secret);
   // The shared watch state changed, in Rolla's window or on a phone: every phone reloads what it shows of
   // it. A guest's is told only of what is in the library.
   host.onChanged((change) => {
@@ -143,25 +150,33 @@ async function start(): Promise<void> {
     for (const phone of [...phones.values()]) if (phone.info.device === device) { phone.connection.close(); phones.delete(phone.id); }
     report();
   });
-  own(config, room);
-  const account = config.session ? accountRoom(config, room) : null;
+  ownRoom(config);
+  follow(host.onGuestRooms, host.guestRooms, (next) => {
+    for (const [name, room] of guests) if (!next.includes(name)) { guests.delete(name); room.leave(true); }
+    for (const name of next) if (!guests.has(name)) guests.set(name, waitForPhones(config, name));
+  });
+  const ending = new Set<string>();
+  follow(host.onEndedRooms, host.endedRooms, (names) => {
+    for (const name of names) if (!ending.has(name)) { ending.add(name); endRoom(config, name); }
+  });
+  const account = config.session ? accountRoom(config) : null;
   let codes: CodeRoom[] = [];
   const setCodes = (next: PhoneHostCode[]) => {
     const kept = codes.filter((item) => next.some((code) => code.code === item.code));
     for (const item of codes) if (!kept.includes(item)) item.leave();
     codes = [...kept, ...next.filter((code) => !kept.some((item) => item.code === code.code)).map((code) => new CodeRoom(config, code))];
   };
-  let told = false;
-  host.onCodes((next) => { told = true; setCodes(next); });
-  void host.codes().then((current) => { if (!told) setCodes(current); });
+  follow(host.onCodes, host.codes, setCodes);
   host.onAway((reason) => {
+    const told = [...rooms];
     if (reason === "signed-out") account?.leave(true);
+    else if (reason === "forgotten") for (const item of told) item.leave(true);
     else {
       away = reason;
-      for (const item of rooms) item.tell({ away });
-      if (reason === null) for (const item of rooms) item.check();
+      for (const item of told) item.tell({ away });
+      if (reason === null) for (const item of told) item.check();
     }
-    void whenFlushed().then(() => host.awayTold());
+    void whenFlushed(told).then(() => host.awayTold());
   });
   // Keep each phone's route and round-trip time current for Rolla's window.
   setInterval(() => {
@@ -175,24 +190,53 @@ async function start(): Promise<void> {
   }, 5000);
 }
 
-/** Once what the rooms were told has left this computer, or a moment later if the network takes nothing. */
-async function whenFlushed(): Promise<void> {
-  for (let tries = 0; tries < 20 && ![...rooms].every((room) => room.flushed); tries++) await new Promise((resolve) => setTimeout(resolve, 25));
+/** Keeps up with something Rolla tells of: as it is now, and then each change. */
+function follow<T>(onChange: (listener: (value: T) => void) => void, now: () => Promise<T>, take: (value: T) => void): void {
+  let told = false;
+  onChange((value) => { told = true; take(value); });
+  void now().then((value) => { if (!told) take(value); });
 }
 
-/** This computer's own room, where the phones it knows find it. */
-function own(config: PhoneHostConfig, name: string): void {
-  new Room(config, name, {}, {
-    open: () => { signaling = "online"; lastError = null; report(); },
+/** Once what the rooms were told has left this computer, or a moment later if the network takes nothing. */
+async function whenFlushed(told: readonly Room[]): Promise<void> {
+  for (let tries = 0; tries < 20 && !told.every((room) => room.flushed); tries++) await new Promise((resolve) => setTimeout(resolve, 25));
+}
+
+/** The rooms of the guests, by name. */
+const guests = new Map<string, Room>();
+
+/** A room where phones this computer knows find it. */
+function waitForPhones(config: PhoneHostConfig, name: string, events: Partial<RoomEvents> = {}): Room {
+  return new Room(config, name, {}, {
+    ...events,
     message: (message, reply) => {
-      const { from, data, notice } = message;
-      if (notice?.type === "needs-account") { signaling = "needs-account"; report(); return; }
+      const { from, data } = message;
+      events.message?.(message, reply);
       if (!from || data?.type !== "offer") return;
       void answer(config, from, data).then(
         (answered) => reply(from, answered),
         (error: unknown) => { lastError = `A phone couldn't connect: ${error instanceof Error ? error.message : String(error)}`; report(); },
       );
     },
+  });
+}
+
+/**
+ * Tells a removed guest's room that it has ended, until the server has heard. Leaving it says so too, but
+ * only if this computer was connected to it then.
+ */
+function endRoom(config: PhoneHostConfig, name: string): void {
+  const room = new Room(config, name, { done: "true" }, {
+    message: () => undefined,
+    closed: (event) => { if (event.code === ROOM_ENDED) { room.leave(false); void host.roomEnded(name); } },
+  });
+}
+
+/** The room of the owner's phones, which also tells how this computer gets on with the phone server. */
+function ownRoom(config: PhoneHostConfig): void {
+  waitForPhones(config, config.room, {
+    open: () => { signaling = "online"; lastError = null; report(); },
+    message: ({ notice }) => { if (notice?.type === "needs-account") { signaling = "needs-account"; report(); } },
     closed: (event) => {
       signaling = "offline";
       if (event.code !== 4000) lastError = navigator.onLine ? "Can't reach the phone server. Trying again…" : "This computer is offline. Trying again…";
@@ -202,22 +246,35 @@ function own(config: PhoneHostConfig, name: string): void {
 }
 
 /** The room of the account, where phones signed in to it come to be let in. */
-function accountRoom(config: PhoneHostConfig, own: string): Room {
-  return new Room(config, ACCOUNT_ROOM, { computer: own }, {
+function accountRoom(config: PhoneHostConfig): Room {
+  // The server hangs up on phones whose sign-in was ended, as it only asks about it when they come.
+  const hangUp = (ended: string[]) => { if (ended.length) room.tell({ ended }); };
+  const room = new Room(config, ACCOUNT_ROOM, { computer: config.room }, {
+    open: () => void host.endedSessions().then(hangUp),
     message: (message, reply) => {
       const { from, session, data, notice } = message;
-      // A phone signed out of the account or deleted it, or this computer's own session ended.
+      // A phone signed out of the account or deleted it, another computer removed one, or this computer's own session ended.
       if (notice?.type === "account-changed" || notice?.type === "signed-out") { void host.accountTouched(); return; }
       if (!from || !session || data?.type !== "offer") return;
-      void introduce(config, data, null, (channel) => serveOnce(channel, async (method, params) => {
-        if (method !== "signedIn" || !isPhoneKind(params.kind)) throw new Error("Only signing in is possible here.");
-        return host.signedIn({ name: nameIn(params), kind: params.kind, session });
-      })).then(
+      void letIn(config, data, session).then(
         (answered) => reply(from, answered),
         (error: unknown) => { lastError = `A phone couldn't be let in: ${reasonOf(error)}`; report(); },
       );
     },
   });
+  host.onEndedSessions(hangUp);
+  return room;
+}
+
+/** A phone that is signed in to the account. One that came with a code before says which it is, and proves it with its key. */
+async function letIn(config: PhoneHostConfig, offer: Offer, session: string): Promise<SignalMessage> {
+  const device = offer.device ?? null;
+  const access = device === null ? null : await host.access(device);
+  const proved = access !== null && (await verifyDescription(access.key, "phone", offer.sdp, offer.proof));
+  return introduce(config, offer, null, (channel) => serveOnce(channel, async (method, params) => {
+    if (method !== "signedIn" || !isPhoneKind(params.kind)) throw new Error("Only signing in is possible here.");
+    return host.signedIn({ name: nameIn(params), kind: params.kind, session, device, proved });
+  }));
 }
 
 /** Why a remote method failed, without what Electron puts around it. */
@@ -228,9 +285,8 @@ type Offer = Extract<SignalMessage, { type: "offer" }>;
 async function answer(config: PhoneHostConfig, from: string, offer: Offer): Promise<SignalMessage> {
   // A phone with a key of its own says which it is. One without was paired by an older Rolla's link.
   const device = offer.device ?? null;
-  const access = device ? await host.access(device) : config.sharedLink ? { key: config.secret, guest: false } : null;
-  const key = access?.key;
-  if (!access || !key || !(await verifyDescription(key, "phone", offer.sdp, offer.proof))) {
+  const access = await host.access(device);
+  if (!access || !(await verifyDescription(access.key, "phone", offer.sdp, offer.proof))) {
     return { type: "refused", reason: "This phone isn't paired with this computer. Click Phone in Rolla on the computer to pair it." };
   }
   phones.get(from)?.connection.close();
@@ -255,13 +311,13 @@ async function answer(config: PhoneHostConfig, from: string, offer: Offer): Prom
     else {
       const request = parseMediaLabel(channel.label);
       if (!request) channel.close();
-      else if (request.kind === "play") { playing(phone, 1); void serveMedia(channel, request).then((sent) => (sent ? setTimeout(() => playing(phone, -1), PLAYED_OUT_MS) : playing(phone, -1))); }
-      else void serveMedia(channel, request);
+      else if (request.kind === "play") { playing(phone, 1); void serveMedia(channel, { device }, request).then((sent) => (sent ? setTimeout(() => playing(phone, -1), PLAYED_OUT_MS) : playing(phone, -1))); }
+      else void serveMedia(channel, { device }, request);
     }
   };
   const sdp = await describe(connection, offer);
   report();
-  return { type: "answer", sdp, proof: await signDescription(key, "host", sdp), platform: config.platform };
+  return { type: "answer", sdp, proof: await signDescription(access.key, "host", sdp), platform: config.platform };
 }
 
 /** Counts the videos a phone is being sent, or was just sent the last of. */
@@ -357,10 +413,9 @@ class CodeRoom {
     if (++this.tries > CODE_TRIES) return { type: "refused", reason: "This code was tried too often. Ask for a new one." };
     if (given.kind === "invite") {
       const invitation = await host.offer();
-      const covers = invitation.kind === "invite" ? invitation.covers : [];
       return introduce(config, offer, null, (channel) => serveInvite(channel, given.code, invitation), (channel) => {
         const request = parseMediaLabel(channel.label);
-        if (request?.kind === "cover" && covers.includes(request.instructionalId)) void serveMedia(channel, request);
+        if (request?.kind === "cover") void serveMedia(channel, { invite: given.code }, request);
         else channel.close();
       });
     }
@@ -381,7 +436,12 @@ class CodeRoom {
 function serveInvite(channel: RTCDataChannel, code: string, offer: CodeOffer): void {
   serveRequests(channel, async (method, params) => {
     if (method === "look") return offer;
-    if (method === "accept" && isPhoneKind(params.kind)) return host.accept({ code, kind: params.kind });
+    if (method === "accept" && isPhoneKind(params.kind)) {
+      const result = await host.accept({ code, kind: params.kind });
+      // The phone goes to its room next: this computer should be there by then.
+      await Promise.race([guests.get(result.room)?.entered, new Promise((resolve) => setTimeout(resolve, ENTER_MS))]);
+      return result;
+    }
     // An app from before invites asks to pair.
     throw new Error(method === "start" ? "Update the Rolla app to use this invite." : "Only this invite can be used here.");
   });
@@ -437,7 +497,7 @@ function serveRpc(channel: RTCDataChannel, { info: { device }, guest }: Phone): 
  * the conversion here only runs as far ahead as the phone wants; closing the channel stops it.
  * Resolves to whether all of it was sent.
  */
-async function serveMedia(channel: RTCDataChannel, request: MediaRequest): Promise<boolean> {
+async function serveMedia(channel: RTCDataChannel, asker: PhoneAsker, request: MediaRequest): Promise<boolean> {
   channel.binaryType = "arraybuffer";
   channel.bufferedAmountLowThreshold = MAX_BUFFERED / 2;
   let credit = 0;
@@ -459,7 +519,7 @@ async function serveMedia(channel: RTCDataChannel, request: MediaRequest): Promi
   let stream: number | null = null;
   try {
     for (let tries = 0; ; tries++) {
-      const opened = await host.open(request);
+      const opened = await host.open(asker, request);
       if ("id" in opened) {
         stream = opened.id;
         if (opened.startMs !== undefined && opened.quality && channel.readyState === "open") {

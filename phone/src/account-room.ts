@@ -1,8 +1,10 @@
 // The room on the phone server where a phone meets the computers signed in to the same Rolla account. It
 // says which of them are there, and why the others aren't, and a computer that doesn't know the phone yet
-// lets it in there (src/shared/phone-pairing.ts).
+// lets it in there (src/shared/phone-pairing.ts). One that does, because the phone came with a code before
+// it was signed in, hears there that they belong together.
 import { signalUrl, type SignalMessage } from '../../src/renderer/src/phone-link'
 import { ACCOUNT_ROOM, readComputers, sessionProtocols, type AccountComputer } from '../../src/shared/phone-signal'
+import type { PhonePairing } from '../../src/shared/phone-pairing'
 import { introduceTo } from './pair-link'
 import type { Platform } from './platform'
 import type { SavedLibrary } from './saved'
@@ -13,8 +15,10 @@ const SIGNED_OUT = 4401
 const ASK_AGAIN_MS = 15_000
 
 export interface AccountRoomEvents {
-  /** Whether the phone can already open this computer's library. */
+  /** Whether this computer knows the phone as signed in to the account. */
   knows(room: string): boolean
+  /** How the phone reaches this computer, if it came with a code. */
+  pairing(room: string): PhonePairing | null
   /** A computer let the phone in. */
   letIn(library: SavedLibrary): void
   /** What is known of the computers changed. */
@@ -66,21 +70,23 @@ export class AccountRoom {
   }
 
   /** Asks each computer that doesn't know this phone, and is there, to let it in. */
-  private meet(): void {
+  meet(): void {
     for (const { room, online } of this.computers ?? []) {
       if (!online || this.introductions.has(room) || this.events.knows(room)) continue
-      const introduction = introduceTo(this.platform, this.server, offer => { if (this.socket?.readyState === WebSocket.OPEN) this.socket.send(JSON.stringify({ computer: room, data: offer })) })
+      const introduction = introduceTo(this.platform, this.server, this.events.pairing(room), offer => { if (this.socket?.readyState === WebSocket.OPEN) this.socket.send(JSON.stringify({ computer: room, data: offer })) })
       this.introductions.set(room, introduction)
+      // Another may have been started in its place: what became of this one no longer matters.
+      const over = () => this.left || this.introductions.get(room) !== introduction
       introduction.library.then(library => {
-        if (this.left) return
+        if (over()) return
         this.introductions.delete(room)
         this.problem = ''
         this.events.letIn(library)
       }, (error: Error) => {
-        if (this.left) return
+        if (over()) return
         this.problem = error.message
         this.events.changed()
-        setTimeout(() => { this.introductions.delete(room); if (!this.left) this.meet() }, ASK_AGAIN_MS)
+        setTimeout(() => { if (!over()) { this.introductions.delete(room); this.meet() } }, ASK_AGAIN_MS)
       })
     }
   }

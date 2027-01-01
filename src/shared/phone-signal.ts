@@ -1,10 +1,11 @@
 // What a computer, a phone and the phone server (phone/src/worker.ts) say to each other to find each
 // other, apart from the offers and answers the server only passes on (phone-link.ts).
 //
-// Rooms. A computer waits in a room of its own for the phones that have a key to it. Under a code, for
-// pairing or an invite, it waits in a room named after the code. And every computer and phone signed in
-// to one Rolla account meets in the account's room, whose name only the server knows: it finds it from
-// the session.
+// Rooms. A computer waits in a room of its own for its owner's phones. Each guest gets another, so that a
+// friend never learns where the owner's phones meet the computer, and removing them leaves nothing of it
+// to find. Under a code, for pairing or an invite, it waits in a room named after the code. And every
+// computer and phone signed in to one Rolla account meets in the account's room, whose name only the
+// server knows: it finds it from the session.
 //
 // A page cannot put a header on a WebSocket, and an address ends up in logs, so the session goes as one
 // of the protocols the WebSocket offers.
@@ -34,18 +35,24 @@ export interface Away { reason: AwayReason; since: number }
 
 /**
  * Whether the computer is in its room. needsAccount: it is, but its owner has to sign up in Rolla first.
- * away: why it isn't, and since when. Not there when the server never saw it in this room, or the code
- * the room is for has ended.
+ * away: why it isn't, and since when; not there when the server never saw it in this room. ended: what the
+ * room was for is over, the code or the guest's access, and the computer won't come back to it.
  */
-export interface HostNotice { type: 'host'; online: boolean; needsAccount?: boolean; away?: Away }
+export interface HostNotice { type: 'host'; online: boolean; needsAccount?: boolean; away?: Away; ended?: true }
 
 /** One computer signed in to the account, by the room it waits in for its phones. */
 export interface AccountComputer { room: string; online: boolean; away?: Away }
-/** What the server tells someone in the account's room. signed-out: the session no longer works. account-changed: a phone signed out or deleted the account. */
+/** What the server tells someone in the account's room. signed-out: the session no longer works. account-changed: a phone signed out, was removed on another computer, or deleted the account. */
 export type AccountNotice = { type: 'computers'; computers: AccountComputer[] } | { type: 'signed-out' } | { type: 'account-changed' }
 
-/** What a computer tells its room. away null: it is back. done: the code this room is for has ended. */
-export type HostMessage = { away: Exclude<AwayReason, 'offline'> | null } | { done: true }
+/**
+ * The server's close code for a computer that came into a room (done=true in the address) only to say that
+ * what it was for is over, as it couldn't when that happened. It tells the computer that it was heard.
+ */
+export const ROOM_ENDED = 4002
+
+/** What a computer tells its room. away null: it is back. done: what this room is for is over. ended, in the account's room: the sessions of phones that were removed, which the server hangs up on. */
+export type HostMessage = { away: Exclude<AwayReason, 'offline'> | null } | { done: true } | { ended: string[] }
 
 const time = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value > 0
 
@@ -60,7 +67,7 @@ export function readHostNotice(value: unknown): HostNotice | null {
   const notice = value as Partial<HostNotice> | null | undefined
   if (notice?.type !== 'host') return null
   const away = readAway(notice.away)
-  return { type: 'host', online: notice.online === true, ...(notice.needsAccount === true ? { needsAccount: true } : {}), ...(away ? { away } : {}) }
+  return { type: 'host', online: notice.online === true, ...(notice.needsAccount === true ? { needsAccount: true } : {}), ...(away ? { away } : {}), ...(notice.ended === true ? { ended: true } : {}) }
 }
 
 /** The account's computers as they came over the network. */

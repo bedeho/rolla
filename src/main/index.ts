@@ -543,6 +543,7 @@ async function bootstrap(): Promise<void> {
     account: () => credit.phoneAccount(),
     onRefused: () => void credit.refresh(),
     endSession: session => credit.endSession(session),
+    endedAmong: sessions => credit.endedAmong(sessions),
     // Windows keeps what a Store app puts in the list of programs to open to itself, where nothing reads it.
     atLogin: app.isPackaged && !storeFamily ? loginItem(app, { platform: process.platform, name: APP_NAME }) : null,
     version: app.getVersion(),

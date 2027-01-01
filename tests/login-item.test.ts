@@ -1,6 +1,6 @@
 // Opening Rolla at login: what each system is asked, and how Rolla tells that it was opened that way.
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { AT_LOGIN_ARG, autostartEntry, loginItem, openedAtLogin } from '../src/main/login-item'
@@ -30,6 +30,24 @@ describe('opening at login', () => {
     item.set(false)
     item.set(false)
     expect(existsSync(file)).toBe(false)
+  })
+
+  it('follows the AppImage when an update gives it another name, and changes nothing else', () => {
+    const root = mkdtempSync(join(tmpdir(), 'rolla-login-')); roots.push(root)
+    const at = (path: string) => loginItem(electron({ openAtLogin: false }), { platform: 'linux', name: 'Rolla', env: { XDG_CONFIG_HOME: root, APPIMAGE: path }, execPath: '/tmp/.mount/rolla' })
+    const file = join(root, 'autostart', 'rolla.desktop')
+    at('/home/ana/Rolla-0.4.0.AppImage').renew()
+    expect(existsSync(file)).toBe(false)
+    at('/home/ana/Rolla-0.4.0.AppImage').set(true)
+    const before = readFileSync(file, 'utf8')
+    at('/home/ana/Rolla-0.5.0.AppImage').renew()
+    expect(readFileSync(file, 'utf8')).toBe(before.replace('0.4.0', '0.5.0'))
+    // Turned off in the desktop's own settings, it stays off.
+    writeFileSync(file, before.replace('enabled=true', 'enabled=false'))
+    const later = at('/home/ana/Rolla-0.6.0.AppImage')
+    later.renew()
+    expect(later.get()).toBe(false)
+    expect(readFileSync(file, 'utf8')).toContain('0.6.0')
   })
 
   it('quotes what a desktop entry would read as something else', () => {

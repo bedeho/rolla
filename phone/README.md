@@ -36,16 +36,24 @@ the server that introduces the two. **Prototype.**
    their phone (`phone/src/guest.ts`), and they get no quizzes, which would cost the owner. The owner
    sees that a guest is connected or watching, not which video. The app holds any number of libraries
    (`phone/src/libraries.ts`) and shows one at a time.
+   **Removing a phone is final.** The computer forgets its key and ends its sign-in, which the phone
+   server then hangs up on, and the account's other computers let go of it too, one that was off or
+   asleep as soon as it connects. A phone that came with a code before it signed in tells its computers
+   so in the account's room, or its sign-in would bring it straight back. What a phone may have is
+   decided in Rolla's main process at every request (`src/main/phone-viewer.ts`), by the exact id of a
+   phone that was let in.
 3. Only a computer signed in to a Rolla account may connect phones, its guests' included. It shows this
    server its session, which the server asks the credits server about (`CREDITS` in `wrangler.toml`) and
    keeps nowhere. A computer without one waits outside the room, and a phone that looks for it there is
    told that its owner has to sign up, which the phone says. A phone that came with a code needs no
    account. If the credits server doesn't answer, the computer is let in: an account is no reason for a
    phone to stop working. Signing in on a phone then has to wait.
-4. Paired, both sides meet in a room named after the computer's secret. The room only passes a WebRTC
-   offer and answer between them. Each side signs its own description with that phone's key, so neither
-   the server nor anyone who learns the room's name can come between them. The first request (`hello`)
-   says which version each side speaks: a phone too old for the computer is told to update.
+4. Paired, both sides meet in a room named after the computer's secret. Each guest gets a room of their
+   own instead, so a friend never learns where the owner's phones meet the computer, and once removed
+   can't even tell whether it is on. The room only passes a WebRTC offer and answer between them. Each
+   side signs its own description with that phone's key, so neither the server nor anyone who learns
+   the room's name can come between them. The first request (`hello`) says which version each side
+   speaks: a phone too old for the computer is told to update.
 5. The phone then talks to the computer directly, over an encrypted WebRTC connection: on the same
    Wi-Fi it stays on the Wi-Fi, and away from home it crosses the internet when the two networks
    allow it. Library requests go over one data channel; each video and cover gets a channel of its
@@ -178,13 +186,18 @@ Without `STATS_TOKEN`, `/stats` is not served. For `wrangler dev`, copy `phone/.
 
 ## Is the computer there?
 
-A phone can only reach the computer while it is awake and Rolla is open. So that it can say why not, the
-computer tells its room before it goes: `asleep`, `closed` (Rolla was quit) or `off` (phone viewing was
-turned off). One that stops answering pings without a word, for `HOST_SILENT_SECONDS`, is `offline`. The
-room tells its phones at once, and remembers the reason and the time until the computer is back or for
-`ROOM_MEMORY_DAYS`. Nothing else about a room is kept. `GET /status/<room>` says the same to a phone that
-has several libraries and is connected to one of them. A room's name is known only to its computer and the
-phones it let in.
+A phone can only reach the computer while it is awake and Rolla is open. So that it can say why not,
+the computer tells its room before it goes: `asleep`, `closed` (Rolla was quit) or `off` (phone viewing
+was turned off). One that stops answering pings without a word, for `HOST_SILENT_SECONDS`, is
+`offline`. The room tells its phones at once, and remembers the reason and the time until the computer
+is back or for `ROOM_MEMORY_DAYS`. A computer that is done with a room, because a code ran out, a guest
+was removed or all phones were unpaired, says so (`ended`), which is remembered as long. A removed
+guest's room is told when the computer next connects, if it couldn't be at the time. Nothing else about a room is kept. `GET /status/<room>`
+says the same to a phone that has several libraries and is connected to one of them. A room's name is
+known only to its computer and the phones it let in. That is also anyone who was let in once, so a name
+alone is no claim to be the computer: one without an account isn't heard while the computer is there,
+and one with another account, or whose account couldn't be checked, can't take its place
+(`phone/src/presence.ts`).
 
 While phone viewing is on, Rolla stops the computer from going to sleep when idle (Electron's power save
 blocker, on macOS, Windows and Linux). The display can still turn off. **Always reachable**, in the Phone

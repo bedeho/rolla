@@ -22,8 +22,12 @@ let events: LibrariesEvents
 let saved: Saved = NOTHING_SAVED
 let server: AccountServer | null = null
 let room: AccountRoom | null = null
-/** They have just signed in, to open their own library: it opens as soon as its computer lets the phone in. */
-let openOwn = false
+/** How long after signing in the person's own library still opens by itself over another. */
+const OPEN_OWN_MS = 20_000
+/** Until then: they have just signed in, to open their own library, which opens once its computer lets the phone in. */
+let openOwnUntil = 0
+/** The account's libraries whose computers don't know this phone any more, which it asks to be let into again. */
+const forgottenBy = new Set<string>()
 /** What the phone server said of computers that aren't the account's, by library. */
 const others = new Map<string, HostNotice>()
 
@@ -58,18 +62,26 @@ function enterRoom(): void {
   room = null
   if (!server || !saved.account || !platform.server) return
   room = new AccountRoom(platform, platform.server, saved.account.session, {
-    knows: name => saved.libraries.some(library => library.kind === 'own' && library.pairing?.room === name),
+    knows: name => own(name)?.byAccount === true && !forgottenBy.has(name),
+    pairing: name => own(name)?.pairing ?? null,
     letIn: library => {
-      const open = saved.current === null || openOwn
-      openOwn = false
+      const before = own(library.id)
+      forgottenBy.delete(library.id)
+      const open = saved.current === null || Date.now() < openOwnUntil
+      openOwnUntil = 0
       save({ ...withLibrary(saved, library), current: open ? library.id : saved.current })
-      if (open) events.opened()
-      else { toast('A computer of yours was added to Libraries.'); events.changed() }
+      // One that was there is opened again only if the way in is new.
+      if (before ? library.id === saved.current && before.pairing?.key !== library.pairing?.key : open) { events.opened(); return }
+      if (!before) toast('A computer of yours was added to Libraries.')
+      events.changed()
     },
     changed: () => events.changed(),
     signedOut: () => endedElsewhere(),
   })
 }
+
+/** The person's own library on the computer with this room, if the phone has it. */
+const own = (name: string): SavedLibrary | undefined => saved.libraries.find(library => library.kind === 'own' && library.pairing?.room === name)
 
 /** Asks the account's computers again, after one couldn't let the phone in. */
 export const askAccountAgain = (): void => { room?.tryAgain(); events.changed() }
@@ -79,7 +91,7 @@ export function signedIn(to: SavedAccount): void {
   const demo = saved.libraries.find(library => library.kind === 'demo')
   if (demo) forget(demo)
   save(withoutLibraries({ ...saved, account: to }, library => library === demo))
-  openOwn = !saved.libraries.some(library => library.kind === 'own')
+  openOwnUntil = saved.libraries.some(library => library.kind === 'own') ? 0 : Date.now() + OPEN_OWN_MS
   enterRoom()
   events.opened()
 }
@@ -95,8 +107,20 @@ async function checkAccount(always = false): Promise<void> {
     events.changed()
   } catch (error) { if (error instanceof SignedOut && saved.account?.session === before.session) endedElsewhere() }
 }
-/** The open library's computer doesn't know this phone any more: removed there, a phone is also signed out. */
-export function wasRefused(): void { if (current()?.byAccount) void checkAccount(true) }
+/**
+ * The open library's computer doesn't know this phone any more. Removed there, a phone is also signed out.
+ * Still signed in, it was forgotten, as when the computer had another account for a while: then it asks
+ * to be let in again.
+ */
+export async function wasRefused(): Promise<void> {
+  const refused = current()
+  if (!refused?.byAccount) return
+  await checkAccount(true)
+  if (!saved.account || !own(refused.id)?.byAccount) return
+  // Still the account's: it goes with signing out, should that turn out to be why.
+  forgottenBy.add(refused.id)
+  room?.meet()
+}
 
 function forgetAccount(): void {
   room?.leave()
@@ -133,15 +157,17 @@ export async function deleteAccount(): Promise<void> {
 
 /** A library the phone was just let into with a code. It opens. */
 export function added(library: SavedLibrary): void {
-  // The same one again, whose way in is new: what the phone has of it still holds.
-  const before = saved.libraries.find(other => other.id === library.id)
-  save({ ...withLibrary(saved, { ...library, byAccount: before?.byAccount ?? library.byAccount }), current: library.id })
+  openOwnUntil = 0
+  // The same one again has a new way in, and what the phone has of it still holds.
+  save({ ...withLibrary(saved, library), current: library.id })
   events.opened()
+  // One of the account's computers should know that the phone is signed in to it.
+  room?.meet()
 }
 export const openDemo = (): void => added(DEMO_LIBRARY)
 
 export function choose(id: string): void {
-  openOwn = false
+  openOwnUntil = 0
   if (id === saved.current) return
   save({ ...saved, current: id })
   events.opened()
@@ -179,16 +205,18 @@ function forget(library: SavedLibrary): void {
   if (library.kind === 'friend') forgetGuest(library.id)
   if (library.kind === 'demo') forgetDemo()
   others.delete(library.id)
+  forgottenBy.delete(library.id)
 }
 
 // ---------- Whether their computers are there ----------
 
-/** Null: not known yet. */
-export function computerOf(library: SavedLibrary): Pick<HostNotice, 'online' | 'away'> | null {
+/** Null: not known yet. ended: the computer no longer waits for this phone. */
+export function computerOf(library: SavedLibrary): Pick<HostNotice, 'online' | 'away' | 'ended'> | null {
   if (library.kind === 'demo') return { online: true }
   if (library.id === saved.current) {
     const { stage, away } = connectionState()
     if (stage === 'connected') return { online: true }
+    if (stage === 'refused') return { online: false, ended: true }
     if (stage === 'host-offline') return { online: false, ...(away ? { away } : {}) }
   }
   return (library.kind === 'own' && room?.computers?.find(computer => computer.room === library.pairing?.room)) || (others.get(library.id) ?? null)

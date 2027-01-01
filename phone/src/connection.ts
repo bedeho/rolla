@@ -208,6 +208,8 @@ function heardNotice(notice: HostNotice): void {
   hostNeedsAccount = notice.needsAccount === true
   away = notice.away ?? null
   clearTimeout(offlineTimer)
+  // This phone was removed, or all were. Should the computer be there again after all, it is asked.
+  if (notice.ended) { closePeer(); setStage('refused'); return }
   if (!hostOnline) {
     // Gone without a goodbye, its connection may live on over the home network. After one, it is gone whether or not the phone has noticed.
     if (stage === 'connected' && (!away || away.reason === 'offline')) void stillThere()

@@ -1,14 +1,15 @@
 // Opening Rolla as the person logs in to the computer, for phones that should always reach it
 // (phone-viewer.ts). macOS and Windows keep a list of their own, which Electron writes to. On Linux it
 // is a file in the desktop's autostart folder. Opened this way, Rolla shows no window.
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
 /** Tells a Rolla on Windows or Linux that it was opened by the login. */
 export const AT_LOGIN_ARG = '--at-login'
 
-export interface LoginItem { get(): boolean; set(on: boolean): void }
+/** renew: says where Rolla is now, if it opens at login and has moved since that was set. */
+export interface LoginItem { get(): boolean; set(on: boolean): void; renew(): void }
 
 /** The part of Electron's app this uses. */
 interface LoginApp {
@@ -29,17 +30,27 @@ export function loginItem(app: LoginApp, options: { platform: NodeJS.Platform; n
     return {
       get: () => app.getLoginItemSettings({ args }).openAtLogin,
       set: on => app.setLoginItemSettings({ openAtLogin: on, args }),
+      renew: () => undefined,
     }
   }
   const folder = join(env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'autostart')
   const file = join(folder, `${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.desktop`)
+  // An AppImage runs from a mount that is gone by the next login.
+  const entry = autostartEntry(name, env.APPIMAGE || execPath)
+  const saved = () => (existsSync(file) ? readFileSync(file, 'utf8') : '')
+  const program = (text: string) => text.match(/^Exec=.*$/m)?.[0] ?? ''
   return {
-    get: () => existsSync(file),
+    // A desktop's own settings turn it off in the file rather than take the file away.
+    get: () => { const text = saved(); return text !== '' && !/^(Hidden=true|X-GNOME-Autostart-enabled=false)\s*$/m.test(text) },
     set: on => {
       if (!on) { rmSync(file, { force: true }); return }
       mkdirSync(folder, { recursive: true })
-      // An AppImage runs from a mount that is gone by the next login.
-      writeFileSync(file, autostartEntry(name, env.APPIMAGE || execPath))
+      writeFileSync(file, entry)
+    },
+    // An update may put a new AppImage, with its version in its name, in place of the old one.
+    renew: () => {
+      const text = saved()
+      if (program(text) && program(text) !== program(entry)) writeFileSync(file, text.replace(program(text), () => program(entry)))
     },
   }
 }

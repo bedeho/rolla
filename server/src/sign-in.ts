@@ -117,8 +117,23 @@ export async function signOut(db: Database, tokenHash: string, now: number): Pro
   await db.prepare('UPDATE sessions SET revoked_at = ? WHERE token_hash = ? AND revoked_at IS NULL').bind(now, tokenHash).run()
 }
 
+/** A session by its hash, which is all the computers and the phone server know of another's. */
+const isSessionName = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f]{64}$/.test(value)
+/** How many sessions may be asked about at once: far more phones than one computer has. */
+const MAX_ASKED = 100
+
+/** Which of these sessions are no longer good for this account: ended, or never of it. */
+export async function endedSessions(db: Database, accountId: string, names: unknown): Promise<string[]> {
+  if (!Array.isArray(names) || names.length > MAX_ASKED || !names.every(isSessionName)) throw new HttpError(400, 'invalid_request_error', 'Say which sessions to look up.')
+  // One value for all of them: D1 takes no more than 100 in a statement.
+  const { results } = await db.prepare('SELECT token_hash FROM sessions WHERE account_id = ? AND revoked_at IS NULL AND token_hash IN (SELECT value FROM json_each(?))')
+    .bind(accountId, JSON.stringify(names)).all<{ token_hash: string }>()
+  const good = new Set(results.map(row => row.token_hash))
+  return names.filter(name => !good.has(name))
+}
+
 /** Ends another session of the same account, named by its hash: a phone that was removed on the computer. */
 export async function endSession(db: Database, accountId: string, tokenHash: unknown, now: number): Promise<void> {
-  if (typeof tokenHash !== 'string' || !/^[0-9a-f]{64}$/.test(tokenHash)) throw new HttpError(400, 'invalid_request_error', 'Say which session to end.')
+  if (!isSessionName(tokenHash)) throw new HttpError(400, 'invalid_request_error', 'Say which session to end.')
   await db.prepare('UPDATE sessions SET revoked_at = ? WHERE token_hash = ? AND account_id = ? AND revoked_at IS NULL').bind(now, tokenHash, accountId).run()
 }

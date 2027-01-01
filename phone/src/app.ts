@@ -676,7 +676,6 @@ function forgetShown(): void {
 
 function stateOf(library: SavedLibrary): ReturnType<typeof libraryState> {
   if (library.kind === 'demo') return { tone: 'on', text: 'In this app' }
-  if (library.id === openLibrary()?.id && connectionState().stage === 'refused') return { tone: 'off', text: 'You can’t open it any more' }
   return libraryState(computerOf(library))
 }
 /** A dot, a moon or a ring, and what it means. */
@@ -753,7 +752,7 @@ function leaveRow(library: SavedLibrary): { text: string; ask(): void } | null {
   if (library.kind === 'demo') return { text: 'Leave', ask: () => void run() }
   if (library.kind === 'friend') return { text: 'Leave', ask: () => confirmDanger(`Leave ${name}?`, 'You need a new invite to come back. Your progress in it is removed from this phone.', 'Leave', run) }
   // A computer of the account's comes back by itself as long as it is there.
-  if (library.byAccount && (library.id !== openLibrary()?.id || connectionState().stage !== 'refused') && computerOf(library)?.online !== false) return null
+  if (library.byAccount && computerOf(library)?.online !== false) return null
   return { text: 'Remove', ask: () => confirmDanger(`Remove ${library.computer ?? 'your library'} from this phone?`, 'Your instructionals and progress stay on the computer. You can add it again at any time.', 'Remove', run) }
 }
 

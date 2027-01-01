@@ -28,6 +28,7 @@ not packaged with it.
 | `GET /session` | Whether a session is good: the phone server asks before it lets a computer connect phones. Also gives it a name for the account, which says nothing of whose it is, and the session's hash. |
 | `GET /phone-session` | The same for a phone that signed in, which may come before the account has a handle. |
 | `POST /session/end` | Ends another session of the same account, named by its hash: a phone that was removed on the computer. |
+| `POST /session/ended` | Which of these sessions, named by their hashes, are no longer good for the account, so that a computer lets go of phones that signed out. |
 | `GET /health` | Says the server is up, and which deploy is answering. |
 | `POST /plan/interest` | Records that someone wants the paid plan, and alerts the owner. |
 | `POST /feedback` | Saves feedback written in the app and emails it to the owner, with replies going to the sender's email if they gave one. Needs no session; limited by `FEEDBACK_PER_IP_PER_DAY`. |

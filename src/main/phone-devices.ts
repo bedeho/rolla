@@ -5,21 +5,31 @@
 // Every phone has a key of its own, kept in Rolla's settings file. The shared secret is older: it
 // names the signaling room this computer waits in, and up to Rolla 0.3.6 the QR code held it, so
 // every phone signed with it. Phones paired then keep working until "Unpair all phones", which
-// makes a new secret that no code ever shows.
+// makes a new secret that no code ever shows. Each guest is waited for in a room of its own.
+//
+// Removing a phone is final: one that is signed in to the account would otherwise be let back in, so its
+// sign-in ends too, here at once and on the accounts server as soon as it can be reached. That is also
+// asked which sign-ins it has ended since, by another computer or the phone itself. A phone that came with
+// a code may have signed in without this computer having heard: it is known by its id when it says so.
+// A removed guest's room is told that it has ended, as soon as the phone server can be reached.
 import { randomUUID } from 'node:crypto'
 import {
-  cleanName, freeName, INVITE_HOURS, isDeviceId, isKey, isPhoneKind, MAX_GUESTS, newKey, newPairingCode, PAIRING_MINUTES, pairingLink, phoneName, readPairingCode, roomForSecret,
-  type PairingResult, type PhoneKind,
+  cleanName, freeName, guestLibraryId, INVITE_HOURS, isDeviceId, isKey, isPhoneKind, MAX_GUESTS, newGuestRoom, newKey, newPairingCode, PAIRING_MINUTES, pairingLink, phoneName, readPairingCode,
+  roomForSecret, type PairingResult, type PhoneKind,
 } from '../shared/phone-pairing'
+import { isRoom } from '../shared/phone-signal'
 import type { PhoneDevice, PhoneHostCode, PhoneInvite, PhonePairingStatus } from '../shared/types'
 
-/** session: what the accounts server calls the sign-in the phone came with, by which it can be ended. null: it came with a code. */
-interface SavedDevice extends PhoneDevice { key: string; session: string | null }
-/** What is kept of phones in Rolla's settings. endedSessions: sign-ins of phones that were removed, which must not let them back in. toEnd: those the accounts server hasn't ended yet. */
-export interface SavedPhones { secret: string | null; sharedLink: boolean; devices: SavedDevice[]; invites: PhoneInvite[]; endedSessions: string[]; toEnd: string[] }
+/** session: what the accounts server calls the phone's sign-in, by which it can be ended, or null while it isn't signed in to the account. room: where this computer waits for it, or null for the one of all the owner's phones. */
+interface SavedDevice extends PhoneDevice { key: string; session: string | null; room: string | null }
+/** What is kept of phones in Rolla's settings. endedSessions: sign-ins of phones that were removed, which must not let them back in. toEnd: those the accounts server hasn't ended yet. removed: the owner's phones the person removed, by id. endedRooms: removed guests' rooms, until the phone server knows. */
+export interface SavedPhones { secret: string | null; sharedLink: boolean; devices: SavedDevice[]; invites: PhoneInvite[]; endedSessions: string[]; toEnd: string[]; removed: string[]; endedRooms: string[] }
 
-/** Ended sign-ins remembered: far more than anyone removes, and the accounts server has ended them too. */
+/** How much is remembered of phones that were removed: far more than anyone removes. */
 const MAX_ENDED = 100
+/** A list of them with more in it. */
+const withMore = (list: readonly string[], more: readonly string[]) => [...new Set([...list, ...more])].slice(-MAX_ENDED)
+const REMOVED_HERE = 'This phone was removed on your computer.'
 const isSession = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f]{64}$/.test(value)
 
 /** What was saved, checked. A file from Rolla 0.3.6 or older has a secret and no list of devices: its phones used the shared link. */
@@ -28,18 +38,18 @@ export function readSavedPhones(saved: unknown): SavedPhones {
   const secret = isKey(input.secret) ? input.secret : null
   const time = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : null)
   const devices = (Array.isArray(input.devices) ? input.devices as Array<Partial<SavedDevice> | null> : []).flatMap((device): SavedDevice[] =>
-    device && isDeviceId(device.id) && isKey(device.key) && isPhoneKind(device.kind) && typeof device.name === 'string'
+    device && isDeviceId(device.id) && isKey(device.key) && isPhoneKind(device.kind) && typeof device.name === 'string' && (device.guest !== true || isRoom(device.room))
       ? [{
         id: device.id, key: device.key, kind: device.kind, name: device.name, pairedAt: time(device.pairedAt) ?? 0, lastSeenAt: time(device.lastSeenAt),
-        guest: device.guest === true, unseen: device.unseen === true, session: isSession(device.session) ? device.session : null,
+        guest: device.guest === true, unseen: device.unseen === true, session: isSession(device.session) ? device.session : null, room: device.guest === true ? device.room! : null,
       }] : [])
   const invites = (Array.isArray(input.invites) ? input.invites as Array<Partial<PhoneInvite> | null> : []).flatMap((invite): PhoneInvite[] =>
     invite && isDeviceId(invite.id) && typeof invite.name === 'string' && typeof invite.code === 'string' && readPairingCode(invite.code) === invite.code && time(invite.expiresAt)
       ? [{ id: invite.id, name: invite.name, code: invite.code, expiresAt: invite.expiresAt! }] : [])
-  const sessions = (value: unknown) => (Array.isArray(value) ? value : []).filter(isSession)
+  const only = (value: unknown, is: (item: unknown) => item is string) => (Array.isArray(value) ? value : []).filter(is)
   return {
     secret, sharedLink: secret !== null && (input.devices === undefined || input.sharedLink === true), devices, invites,
-    endedSessions: sessions(input.endedSessions), toEnd: sessions(input.toEnd),
+    endedSessions: only(input.endedSessions, isSession), toEnd: only(input.toEnd, isSession), removed: only(input.removed, isDeviceId), endedRooms: only(input.endedRooms, isRoom),
   }
 }
 
@@ -55,8 +65,16 @@ export interface PhoneDevicesOptions {
   onCodes(codes: PhoneHostCode[]): void
   /** A phone may no longer connect. null: none of those let in so far may. */
   onRemoved(device: string | null): void
+  /** The rooms to wait in for guests changed. */
+  onGuestRooms(rooms: string[]): void
+  /** There is another room to tell that it has ended: what endedRooms() is now. */
+  onEndedRooms(rooms: string[]): void
   /** Ends the sign-in of a phone that was removed, on the accounts server. */
   endSession(session: string): Promise<void>
+  /** Another sign-in was ended there: what endedSessions() is now. */
+  onEnded(sessions: string[]): void
+  /** Which of these sign-ins are no longer good for the account, by the accounts server. */
+  endedAmong(sessions: string[]): Promise<string[]>
   now?(): number
 }
 
@@ -65,6 +83,7 @@ interface Pairing { code: string; token: string; expiresAt: number; timer: Retur
 export class PhoneDevices {
   private pairing: Pairing | null = null
   private inviteTimer: ReturnType<typeof setTimeout> | null = null
+  private ending: Promise<boolean> | null = null
 
   constructor(private readonly phones: SavedPhones, private readonly options: PhoneDevicesOptions) { this.dropOldInvites() }
 
@@ -81,10 +100,24 @@ export class PhoneDevices {
   list(): PhoneDevice[] {
     return [...this.phones.devices].sort((a, b) => b.pairedAt - a.pairedAt).map(({ id, name, kind, pairedAt, lastSeenAt, guest, unseen }) => ({ id, name, kind, pairedAt, lastSeenAt, guest, unseen }))
   }
-  access(id: string): { key: string; guest: boolean } | null {
+  /** A phone's key and whether it is a guest's, by what it says it is, or null if it may not come in. null: one paired through an older Rolla's link. */
+  access(id: unknown): { key: string; guest: boolean } | null {
+    if (id === null) return this.phones.sharedLink && this.phones.secret ? { key: this.phones.secret, guest: false } : null
     const device = this.phones.devices.find(item => item.id === id)
     return device ? { key: device.key, guest: device.guest } : null
   }
+  /** Where to wait for guests. */
+  guestRooms(): string[] { return this.phones.devices.flatMap(device => device.room ?? []) }
+  /** Guests' rooms that are still to be told that they have ended. */
+  endedRooms(): string[] { return [...this.phones.endedRooms] }
+  /** This one was. */
+  roomEnded(room: unknown): void {
+    if (!this.phones.endedRooms.some(other => other === room)) return
+    this.phones.endedRooms = this.phones.endedRooms.filter(other => other !== room)
+    this.save()
+  }
+  /** The sign-ins of phones that were removed. */
+  endedSessions(): string[] { return [...this.phones.endedSessions] }
 
   /** These phones are connected now. */
   seen(ids: Iterable<string>): void {
@@ -106,19 +139,40 @@ export class PhoneDevices {
     this.options.onChange()
   }
 
-  /** byPhone: it said goodbye itself, as it signed out, so its sign-in ends without this. */
-  remove(id: string, byPhone = false): void {
+  /** signedOut: its sign-in has ended already, or ends without this, as when the phone says goodbye itself. */
+  remove(id: string, signedOut = false): void {
     const at = this.phones.devices.findIndex(device => device.id === id)
     if (at < 0) return
-    const [{ session }] = this.phones.devices.splice(at, 1)
-    if (session && !byPhone) this.endSessions([session])
+    const [{ session, room, guest }] = this.phones.devices.splice(at, 1)
+    if (!signedOut && !guest) this.phones.removed = withMore(this.phones.removed, [id])
+    if (session && !signedOut) this.endSessions([session])
+    if (room) this.phones.endedRooms = withMore(this.phones.endedRooms, [room])
     this.save()
     this.options.onRemoved(id)
+    if (room) {
+      this.options.onGuestRooms(this.guestRooms())
+      this.options.onEndedRooms(this.endedRooms())
+    }
     this.options.onChange()
+  }
+
+  /** Lets go of phones whose sign-in ended without this computer, or was to another account than it has now. With no answer they stay. Resolves to whether there was one. */
+  async dropSignedOut(): Promise<boolean> {
+    const sessions = this.phones.devices.flatMap(device => device.session ?? [])
+    if (!sessions.length) return true
+    try {
+      const ended = await this.options.endedAmong(sessions)
+      for (const device of this.phones.devices.filter(item => item.session && ended.includes(item.session))) this.remove(device.id, true)
+      return true
+    } catch (error) {
+      console.warn("[phone] Couldn't ask which phones are still signed in:", error instanceof Error ? error.message : error)
+      return false
+    }
   }
 
   removeAll(): void {
     this.endSessions(this.phones.devices.flatMap(device => device.session ?? []))
+    this.phones.endedRooms = withMore(this.phones.endedRooms, this.guestRooms())
     this.phones.devices.length = 0
     this.phones.invites.length = 0
     this.phones.secret = newKey()
@@ -131,44 +185,67 @@ export class PhoneDevices {
   }
 
   private endSessions(sessions: string[]): void {
-    this.phones.endedSessions = [...this.phones.endedSessions, ...sessions].slice(-MAX_ENDED)
-    this.phones.toEnd = [...this.phones.toEnd, ...sessions].slice(-MAX_ENDED)
+    this.phones.endedSessions = withMore(this.phones.endedSessions, sessions)
+    this.phones.toEnd = withMore(this.phones.toEnd, sessions)
     void this.endOldSessions()
   }
-  /** Ends on the accounts server the sign-ins that aren't yet. Refused here either way, those that fail wait for the next time. */
-  async endOldSessions(): Promise<void> {
-    for (const session of [...this.phones.toEnd]) {
+  /** Ends on the accounts server the sign-ins that aren't yet. Refused here either way, those that fail wait for the next time. Resolves to whether none is left. */
+  endOldSessions(): Promise<boolean> { return this.ending ??= this.endEach().finally(() => { this.ending = null }) }
+  private async endEach(): Promise<boolean> {
+    for (let session = this.phones.toEnd[0]; session; session = this.phones.toEnd[0]) {
       try { await this.options.endSession(session) } catch (error) {
         console.warn("[phone] A removed phone's sign-in could not be ended yet:", error instanceof Error ? error.message : error)
-        return
+        return false
       }
       this.phones.toEnd = this.phones.toEnd.filter(other => other !== session)
       this.save()
+      this.options.onEnded(this.endedSessions())
     }
+    return true
   }
 
-  /** Lets a phone in, and returns what it needs to come back. */
-  private async add(phone: Pick<SavedDevice, 'kind' | 'name' | 'guest' | 'unseen' | 'session'>): Promise<PairingResult> {
-    const device: SavedDevice = { id: randomUUID(), key: newKey(), pairedAt: this.now(), lastSeenAt: null, ...phone }
+  /** Lets a phone in. */
+  private add(phone: Pick<SavedDevice, 'kind' | 'name' | 'guest' | 'unseen' | 'session'>): SavedDevice {
+    const device: SavedDevice = { id: randomUUID(), key: newKey(), pairedAt: this.now(), lastSeenAt: null, room: phone.guest ? newGuestRoom() : null, ...phone }
     this.phones.devices.push(device)
-    const room = await roomForSecret(this.secret())
     this.save()
-    return { room, device: device.id, key: device.key, hostName: this.options.hostName(), ...(device.guest ? { guest: true, owner: this.options.owner() } : {}) }
+    return device
+  }
+  /** What a phone that was let in needs to come back. */
+  private async passage({ id, key, room, guest }: SavedDevice): Promise<PairingResult> {
+    const secret = this.secret()
+    return { room: room ?? await roomForSecret(secret), device: id, key, hostName: this.options.hostName(), ...(guest ? { guest, owner: this.options.owner(), library: await guestLibraryId(secret) } : {}) }
   }
   private names(): string[] { return [...this.phones.devices, ...this.phones.invites].map(item => item.name) }
 
   // ---------- Signing in on the phone ----------
 
-  /** A phone signed in to this computer's account, as the phone server says. It comes straight in, and the person is shown that it did. */
-  async signedIn(phone: { name: unknown; kind: unknown; session: unknown }): Promise<PairingResult> {
+  /**
+   * A phone signed in to this computer's account, as the phone server says. It comes straight in, and the
+   * person is shown that it did. device: which phone it says it is, if it was let in with a code before,
+   * and proved: whether it showed that. It stays that phone, and is from now on signed in. One that was
+   * removed stays out, and as this computer may only now hear of its sign-in, that ends.
+   */
+  async signedIn(phone: { name: unknown; kind: unknown; session: unknown; device: unknown; proved?: unknown }): Promise<PairingResult> {
     if (!isPhoneKind(phone.kind)) throw new Error('This kind of phone is unknown to Rolla on your computer.')
     const { kind, session } = phone
-    if (!isSession(session) || this.phones.endedSessions.includes(session)) throw new Error('This phone was removed on your computer.')
+    if (!isSession(session) || this.phones.endedSessions.includes(session)) throw new Error(REMOVED_HERE)
+    if (this.phones.removed.some(id => id === phone.device)) {
+      this.endSessions([session])
+      this.save()
+      throw new Error(REMOVED_HERE)
+    }
+    const known = phone.proved === true ? this.phones.devices.find(device => device.id === phone.device && !device.guest) : undefined
     // The same sign-in again: the phone lost its key, and the old one is of no more use.
-    for (const old of this.phones.devices.filter(device => device.session === session)) this.remove(old.id, true)
-    const result = await this.add({ kind, name: phoneName(phone.name, kind, this.names()), guest: false, unseen: true, session })
+    for (const old of this.phones.devices.filter(device => device.session === session && device !== known)) this.remove(old.id, true)
+    if (known) {
+      known.session = session
+      this.save()
+      return this.passage(known)
+    }
+    const device = this.add({ kind, name: phoneName(phone.name, kind, this.names()), guest: false, unseen: true, session })
     this.options.onChange()
-    return result
+    return this.passage(device)
   }
 
   // ---------- Guests ----------
@@ -197,9 +274,10 @@ export class PhoneDevices {
     if (!invite) throw new Error('This code no longer works.')
     if (!isPhoneKind(phone.kind)) throw new Error('This kind of phone is unknown to Rolla on that computer.')
     this.phones.invites = this.phones.invites.filter(item => item !== invite)
-    const result = await this.add({ kind: phone.kind, name: invite.name, guest: true, unseen: false, session: null })
+    const device = this.add({ kind: phone.kind, name: invite.name, guest: true, unseen: false, session: null })
+    this.options.onGuestRooms(this.guestRooms())
     this.invitesChanged()
-    return result
+    return this.passage(device)
   }
 
   private invitesChanged(): void {
@@ -281,9 +359,9 @@ export class PhoneDevices {
     }
     // One phone per code. It may have ended while the person was looking at the number.
     if (this.pairing !== pairing) throw new Error('That code no longer works. Get a new one in Rolla on your computer.')
-    const result = await this.add({ kind, name, guest: false, unseen: false, session: null })
+    const device = this.add({ kind, name, guest: false, unseen: false, session: null })
     this.stopPairing()
-    return result
+    return this.passage(device)
   }
 
   /** The person's answer. Turned down, the code ends too: whoever typed it knows it. */

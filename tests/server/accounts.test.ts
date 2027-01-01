@@ -250,6 +250,19 @@ describe('bringing an account\'s phones and computers together', () => {
     expect((await server.call('GET', '/session', { token: computer })).status).toBe(200)
     expect((await end(computer, 'all of them')).status).toBe(400)
   })
+
+  it('tells a computer which of its phones\' sessions are no longer good for the account', async () => {
+    const server = testServer()
+    const [computer, phone, gone, other] = [await server.signUp('ada'), await server.signIn('ada'), await server.signIn('ada'), await server.signUp('bo')]
+    const names = await Promise.all([phone, gone, other].map(async token => (await who(server, '/phone-session', token)).session))
+    const ask = (sessions: unknown) => server.call('POST', '/session/ended', { token: computer, body: { sessions } })
+    await server.call('POST', '/sign-out', { token: gone })
+    // One of another account counts as ended: it gives no right to anything here.
+    expect(await (await ask(names)).json()).toEqual({ ended: [names[1], names[2]] })
+    expect(await (await ask([])).json()).toEqual({ ended: [] })
+    for (const bad of [undefined, 'all', ['x'], Array(101).fill(names[0])]) expect((await ask(bad)).status).toBe(400)
+    expect((await server.call('POST', '/session/ended', { token: 'rolla_wrong', body: { sessions: names } })).status).toBe(401)
+  })
 })
 
 describe('deleting an account', () => {
@@ -257,13 +270,13 @@ describe('deleting an account', () => {
 
   it('takes the address, the handle, the credit, the sessions and what was asked with it', async () => {
     const server = testServer()
-    const token = await server.signUp('ada')
-    const other = await server.signIn('ada')
+    const token = await server.signUp('olga')
+    const other = await server.signIn('olga')
     server.respond(() => openaiReply({ input: 1000, output: 500 }))
     await server.call('POST', '/v1/responses', { token, body: { instructions: 'You are the BJJ Quiz Architect.', input: 'How do I finish the kimura?' } })
     await server.call('POST', '/plan/interest', { token })
     await server.settle()
-    const { id } = server.account('ada')
+    const { id } = server.account('olga')
     expect(await gone(server, token)).toBe(200)
     for (const old of [token, other]) expect((await server.call('GET', '/account', { token: old })).status).toBe(401)
     expect(server.raw.prepare('SELECT email, email_verified_at, handle, credit_micros, deleted_at FROM accounts WHERE id = ?').get(id))
@@ -272,7 +285,8 @@ describe('deleting an account', () => {
     expect(server.ledger(id).reduce((sum, entry) => sum + entry.delta, 0)).toBe(0)
     expect(server.raw.prepare('SELECT COUNT(*) AS count FROM usage WHERE account_id = ?').get(id)).toEqual({ count: 1 })
     const everything = ['accounts', 'sessions', 'email_codes', 'plan_interest', 'requests', 'ledger', 'free_credit_emails'].map(table => JSON.stringify(server.raw.prepare(`SELECT * FROM ${table}`).all())).join()
-    for (const trace of ['ada', 'kimura']) expect(everything).not.toContain(trace)
+    // Random ids are made of digits and a to f, which spell some names by chance, but not this one.
+    for (const trace of ['olga', 'kimura']) expect(everything).not.toContain(trace)
   })
 
   it('takes the prompts that were only theirs, which can name an instructional, and leaves the shared ones', async () => {

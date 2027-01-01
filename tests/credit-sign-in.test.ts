@@ -169,3 +169,16 @@ describe('deleting the account', () => {
     expect((await instance.session()).token).toBe('rolla_saved')
   })
 })
+
+describe('the phones signed in to the account', () => {
+  it('are looked up by what the server calls their sign-ins', async () => {
+    const { instance, sent } = credit({ '/session/ended': [json(200, { ended: ['b', 'made up'] })] }, 'rolla_saved')
+    expect(await instance.endedAmong(['a', 'b'])).toEqual(['b'])
+    expect(sent.at(-1)).toEqual({ path: '/session/ended', auth: 'Bearer rolla_saved', body: { sessions: ['a', 'b'] } })
+  })
+
+  it('are all kept when the server doesn’t say', async () => {
+    await expect(credit({ '/session/ended': [refusal(500, 'server_error', 'Broken.')] }, 'rolla_saved').instance.endedAmong(['a'])).rejects.toThrow()
+    await expect(credit({ '/session/ended': [json(200, {})] }, 'rolla_saved').instance.endedAmong(['a'])).rejects.toThrow('did not say')
+  })
+})

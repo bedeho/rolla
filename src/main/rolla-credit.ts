@@ -94,6 +94,13 @@ export class RollaCredit {
     const { token } = await this.session()
     await this.answer(() => this.request('POST', '/session/end', { session }, token))
   }
+  /** Which of these sign-ins are no longer good for this account. */
+  async endedAmong(sessions: string[]): Promise<string[]> {
+    const { token } = await this.session()
+    const { ended } = await this.answer<{ ended?: unknown }>(() => this.request('POST', '/session/ended', { sessions }, token))
+    if (!Array.isArray(ended)) throw new Error('The accounts server did not say.')
+    return sessions.filter(session => ended.includes(session))
+  }
 
   private async savedToken(): Promise<string | null> {
     if (!this.tokenLoaded) {

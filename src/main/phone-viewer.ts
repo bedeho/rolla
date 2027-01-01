@@ -16,7 +16,7 @@ import { BrowserWindow, ipcMain, powerSaveBlocker, type IpcMainInvokeEvent, type
 import { hostname } from 'node:os'
 import { join } from 'node:path'
 import type { AppDatabase } from './database'
-import type { PhoneHostConfig, PhoneHostReport, PhoneInvite, PhoneViewerStatus, WatchChange } from '../shared/types'
+import type { PhoneAsker, PhoneHostConfig, PhoneHostReport, PhoneInvite, PhoneViewerStatus, WatchChange } from '../shared/types'
 import { phoneRpc } from './phone-rpc'
 import { PhoneDevices, readSavedPhones, type SavedPhones } from './phone-devices'
 import type { WatchQuizService } from './watch-quiz-service'
@@ -26,9 +26,10 @@ import { isPlaybackQuality, type PlaybackOptions, type PlaybackQuality } from '.
 import { readPreviewRequest, type PreviewRequest } from '../shared/timeline-preview'
 import { FAILURE_CAUSES, hostPlatform, type FailureCause } from '../shared/phone-outcome'
 import { NO_PHONE_APPS, readPhoneApps, type PhoneApps } from '../shared/phone-apps'
-import type { CodeOffer } from '../shared/phone-pairing'
+import { roomForSecret, type CodeOffer } from '../shared/phone-pairing'
 import type { AwayReason } from '../shared/phone-signal'
 import type { Question } from '../shared/question'
+import type { LoginItem } from './login-item'
 import type { PhoneAccount } from './rolla-credit'
 
 /**
@@ -38,8 +39,8 @@ import type { PhoneAccount } from './rolla-credit'
  */
 interface PhoneSettings { enabled: boolean; keepAwake: boolean; atLogin: boolean | null; owner: string | null }
 
-/** Why the phones' rooms are left. signed-out: the computer no longer belongs to the account, whose room forgets it. */
-type Goodbye = Exclude<AwayReason, 'offline'> | 'signed-out'
+/** Why the phones' rooms are left. signed-out: the computer no longer belongs to the account, whose room forgets it. forgotten: no phone is known any more, and every room does. */
+type Goodbye = Exclude<AwayReason, 'offline'> | 'signed-out' | 'forgotten'
 /** How long the page gets to tell the rooms. The computer may be about to sleep, or Rolla to quit. */
 const GOODBYE_MS = 1000
 
@@ -59,8 +60,10 @@ export interface PhoneViewerOptions {
   onRefused(): void
   /** Ends another sign-in of the account: that of a phone that was removed. */
   endSession(session: string): Promise<void>
+  /** Which of these sign-ins are no longer good for the account. */
+  endedAmong(sessions: string[]): Promise<string[]>
   /** Whether Rolla opens as the person logs in. Null: it can't be set here, as when running from source. */
-  atLogin: { get(): boolean; set(on: boolean): void } | null
+  atLogin: LoginItem | null
   /** Rolla's version, which phones are told. */
   version: string
   /**
@@ -86,8 +89,11 @@ export interface PhoneViewerOptions {
 }
 
 const READ_BYTES = 256 * 1024
+const REMOVED = 'This phone was removed on the computer.'
 /** How long the phone server's word on the stores is good for before it is asked again. */
 const APPS_FRESH_MS = 10 * 60_000
+/** How long after the accounts server couldn't be asked about phones it is asked again. */
+const ASK_AGAIN_MS = 60_000
 
 interface OpenStream { reader: ReadableStreamDefaultReader<Uint8Array>; abort: AbortController; pending: Uint8Array | null }
 
@@ -108,6 +114,8 @@ export class PhoneViewer {
   private askingApps: Promise<void> | null = null
   /** Whether Rolla opens as the person logs in, as last seen: they can also change it in the computer's own settings. */
   private opensAtLogin: boolean
+  private askAgain: ReturnType<typeof setTimeout> | null = null
+  private stopped = false
   /** Pages that are telling the rooms goodbye, and what waits for them. */
   private readonly goodbyes = new Map<WebContents, () => void>()
 
@@ -126,12 +134,32 @@ export class PhoneViewer {
       save: () => this.save(),
       onChange: () => this.emit(),
       onCodes: codes => this.toHost('phone-host:codes', codes),
+      onGuestRooms: rooms => this.toHost('phone-host:guest-rooms', rooms),
       endSession: session => options.endSession(session),
+      onEndedRooms: rooms => this.toHost('phone-host:ended-rooms', rooms),
+      onEnded: sessions => this.toHost('phone-host:ended-sessions', sessions),
+      endedAmong: sessions => options.endedAmong(sessions),
       onRemoved: device => { if (device) this.toHost('phone-host:removed', device) },
     })
+    if (this.settings.atLogin) options.atLogin?.renew()
     this.opensAtLogin = options.atLogin?.get() ?? false
     this.registerHostIpc()
     this.apply()
+  }
+
+  /**
+   * Ends the sign-ins of phones that were removed here, and lets go of phones that are signed in to this
+   * computer's account no more, as when another computer removed them while this one slept. The accounts
+   * server is asked until it answers.
+   */
+  private async checkSignIns(): Promise<void> {
+    if (this.askAgain) clearTimeout(this.askAgain)
+    this.askAgain = null
+    if (!this.on || !this.account?.needed) return
+    const answered = await Promise.all([this.devices.endOldSessions(), this.devices.dropSignedOut()])
+    if (answered.every(Boolean) || this.askAgain || this.stopped) return
+    this.askAgain = setTimeout(() => void this.checkSignIns(), ASK_AGAIN_MS)
+    this.askAgain.unref?.()
   }
 
   /** Has the computer open Rolla at login while phones may always reach it, and no longer when they may not. */
@@ -244,7 +272,7 @@ export class PhoneViewer {
   /** Forgets every phone and invite. The room changes with the secret, so the page starts again. */
   resetPairing(): PhoneViewerStatus {
     this.devices.removeAll()
-    void this.closeHost('signed-out')
+    void this.closeHost('forgotten')
     this.apply()
     return this.status()
   }
@@ -283,6 +311,8 @@ export class PhoneViewer {
 
   /** Rolla is quitting. Resolves once the phones' rooms know. */
   async stop(): Promise<void> {
+    this.stopped = true
+    if (this.askAgain) clearTimeout(this.askAgain)
     this.devices.stop()
     this.setAwake(false)
     await this.closeHost('closed')
@@ -297,7 +327,7 @@ export class PhoneViewer {
     this.stayAwake()
     if (on || this.waiting) this.openHost()
     else void this.closeHost('off')
-    if (on) void this.devices.endOldSessions()
+    void this.checkSignIns()
     this.emit()
   }
 
@@ -371,10 +401,10 @@ export class PhoneViewer {
         if (!this.fromHost(event)) throw new Error('Only the phone connection page may ask this.')
         return handler(event.sender, ...args)
       })
-    handle('phone-host:config', (): PhoneHostConfig | null => {
+    handle('phone-host:config', async (): Promise<PhoneHostConfig | null> => {
       const { phoneUrl } = this.options
       if (!phoneUrl) return null
-      return { phoneUrl, session: this.account?.needed ? this.account.session : null, secret: this.devices.secret(), sharedLink: this.devices.sharedLink, platform: hostPlatform(process.platform) }
+      return { phoneUrl, session: this.account?.needed ? this.account.session : null, room: await roomForSecret(this.devices.secret()), platform: hostPlatform(process.platform) }
     })
     handle('phone-host:report', (_, report) => {
       const refused = this.report.signaling === 'needs-account'
@@ -389,16 +419,27 @@ export class PhoneViewer {
       this.emit()
     })
     ipcMain.handle('phone-host:away-told', event => this.goodbyes.get(event.sender)?.())
-    handle('phone-host:access', (_, id) => this.devices.access(String(id)))
+    // What a phone says it is comes through as it said it: only the exact id of one that was let in counts.
+    handle('phone-host:access', (_, id) => this.devices.access(id))
+    handle('phone-host:guest-rooms', () => this.devices.guestRooms())
     handle('phone-host:codes', () => (this.on ? this.devices.codes() : []))
-    handle('phone-host:signed-in', (_, phone) => this.devices.signedIn({ name: null, kind: null, session: null, ...(phone as object) }))
+    handle('phone-host:ended-rooms', () => this.devices.endedRooms())
+    handle('phone-host:room-ended', (_, room) => { this.devices.roomEnded(room) })
+    handle('phone-host:signed-in', async (_, phone) => {
+      const passage = await this.devices.signedIn({ name: null, kind: null, session: null, device: null, proved: false, ...(phone as object) })
+      // The phone server asked about the sign-in when the phone came, which may be a while ago.
+      void this.checkSignIns()
+      return passage
+    })
+    // Asked each time the page comes into the account's room: what happened while this computer was away isn't told again.
+    handle('phone-host:ended-sessions', () => { void this.checkSignIns(); return this.devices.endedSessions() })
     handle('phone-host:offer', () => this.offer())
     handle('phone-host:accept', (_, phone) => this.devices.accept({ code: null, kind: null, ...(phone as object) }))
-    handle('phone-host:account-touched', () => this.options.onRefused())
+    handle('phone-host:account-touched', () => { this.options.onRefused(); void this.checkSignIns() })
     handle('phone-host:pair', (_, phone) => this.devices.pair({ name: null, kind: null, number: null, ...(phone as object) }))
     handle('phone-host:pair-left', () => { this.devices.left() })
-    handle('phone-host:rpc', (_, device, method, params) => this.rpc(typeof device === 'string' ? device : null, String(method), params))
-    handle('phone-host:open', (_, request) => this.openStream(request))
+    handle('phone-host:rpc', (_, device, method, params) => this.rpc(device, String(method), params))
+    handle('phone-host:open', (_, asker, request) => this.openStream(asker, request))
     handle('phone-host:read', (_, id) => this.readStream(Number(id)))
     handle('phone-host:close', (_, id) => { this.closeStream(Number(id)) })
   }
@@ -412,16 +453,16 @@ export class PhoneViewer {
 
   // ---------- Requests from a phone ----------
 
-  private rpc(device: string | null, method: string, params: unknown): unknown {
+  private rpc(device: unknown, method: string, params: unknown): unknown {
     const { db, state } = this.options
+    const access = this.devices.access(device)
+    if (!access) throw new Error(REMOVED)
     if (method === 'unpair') {
       // After the answer has gone out: removing a phone ends its connections.
-      if (device) setTimeout(() => this.devices.remove(device, true), 500)
+      if (typeof device === 'string') setTimeout(() => this.devices.remove(device, true), 500)
       return { ok: true }
     }
-    const access = device ? this.devices.access(device) : null
-    if (device && !access) throw new Error('This phone was removed on the computer.')
-    return phoneRpc({ ...(access?.guest ? { guest: { owner: this.owner() } } : {}), db, state, quiz: this.options.quiz(), labels: () => this.options.labels(), playbackOptions: videoId => this.options.playbackOptions(videoId), hostName: hostName(), platform: hostPlatform(process.platform), version: this.options.version }, method, params)
+    return phoneRpc({ ...(access.guest ? { guest: { owner: this.owner() } } : {}), db, state, quiz: this.options.quiz(), labels: () => this.options.labels(), playbackOptions: videoId => this.options.playbackOptions(videoId), hostName: hostName(), platform: hostPlatform(process.platform), version: this.options.version }, method, params)
   }
 
   /** Tells every connected phone that the shared watch state changed (phone-host.ts passes it on). */
@@ -434,8 +475,17 @@ export class PhoneViewer {
 
   // ---------- Bytes for the host page to send to a phone ----------
 
-  private async openStream(request: unknown): Promise<{ id: number; startMs?: number; quality?: PlaybackQuality } | { error: string; retryAfterMs?: number }> {
+  /** Whether a phone may have this: one that was let in anything, and someone looking at an invite the covers shown with it. */
+  private mayOpen(asker: PhoneAsker | null, input: Record<string, unknown>): boolean {
+    if (!asker) return false
+    if (!('invite' in asker)) return this.devices.access(asker.device) !== null
+    const offer = this.devices.invites().some(invite => invite.code === asker.invite) ? this.offer() : null
+    return offer?.kind === 'invite' && input.kind === 'cover' && offer.covers.includes(String(input.instructionalId))
+  }
+
+  private async openStream(asker: unknown, request: unknown): Promise<{ id: number; startMs?: number; quality?: PlaybackQuality } | { error: string; retryAfterMs?: number }> {
     const input = (request ?? {}) as Record<string, unknown>
+    if (!this.mayOpen(asker as PhoneAsker | null, input)) return { error: REMOVED }
     const abort = new AbortController()
     let response: Response
     if (input.kind === 'play' && typeof input.videoId === 'string' && Number.isSafeInteger(input.startMs)) {

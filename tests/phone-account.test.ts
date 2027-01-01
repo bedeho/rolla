@@ -28,11 +28,15 @@ const signedOut: PhoneAccount = { needed: true, session: null }
 const signedIn: PhoneAccount = { needed: true, session: 'rolla_ada' }
 
 function viewer(account: PhoneAccount, devices: object[], enabled = true, saved: object = { keepAwake: true }) {
-  const world = { account, atLogin: false }
+  const world = { account, atLogin: false, renewed: 0, ended: [] as string[], offline: false }
   const onRefused = vi.fn()
   const options = {
-    phoneUrl: 'https://phone.test', account: () => world.account, onRefused, endSession: async () => undefined, version: '1',
-    atLogin: { get: () => world.atLogin, set: (on: boolean) => { world.atLogin = on } },
+    phoneUrl: 'https://phone.test', account: () => world.account, onRefused, endSession: async () => undefined, endedAmong: async (sessions: string[]) => { if (world.offline) throw new Error('offline'); return sessions.filter(session => world.ended.includes(session)) }, version: '1',
+    atLogin: { get: () => world.atLogin, set: (on: boolean) => { world.atLogin = on }, renew: () => { world.renewed++ } },
+    still: async () => new Response('picture'), file: async (path: string) => new Response(path), quiz: () => null, labels: () => null,
+    db: {
+      listVideosInChapterOrder: () => [{ instructionalId: 'one' }], listInstructionals: () => [{ id: 'one', coverPath: 'one.jpg' }, { id: 'empty', coverPath: 'empty.jpg' }],
+    },
     readSettings: () => ({ phoneViewer: { enabled, ...saved, secret: SECRET, sharedLink: false, devices } }),
     writeSettings: () => undefined, onStatus: () => undefined, hostPage: { file: 'phone-host.html' }, preloadPath: 'preload.js',
   }
@@ -44,18 +48,18 @@ function viewer(account: PhoneAccount, devices: object[], enabled = true, saved:
 }
 
 describe('phones and the account on the computer', () => {
-  it('lets phones in while someone is signed in, with their session', () => {
+  it('lets phones in while someone is signed in, with their session', async () => {
     const { instance, page, ask } = viewer(signedIn, [phone])
     expect(page()).not.toBeNull()
-    expect(ask<PhoneHostConfig>('phone-host:config')).toMatchObject({ session: 'rolla_ada' })
+    expect(await ask<Promise<PhoneHostConfig>>('phone-host:config')).toMatchObject({ session: 'rolla_ada' })
     expect(instance.status()).toMatchObject({ needsAccount: false, signaling: 'connecting' })
     expect(electron.awake).toBe(true)
   })
 
-  it('waits where paired phones look for it when nobody is, so that they can say why, and keeps nothing awake for that', () => {
+  it('waits where paired phones look for it when nobody is, so that they can say why, and keeps nothing awake for that', async () => {
     const { instance, page, ask, onRefused } = viewer(signedOut, [phone])
     expect(page()).not.toBeNull()
-    expect(ask<PhoneHostConfig>('phone-host:config')).toMatchObject({ session: null })
+    expect(await ask<Promise<PhoneHostConfig>>('phone-host:config')).toMatchObject({ session: null })
     ask('phone-host:report', { signaling: 'needs-account', phones: [], error: null })
     expect(instance.status()).toMatchObject({ needsAccount: true, signaling: 'off', pairing: null })
     expect(electron.awake).toBe(false)
@@ -72,18 +76,18 @@ describe('phones and the account on the computer', () => {
     expect(page()).toBeNull()
   })
 
-  it('starts again with the new session as someone signs up, and ends the phones\' connections as they sign out', () => {
+  it('starts again with the new session as someone signs up, and ends the phones\' connections as they sign out', async () => {
     const { page, ask, become } = viewer(signedOut, [phone])
     const waiting = page()
     become(signedIn)
     expect(page()).not.toBe(waiting)
-    expect(ask<PhoneHostConfig>('phone-host:config')).toMatchObject({ session: 'rolla_ada' })
+    expect(await ask<Promise<PhoneHostConfig>>('phone-host:config')).toMatchObject({ session: 'rolla_ada' })
     const watching = page()
     become(signedIn)
     expect(page()).toBe(watching)
     become(signedOut)
     expect(page()).not.toBe(watching)
-    expect(ask<PhoneHostConfig>('phone-host:config')).toMatchObject({ session: null })
+    expect(await ask<Promise<PhoneHostConfig>>('phone-host:config')).toMatchObject({ session: null })
   })
 
   it('has the account looked up again when the phone server refuses its session', () => {
@@ -123,6 +127,11 @@ describe('a computer that phones can always reach', () => {
     expect([world.atLogin, electron.awake]).toEqual([false, false])
   })
 
+  it('says where Rolla is now at each start, once it opens at login', () => {
+    expect(viewer(signedIn, [phone], true, { keepAwake: true, atLogin: true }).world.renewed).toBe(1)
+    expect(viewer(signedIn, [phone]).world.renewed).toBe(0)
+  })
+
   it('leaves the computer\'s list of programs alone until it was asked for', () => {
     const { world, instance } = viewer(signedIn, [phone])
     world.atLogin = true
@@ -148,7 +157,7 @@ describe('a computer that phones can always reach', () => {
   })
 
   it('asks before Rolla quits under a phone, naming who watches', () => {
-    const { instance, ask } = viewer(signedIn, [{ ...phone, name: 'Mia', guest: true }], true, { keepAwake: false })
+    const { instance, ask } = viewer(signedIn, [{ ...phone, name: 'Mia', guest: true, room: 'm'.repeat(32) }], true, { keepAwake: false })
     expect(instance.quitQuestion()).toBeNull()
     ask('phone-host:report', connected(false))
     expect(instance.quitQuestion()).toMatchObject({ detail: 'Your phones and guests can’t connect until you open Rolla again.', confirm: 'Keep it open', yesWhenLeft: true })
@@ -174,5 +183,99 @@ describe('a computer that phones can always reach', () => {
     await stopped
     expect(second.gone).toBe(true)
     expect(() => ask('phone-host:codes')).toThrow()
+  })
+})
+
+describe('what a phone may have', () => {
+  const guest = { ...phone, id: 'guest-0000000001', key: 'c'.repeat(43), guest: true, room: 'r'.repeat(32) }
+  const still = { kind: 'still', videoId: 'video', atMs: 0 }
+  const cover = (instructionalId: string) => ({ kind: 'cover', instructionalId })
+
+  it('is nothing, unless it says exactly which phone it is', async () => {
+    const { ask } = viewer(signedIn, [phone, guest])
+    expect(ask('phone-host:access', guest.id)).toEqual({ key: guest.key, guest: true })
+    // A list with the right id in it once passed for the phone, and then for one without limits.
+    for (const device of [[guest.id], { id: guest.id }, 'guest-0000000002', undefined, null]) {
+      expect(ask('phone-host:access', device), JSON.stringify(device)).toBeNull()
+      expect(() => ask('phone-host:rpc', device, 'library', {}), JSON.stringify(device)).toThrow('removed')
+      expect(await ask('phone-host:open', { device }, still), JSON.stringify(device)).toEqual({ error: expect.stringContaining('removed') })
+    }
+    expect(await ask('phone-host:open', { device: guest.id }, still)).toEqual({ id: 1 })
+  })
+
+  it('ends as the phone is removed, also on a connection it still has', async () => {
+    const { instance, ask, page } = viewer(signedIn, [phone, guest])
+    expect(ask('phone-host:guest-rooms')).toEqual([guest.room])
+    instance.removeDevice(guest.id)
+    expect(page()!.sent).toEqual([['phone-host:removed', guest.id], ['phone-host:guest-rooms', []], ['phone-host:ended-rooms', [guest.room]]])
+    ask('phone-host:room-ended', guest.room)
+    expect(ask('phone-host:ended-rooms')).toEqual([])
+    expect(() => ask('phone-host:rpc', guest.id, 'library', {})).toThrow('removed')
+    expect(await ask('phone-host:open', { device: guest.id }, still)).toHaveProperty('error')
+  })
+
+  it('is the covers on the invite, for someone looking at one', async () => {
+    const { instance, ask } = viewer(signedIn, [phone])
+    const { code, id } = instance.invite('Tom')
+    expect(await ask('phone-host:open', { invite: code }, cover('one'))).toHaveProperty('id')
+    for (const [invite, request] of [[code, cover('empty')], [code, still], ['ABCDEFGH', cover('one')]] as const) expect(await ask('phone-host:open', { invite }, request)).toHaveProperty('error')
+    instance.cancelInvite(id)
+    expect(await ask('phone-host:open', { invite: code }, cover('one'))).toHaveProperty('error')
+  })
+
+  it('has every room forget the computer once all phones are unpaired', () => {
+    const { instance, page } = viewer(signedIn, [phone, guest])
+    const first = page()!
+    instance.resetPairing()
+    expect(first.sent.at(-1)).toEqual(['phone-host:away', 'forgotten'])
+  })
+
+  it('ends when its sign-in did, on another computer or because this one has another account now', async () => {
+    const session = 'a'.repeat(64)
+    const { instance, ask, world, become, onRefused } = viewer(signedIn, [{ ...phone, session }, guest])
+    ask('phone-host:account-touched')
+    expect(onRefused).toHaveBeenCalled()
+    await Promise.resolve()
+    expect(instance.status().devices).toHaveLength(2)
+    world.ended.push(session)
+    become({ needed: true, session: 'rolla_bo' })
+    await vi.waitFor(() => expect(instance.status().devices.map(device => device.id)).toEqual([guest.id]))
+  })
+
+  it('ends when another computer removed it while this one slept, as soon as this one is back', async () => {
+    const session = 'a'.repeat(64)
+    const { instance, ask, world } = viewer(signedIn, [{ ...phone, session }])
+    await new Promise(resolve => setTimeout(resolve, 0))
+    world.ended.push(session)
+    // The page asks for these each time it comes into the account's room.
+    expect(ask('phone-host:ended-sessions')).toEqual([])
+    await vi.waitFor(() => expect(instance.status().devices).toEqual([]))
+  })
+
+  it('ends as soon as the accounts server answers again', async () => {
+    vi.useFakeTimers()
+    try {
+      const session = 'a'.repeat(64)
+      const { instance, ask, world } = viewer(signedIn, [{ ...phone, session }])
+      world.ended.push(session)
+      world.offline = true
+      await vi.advanceTimersByTimeAsync(0)
+      ask('phone-host:account-touched')
+      await vi.advanceTimersByTimeAsync(70_000)
+      expect(instance.status().devices).toHaveLength(1)
+      world.offline = false
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(instance.status().devices).toEqual([])
+      expect(vi.getTimerCount()).toBe(0)
+    } finally { vi.useRealTimers() }
+  })
+
+  it('is nothing for a phone whose sign-in ended between coming and asking to be let in', async () => {
+    const session = 'a'.repeat(64)
+    const { instance, ask, world } = viewer(signedIn, [])
+    world.ended.push(session)
+    const passage = await ask<Promise<{ device: string }>>('phone-host:signed-in', { name: 'iPhone', kind: 'ios', session, device: null, proved: false })
+    await vi.waitFor(() => expect(instance.status().devices).toEqual([]))
+    expect(ask('phone-host:access', passage.device)).toBeNull()
   })
 })

@@ -3,7 +3,7 @@
 import { failureAdvice, type FailureCause } from '../../src/shared/phone-outcome'
 import type { PhoneKind } from '../../src/shared/phone-pairing'
 import type { PhoneRoute } from '../../src/renderer/src/phone-link'
-import type { AccountComputer, Away } from '../../src/shared/phone-signal'
+import type { AccountComputer, Away, HostNotice } from '../../src/shared/phone-signal'
 import { computerName, friendName, type SavedLibrary } from './saved'
 
 /** refused: the computer doesn't know this phone any more. outdated: this app is too old for the Rolla on the computer. */
@@ -100,9 +100,10 @@ export function lostOf(library: SavedLibrary, state: ConnectionState, phone: Pho
 }
 
 /** One library's state in a list. on: it can be opened. */
-export function libraryState(computer: Pick<AccountComputer, 'online' | 'away'> | null, now = Date.now()): { tone: 'on' | 'asleep' | 'off'; text: string } {
+export function libraryState(computer: Pick<HostNotice, 'online' | 'away' | 'ended'> | null, now = Date.now()): { tone: 'on' | 'asleep' | 'off'; text: string } {
   if (!computer) return { tone: 'off', text: 'Checking…' }
   if (computer.online) return { tone: 'on', text: 'Online' }
+  if (computer.ended) return { tone: 'off', text: 'You can’t open it any more' }
   const since = computer.away ? ` since ${timeLabel(computer.away.since, now)}` : ''
   switch (computer.away?.reason) {
     case 'asleep': return { tone: 'asleep', text: `Asleep${since}` }

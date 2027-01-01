@@ -3,6 +3,7 @@
 // which an invite let them into.
 import { HOST_PLATFORMS, type HostPlatform } from '../../src/shared/phone-outcome'
 import { cleanName, readPairing, type PairingResult, type PhonePairing } from '../../src/shared/phone-pairing'
+import { isRoom } from '../../src/shared/phone-signal'
 
 /** What a phone of an earlier version kept in place of a pairing while the sample library was open. */
 export const DEMO = 'demo'
@@ -18,7 +19,7 @@ export interface SavedLibrary {
   owner: string | null
   computer: string | null
   platform: HostPlatform | null
-  /** It came by signing in, and goes with signing out. */
+  /** Its computer knows this phone as signed in to the account: it goes with signing out, and when the phone is removed there. */
   byAccount: boolean
 }
 /** handle: null until it has been chosen, on a computer. */
@@ -30,14 +31,14 @@ export const NOTHING_SAVED: Saved = { account: null, libraries: [], current: nul
 export const DEMO_LIBRARY: SavedLibrary = { id: DEMO, kind: 'demo', pairing: null, owner: null, computer: null, platform: null, byAccount: false }
 
 const platformIn = (value: unknown): HostPlatform | null => (HOST_PLATFORMS.includes(value as HostPlatform) ? value as HostPlatform : null)
-/** One library for each computer, and one more if its owner also took an invite to it. */
-const idOf = (kind: LibraryKind, room: string) => (kind === 'friend' ? `${room}.friend` : room)
+/** One library for each computer, by its room. A guest has a room of their own, and knows the library by what all of its guests do. */
+const FRIEND = '.friend'
 
 /** A library a computer has just let the phone into. */
 export function libraryOf(server: string, result: PairingResult, platform: HostPlatform | null, byAccount = false): SavedLibrary {
   const kind = result.guest ? 'friend' : 'own'
   return {
-    id: idOf(kind, result.room), kind, pairing: { server, room: result.room, device: result.device, key: result.key },
+    id: kind === 'friend' ? result.library + FRIEND : result.room, kind, pairing: { server, room: result.room, device: result.device, key: result.key },
     owner: kind === 'friend' ? cleanName(result.owner) || cleanName(result.hostName) || null : null,
     computer: cleanName(result.hostName) || null, platform, byAccount,
   }
@@ -49,8 +50,9 @@ function readLibrary(value: unknown): SavedLibrary | null {
   if (saved.kind === 'demo') return DEMO_LIBRARY
   const pairing = readPairing(saved.pairing)
   if (!pairing || (saved.kind !== 'own' && saved.kind !== 'friend')) return null
+  if (saved.kind === 'friend' && !(typeof saved.id === 'string' && saved.id.endsWith(FRIEND) && isRoom(saved.id.slice(0, -FRIEND.length)))) return null
   return {
-    id: idOf(saved.kind, pairing.room), kind: saved.kind, pairing,
+    id: saved.kind === 'friend' ? saved.id! : pairing.room, kind: saved.kind, pairing,
     owner: saved.kind === 'friend' ? cleanName(saved.owner) || null : null,
     computer: cleanName(saved.computer) || null, platform: platformIn(saved.platform), byAccount: saved.byAccount === true,
   }
@@ -79,7 +81,7 @@ export function readSaved(text: string | null, withDemo: boolean, oldHost: strin
   const old = readPairing(value)
   if (old) {
     const host = hostIn(oldHost)
-    return { account: null, libraries: [{ id: idOf('own', old.room), kind: 'own', pairing: old, owner: null, computer: cleanName(host?.name) || null, platform: platformIn(host?.platform), byAccount: false }], current: old.room }
+    return { account: null, libraries: [{ id: old.room, kind: 'own', pairing: old, owner: null, computer: cleanName(host?.name) || null, platform: platformIn(host?.platform), byAccount: false }], current: old.room }
   }
   const saved = value as Partial<Saved> | null
   if (typeof saved !== 'object' || saved === null) return NOTHING_SAVED

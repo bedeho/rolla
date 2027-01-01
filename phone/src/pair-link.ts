@@ -6,7 +6,7 @@ import {
   type PairingRpc, type PhoneRpcReply, type SignalMessage,
 } from '../../src/renderer/src/phone-link'
 import { diagnoseFailure, failureAdvice, sdpCandidates, type HostPlatform, type OutcomeReport } from '../../src/shared/phone-outcome'
-import { commitmentTo, isKey, isPairingResult, matchingNumber, newKey, PAIRING_MINUTES, readCodeOffer, roomForCode, type CodeOffer } from '../../src/shared/phone-pairing'
+import { commitmentTo, isKey, isPairingResult, matchingNumber, newKey, PAIRING_MINUTES, readCodeOffer, roomForCode, type CodeOffer, type PhonePairing } from '../../src/shared/phone-pairing'
 import { readHostNotice, type AwayReason } from '../../src/shared/phone-signal'
 import { allowed } from './consent'
 import type { Platform } from './platform'
@@ -32,6 +32,8 @@ interface Signalling {
   there: Promise<void>
   /** key: what both sides sign with, or null when there is nothing to. */
   key: string | null
+  /** The phone's key from before, which shows the computer which of the phones it knows this is. */
+  known?: PhonePairing | null
   send(offer: SignalMessage): void
   report?(outcome: OutcomeReport): void
 }
@@ -75,7 +77,7 @@ class Introduction {
     if (data?.type === 'answer') this.gotAnswer(data)
   }
 
-  async reach({ there, key, send, report }: Signalling): Promise<Reached> {
+  async reach({ there, key, known, send, report }: Signalling): Promise<Reached> {
     const { peer, channel } = this
     void this.answer.then(async message => {
       if (key !== null && !(await verifyDescription(key, 'host', message.sdp, message.proof))) { this.stop(new Error('Something that isn’t your computer answered. Get a new code and try again.')); return }
@@ -94,7 +96,8 @@ class Introduction {
     await peer.setLocalDescription(await peer.createOffer())
     await this.step(Promise.all([iceGatheringDone(peer), there]), 20_000, NO_SERVER)
     const sdp = peer.localDescription!.sdp
-    send({ type: 'offer', sdp, proof: key === null ? null : await signDescription(key, 'phone', sdp) })
+    const signer = key ?? known?.key ?? null
+    send({ type: 'offer', sdp, proof: signer === null ? null : await signDescription(signer, 'phone', sdp), ...(known?.device ? { device: known.device } : {}) })
     await this.step(open, 45_000, TOO_LONG)
     const requests = this.requests()
     const isClosed = () => this.closed
@@ -172,7 +175,7 @@ export async function openCode(platform: Platform, { server, code, token }: Code
           clearTimeout(missing)
           // The computer joins the code's room as it shows the code: give it a moment.
           if (notice.online) resolve()
-          else missing = setTimeout(() => introduction.stop(new Error(notice.away ? AWAY[notice.away.reason] : CODE_ENDED)), notice.away ? 0 : 4000)
+          else missing = setTimeout(() => introduction.stop(new Error(notice.away ? AWAY[notice.away.reason] : CODE_ENDED)), notice.away || notice.ended ? 0 : 4000)
         }
         introduction.heard(message.data)
       }
@@ -211,12 +214,12 @@ async function take(platform: Platform, { ask, ends, platform: hostKind }: Reach
   return libraryOf(server, result, hostKind)
 }
 
-/** Has one of the account's computers let this phone in. send: passes an offer on to it, in the account's room. */
-export function introduceTo(platform: Platform, server: string, send: (offer: SignalMessage) => void): { library: Promise<SavedLibrary>; heard(data: SignalMessage): void; stop(): void } {
+/** Has one of the account's computers let this phone in. known: how the phone reaches it already, having come with a code. send: passes an offer on to it, in the account's room. */
+export function introduceTo(platform: Platform, server: string, known: PhonePairing | null, send: (offer: SignalMessage) => void): { library: Promise<SavedLibrary>; heard(data: SignalMessage): void; stop(): void } {
   const introduction = new Introduction(platform)
   const library = (async () => {
     try {
-      const reached = await introduction.reach({ there: Promise.resolve(), key: null, send })
+      const reached = await introduction.reach({ there: Promise.resolve(), key: null, known, send })
       const result = await reached.ask('signedIn', { name: platform.deviceName, kind: platform.kind })
       if (!isPairingResult(result)) throw new Error(MISMATCH)
       return libraryOf(server, result, reached.platform, true)

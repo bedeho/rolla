@@ -5,7 +5,7 @@ const KEY = 'k'.repeat(43)
 const room = (letter: string) => letter.repeat(32)
 const result = (letter: string, more = {}) => ({ room: room(letter), device: `device-${letter}-0000000000`, key: KEY, hostName: `Computer ${letter}`, ...more })
 const own = (letter: string, byAccount = false) => libraryOf('https://phone.example', result(letter), 'mac', byAccount)
-const friend = (letter: string, owner = 'jonas') => libraryOf('https://phone.example', result(letter, { guest: true, owner }), 'windows')
+const friend = (letter: string, owner = 'jonas', more = {}) => libraryOf('https://phone.example', result(letter, { guest: true, owner, library: room(letter.toUpperCase()), ...more }), 'windows')
 
 describe('what the phone has saved', () => {
   it('comes back as it was', () => {
@@ -27,7 +27,7 @@ describe('what the phone has saved', () => {
   })
 
   it('is nothing when it can’t be read', () => {
-    for (const text of [null, '', '{', '7', '[]', '{"libraries":{}}', '{"libraries":[null,{"kind":"own"}],"account":{"session":""}}']) expect(readSaved(text, true), String(text)).toEqual(NOTHING_SAVED)
+    for (const text of [null, '', '{', '7', '[]', '{"libraries":{}}', '{"libraries":[null,{"kind":"own"}],"account":{"session":""}}', JSON.stringify({ libraries: [{ ...friend('b'), id: 'b' }] })]) expect(readSaved(text, true), String(text)).toEqual(NOTHING_SAVED)
   })
 
   it('opens another library when the open one can’t be read', () => {
@@ -45,6 +45,13 @@ describe('the list of libraries', () => {
   it('has one library for a computer, and another for an invite to the same', () => {
     expect(withLibrary(saved, { ...own('a'), computer: 'New name' }).libraries.map(library => library.computer)).toEqual(['New name', 'Computer b'])
     expect(withLibrary(saved, friend('a')).libraries).toHaveLength(3)
+  })
+
+  it('has one library for two invites to the same computer, each with a room of its own', () => {
+    const again = friend('d', 'jonas', { library: room('B') })
+    const { libraries } = withLibrary(saved, again)
+    expect(libraries).toHaveLength(2)
+    expect(libraries[1].pairing?.room).toBe(room('d'))
   })
 
   it('opens the first one left when the open one goes', () => {
