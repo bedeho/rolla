@@ -73,7 +73,6 @@
     "@types/react": "^19.0.2",
     "@types/react-dom": "^19.0.2",
     "@vitejs/plugin-react": "^4.3.4",
-    "dagre-d3-es": "^7.0.14",
     "electron": "45.8.1",
     "electron-builder": "^26.18.0",
     "electron-vite": "^3.0.0",

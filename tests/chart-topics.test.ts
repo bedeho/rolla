@@ -3,7 +3,6 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import ELK from 'elkjs'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { contentsOf } from '../src/renderer/src/agent-chart/boxes'
-import { layOutWithDagre } from '../src/renderer/src/agent-chart/dagre'
 import { firstOf, graphOf, groupsOf } from '../src/renderer/src/agent-chart/graph'
 import { type Box, extent, HEAD_ROOM, layOut, moved, thickness } from '../src/renderer/src/agent-chart/layout'
 import { printable } from '../src/renderer/src/agent-chart/print/pages'
@@ -96,10 +95,10 @@ describe('the choice of where to start', () => {
 
 describe('the full chart of several topics', () => {
   const elk = new ELK()
-  const lay = async (made: AgentChart, dagre = false): Promise<LaidTopic[]> => Promise.all(topicsOf(made).map(async (topic: Topic) => {
+  const lay = async (made: AgentChart): Promise<LaidTopic[]> => Promise.all(topicsOf(made).map(async (topic: Topic) => {
     const graph = graphOf(topic.chart, { part: { of: 'all' }, closed: false, turned: new Set(), loops: true })
     const contents = contentsOf(graph, true); const first = firstOf(graph, { of: 'all' })
-    return { topic, graph, contents, placed: dagre ? layOutWithDagre(graph, contents, 'DOWN', first) : await layOut(elk, graph, contents, 'DOWN', first) }
+    return { topic, graph, contents, placed: await layOut(elk, graph, contents, 'DOWN', first) }
   }))
   /** The same chart this many times over, as so many topics. */
   const times = (many: number): AgentChart => {
@@ -115,15 +114,14 @@ describe('the full chart of several topics', () => {
     lines: new Map(graph.actions.flatMap(({ id }) => [`${id}:in`, `${id}:out`]).map(id => [id, placed.lines.get(id)!])),
   }))
 
-  it.each(['ELK', 'Dagre'])('keeps them apart under their names, and fills a window of any shape (%s)', async name => {
-    const laid = name === 'ELK' ? list : await lay(chart, true)
+  it('keeps them apart under their names, and fills a window of any shape', () => {
     for (const room of [{ w: 1800, h: 900 }, { w: 1100, h: 700 }, { w: 700, h: 1500 }]) {
-      const placed = together(laid, room)
+      const placed = together(list, room)
       const { w, h } = extent(placed)
       const z = Math.min(LARGEST, room.w / w, room.h / h)
       expect(w * z / room.w).toBeGreaterThan(0.96)
       expect(h * z / room.h).toBeGreaterThan(0.96)
-      const rooms = roomsOf(laid, placed)
+      const rooms = roomsOf(list, placed)
       expect(apart(rooms[0], rooms[1])).toBe(true)
       expect(placed.heads!.map(head => head.name)).toEqual(['Spider guard', 'Headquarters'])
       placed.heads!.forEach((head, index) => {
