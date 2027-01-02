@@ -1,5 +1,5 @@
-// Where every box and line goes, worked out by ELK (https://eclipse.dev/elk) or by Dagre (dagre.ts), and how
-// lines follow a box that is dragged somewhere else.
+// Where every box and line goes, worked out by ELK (https://eclipse.dev/elk), and how lines follow a box
+// that is dragged somewhere else.
 import type { ELK, ElkExtendedEdge, ElkNode } from "elkjs/lib/elk-api";
 import type { Contents, Size } from "./boxes";
 import type { Graph } from "./graph";
@@ -9,7 +9,6 @@ import type { Font } from "./words";
 export type Point = [x: number, y: number];
 export interface Box { x: number; y: number; w: number; h: number }
 export type Direction = "DOWN" | "RIGHT";
-export type Engine = "elk" | "dagre";
 export interface Placed {
   boxes: Map<string, Box>;
   /** Two for each action: "a-1:in" leads to its words, "a-1:out" on to where it ends. */

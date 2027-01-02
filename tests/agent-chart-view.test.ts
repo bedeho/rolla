@@ -3,7 +3,6 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import ELK from 'elkjs'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { contentsOf } from '../src/renderer/src/agent-chart/boxes'
-import { layOutWithDagre } from '../src/renderer/src/agent-chart/dagre'
 import { drawableActions, firstOf, type Graph, graphOf, groupsOf, isDefault, isFaded, type Look, whatFollows } from '../src/renderer/src/agent-chart/graph'
 import { extent, heads, layOut, moved, nearestLine, pathOf, type Placed, tabPlaces } from '../src/renderer/src/agent-chart/layout'
 import { SceneCopy } from '../src/renderer/src/agent-chart/scene'
@@ -108,16 +107,15 @@ describe('where it is drawn', () => {
     graph = graphOf(chart, look())
     placed = await layOut(elk, graph, contentsOf(graph, true), 'DOWN', new Set(['a']))
   })
-  it.each(['ELK', 'Dagre'])('places every box without overlaps, the start first, and joins the boxes with lines (%s)', name => {
-    const laid = name === 'ELK' ? placed : layOutWithDagre(graph, contentsOf(graph, true), 'DOWN', new Set(['a']))
-    const boxes = [...graph.nodes, ...graph.actions].map(({ id }) => laid.boxes.get(id)!)
+  it('places every box without overlaps, the start first, and joins the boxes with lines', () => {
+    const boxes = [...graph.nodes, ...graph.actions].map(({ id }) => placed.boxes.get(id)!)
     expect(boxes).toHaveLength(graph.nodes.length + graph.actions.length)
     for (const [index, one] of boxes.entries()) for (const other of boxes.slice(index + 1))
       expect(one.x < other.x + other.w && other.x < one.x + one.w && one.y < other.y + other.h && other.y < one.y + one.h).toBe(false)
-    expect(laid.boxes.get('a')!.y).toBe(Math.min(...graph.nodes.map(node => laid.boxes.get(node.id)!.y)))
-    expect([...laid.lines.keys()].sort()).toEqual(graph.actions.flatMap(({ id }) => [`${id}:in`, `${id}:out`]).sort())
-    const frame = laid.boxes.get('g')!
-    for (const id of ['a', 'b', 'ab']) expect(laid.boxes.get(id)!.x).toBeGreaterThan(frame.x)
+    expect(placed.boxes.get('a')!.y).toBe(Math.min(...graph.nodes.map(node => placed.boxes.get(node.id)!.y)))
+    expect([...placed.lines.keys()].sort()).toEqual(graph.actions.flatMap(({ id }) => [`${id}:in`, `${id}:out`]).sort())
+    const frame = placed.boxes.get('g')!
+    for (const id of ['a', 'b', 'ab']) expect(placed.boxes.get(id)!.x).toBeGreaterThan(frame.x)
   })
   it('takes the lines and the frame along with a box that is dragged, and nothing else', () => {
     for (const by of [[400, 0], [-300, 90], [0, 1500], [3, 2]] as Array<[number, number]>) {
@@ -132,10 +130,9 @@ describe('where it is drawn', () => {
     }
     expect(moved(placed, graph, {})).toBe(placed)
   })
-  it.each(['ELK', 'Dagre'])('spreads out to fill a window of any shape, with its lines still on its boxes (%s)', name => {
-    const laid = name === 'ELK' ? placed : layOutWithDagre(graph, contentsOf(graph, true), 'DOWN', new Set(['a']))
+  it('spreads out to fill a window of any shape, with its lines still on its boxes', () => {
     for (const room of [{ w: 1800, h: 900 }, { w: 1000, h: 1000 }, { w: 700, h: 1400 }]) {
-      const next = spread(laid, graph, room)
+      const next = spread(placed, graph, room)
       const { w, h } = extent(next)
       const z = Math.min(LARGEST, room.w / w, room.h / h)
       expect(w * z / room.w).toBeGreaterThan(0.97)
@@ -147,10 +144,10 @@ describe('where it is drawn', () => {
         const { x, y, w: wide, h: high } = next.boxes.get(box)!
         expect(line[0] >= x - 2 && line[0] <= x + wide + 2 && line[1] >= y - 2 && line[1] <= y + high + 2).toBe(true)
       }
-      if (name === 'ELK') for (const line of next.lines.values()) for (const [index, point] of line.slice(1).entries())
+      for (const line of next.lines.values()) for (const [index, point] of line.slice(1).entries())
         expect(Math.min(Math.abs(point[0] - line[index][0]), Math.abs(point[1] - line[index][1]))).toBeLessThan(2)
     }
-    expect(spread(laid, graph, null)).toBe(laid)
+    expect(spread(placed, graph, null)).toBe(placed)
   })
   it('finds the line at a point, and draws it with heads that point along it', () => {
     const [[x, y]] = placed.lines.get('qd:out')!

@@ -1,6 +1,6 @@
 // A flow chart made by the chart agent: a card, which opens it over the whole window.
 import { type ReactElement, type ReactNode, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, ArrowDown, ArrowLeft, ArrowRight, CopyPlus, Eye, FoldVertical, Image as ImageIcon, ImageOff, Milestone, Repeat, Undo2, UnfoldVertical, Waypoints, Workflow } from "lucide-react";
+import { AlertTriangle, ArrowDown, ArrowLeft, ArrowRight, CopyPlus, Eye, FoldVertical, Image as ImageIcon, ImageOff, Milestone, Repeat, Undo2, UnfoldVertical, Workflow } from "lucide-react";
 import { type AgentChart, type ChartClip, chartKey, type ShownChart } from "../../../shared/agent-chart";
 import type { Citation } from "../../../shared/types";
 import { ChartCopyContext } from "../chart-copy";
@@ -14,7 +14,6 @@ import { type Contents, contentsOf } from "./boxes";
 import { arrange } from "./arrange";
 import { type CanvasKeys, ChartCanvas, type ChartEvents } from "./canvas";
 import { KEY } from "./colours";
-import { layOutWithDagre } from "./dagre";
 import { Detail } from "./detail";
 import { engine } from "./engine";
 import { ExportButton } from "./export";
@@ -81,7 +80,8 @@ export function ChartViewer({ shown, open: full, card: asCard = true, keptAs, no
   // With one position in view all of its choices are shown, those that lead back to it too.
   const loops = part.of === "around" || look.loops;
   const asPut = own && part.of === "all" && !look.closed && !turned.size;
-  const key = asPut ? "own" : JSON.stringify([view, look.engine, look.direction, look.closed, [...turned].sort(), loops, images]);
+  // Boxes that were moved are kept under this. It names ELK since the time there was another layout to choose.
+  const key = asPut ? "own" : JSON.stringify([view, "elk", look.direction, look.closed, [...turned].sort(), loops, images]);
   const layouts = useRef(new Map<string, Promise<Drawn>>());
   const [drawn, setDrawn] = useState<Drawn | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -98,10 +98,10 @@ export function ChartViewer({ shown, open: full, card: asCard = true, keptAs, no
           const graph = graphOf(within.chart, { part: within.part, closed: look.closed, turned, loops });
           const contents = contentsOf(graph, images);
           const first = firstOf(graph, within.part);
-          return { graph, contents, placed: look.engine === "dagre" ? layOutWithDagre(graph, contents, look.direction, first) : await layOut(engine(), graph, contents, look.direction, first) };
+          return { graph, contents, placed: await layOut(engine(), graph, contents, look.direction, first) };
         };
         // Where boxes were dragged to is kept by view, and is only right for the layout they were dragged in.
-        const known = { key, view: `${view} ${look.direction}${look.engine === "dagre" ? " dagre" : ""}` };
+        const known = { key, view: `${view} ${look.direction}` };
         if (part.of !== "all" || topics.length === 1) return { ...known, ...await lay(scopeOf(chart, part, topics)) };
         const list = await Promise.all(topics.map(async (topic): Promise<LaidTopic> => ({ topic, ...await lay({ chart: topic.chart, part: ALL }) })));
         return { ...known, ...allOf(list), placed: together(list, null), topics: list };
@@ -328,9 +328,6 @@ export function ChartViewer({ shown, open: full, card: asCard = true, keptAs, no
       <button type="button" onClick={() => change({ loops: !look.loops })} aria-pressed={!look.loops} title={`${look.loops ? "Hide" : "Show"} loops: actions that end in the position they start from`}><Repeat /> {look.loops ? "Hide loops" : "Show loops"}</button>
     )}
     {!asPut && <>
-      <button type="button" onClick={() => change({ engine: look.engine === "elk" ? "dagre" : "elk" })} title={look.engine === "elk" ? "Arrange the boxes with Dagre instead of ELK" : "Arrange the boxes with ELK instead of Dagre"}>
-        <Waypoints /> {look.engine === "elk" ? "Dagre layout" : "ELK layout"}
-      </button>
       <button type="button" onClick={() => change({ direction: look.direction === "DOWN" ? "RIGHT" : "DOWN" })} title={look.direction === "DOWN" ? "Draw it from left to right" : "Draw it from top to bottom"}>
         {look.direction === "DOWN" ? <ArrowRight /> : <ArrowDown />} {look.direction === "DOWN" ? "Left to right" : "Top to bottom"}
       </button>
