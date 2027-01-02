@@ -246,9 +246,9 @@ Rolla. From 1.2.0 it gets:
 > The app downloads no videos and doesn't browse the web. The camera only scans the code. The local network is used to
 > stream when both are on the same Wi-Fi.
 >
-> Outside services: our small servers at Cloudflare keep the accounts and introduce the phone to the computer. They
-> never see the videos. Public servers of Cloudflare and Google tell each its network address. OpenAI writes the quiz
-> questions: the computer asks it, not this app, and only after the person agrees.
+> Outside services: our small servers at Cloudflare keep the accounts, introduce the phone to the computer and send the
+> alerts, through Apple. They never see the videos. Public servers of Cloudflare and Google tell each its network
+> address. OpenAI writes the quiz questions: the computer asks it, not this app, and only after the person agrees.
 >
 > Tested on: version 1.2.0 on iPhone 18 Pro Max and iPad Pro 13-inch in Apple's Simulator. Version 1.0.0 on iPhone 15
 > with iOS 27.2.1.
