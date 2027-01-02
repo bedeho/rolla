@@ -76,8 +76,10 @@ export async function openRolla(env: Record<string, string>, cleanUp: CleanUp) {
     ...(process.env.CI ? {} : { ROLLA_HIDE_WINDOW: process.env.ROLLA_HIDE_WINDOW ?? '1' }),
     ...env,
   }, {
-    // Neither the keychain nor the keyring of whoever runs it is touched, or asks them anything.
-    args: ['--require', join(ROOT, 'scripts', 'lib', 'pick-folder.cjs'), ROOT, '--use-mock-keychain', '--password-store=basic'],
+    // Neither the keychain nor the keyring of whoever runs it is touched, or asks them anything. Tests that run
+    // at the same time cover each other's windows; Chromium would stop drawing those, and a click in one would
+    // wait for seconds, or land where a button no longer is.
+    args: ['--require', join(ROOT, 'scripts', 'lib', 'pick-folder.cjs'), ROOT, '--use-mock-keychain', '--password-store=basic', '--disable-backgrounding-occluded-windows'],
   })
   cleanUp.push(async () => {
     const gone = new Promise(done => app.child.once('exit', done))
