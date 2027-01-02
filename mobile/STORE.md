@@ -146,11 +146,12 @@ free shows only when it is saved. "Rolla" and "Rolla BJJ" are both held by other
 2026), though a search of the store in five countries showed no app with either name. "Rolla Jiu-Jitsu" was accepted. Under the icon the app is
 called Rolla, whatever its name in the store.
 
-**What's New** in 1.2.0, for both. On Google Play, which has no older version yet, leave it out:
+**What's New** in 1.2.0. On Google Play, which has no older version yet, leave it out. Only the iPhone has alerts:
 
 > • Sign in with your email. No need to scan a code any more.
 > • Connect to more than one computer, and switch between them.
 > • See why a library can't be reached: the computer is asleep, or Rolla is closed.
+> • Get an alert when your computer can't be reached, and when it is back.
 > • Recommendations on Home.
 > • Report a quiz question that is wrong or offensive.
 > • Look around without a computer: type the code DEMO-2026.
