@@ -84,14 +84,21 @@ it('makes chapters by itself for what is added with the box ticked', async () =>
   expect(Object.values(await chapters(5)).reduce((sum, count) => sum + count, 0)).toBe(2)
   // The page hears of new videos at most once a second.
   await until('The cards never showed their videos', async () => (await evaluate("document.body.innerText.split('1 video').length - 1")) === 5)
-  // The page stands still for a second as it opens, as on a busy computer: the chapters are begun and done before it looks.
-  await evaluate(`new MutationObserver((_, seen) => {
-    if (!document.querySelector('video')) return
-    seen.disconnect()
-    setTimeout(() => { for (const end = Date.now() + 1000; Date.now() < end;); }, 5)
-  }).observe(document.body, { childList: true, subtree: true })`)
+  // On a busy computer the chapters can be begun and done before the page has drawn once. So that it happens here
+  // every time, React's drawing, which it asks for over a MessagePort, is held back from the click until they are done.
+  await evaluate(`{
+    const port = MessagePort.prototype; const post = port.postMessage
+    window.heldBack = []
+    addEventListener('click', () => { port.postMessage = function (...message) { window.heldBack.push(() => post.apply(this, message)) } }, { capture: true, once: true })
+    const stop = window.rolla.chapters.onMaking(({ state, offer }) => {
+      if (state !== 'idle' || offer.videos) return
+      stop()
+      setTimeout(() => { port.postMessage = post; for (const draw of window.heldBack) draw() })
+    })
+  }`)
   await click('Arm Drags')
   await sees('Scissor Sweep Entry')
+  expect(await evaluate('window.heldBack.length'), 'nothing was held back, so this no longer tests a busy computer').toBeGreaterThan(0)
   await shot('opened')
   expect(await chapters(5)).toEqual({ 'Half Guard': 2, 'Mount Escapes': 0, 'Arm Drags': 2, 'Leg Locks': 0, 'Back Takes': 0 })
   expect(made).toBe(2)
