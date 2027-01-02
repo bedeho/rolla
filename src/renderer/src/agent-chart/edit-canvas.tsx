@@ -32,7 +32,7 @@ export function EditCanvas({ parts, picked, events, keys }: { parts: SceneParts;
   const root = useRef<HTMLDivElement>(null);
   const drawing = useRef<SVGSVGElement>(null);
   const { graph, placed: laid } = parts;
-  const { camera, fitted, put, stop, fit, zoom, glideTo } = useCamera(root, drawing, extent(laid), { wheelZooms: true });
+  const { camera, kept, put, stop, fit, zoom, glideTo } = useCamera(root, drawing, extent(laid), { wheelZooms: true });
   const [drag, setDrag] = useState<{ ids: ReadonlySet<string>; by: Point } | null>(null);
   const [link, setLink] = useState<{ from: string; at: Point; to: string | null } | null>(null);
   const [area, setArea] = useState<Box | null>(null);
@@ -125,7 +125,7 @@ export function EditCanvas({ parts, picked, events, keys }: { parts: SceneParts;
           event.currentTarget.setPointerCapture(now.pointer);
           event.currentTarget.classList.add("dragging");
         }
-        fitted.current = false;
+        kept.current = null;
         const { z } = camera.current;
         if (now.kind === "ground") put({ z: now.camera.z, x: now.camera.x + dx, y: now.camera.y + dy });
         else if (now.kind === "box") setDrag({ ids: now.ids, by: [Math.round(dx / z), Math.round(dy / z)] });

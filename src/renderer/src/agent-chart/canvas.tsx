@@ -2,11 +2,12 @@
 // box, and what a click means. The conversation and the full-screen view each have one of their own, so
 // each stays where it was left.
 import { useCallback, useImperativeHandle, useLayoutEffect, useRef, type ReactElement, type Ref } from "react";
-import { type Camera, useCamera } from "./camera";
+import { type Camera, type Kept, useCamera } from "./camera";
 import { sceneStyle } from "./colours";
-import { isFaded, whatFollows } from "./graph";
+import { type Graph, isFaded, whatFollows } from "./graph";
 import { extent, nearestLine, type Placed, type Point } from "./layout";
 import { Scene, type SceneParts } from "./scene";
+import { holding, middleSeen, showsWhole, wholeAt } from "./turned-view";
 
 export interface ChartEvents {
   /** A position: to look at with its choices, or for a chart of its own. */
@@ -20,8 +21,10 @@ export interface ChartEvents {
   /** Without it boxes stay where they are. */
   onMove?: (id: string, by: Point, from: Point | null) => void;
 }
+/** Where the drawing is looked at from, and what it is kept on, unless it was moved. */
+interface Look { camera: Camera; kept: Kept | null }
 /** Where a view is looked at from. */
-export interface Place { view: string; camera: Camera; fitted: boolean }
+export interface Place extends Look { view: string }
 /** What the keys of the full-screen view do. */
 export interface CanvasKeys {
   fit: () => void;
@@ -34,6 +37,10 @@ export interface CanvasKeys {
   /** Goes back to a place, now or once its view is on show. */
   returnTo: (place: Place) => void;
 }
+
+/** Two presses this close in time are one double-click, also where the browser does not count them (ms). */
+const DOUBLE = 350;
+const isOpen = (graph: Graph, group: string) => graph.frames.some((frame) => frame.id === group);
 
 /** How far a press moves before it is a drag: a finger is never quite still. */
 const DRAG = { mouse: 4, other: 10 };
@@ -64,23 +71,73 @@ export function ChartCanvas({ view, parts, laid, moves, faded, playing, open, wh
 }): ReactElement {
   const root = useRef<HTMLDivElement>(null);
   const drawing = useRef<SVGSVGElement>(null);
-  const left = useRef(new Map<string, { camera: Camera; fitted: boolean }>());
+  const left = useRef(new Map<string, Look>());
   const { graph, placed } = parts;
-  const { camera, fitted, put, stop, fit, zoom, glideTo } = useCamera(root, drawing, extent(placed), { still, aside, wheelZooms, onFit });
+  const groupBox = (group: string) => (isOpen(graph, group) ? placed.boxes.get(group) : undefined);
+  const { camera, kept, flying, put, stop, facing, keep, fit, glide, zoom, glideTo } = useCamera(root, drawing, extent(placed), { still, aside, wheelZooms, groupBox, onFit });
+  /** Goes to where it was looked at from. All of it is shown instead of a group that is closed by now. */
+  const lookFrom = (look: Look, gliding = false) => {
+    if (look.kept) keep(look.kept === "all" || isOpen(graph, look.kept.group) ? look.kept : "all", gliding);
+    else { stop(); kept.current = null; if (gliding) glide(() => look.camera); else put(look.camera); }
+  };
+
+  // ---------- Opening and closing a group ----------
+
+  /** The group that was pressed, until it is drawn the other way. */
+  const turning = useRef<string | null>(null);
+  /** When one was last pressed. */
+  const turnedAt = useRef<number | null>(null);
+  /** Where to go back to, once the groups are drawn as they were then. */
+  const returning = useRef<Place | null>(null);
+  const turn = (group: string) => { turning.current = group; returning.current = null; turnedAt.current = performance.now(); events.onTurn(group); };
+  /** For each open group, how the chart was looked at before, and where in the window the group was: closing it goes back there. */
+  const openedFrom = useRef(new Map<string, Place & { at: Point }>());
+  const boxes = useRef(placed.boxes);
+  boxes.current = placed.boxes;
+  /** From where the group was: to all of it when it opens, and out again when it closes. */
+  const follow = (group: string, before: { view: string; placed: Placed }, was: Look, to: Place | null) => {
+    const [old, next] = [before.placed.boxes.get(group), placed.boxes.get(group)];
+    if (!old || !next) { if (to) lookFrom(to); return; }
+    const room = { w: root.current!.clientWidth, h: root.current!.clientHeight };
+    const at = middleSeen(old, was.camera, room);
+    const earlier = openedFrom.current.get(group);
+    put(holding(next, at, was.camera.z));
+    /** With the group's box at this point in the window. */
+    const hold = (point: Point, z: number) => { kept.current = null; glide(() => holding(boxes.current.get(group) ?? next, point, z)); };
+    if (isOpen(graph, group)) {
+      openedFrom.current.set(group, { ...was, view: before.view, at });
+      if (to) lookFrom(to, true); else keep(showsWhole(facing("all"), facing({ group })) ? "all" : { group }, true);
+    } else if (to) lookFrom(to, true);
+    // All of the chart, or another group, is being looked at: that is kept in view.
+    else if (was.kept === "all" || (was.kept && was.kept.group !== group)) lookFrom(was, true);
+    else if (earlier?.view === view) { if (earlier.kept) lookFrom(earlier, true); else hold(earlier.at, earlier.camera.z); }
+    else if (was.kept) keep("all", true);
+    else hold(wholeAt(at, next, was.camera.z, room, 20), was.camera.z);
+  };
 
   // Each view is where it was left, or shows all of itself the first time.
-  const shown = useRef<string | null>(null);
+  const shown = useRef<{ view: string; graph: Graph; placed: Placed } | null>(null);
   useLayoutEffect(() => {
-    if (shown.current === view) return;
-    if (shown.current !== null) left.current.set(shown.current, { camera: camera.current, fitted: fitted.current });
-    shown.current = view;
-    const before = left.current.get(view);
-    if (before && !before.fitted) { stop(); fitted.current = false; put(before.camera); } else fit();
-  }, [view, fit, put]);
-  // Drawn differently, such as with its groups open: fitted again if it was, and otherwise left where it is.
-  useLayoutEffect(() => { if (fitted.current && !Object.keys(moves).length) fit(); }, [placed, fit, moves]);
+    const before = shown.current;
+    shown.current = { view, graph, placed };
+    if (before?.graph === graph && before.view === view) return;
+    const was: Look = { camera: camera.current, kept: kept.current };
+    if (before?.view !== view) {
+      if (before) left.current.set(before.view, was);
+      lookFrom(left.current.get(view) ?? { ...was, kept: "all" });
+    } else if (was.kept && was.kept !== "all" && !isOpen(graph, was.kept.group)) kept.current = "all";
+    const turned = before && [...before.graph.frames, ...graph.frames].map(({ id }) => id).filter((id) => isOpen(before.graph, id) !== isOpen(graph, id));
+    const to = returning.current;
+    const group = to ? turned?.[0] : turned?.find((id) => id === turning.current);
+    returning.current = null;
+    if (before && group) { turning.current = null; follow(group, before, was, to); } else if (to) lookFrom(to);
+    // Closed in whatever way, it has nothing to go back to.
+    for (const node of graph.nodes) if (node.kind === "group") openedFrom.current.delete(node.id);
+  }, [view, graph, placed, keep, put]);
+  // Drawn differently, such as without its pictures: what it was kept on is fitted in again, and otherwise it is left where it is.
+  useLayoutEffect(() => { if (kept.current && !flying.current && !Object.keys(moves).length) keep(kept.current); }, [placed, keep, moves]);
   // Spread out to another shape, with boxes dragged in it or not.
-  useLayoutEffect(() => { if (fitted.current) fit(); }, [laid, fit]);
+  useLayoutEffect(() => { if (kept.current && !flying.current) keep(kept.current); }, [laid, keep]);
 
   // ---------- What is lit ----------
 
@@ -89,15 +146,19 @@ export function ChartCanvas({ view, parts, laid, moves, faded, playing, open, wh
     fit,
     zoom: (factor) => zoom(factor),
     pointed: () => over.current.box,
-    place: () => (shown.current === null ? null : { view: shown.current, camera: camera.current, fitted: fitted.current }),
-    fitted: (view) => (view === shown.current ? fitted.current : left.current.get(view)?.fitted ?? true),
-    returnTo: (place) => {
-      if (place.view !== shown.current) { left.current.set(place.view, place); return; }
-      stop();
-      fitted.current = place.fitted;
-      if (place.fitted) fit(); else put(place.camera);
+    place: () => (shown.current === null ? null : { view: shown.current.view, camera: camera.current, kept: kept.current }),
+    fitted: (view) => {
+      const look = view === shown.current?.view ? { kept: kept.current } : left.current.get(view);
+      return !look || look.kept === "all";
     },
-  }), [fit, zoom, put]);
+    returnTo: (place) => {
+      const undrawn = turning.current !== null;
+      turning.current = null;
+      if (place.view !== shown.current?.view) left.current.set(place.view, place);
+      // In the same view a group was turned since, and is about to be drawn as it was, unless it never was drawn the other way.
+      else if (!undrawn) returning.current = place;
+    },
+  }), [fit, zoom]);
   const paint = useCallback(() => {
     const svg = drawing.current;
     if (!svg) return;
@@ -162,13 +223,13 @@ export function ChartCanvas({ view, parts, laid, moves, faded, playing, open, wh
     const button = target.closest<SVGGElement>("[data-do]")?.dataset.do;
     if (button === "play") events.onPlay(id, owner);
     else if (button === "fade") events.onFade(id);
-    else if (graph.frames.some((item) => item.id === id)) events.onTurn(id);
+    else if (isOpen(graph, id)) turn(id);
     else {
       const node = graph.nodes.find((item) => item.id === id);
       const action = graph.actions.find((item) => item.id === id);
-      if (node?.kind === "group") events.onTurn(id);
+      if (node?.kind === "group") turn(id);
       else if (node) events.onOpen(id, alone);
-      else if (action?.by === "many") events.onTurn(action.from);
+      else if (action?.by === "many") turn(action.from);
       else if (action) events.onAction(id);
       else return false;
     }
@@ -180,7 +241,6 @@ export function ChartCanvas({ view, parts, laid, moves, faded, playing, open, wh
       ref={root}
       className="agent-chart-canvas"
       onPointerDown={still ? undefined : (event) => {
-        stop();
         dragged.current = false;
         // A second finger makes it a pinch, which moves the drawing itself.
         if (!event.isPrimary) { press.current = null; return; }
@@ -197,16 +257,19 @@ export function ChartCanvas({ view, parts, laid, moves, faded, playing, open, wh
           if (!now.dragged) {
             if (Math.hypot(dx, dy) < (event.pointerType === "mouse" ? DRAG.mouse : DRAG.other)) return;
             now.dragged = dragged.current = true;
+            // Only now, or the second press of a double-click would end the way to a group.
+            stop();
+            kept.current = null;
+            now.camera = camera.current;
             event.currentTarget.setPointerCapture(now.pointer);
             event.currentTarget.classList.add("dragging");
             light(null, null);
           }
           if (now.held) {
-            fitted.current = false;
             const [x, y] = now.held.was ?? [0, 0];
             const { z } = camera.current;
             events.onMove?.(now.held.id, [Math.round(x + dx / z), Math.round(y + dy / z)], null);
-          } else { fitted.current = false; put({ z: now.camera.z, x: now.camera.x + dx, y: now.camera.y + dy }); }
+          } else put({ z: now.camera.z, x: now.camera.x + dx, y: now.camera.y + dy });
           return;
         }
         if (event.pointerType === "touch") return;
@@ -233,6 +296,9 @@ export function ChartCanvas({ view, parts, laid, moves, faded, playing, open, wh
         event.stopPropagation();
       }}
       onClick={still ? undefined : (event) => {
+        // The first click of a double-click turned the group. The second would turn it back, or press what is there by now.
+        if (turnedAt.current !== null && (event.detail > 1 || event.timeStamp - turnedAt.current < DOUBLE)) return;
+        turnedAt.current = null;
         if (act(event.target as Element, event.metaKey || event.ctrlKey)) return;
         const line = lineAt(event, window.matchMedia("(pointer: coarse)").matches ? 20 : 8);
         const action = graph.actions.find((item) => line?.startsWith(`${item.id}:`));
@@ -244,7 +310,18 @@ export function ChartCanvas({ view, parts, laid, moves, faded, playing, open, wh
         light(null, line);
         glideTo({ x, y, w: Math.max(to.x + to.w, ...xs) - x, h: Math.max(to.y + to.h, ...ys) - y });
       }}
-      onDoubleClick={still ? undefined : (event) => { if (!(event.target as Element).closest("[data-k], [data-topic]")) fit(); }}
+      onDoubleClick={still ? undefined : (event) => {
+        if (turnedAt.current !== null || (event.target as Element).closest("[data-k], [data-topic]")) return;
+        // The ground inside an open group leads out of it, and any other out to the whole chart.
+        const bounds = root.current!.getBoundingClientRect();
+        const { x, y, z } = camera.current;
+        const [px, py] = [(event.clientX - bounds.left - x) / z, (event.clientY - bounds.top - y) / z];
+        // Where boxes were put by hand groups can overlap: the smallest one is meant.
+        const [inside] = graph.frames.map(({ id }) => ({ id, ...placed.boxes.get(id)! }))
+          .filter((box) => px >= box.x && px <= box.x + box.w && py >= box.y && py <= box.y + box.h)
+          .sort((one, other) => one.w * one.h - other.w * other.h);
+        if (inside) turn(inside.id); else fit();
+      }}
       onKeyDown={still ? undefined : (event) => {
         const target = event.target as Element;
         if ((event.key === "Enter" || event.key === " ") && target.closest("[data-k], [data-topic]")) {

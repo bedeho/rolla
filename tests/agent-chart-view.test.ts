@@ -8,6 +8,7 @@ import { extent, heads, layOut, moved, nearestLine, pathOf, type Placed, tabPlac
 import { SceneCopy } from '../src/renderer/src/agent-chart/scene'
 import { LARGEST, spread } from '../src/renderer/src/agent-chart/spread'
 import { type Step, withoutTurns } from '../src/renderer/src/agent-chart/trail'
+import { holding, middleSeen, showsWhole, wholeAt } from '../src/renderer/src/agent-chart/turned-view'
 import { wrap, wrapInto } from '../src/renderer/src/agent-chart/words'
 import type { AgentChart, ChartAction, ChartState } from '../src/shared/agent-chart'
 import { svgViewBox } from '../src/shared/chart-picture'
@@ -96,6 +97,32 @@ describe('the way back', () => {
     const step = (at: Step['at'], turned: string[] = []): Step => ({ at, turned: new Set(turned), place: null })
     const trail = [step({ of: 'starts' }), step({ of: 'all' }), step({ of: 'all' }, ['g']), step({ of: 'after', id: 'a' }, ['g']), step({ of: 'after', id: 'b' }, ['g'])]
     expect(withoutTurns(trail, { of: 'after', id: 'b' })).toEqual([step({ of: 'starts' }), step({ of: 'all' }), step({ of: 'after', id: 'a' })])
+  })
+})
+
+describe('the view as a group is opened or closed', () => {
+  const room = { w: 1000, h: 600 }
+  const box = { x: 200, y: 100, w: 400, h: 200 }
+  it('keeps the middle of the group where it was, however large its box has become', () => {
+    const camera = { z: 0.5, x: 30, y: 40 }
+    const at = middleSeen(box, camera, room)
+    expect(at).toEqual([230, 140])
+    for (const next of [box, { x: -900, y: 2000, w: 4000, h: 1500 }]) expect(middleSeen(next, holding(next, at, 0.01), room)).toEqual(at)
+    expect(holding(box, at, 0.5)).toEqual(camera)
+  })
+  it('goes by the part of the group that can be seen', () => {
+    expect(middleSeen({ x: -3000, y: 100, w: 3400, h: 200 }, { z: 1, x: 0, y: 0 }, room)).toEqual([200, 200])
+    expect(middleSeen({ x: 5000, y: 100, w: 10, h: 200 }, { z: 1, x: 0, y: 0 }, room)).toEqual([1000, 200])
+  })
+  it('brings a closed group in from the edge, and one too large for the window to its middle', () => {
+    expect(wholeAt([990, 300], box, 1, room, 20)).toEqual([780, 300])
+    expect(wholeAt([0, 0], box, 1, room, 20)).toEqual([220, 120])
+    expect(wholeAt([0, 0], box, 5, room, 20)).toEqual([500, 300])
+  })
+  it('shows the whole chart where that is almost as large as the group on its own', () => {
+    const from = (z: number) => ({ z, x: 0, y: 0 })
+    expect(showsWhole(from(0.95), from(1))).toBe(true)
+    expect(showsWhole(from(0.5), from(1))).toBe(false)
   })
 })
 
