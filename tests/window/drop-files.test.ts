@@ -6,10 +6,10 @@ import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
-import { launchApp } from '../../scripts/lib/app-driver.mjs'
-import { ROOT, electronBinary } from '../../scripts/lib/common.mjs'
+import { ROOT } from '../../scripts/lib/common.mjs'
 import disclaimer from '../../scripts/lib/disclaimer.cjs'
 import { removeTemp } from '../helpers/temp'
+import { openRolla } from '../helpers/window'
 
 const cleanUp: Array<() => unknown> = []
 afterEach(async () => { for (const undo of cleanUp.splice(0).reverse()) await undo() })
@@ -17,31 +17,24 @@ afterEach(async () => { for (const undo of cleanUp.splice(0).reverse()) await un
 it('asks for dragged files only while they are over the page', async () => {
   const data = mkdtempSync(join(tmpdir(), 'rolla-drop-')); cleanUp.push(() => removeTemp(data))
   disclaimer.agreeToDisclaimer(data)
-  const inherited = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(ELECTRON_|VITEST|OPENAI_|NODE_ENV$|NODE_OPTIONS$)/.test(name)))
-  const app = await launchApp(electronBinary(), {
-    ...inherited, ...(process.env.CI ? {} : { ROLLA_HIDE_WINDOW: process.env.ROLLA_HIDE_WINDOW ?? '1' }),
-    ROLLA_DISABLE_UPDATES: '1', ROLLA_USER_DATA_DIR: data, ROLLA_CREDITS_URL: 'http://127.0.0.1:9',
-  }, { args: [ROOT, '--use-mock-keychain', '--password-store=basic'] })
-  cleanUp.push(async () => { const gone = new Promise(done => app.child.once('exit', done)); app.child.kill('SIGKILL'); await gone })
-  await app.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 0, mobile: false })
+  const { click, evaluate, send, until, rendererErrors } = await openRolla({ ROLLA_USER_DATA_DIR: data, ROLLA_CREDITS_URL: 'http://127.0.0.1:9' }, cleanUp)
 
-  // An instructional, as the page is only there with one.
-  await app.evaluate("window.rolla.library.createInstructional('Closed guard')")
-  const opened = `(() => {
-    ;[...document.querySelectorAll('button.nav')].find(button => button.innerText.startsWith('Instructionals'))?.click()
-    return Boolean(document.querySelector('.videos-page .instructional-cover-frame'))
-  })()`
-  await expect.poll(() => app.evaluate(opened), { timeout: 20_000 }).toBe(true)
+  // An instructional, as the page is only there with one. Rolla opens on Get started, which comes up by itself.
+  await until('Get started never opened', () => evaluate("Boolean(document.querySelector('.start-page'))"))
+  await evaluate("window.rolla.library.createInstructional('Closed guard')")
+  await click('Instructionals')
+  await until('The instructional never showed', () => evaluate("Boolean(document.querySelector('.videos-page .instructional-cover-frame'))"))
 
-  const drag = (type: string, x: number, y: number) => app.send('Input.dispatchDragEvent', { type, x, y, data: { items: [], files: [join(ROOT, 'README.md')], dragOperationsMask: 1 } })
-  const asks = (wanted: boolean) => expect.poll(() => app.evaluate("getComputedStyle(document.querySelector('.videos-page'), '::after').content.includes('Drop videos')"), { timeout: 5_000 }).toBe(wanted)
+  const drag = (type: string, x: number, y: number) => send('Input.dispatchDragEvent', { type, x, y, data: { items: [], files: [join(ROOT, 'README.md')], dragOperationsMask: 1 } })
+  const asks = (wanted: boolean) => until(wanted ? 'The page never asked for the files' : 'The page went on asking for the files', async () =>
+    await evaluate("getComputedStyle(document.querySelector('.videos-page'), '::after').content.includes('Drop videos')") === wanted, 5)
   const overPage = async () => { await drag('dragEnter', 700, 400); await drag('dragOver', 700, 400); await asks(true) }
 
   // Over other things on the page, then out of the window. The protocol has no way to leave it, so this sends
   // the page what macOS does: whatever was under the files is told that they left for nothing else.
   await overPage()
   await drag('dragOver', 200, 300); await drag('dragOver', 900, 700); await asks(true)
-  await app.evaluate("document.elementFromPoint(900, 700).dispatchEvent(new DragEvent('dragleave', { bubbles: true, relatedTarget: null }))"); await asks(false)
+  await evaluate("document.elementFromPoint(900, 700).dispatchEvent(new DragEvent('dragleave', { bubbles: true, relatedTarget: null }))"); await asks(false)
 
   // To the top bar, which takes no files.
   await overPage()
@@ -50,7 +43,7 @@ it('asks for dragged files only while they are over the page', async () => {
   // Ended without a word to the page, as dragCancel does it: until the mouse moves again.
   await overPage()
   await drag('dragCancel', 700, 400)
-  await app.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 500, y: 500, button: 'none' }); await asks(false)
+  await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 500, y: 500, button: 'none' }); await asks(false)
 
-  expect(app.rendererErrors).toEqual([])
+  expect(rendererErrors).toEqual([])
 })
