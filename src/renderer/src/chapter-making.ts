@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Video } from "../../shared/types";
 import { chaptersDone, type ChapterMaking } from "../../shared/chapter-maker";
 
-/** Where making an instructional's chapters stands, kept current. `onMade` is called when chapters were added. */
+/** Where making an instructional's chapters stands, kept current. `onMade` is called when chapters may have been added. */
 export function useChapterMaking(instructionalId: string, videos: Video[], onMade: () => unknown): ChapterMaking | null {
   const [making, setMaking] = useState<ChapterMaking | null>(null);
   const changes = useRef(0);
@@ -30,8 +30,9 @@ export function useChapterMaking(instructionalId: string, videos: Video[], onMad
   // Finished videos leave the list when the whole run is over, which also changes what can still be offered.
   const saved = making ? `${chaptersDone(making)}/${making.videos.length}/${making.offer.videos}` : null;
   const last = useRef<string | null>(null);
+  // The first state counts as a change too: a quick run may be over before the page has seen it begin.
   useEffect(() => {
-    if (saved !== null && last.current !== null && saved !== last.current) void made.current();
+    if (saved !== null && saved !== last.current) void made.current();
     last.current = saved;
   }, [saved]);
   return making;

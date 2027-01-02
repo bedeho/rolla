@@ -84,6 +84,12 @@ it('makes chapters by itself for what is added with the box ticked', async () =>
   expect(Object.values(await chapters(5)).reduce((sum, count) => sum + count, 0)).toBe(2)
   // The page hears of new videos at most once a second.
   await until('The cards never showed their videos', async () => (await evaluate("document.body.innerText.split('1 video').length - 1")) === 5)
+  // The page stands still for a second as it opens, as on a busy computer: the chapters are begun and done before it looks.
+  await evaluate(`new MutationObserver((_, seen) => {
+    if (!document.querySelector('video')) return
+    seen.disconnect()
+    setTimeout(() => { for (const end = Date.now() + 1000; Date.now() < end;); }, 5)
+  }).observe(document.body, { childList: true, subtree: true })`)
   await click('Arm Drags')
   await sees('Scissor Sweep Entry')
   await shot('opened')
