@@ -7,6 +7,8 @@
   "microsoftStore": {
     "identity": "Arevo.Rolla",
     "publisher": "CN=31BD78C8-40FC-415C-B1C4-D0D39E46F155",
-    "publisherName": "Bedeho Mender"
+    "publisherName": "Bedeho Mender",
+    "productId": "9MT18HJ8LTMH",
+    "price": "Free"
   }
 }

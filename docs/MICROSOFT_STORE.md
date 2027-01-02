@@ -28,9 +28,48 @@ npm run dist -- --store
 
 Its identity is `microsoftStore` in [app.config.json](../app.config.json), from the **Product identity** page in [Partner Center](https://partner.microsoft.com/dashboard/products/9MT18HJ8LTMH/identity). The Store refuses a package with any other.
 
-## Submitting it
+## New versions
 
-Submitting is the owner's to do. In Partner Center, open **Rolla** and press **Start submission**.
+[microsoft-store.yml](../.github/workflows/microsoft-store.yml) sends each release to the Store once it is published, with [store-submit.mjs](../scripts/store-submit.mjs). Nobody has to open Partner Center.
+
+- **What changes:** the package and "What's new", which is the release's notes. The description, pictures, age rating and answers stay as they are in Partner Center.
+- **When people get it:** once Microsoft has reviewed it, which takes hours or days. The Store then updates every copy by itself.
+- **One at a time:** the Store takes no second submission while it reviews one. The workflow looks every six hours and sends whatever is the latest release by then, so versions in between can be skipped.
+- **When something is wrong,** an issue labelled `microsoft-store` opens, says what, and closes itself once it works.
+
+| The issue says | What to do |
+| --- | --- |
+| Microsoft turned down a version | Read its report in Partner Center. If the app has to change, the next release goes by itself. If not, run the workflow with **again** ticked |
+| The key has expired | Make a new one: step 4 below |
+| A submission was begun in Partner Center by hand | Submit it or delete it there. The workflow never touches one |
+| The package is gone | GitHub keeps it for 30 days. Publish a new release |
+
+To change the description or the pictures, make a submission in Partner Center as before, and send it there. The workflow waits for it, and later versions keep what it changed. Never edit a submission there that the workflow made: the Store then no longer takes it from the workflow.
+
+### Setting it up
+
+Once, by the owner of the Partner Center account. Microsoft lets a program in only through an application in Microsoft Entra, its directory service. The directory is free.
+
+1. **Connect a directory.** In Partner Center, open [Account settings > Tenants](https://partner.microsoft.com/dashboard/account/TenantSetup) and create a new one, or connect one you have. Creating one makes an administrator with its own sign-in: keep it.
+2. **Open [User management > Microsoft Entra applications](https://partner.microsoft.com/dashboard/account/v3/usermanagement#apps).** If only Users is there, add the directory's administrator as a user with the Manager role, and sign in to Partner Center as them.
+3. **Create the application there,** with the role **Manager (Windows)**. One made in the Azure portal instead is refused with "Identity cannot be authorized".
+4. **Press Add new key** on the application's page. Partner Center shows it once. Save all three values as secrets; each command asks for its value:
+
+   ```bash
+   gh secret set MICROSOFT_STORE_TENANT_ID
+   gh secret set MICROSOFT_STORE_CLIENT_ID
+   gh secret set MICROSOFT_STORE_CLIENT_SECRET
+   ```
+
+5. **Try it:** run the workflow with **draft** ticked. It fills in a submission without sending it, which you can look at in Partner Center. The next run throws it away and sends the real one.
+
+The app is `microsoftStore.productId` in [app.config.json](../app.config.json), the Store ID. `price` beside it is what the workflow sends when the Store doesn't say what the app costs, as happens when the price is set for each market: a submission without a price would make a paid app free.
+
+Microsoft describes this for company accounts and doesn't say whether it holds for individual ones, as this is. Others with an individual account do it.
+
+## The first submission
+
+This was done by hand in Partner Center, and its answers still count: later versions start as a copy of it. To change one, open **Rolla** there and press **Update**.
 
 **Before the first time**
 
@@ -95,14 +134,14 @@ Submitting is the owner's to do. In Partner Center, open **Rolla** and press **S
 >
 > Rolla is free and open source.
 
-**What's new:** the release notes.
+**What's new:** the release notes, which the workflow fills in.
 
 **Search terms:** jiu jitsu, bjj, grappling, no gi, instructional, wrestling, video notes
 
 **Screenshots:** at least one, 1366 x 768 or larger, PNG. Four or more is better: an answer with clips, a quiz, a flow chart, the library. Only with footage and covers whose owner agreed.
 
-## After it is approved
+## Where it is
 
-It has been in the Store since 26 December 2026, at `https://apps.microsoft.com/detail/9MT18HJ8LTMH`, which is where the website sends people on Windows. For each later version, press **Update** in Partner Center and upload the new package.
+It has been in the Store since 26 December 2026, at `https://apps.microsoft.com/detail/9MT18HJ8LTMH`, which is where the website sends people on Windows.
 
-The rules here were read in version 7.20 of the [Store policies](https://learn.microsoft.com/en-us/windows/apps/publish/store-policies), on 25 December 2026. Check them when you submit: they change.
+The rules here were read in version 7.20 of the [Store policies](https://learn.microsoft.com/en-us/windows/apps/publish/store-policies), on 25 December 2026. Check them when Rolla does something new: they change.

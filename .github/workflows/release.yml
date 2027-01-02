@@ -424,7 +424,8 @@ jobs:
         shell: pwsh
         run: scripts/store-test.ps1 -Package (Get-Item dist-store\*-store.appx).FullName -Library local-data\demo-library
 
-      # Not among the release's files: only the Store can use it. It is uploaded to Partner Center by hand.
+      # Not among the release's files: only the Store can use it, and microsoft-store.yml
+      # sends it there once the release is published.
       - name: Keep the Microsoft Store package
         if: runner.os == 'Windows' && env.APP_STORE != ''
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

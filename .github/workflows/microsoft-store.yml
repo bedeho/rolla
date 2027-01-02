@@ -1,0 +1,153 @@
+# Sends each published release to the Microsoft Store, where the website sends people on Windows. The
+# Store has its own package of Rolla, which release.yml builds and tests with the others and keeps with its
+# run; this hands that package and the release's notes to Microsoft (scripts/store-submit.mjs). Microsoft
+# reviews it, for hours or days, and then updates everyone who has Rolla from the Store.
+#
+# It runs when a release is published (yt-dlp.yml starts it for the ones it publishes), and every six hours:
+# the Store takes one submission at a time, so a release that comes while another is being reviewed goes once
+# that is through. If more came by then, only the latest goes.
+#
+# While something is wrong, an issue labelled microsoft-store stays open and says what: Microsoft turned a
+# version down, the key has expired, or the package is gone. To send a version that was turned down once
+# more, start this by hand with "again".
+#
+# It does nothing until the MICROSOFT_STORE_ secrets are set (docs/MICROSOFT_STORE.md), so nothing in forks.
+#
+# Schedules run from the default branch only, and GitHub turns them off in a public repository after
+# 60 days without activity (Actions → Microsoft Store → Enable workflow turns it on again).
+name: Microsoft Store
+
+on:
+  release:
+    types: [published]
+  schedule:
+    - cron: '41 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The release to send, such as v1.2.3. Empty for the latest
+      again:
+        description: Send it also if Microsoft turned it down before
+        type: boolean
+        default: false
+      draft:
+        description: Only fill in the submission, to look at in Partner Center. The next run throws it away
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# Two at once would be in each other's way.
+concurrency:
+  group: microsoft-store
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+
+jobs:
+  submit:
+    name: Send the release
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      # The package is kept with the run that built it.
+      actions: read
+    env:
+      AGAIN: ${{ inputs.again && 'true' || '' }}
+      DRAFT: ${{ inputs.draft && 'true' || '' }}
+    outputs:
+      on: ${{ steps.release.outputs.on }}
+      tag: ${{ steps.release.outputs.tag }}
+      problem: ${{ steps.check.outputs.problem || steps.package.outputs.problem || steps.submit.outputs.problem }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .nvmrc
+
+      - name: Find the release
+        id: release
+        env:
+          SET_UP: ${{ secrets.MICROSOFT_STORE_TENANT_ID != '' || secrets.MICROSOFT_STORE_CLIENT_ID != '' || secrets.MICROSOFT_STORE_CLIENT_SECRET != '' }}
+          # GitHub can take a minute to call a release the latest.
+          WANTED: ${{ inputs.tag || (!github.event.release.prerelease && github.event.release.tag_name) || '' }}
+        run: |
+          if [ "$SET_UP" != true ]; then
+            echo 'Sending releases to the Microsoft Store is **not set up**: docs/MICROSOFT_STORE.md says how.' | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "on=true" >> "$GITHUB_OUTPUT"
+          tag=${WANTED:-$(gh release view --json tagName --jq .tagName)}
+          if [ "$(gh release view "$tag" --json isDraft --jq .isDraft)" != false ]; then echo "::error::$tag is not published."; exit 1; fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+          gh release view "$tag" --json body --jq .body > "$RUNNER_TEMP/notes.md"
+
+      - name: See whether the Store needs it
+        id: check
+        if: steps.release.outputs.on
+        env:
+          MICROSOFT_STORE_TENANT_ID: ${{ secrets.MICROSOFT_STORE_TENANT_ID }}
+          MICROSOFT_STORE_CLIENT_ID: ${{ secrets.MICROSOFT_STORE_CLIENT_ID }}
+          MICROSOFT_STORE_CLIENT_SECRET: ${{ secrets.MICROSOFT_STORE_CLIENT_SECRET }}
+        run: node scripts/store-submit.mjs --check "$TAG" ${AGAIN:+--again}
+
+      # The one that was tested, from the run that built this tag.
+      - name: Get its package
+        id: package
+        if: steps.check.outputs.submit == 'true'
+        run: |
+          for run in $(gh run list --workflow release.yml --branch "$TAG" --status success --limit 20 --json databaseId --jq '.[].databaseId'); do
+            if gh run download "$run" --name microsoft-store --dir store; then break; fi
+          done
+          package=$(find store -name '*-store.appx' 2>/dev/null | head -1)
+          if [ -z "$package" ]; then
+            problem="The build of $TAG no longer has its Store package: GitHub keeps it for 30 days. Publish a new release."
+            echo "problem=$problem" >> "$GITHUB_OUTPUT"
+            echo "::error::$problem"; exit 1
+          fi
+          echo "PACKAGE=$package" >> "$GITHUB_ENV"
+
+      - name: Send it to Microsoft
+        id: submit
+        if: steps.check.outputs.submit == 'true'
+        env:
+          MICROSOFT_STORE_TENANT_ID: ${{ secrets.MICROSOFT_STORE_TENANT_ID }}
+          MICROSOFT_STORE_CLIENT_ID: ${{ secrets.MICROSOFT_STORE_CLIENT_ID }}
+          MICROSOFT_STORE_CLIENT_SECRET: ${{ secrets.MICROSOFT_STORE_CLIENT_SECRET }}
+        run: node scripts/store-submit.mjs "$TAG" "$PACKAGE" "$RUNNER_TEMP/notes.md" ${AGAIN:+--again} ${DRAFT:+--draft}
+
+  tell:
+    name: Open or close the issue
+    needs: submit
+    if: always() && !cancelled() && needs.submit.outputs.on
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    env:
+      RESULT: ${{ needs.submit.result }}
+      PROBLEM: ${{ needs.submit.outputs.problem }}
+      TAG: ${{ needs.submit.outputs.tag }}
+      ASSIGNEE: ${{ github.repository_owner }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - run: |
+          open=$(gh issue list --label microsoft-store --state open --limit 1 --json number --jq '.[0].number // empty')
+          if [ "$RESULT" = success ] && [ -z "$PROBLEM" ]; then
+            if [ -n "$open" ]; then gh issue close "$open" --comment "This is over: [the latest run]($RUN_URL) went well."; fi
+            exit 0
+          fi
+          title="${TAG:-The latest release} is not on its way to the Microsoft Store"
+          body=$(printf '%s\n\n[The run](%s) has the details, and docs/MICROSOFT_STORE.md says what to do. People who have Rolla from the Store stay on the version before. This closes by itself once it works.\n' "${PROBLEM:-The run stopped before it could say why.}" "$RUN_URL")
+          if [ -n "$open" ]; then gh issue edit "$open" --title "$title" --body "$body"; exit 0; fi
+          gh label create microsoft-store --force --color B60205 --description 'Opened and closed by the Microsoft Store workflow'
+          gh issue create --title "$title" --body "$body" --label microsoft-store --assignee "$ASSIGNEE"

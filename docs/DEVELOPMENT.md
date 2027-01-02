@@ -176,7 +176,7 @@ What signing changes on Windows:
 - **Smart App Control**, which is on in some copies of Windows 11, blocks an unsigned Rolla with [no way past it](https://support.microsoft.com/en-us/windows/security/threat-malware-protection/smart-app-control-frequently-asked-questions). It judges each program and library, so a signed build signs all of them and stops if one is left out.
 - **There is no way back.** Once a signed Rolla is published, every later release has to be signed under the same name, because installed copies refuse any other.
 
-The run for a version's tag also keeps a package for the Microsoft Store, which is uploaded there by hand: [MICROSOFT_STORE.md](MICROSOFT_STORE.md).
+The run for a version's tag also keeps a package for the Microsoft Store. Publishing the release sends it there, and the Store gives it to people once Microsoft has reviewed it: [MICROSOFT_STORE.md](MICROSOFT_STORE.md#new-versions).
 
 To sign a local build, set the same variables that [scripts/dist.mjs](../scripts/dist.mjs) lists before running `npm run dist`.
 

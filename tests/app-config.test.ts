@@ -34,7 +34,8 @@ describe('app.config.json', () => {
     expect(() => read({ discord: 'x' })).toThrow(/"discord"/)
     const microsoftStore = { identity: 'Someone.TheirRolla', publisher: 'CN=1234', publisherName: 'Someone' }
     expect(read({ microsoftStore }).microsoftStore).toEqual(microsoftStore)
-    for (const wrong of [{ identity: 'Their Rolla' }, { publisher: '1234' }, { publisherName: '' }]) expect(() => read({ microsoftStore: { ...microsoftStore, ...wrong } })).toThrow(new RegExp(`microsoftStore.${Object.keys(wrong)[0]}`))
+    expect(read({ microsoftStore: { ...microsoftStore, productId: '9ABCDEF12345', price: 'Free' } }).microsoftStore).toMatchObject({ productId: '9ABCDEF12345' })
+    for (const wrong of [{ identity: 'Their Rolla' }, { publisher: '1234' }, { publisherName: '' }, { productId: 'Rolla' }, { price: '$5' }]) expect(() => read({ microsoftStore: { ...microsoftStore, ...wrong } })).toThrow(new RegExp(`microsoftStore.${Object.keys(wrong)[0]}`))
   })
 })
 

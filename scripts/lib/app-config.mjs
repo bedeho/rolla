@@ -30,6 +30,9 @@ export function readAppConfig(text) {
     if (!/^[A-Za-z0-9.-]{3,50}$/.test(microsoftStore.identity ?? '')) problems.push('"microsoftStore.identity" must be the Package/Identity/Name that Partner Center shows')
     if (!/^CN=\S/.test(microsoftStore.publisher ?? '')) problems.push('"microsoftStore.publisher" must be the Package/Identity/Publisher that Partner Center shows')
     if (!microsoftStore.publisherName) problems.push('"microsoftStore.publisherName" must be the PublisherDisplayName that Partner Center shows')
+    // Only for sending releases there (scripts/store-submit.mjs): the package itself can be made without.
+    if (microsoftStore.price !== undefined && !/^[A-Za-z0-9]+$/.test(microsoftStore.price)) problems.push('"microsoftStore.price" must be a price the Store knows, such as Free')
+    if (microsoftStore.productId !== undefined && !/^9[A-Z0-9]{11}$/.test(microsoftStore.productId)) problems.push('"microsoftStore.productId" must be the Store ID that Partner Center shows, such as 9MT18HJ8LTMH')
   }
   if (problems.length) throw new Error(`app.config.json: ${problems.join('; ')}.`)
   // `files` begins the names of the installers. GitHub changes spaces in the names of a release's

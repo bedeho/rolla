@@ -172,7 +172,7 @@ if (store) {
   const name = `${APP.files}-${version}-windows-${process.arch}-store.appx`
   if (!existsSync(join(out, name))) die(`electron-builder finished, but ${name} is not in ${out}.`)
   ok(`Built ${join(out, name)} (${formatBytes(statSync(join(out, name)).size)})`)
-  hint('Upload it to Partner Center. Windows does not install it as it is: Microsoft signs it when it is approved.')
+  hint('Windows does not install it as it is: Microsoft signs it when it is approved (docs/MICROSOFT_STORE.md).')
   process.exit(0)
 }
 
