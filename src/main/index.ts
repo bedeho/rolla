@@ -20,6 +20,7 @@ import { ROUGH_STEP_MS, readPreviewRequest, type PreviewRequest } from '../share
 import { AnalysisService } from './analysis'
 import { renderAnnotatedFrame } from './annotation-render'
 import { QuizGenerationService } from './quiz-service'
+import { AutoChapters } from './auto-chapters'
 import { askForChapters, ChapterMaker } from './chapter-maker'
 import { WatchQuizService, quizPauseText } from './watch-quiz-service'
 import { createCoverThumbnail, extractAnalysisFrame, MediaProcessor } from './media'
@@ -86,6 +87,7 @@ let previews: PreviewMaker | undefined
 let watchState: WatchState
 let watchQuiz: WatchQuizService
 let chapterMaker: ChapterMaker | null = null
+let autoChapters: AutoChapters | null = null
 let chartMaker: ChartMaker | null = null
 let myCharts: MyCharts
 let db: AppDatabase; let processor: ProcessingJobManager; let folderImporter: FolderImportManager; let media: MediaProcessor; let analysis: AnalysisService; let quizzes: QuizGenerationService; let window: BrowserWindow | null = null
@@ -439,12 +441,16 @@ async function bootstrap(): Promise<void> {
     db,
     readSettings,
     writeSettings,
-    toWindow: change => sendToRenderer('watch:changed', change),
+    toWindow: change => {
+      // Only a phone's places come this way: it plays this one.
+      if (change.what === 'place' && change.instructionalId) autoChapters?.opened(change.instructionalId)
+      sendToRenderer('watch:changed', change)
+    },
     toPhones: change => phone?.changed(change),
   })
   openStoreCatalog()
   const rebased = rebaseLegacyDataPaths(db, app.getPath('appData'), dataRoot()); if (rebased) console.info(`[library] Pointed ${rebased} stored paths at the moved data folder.`)
-  media = new MediaProcessor(db, join(dataRoot(), 'assets'), () => undefined); processor = new ProcessingJobManager(db, join(dataRoot(), 'assets'), join(dataRoot(), 'logs', 'jobs'), video => { log(`${video.title}: ${video.stage}${video.error ? ` — ${video.error}` : ''}`, video.id); sendToRenderer('library:progress', video); if (video.stage === 'ready' || video.stage === 'warning') { labels.schedule(); watchState.changed({ what: 'library' }, 'window') } }, event => sendToRenderer('processing:event', event)); labels = new LabelService(db, () => { sendToRenderer('labels:changed'); watchState.changed({ what: 'labels' }, 'window') }); folderImporter = new FolderImportManager(db, job => { labels.schedule(); const instructional = db.listInstructionals().find(item => item.id === job.instructionalId); if (instructional) queueCoverThumbnail(instructional); sendToRenderer('library:import', job) }, videoId => processor.enqueue(videoId)); processor.recover(); folderImporter.recover(); keyMonitor = new ApiKeyMonitor(apiKey, status => { sendToRenderer('settings:key-status', status); quizAccessChanged() }); void keyMonitor.refresh(); credit = new RollaCredit({ url: CREDITS_URL, loadToken: loadCreditToken, saveToken: saveCreditToken, wanted: () => !apiKey(), onChange: status => { sendToRenderer('credit:status', status); quizAccessChanged(); phone?.accountChanged() } })
+  media = new MediaProcessor(db, join(dataRoot(), 'assets'), () => undefined); processor = new ProcessingJobManager(db, join(dataRoot(), 'assets'), join(dataRoot(), 'logs', 'jobs'), video => { log(`${video.title}: ${video.stage}${video.error ? ` — ${video.error}` : ''}`, video.id); sendToRenderer('library:progress', video); if (video.stage === 'ready' || video.stage === 'warning') { autoChapters?.transcribed(video.instructionalId); labels.schedule(); watchState.changed({ what: 'library' }, 'window') } }, event => sendToRenderer('processing:event', event)); labels = new LabelService(db, () => { sendToRenderer('labels:changed'); watchState.changed({ what: 'labels' }, 'window') }); folderImporter = new FolderImportManager(db, job => { labels.schedule(); const instructional = db.listInstructionals().find(item => item.id === job.instructionalId); if (instructional) queueCoverThumbnail(instructional); sendToRenderer('library:import', job) }, videoId => processor.enqueue(videoId)); processor.recover(); folderImporter.recover(); keyMonitor = new ApiKeyMonitor(apiKey, status => { sendToRenderer('settings:key-status', status); quizAccessChanged() }); void keyMonitor.refresh(); credit = new RollaCredit({ url: CREDITS_URL, loadToken: loadCreditToken, saveToken: saveCreditToken, wanted: () => !apiKey(), onChange: status => { sendToRenderer('credit:status', status); quizAccessChanged(); phone?.accountChanged() } })
   // With an own key saved too: the account also connects phones. Nothing is sent to the Rolla server before the
   // disclaimer is agreed to (legal:accept starts this then), nor while nobody is signed in.
   if (agreedToDisclaimer()) void credit.refresh()
@@ -454,8 +460,15 @@ async function bootstrap(): Promise<void> {
   watchQuiz = new WatchQuizService({ db, openai, state: watchState, model: async () => { let availability: ApiAvailability; try { availability = await requireOpenAI() } catch { throw new Error(quizPauseText(currentAvailability())) } return usableModel(WATCH_QUIZ_MODEL, availability) }, readSettings, writeSettings, log,
     // A file still in the cloud would be downloaded whole for its frames.
     frame: async (id, atMs, maxSide) => { const video = db.getVideo(id); return video && await fileState(video.sourcePath) === 'local' ? extractAnalysisFrame(video.sourcePath, atMs, maxSide) : null } })
+  autoChapters = new AutoChapters({
+    db, readSettings, writeSettings,
+    availability: currentAvailability,
+    account: () => { const status = credit.current(); return status.state === 'ready' ? status.account : null },
+    make: (instructionalId, payer) => chapterMaker?.startAutomatically(instructionalId, payer),
+  })
   chapterMaker = new ChapterMaker({
     db, log,
+    automatic: autoChapters,
     ask: askForChapters(openai),
     availability: async () => { try { return await requireOpenAI() } catch { return currentAvailability() } },
     failed: error => openai.failed(error),
@@ -598,10 +611,10 @@ async function bootstrap(): Promise<void> {
   if (process.platform !== 'win32') powerMonitor.on('shutdown', () => { console.info('[app] The computer shuts down.'); quitAgreed = true })
   powerMonitor.on('resume', () => { viewer.asleep(false); downloads.connectionMayBeBack(); chapterMaker?.connectionMayBeBack(); chartMaker?.connectionMayBeBack() })
   // A moment after opening: a download that outlived a crash of Rolla ends by itself first.
-  setTimeout(() => { downloads.recover(); chapterMaker?.recover(); chartMaker?.recover() }, 3000)
+  setTimeout(() => { downloads.recover(); chapterMaker?.recover(); autoChapters?.recover(); chartMaker?.recover() }, 3000)
   const youtubeSource = (value: unknown): YouTubeSource => { if (value !== 'playlist' && value !== 'video') throw new Error('Unknown kind of YouTube link.'); return value }
   ipcMain.handle('youtube:preview', (_, source: unknown, link: unknown) => downloads.preview(youtubeSource(source), String(link)))
-  ipcMain.handle('youtube:add', (_, source: unknown, id: unknown) => { if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{2,64}$/.test(id)) throw new Error('Not a YouTube id.'); return downloads.add(youtubeSource(source), id) })
+  ipcMain.handle('youtube:add', async (_, source: unknown, id: unknown) => { if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{2,64}$/.test(id)) throw new Error('Not a YouTube id.'); const added = await downloads.add(youtubeSource(source), id); if (added.ok) autoChapters?.added([added.value.instructionalId]); return added })
   ipcMain.handle('youtube:imports', () => downloads.imports())
   ipcMain.handle('youtube:retry', (_, id: unknown) => downloads.retry(String(id)))
   ipcMain.handle('youtube:cancel', (_, id: unknown) => downloads.cancel(String(id)))
@@ -629,10 +642,10 @@ async function bootstrap(): Promise<void> {
   ipcMain.handle('library:delete', async (_, id: string) => { const instructional = db.listInstructionals().find(item => item.id === id); if (!instructional) return false; if (!(await askPerson({ title: `Delete “${instructional.title}”?`, detail: 'Generated transcripts and media assets will be removed. Your original video files will remain untouched.', confirm: 'Delete instructional', danger: true }))) return false; const videoIds = db.listVideos().filter(video => video.instructionalId === id).map(video => video.id); await youtube?.removeInstructional(id); await folderImporter.removeInstructional(id); await processor.removeVideos(videoIds); await previews?.forget(videoIds); for (const videoId of db.deleteInstructional(id)) rmSync(join(dataRoot(), 'assets', videoId), { recursive: true, force: true }); rmSync(join(dataRoot(), 'assets', 'covers', `${id}.jpg`), { force: true }); log(`Deleted instructional: ${instructional.title}`); watchState.changed({ what: 'library' }, 'window'); return true })
   ipcMain.handle('library:add-videos', async (_, instructionalId: string) => { const result = await dialog.showOpenDialog({ properties: ['openFile','multiSelections'] }); return result.canceled ? [] : importPaths(instructionalId, result.filePaths) })
   ipcMain.handle('library:choose-import-items', async () => { const result = await dialog.showOpenDialog({ properties: ['openFile', 'openDirectory', 'multiSelections'] }); return result.canceled ? [] : result.filePaths })
-  ipcMain.handle('library:import-files', (_, instructionalId: string, paths: string[]) => importPaths(instructionalId, paths))
+  ipcMain.handle('library:import-files', (_, instructionalId: string, paths: string[]) => { autoChapters?.added([instructionalId]); return importPaths(instructionalId, paths) })
   ipcMain.handle('library:inspect-files', (_, paths: string[]) => inspectMediaPaths(paths))
   ipcMain.handle('library:preview-folders', (_, paths: string[]) => previewInstructionalFolders(paths))
-  ipcMain.handle('library:queue-folders', (_, folders: Array<{ folder: string; title: string }>) => { const jobs = folders.map(item => db.createFolderImport(item.folder, item.title)); for (const job of jobs) folderImporter.enqueue(job.id); return jobs })
+  ipcMain.handle('library:queue-folders', (_, folders: Array<{ folder: string; title: string }>) => { const jobs = folders.map(item => db.createFolderImport(item.folder, item.title)); autoChapters?.added(jobs.map(job => job.instructionalId)); for (const job of jobs) folderImporter.enqueue(job.id); return jobs })
   ipcMain.handle('library:imports', () => db.listFolderImports())
   ipcMain.handle('library:queue-health', () => folderImporter.health())
   ipcMain.handle('library:resume-imports', (_, id: unknown) => { folderImporter.resume(typeof id === 'string' ? id : undefined); return folderImporter.health() })
@@ -752,6 +765,10 @@ async function bootstrap(): Promise<void> {
   ipcMain.handle('chapters:instructional', (_, id: string) => db.instructionalChapters(id))
   const maker = (): ChapterMaker => { if (!chapterMaker) throw new Error('Rolla is still starting. Try again in a moment.'); return chapterMaker }
   ipcMain.handle('chapters:making', (_, id: unknown) => maker().making(String(id)))
+  // Opening one may begin its chapters. Whether it did is known a moment later, and the page shows a button if not.
+  ipcMain.handle('chapters:opened', async (_, id: unknown) => { autoChapters?.opened(String(id)); await new Promise(resolve => setImmediate(resolve)); return maker().making(String(id)) })
+  ipcMain.handle('chapters:auto-choice', () => autoChapters?.choice() ?? null)
+  ipcMain.handle('chapters:set-auto', (_, on: unknown) => autoChapters?.setOn(on === true) ?? null)
   ipcMain.handle('chapters:making-all', () => maker().list())
   ipcMain.handle('chapters:make', (_, id: unknown) => maker().start(String(id)))
   ipcMain.handle('chapters:resume', (_, id: unknown) => maker().resume(String(id)))

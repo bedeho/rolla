@@ -29,8 +29,13 @@ export function holdAfter(error: unknown, message: string): AiHold | null {
 
 /** The request itself was refused: sending the same again would be too. */
 export function refusedForGood(error: unknown): boolean {
+  return classifyOpenAIError(error).kind === 'other' && answered(error)
+}
+
+/** Whether a failed request got an error for an answer. Without one it may have been read, and paid for, all the same. */
+export function answered(error: unknown): boolean {
   const { status, statusCode } = (error ?? {}) as { status?: unknown; statusCode?: unknown }
-  return classifyOpenAIError(error).kind === 'other' && typeof (status ?? statusCode) === 'number'
+  return typeof (status ?? statusCode) === 'number'
 }
 
 /** The code in an error reply of the Rolla server, wherever the SDK puts it. */

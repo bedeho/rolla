@@ -42,6 +42,7 @@ import { displayTitle } from "../../shared/instructional-title";
 import type { Activity } from "../../shared/activity";
 import type { Suggestion } from "../../shared/suggestions";
 import { ProcessingDrawer } from "./activity";
+import { AutoChaptersBox } from "./auto-chapters-box";
 import { LabelEditor, LabelManager, SelectedLabels } from "./labels";
 import { useLabelFilter, type LabelState } from "./label-state";
 import { LibraryRail, LibraryRailSkeleton, type LibraryView } from "./library-browse";
@@ -892,6 +893,7 @@ export function Videos({
                   </select>
                 </label>
               )}
+              {shownName.paths.length > 0 && <AutoChaptersBox />}
               {importErrorNotice}
               <button type="submit" className="new" disabled={Boolean(importing)} aria-busy={Boolean(importing)}>
                 {importing && <LoaderCircle className="spin" size={16} />}
@@ -981,6 +983,7 @@ export function Videos({
                   </label>
                 ))}
               </div>
+              <AutoChaptersBox adding={shownFolders.filter((folder) => folder.selected && folder.title.trim()).length} />
               {importErrorNotice}
               <div className="folder-import-actions">
                 <button

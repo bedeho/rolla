@@ -17,7 +17,7 @@ export function useChapterMaking(instructionalId: string, videos: Video[], onMad
   useEffect(() => {
     let live = true;
     const before = changes.current;
-    window.rolla.chapters.making(instructionalId).then(
+    window.rolla.chapters.opened(instructionalId).then(
       // A change that came meanwhile is newer than this answer.
       (first) => { if (live && changes.current === before) setMaking(first); },
       (error: unknown) => console.warn("Checking for videos without chapters failed", error),

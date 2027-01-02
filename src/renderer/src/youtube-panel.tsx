@@ -2,7 +2,9 @@
 // link up. The downloads themselves show in the Processing drawer (activity.tsx).
 import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
 import { CircleCheck, Download, FolderOpen, Link2, ListVideo, LoaderCircle, ShoppingBag, SquarePlay, Upload, X } from "lucide-react";
+import { MIN_CHAPTERED_MS } from "../../shared/chapter-maker";
 import { resolveYouTubeLink, type YouTubeFailure, type YouTubePreview, type YouTubeSource } from "../../shared/youtube";
+import { AutoChaptersBox } from "./auto-chapters-box";
 import { errorText, useDelayedFlag, usePresence, type PresenceState } from "./feedback";
 import { FormError, LoadingRegion, Skeleton } from "./feedback-ui";
 import "./youtube-panel.css";
@@ -197,6 +199,7 @@ export function YouTubePanel({ source, onSource, onClose, onAdded, presence }: {
             )}
           </>
         )}
+        {preview && preview.missing > 0 && preview.videos.some((video) => !video.durationMs || video.durationMs >= MIN_CHAPTERED_MS) && <AutoChaptersBox />}
         <footer>
           <small>Only add videos you have permission to download.</small>
           <button type="button" className="setup-secondary" onClick={onClose}>Cancel</button>

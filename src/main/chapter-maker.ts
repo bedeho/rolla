@@ -1,5 +1,9 @@
 // Makes chapters for long videos that came without any, when someone presses Generate chapters
-// (src/shared/chapter-maker.ts has the rules and the wording, chapter-draft.ts the request).
+// (src/shared/chapter-maker.ts has the rules and the wording, chapter-draft.ts the request), or by
+// itself for instructionals added with the box ticked (auto-chapters.ts says when).
+//
+// What nobody pressed a button for asks for nothing either: it shows while it runs, but when it is
+// held up or fails, the instructional just has its Generate chapters button, as if it had not begun.
 //
 // Built to be interrupted. Every video asked for is a row in chapter_jobs from the moment the button
 // is pressed until its run is over, and its chapters are saved as soon as they are read. Rolla can
@@ -8,9 +12,11 @@
 // whether AI can be paid for is asked afresh, so a run paused by an empty balance goes on by itself
 // once there is credit, also after a restart.
 import { generateText } from 'ai'
+import type { AutoPayer } from '../shared/auto-chapters'
+import type { AutoSpending } from './auto-chapters'
 import type { AppDatabase, ChapterJobRow } from './database'
 import type { OpenAIAccess } from './openai-access'
-import { holdAfter, holdWithout, refusedForGood, type AiHold } from './ai-hold'
+import { answered, holdAfter, holdWithout, refusedForGood, type AiHold } from './ai-hold'
 import { providerOptions } from './provider-options'
 import { CHAPTER_EFFORT, CHAPTER_MODEL } from '../shared/models'
 import type { ApiAvailability } from '../shared/api-key'
@@ -39,6 +45,8 @@ export interface ChapterMakerOptions {
   ask(system: string, prompt: string): Promise<string>
   /** Whether AI can be paid for now and by what, asked afresh when the last answer said no. */
   availability(): Promise<ApiAvailability>
+  /** What videos nobody pressed the button for may cost. Without it, none are made. */
+  automatic?: AutoSpending
   /** Reports a request that failed for good, and returns what to tell the person. */
   failed(error: unknown): string
   /** Told the state of an instructional whenever it changes. */
@@ -94,10 +102,10 @@ export class ChapterMaker {
   }
 
   /** Everything under way or stuck, for the Processing drawer. */
-  list(): ChapterMaking[] { return this.instructionals().map(id => this.making(id)) }
+  list(): ChapterMaking[] { return this.instructionals().map(id => this.making(id)).filter(making => making.state !== 'idle') }
 
   making(instructionalId: string): ChapterMaking {
-    const jobs = this.options.db.chapterJobs(instructionalId)
+    const jobs = this.shown(instructionalId)
     const hold = this.holds.get(instructionalId)
     const left = jobs.some(job => job.status === 'waiting' || job.status === 'working')
     const jobsLeft = new Set(jobs.filter(job => job.status !== 'done').map(job => job.videoId))
@@ -108,10 +116,20 @@ export class ChapterMaker {
       state: !jobs.length ? 'idle' : !left ? 'failed' : held ? held.state : 'working',
       pause: held?.pause ?? null, message: held?.message ?? null, retryAt: held?.retryAt ?? null,
       stopping: this.stopping.has(instructionalId),
+      automatic: jobs.length > 0 && jobs.every(job => job.auto),
       videos: jobs.map(({ videoId, status, detail }) => ({ videoId, status, detail })),
       leftMicros: unchaptered.filter(video => jobsLeft.has(video.id)).reduce((sum, video) => sum + video.cost, 0),
       offer: offerOf(unchaptered.filter(video => !jobs.some(job => job.videoId === video.id))),
     }
+  }
+
+  /** The videos of a run that are shown. Of one nobody asked for, none before it has begun or while it is held up, and never what failed. */
+  private shown(instructionalId: string): ChapterJobRow[] {
+    const jobs = this.options.db.chapterJobs(instructionalId)
+    const has = (status: ChapterJobRow['status']) => jobs.some(job => job.status === status)
+    const goesOn = has('working') || (has('done') && has('waiting') && !this.holds.has(instructionalId))
+    if (jobs.every(job => job.auto) && !goesOn) return []
+    return jobs.filter(job => !(job.auto && job.status === 'failed'))
   }
 
   /** The long videos without chapters, in the order they are taught. Those without a transcript have no cost yet. */
@@ -122,14 +140,27 @@ export class ChapterMaker {
   /** Starts on every long video without chapters. Asked for again while it runs, it changes nothing. */
   start(instructionalId: string): ChapterMaking {
     const { db } = this.options
-    if (!db.chapterJobs(instructionalId).length) {
+    if (!this.shown(instructionalId).length) {
       const ids = this.unchaptered(instructionalId).filter(video => video.cost > 0).map(video => video.id)
       if (!ids.length) throw new Error('There are no long videos without chapters here.')
+      // Ones that were to be made by themselves, and are held up or failed, are asked for now.
+      db.removeChapterJobs(db.chapterJobs(instructionalId).map(job => job.videoId))
       db.addChapterJobs(instructionalId, ids)
       this.clear(instructionalId)
     }
     this.next()
     return this.changed(instructionalId)
+  }
+
+  /** Takes up the videos that can be read by now without being asked. One that failed this way before is left alone. */
+  startAutomatically(instructionalId: string, payer: AutoPayer): void {
+    const { db } = this.options
+    const known = new Set(db.chapterJobs(instructionalId).map(job => job.videoId))
+    const ids = this.unchaptered(instructionalId).filter(video => video.cost > 0 && !known.has(video.id)).map(video => video.id)
+    if (!ids.length || this.stopping.has(instructionalId)) return
+    db.addChapterJobs(instructionalId, ids, payer)
+    this.next()
+    this.changed(instructionalId)
   }
 
   /** Goes on with a run that stands still, or tries the videos that failed again. Pressed by a person, who thereby agrees to whatever pays now. */
@@ -151,6 +182,7 @@ export class ChapterMaker {
     const working = jobs.some(job => this.active.has(job.videoId))
     db.removeChapterJobs(jobs.filter(job => !working || (!this.active.has(job.videoId) && job.status !== 'done')).map(job => job.videoId))
     this.clear(instructionalId)
+    this.options.automatic?.ended(instructionalId)
     if (working) this.stopping.add(instructionalId)
     return this.changed(instructionalId)
   }
@@ -220,8 +252,12 @@ export class ChapterMaker {
   /** Takes up waiting videos while there is room. */
   private next(): void {
     if (this.closed) return
-    for (const job of this.options.db.chapterJobs()) {
+    const jobs = this.options.db.chapterJobs()
+    // What was asked for comes first. The rest is read one at a time, to leave room for questions.
+    const unasked = new Set(jobs.filter(job => job.auto).map(job => job.videoId))
+    for (const job of [...jobs.filter(job => !job.auto), ...jobs.filter(job => job.auto)]) {
       if (this.active.size >= AT_ONCE) return
+      if (job.auto && [...this.active.keys()].some(id => unasked.has(id))) return
       if (job.status !== 'waiting' || this.active.has(job.videoId) || this.holds.has(job.instructionalId) || this.stopping.has(job.instructionalId)) continue
       const work = this.work(job).catch(error => {
         console.error('[chapters] Making chapters failed:', error)
@@ -241,8 +277,10 @@ export class ChapterMaker {
     const { db } = this.options
     const jobs = db.chapterJobs(instructionalId)
     const running = jobs.some(job => this.active.has(job.videoId))
-    const over = this.stopping.has(instructionalId) ? !running : jobs.every(job => job.status === 'done')
-    if (over) { db.removeChapterJobs(jobs.map(job => job.videoId)); this.clear(instructionalId) }
+    // One that failed without having been asked for keeps its row, so that it isn't tried by itself again.
+    const ended = jobs.filter(job => !(job.auto && job.status === 'failed'))
+    const over = this.stopping.has(instructionalId) ? !running : ended.every(job => job.status === 'done')
+    if (over) { db.removeChapterJobs(ended.map(job => job.videoId)); this.clear(instructionalId) }
     this.changed(instructionalId)
   }
 
@@ -258,14 +296,21 @@ export class ChapterMaker {
     // Stopped, or deleted, while that was found out: nothing has been paid for yet.
     if (this.closed || this.stopping.has(instructionalId) || !db.chapterJobs(instructionalId).some(item => item.videoId === videoId)) return
     if (!availability.usable) { this.hold(instructionalId, holdWithout(availability)); return }
+    const cost = job.auto ? this.unchaptered(instructionalId).find(item => item.id === videoId)?.cost ?? 0 : 0
+    const allowed = job.auto ? this.options.automatic?.allows(cost, availability.source, job.auto) ?? 'no' : 'yes'
+    if (allowed === 'later') { this.wait(instructionalId, 'The credit left isn’t known yet.'); return }
+    if (allowed === 'no') { this.endAutomatic(instructionalId); return }
     // Who pays was settled for the run, not for each video: one not begun yet counts too.
-    const startedOnCredit = db.chapterJobs(instructionalId).some(item => item.paidBy === 'credit')
+    const startedOnCredit = !job.auto && db.chapterJobs(instructionalId).some(item => !item.auto && item.paidBy === 'credit')
     if (startedOnCredit && availability.source === 'own-key') { this.pause(instructionalId, 'own-key'); return }
 
     // Counted and saved before the request goes out: if this video is what brings Rolla down, it is not tried forever.
     const attempts = job.attempts + 1
     db.updateChapterJob(videoId, { status: 'working', attempts, paidBy: availability.source, detail: null })
     this.changed(instructionalId)
+    // Counted before it goes out as well, so that a crash can't make it free.
+    const onCredit = job.auto !== null && availability.source === 'credit'
+    if (onCredit) this.options.automatic?.spend(cost)
     try {
       const chapters = await this.read(video)
       if (this.closed) return
@@ -281,7 +326,7 @@ export class ChapterMaker {
       this.options.saved?.(instructionalId)
     } catch (error) {
       if (this.closed) return
-      this.failed(job, attempts, error)
+      if (this.failed(job, attempts, error) && onCredit) this.options.automatic?.spend(-cost)
       log(`Chapters: ${video.title} was not finished: ${error instanceof Error ? error.message : error}`)
     }
   }
@@ -296,19 +341,27 @@ export class ChapterMaker {
     return draftChapters(ask, { instructional: title, name, lines, durationMs: video.durationMs ?? lines[lines.length - 1].endMs })
   }
 
-  /** What a failed request means for its video, or for the whole run. */
-  private failed({ videoId, instructionalId, attempts: before }: ChapterJobRow, attempts: number, error: unknown): void {
+  /** The credit set aside is used, or something else would pay now than was agreed to: the button is there for the rest. */
+  private endAutomatic(instructionalId: string): void {
     const { db } = this.options
-    if (!db.getVideo(videoId)) { db.removeChapterJobs([videoId]); return }
+    db.removeChapterJobs(db.chapterJobs(instructionalId).filter(job => job.auto && job.status === 'waiting').map(job => job.videoId))
+    this.options.automatic?.ended(instructionalId)
+  }
+
+  /** What a failed request means for its video, or for the whole run. True when the server turned it away, so that it cost nothing. */
+  private failed({ videoId, instructionalId, attempts: before }: ChapterJobRow, attempts: number, error: unknown): boolean {
+    const { db } = this.options
+    if (!db.getVideo(videoId)) { db.removeChapterJobs([videoId]); return false }
     if (error instanceof UnreadableReply) {
       db.updateChapterJob(videoId, attempts >= MAX_ATTEMPTS ? { status: 'failed', detail: error.message } : { status: 'waiting' })
-      return
+      return false
     }
     const message = this.options.failed(error)
     const hold = holdAfter(error, message)
     // None of these is the video's fault, so none counts against it.
     if (hold) { db.updateChapterJob(videoId, { status: 'waiting', attempts: before }); this.hold(instructionalId, hold) }
     else db.updateChapterJob(videoId, attempts >= MAX_ATTEMPTS || refusedForGood(error) ? { status: 'failed', detail: message } : { status: 'waiting' })
+    return hold !== null && answered(error)
   }
 
   private hold(instructionalId: string, { pause, message }: AiHold): void {

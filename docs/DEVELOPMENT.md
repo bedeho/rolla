@@ -115,7 +115,7 @@ npm run check        # lint + tests + typecheck + production build + launch and 
 
 To change how Rolla answers questions, judge the change with `npm run bench`. [bench/README.md](../bench/README.md) says how to run it.
 
-`npm run smoke` launches the production build with a throwaway data folder and fails on any renderer error. `SMOKE_LIBRARY=local-data/demo-library npm run smoke` additionally imports the demo library, waits until every video has a transcript, then plays one and jumps around in it. `npm run smoke:setup` uses the production build as someone new does, with the mouse and the keyboard: agrees to the disclaimer, adds an instructional, gets free credit, signs in with an emailed code, asks a question and makes a flow chart. The credits server is the real code, and OpenAI and the email are faked, so it costs nothing. CI runs all three.
+`npm run smoke` launches the production build with a throwaway data folder and fails on any renderer error. `SMOKE_LIBRARY=local-data/demo-library npm run smoke` additionally imports the demo library, waits until every video has a transcript, then plays one and jumps around in it. `npm run smoke:setup` uses the production build as someone new does, with the mouse and the keyboard: agrees to the disclaimer, adds an instructional, gets free credit, signs in with an emailed code, asks a question and makes a flow chart. It also adds long videos with **Generate chapters for long videos** ticked, and checks when their chapters come. The credits server is the real code, and OpenAI and the email are faked, so it costs nothing. CI runs all three.
 
 ## Building the app
 

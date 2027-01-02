@@ -39,6 +39,8 @@ export interface ChapterMaking {
   retryAt: number | null
   /** Stop was pressed: the videos being read are finished, since they are already paid for. */
   stopping: boolean
+  /** Nobody pressed the button for it (src/shared/auto-chapters.ts). */
+  automatic: boolean
   /** Every video of this run, in order. Empty when idle. */
   videos: ChapterVideo[]
   /** The estimated price of the videos of this run that are left, in micro-dollars. */
@@ -100,9 +102,9 @@ export function creditQuestion(offer: ChapterOffer, payer: ChapterPayer): { titl
 // ---------- How far it is ----------
 
 export const chaptersDone = (making: ChapterMaking) => making.videos.filter(video => video.status === 'done').length
-/** Whether a run came to its end by itself with every video done, from its last two states. */
+/** Whether a run someone started came to its end with every video done, from its last two states. */
 export const justFinished = (before: ChapterMaking | undefined, now: ChapterMaking): boolean =>
-  before?.state === 'working' && !before.stopping && now.state === 'idle' && before.videos.every(video => video.status === 'done' || video.status === 'working')
+  before?.state === 'working' && !before.automatic && !before.stopping && now.state === 'idle' && before.videos.every(video => video.status === 'done' || video.status === 'working')
 export const chaptersFailed = (making: ChapterMaking) => making.videos.filter(video => video.status === 'failed')
 
 /** The heading of a run: "Generating chapters · 2 of 5". */

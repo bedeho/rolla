@@ -98,7 +98,7 @@ it('keeps an instructional out of the library until its first video is there', (
 })
 
 describe('chapters being made', () => {
-  const making = (more: Partial<ChapterMaking>): ChapterMaking => ({ instructionalId: 'a', state: 'working', pause: null, message: null, retryAt: null, stopping: false, leftMicros: 20_000, offer: { videos: 0, costs: [], untranscribed: 0 }, videos: [{ videoId: '1', status: 'done', detail: null }, { videoId: '2', status: 'working', detail: null }], ...more })
+  const making = (more: Partial<ChapterMaking>): ChapterMaking => ({ instructionalId: 'a', state: 'working', pause: null, message: null, retryAt: null, stopping: false, automatic: false, leftMicros: 20_000, offer: { videos: 0, costs: [], untranscribed: 0 }, videos: [{ videoId: '1', status: 'done', detail: null }, { videoId: '2', status: 'working', detail: null }], ...more })
   const list = [instructional([video('1', 'ready'), video('2', 'ready')])]
   const shown = (more: Partial<ChapterMaking>) => build({ instructionals: list, chapters: [making(more)] })
   it('are work while they are made, and can be stopped', () => {

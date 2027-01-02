@@ -1,4 +1,5 @@
 import type { PreviewRequest } from './timeline-preview'
+import type { AutoChapterChoice } from './auto-chapters'
 import type { ChapterMaking } from './chapter-maker'
 import type { ChartPrintout } from './chart-pages'
 import type { StillAnnotation } from './still-annotations'
@@ -170,6 +171,11 @@ export interface RollaApi {
     forInstructional(instructionalId: string): Promise<VideoChapter[]>
     /** Where making an instructional's missing chapters stands (src/shared/chapter-maker.ts). */
     making(instructionalId: string): Promise<ChapterMaking>
+    /** The same for one that is being opened, which begins its chapters if they waited for that. */
+    opened(instructionalId: string): Promise<ChapterMaking>
+    /** The box for chapters where instructionals are added; null while Rolla starts. */
+    autoChoice(): Promise<AutoChapterChoice | null>
+    setAuto(on: boolean): Promise<AutoChapterChoice | null>
     /** Every instructional whose chapters are being made, or are stuck. */
     makingAll(): Promise<ChapterMaking[]>
     /** Starts on its long videos without chapters. Paused at once, and saved, when nothing can pay yet. */

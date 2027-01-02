@@ -1,0 +1,6 @@
+/* The box for chapters in the dialogs that add instructionals. */
+.auto-chapters { display: flex; align-items: flex-start; gap: 10px; width: 100%; box-sizing: border-box; text-align: left; }
+.modal .auto-chapters > input { flex: none; width: 16px; height: 16px; margin: 2px 0 0; padding: 0; accent-color: #c8ed66; }
+.auto-chapters > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.auto-chapters strong { color: #e8efe3; font: 700 13.5px Manrope, sans-serif; }
+.auto-chapters small { color: #9eaa9a; font: 500 12px/1.45 Manrope, sans-serif; }

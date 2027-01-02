@@ -26,6 +26,9 @@ const api: RollaApi = {
   chapters: {
     forInstructional: id => ipcRenderer.invoke('chapters:instructional', id),
     making: id => ipcRenderer.invoke('chapters:making', id),
+    opened: id => ipcRenderer.invoke('chapters:opened', id),
+    autoChoice: () => ipcRenderer.invoke('chapters:auto-choice'),
+    setAuto: on => ipcRenderer.invoke('chapters:set-auto', on),
     makingAll: () => ipcRenderer.invoke('chapters:making-all'),
     make: id => ipcRenderer.invoke('chapters:make', id),
     resume: id => ipcRenderer.invoke('chapters:resume', id),

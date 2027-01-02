@@ -11,6 +11,7 @@ import type { TerminologyReviewItem } from '../shared/types'
 import { BJJ_TERMS, findTermMatches, TERMINOLOGY_VERSION, expandBjjQuery } from '../shared/terminology'
 import { VIDEO_CHAPTERS_SQL } from './chapters'
 import { MADE_CHAPTERS, type ChapterVideoStatus } from '../shared/chapter-maker'
+import type { AutoPayer, AutoStart } from '../shared/auto-chapters'
 import { removeOldCharts } from './old-charts'
 import type { LabelAssignment, LabelDefinition, LabelInput, LabelKind } from '../shared/labels'
 import { SHORT_REF } from './source-ids'
@@ -25,8 +26,10 @@ export interface YouTubeImportRow { id: string; instructionalId: string; source:
 /** `skipped`: left out by hand, by cancelling or dismissing. `downloader` is the yt-dlp version that failed. */
 export type YouTubeItemStatus = 'queued' | 'done' | 'failed' | 'skipped'
 export interface YouTubeItemRow { importId: string; youtubeId: string; position: number; title: string; durationMs: number | null; status: YouTubeItemStatus; problem: YouTubeFailure | null; downloader: string | null; videoId: string | null }
-/** One video whose chapters are being made. attempts counts requests sent for it; paidBy is null until the first. */
-export interface ChapterJobRow { videoId: string; instructionalId: string; status: ChapterVideoStatus; attempts: number; detail: string | null; paidBy: 'own-key' | 'credit' | null }
+/** One video whose chapters are being made. attempts counts requests sent for it; paidBy is null until the first. auto: nobody pressed the button for it, and what may pay. */
+export interface ChapterJobRow { videoId: string; instructionalId: string; status: ChapterVideoStatus; attempts: number; detail: string | null; paidBy: 'own-key' | 'credit' | null; auto: AutoPayer | null }
+/** An instructional whose chapters are still to be made by themselves (src/main/auto-chapters.ts). */
+export interface AutoChaptersRow { instructionalId: string; starts: AutoStart; payer: AutoPayer }
 /** A flow chart being made, or that could not be. Its run is kept in a file beside (src/main/chart-maker.ts). */
 export interface ChartJobRow { instructionalId: string; status: 'waiting' | 'working' | 'failed'; attempts: number; detail: string | null; paidBy: 'own-key' | 'credit' | null }
 /** A chart someone made their own. `cover` names a file (src/main/my-charts.ts), and `chart` is a ShownChart as JSON. */
@@ -171,6 +174,9 @@ export class AppDatabase {
     // Long videos whose chapters are being made (src/main/chapter-maker.ts), from the button until the
     // run is over, so that a restart goes on where it was. paid_by: what paid when it started.
     this.db.exec('CREATE TABLE IF NOT EXISTS chapter_jobs (video_id TEXT PRIMARY KEY, instructional_id TEXT NOT NULL, position INTEGER NOT NULL, status TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, detail TEXT, paid_by TEXT, created_at INTEGER NOT NULL)')
+    try { this.db.exec('ALTER TABLE chapter_jobs ADD COLUMN auto TEXT') } catch { /* existing database already has the column */ }
+    // Instructionals added with "Generate chapters" ticked, until the last of their videos is transcribed.
+    this.db.exec('CREATE TABLE IF NOT EXISTS auto_chapters (instructional_id TEXT PRIMARY KEY, starts TEXT NOT NULL, payer TEXT NOT NULL, created_at INTEGER NOT NULL)')
     try { this.db.exec('ALTER TABLE instructionals ADD COLUMN cover_path TEXT') } catch { /* existing database already has the column */ }
     try { this.db.exec('ALTER TABLE instructionals ADD COLUMN cover_thumbnail_path TEXT') } catch { /* existing database already has the column */ }
     try { this.db.exec('ALTER TABLE sessions ADD COLUMN conversation_id TEXT') } catch { /* existing database already has the column */ }
@@ -250,6 +256,7 @@ export class AppDatabase {
     const tx = this.db.transaction(() => {
       for (const videoId of videoIds) { this.db.prepare('DELETE FROM chapter_marks WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM chapter_places WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM video_chapters WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM transcript_fts WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM transcript_segments WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM transcripts WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM derivatives WHERE video_id=?').run(videoId); this.db.prepare('DELETE FROM visual_frames WHERE video_id=?').run(videoId); this.deleteWatchQuiz(videoId) }
       this.db.prepare('DELETE FROM chapter_jobs WHERE instructional_id=?').run(id)
+      this.db.prepare('DELETE FROM auto_chapters WHERE instructional_id=?').run(id)
       this.db.prepare('DELETE FROM chart_jobs WHERE instructional_id=?').run(id)
       this.db.prepare('DELETE FROM made_charts WHERE instructional_id=?').run(id)
       this.db.prepare('DELETE FROM videos WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM folder_import_items WHERE import_id IN (SELECT id FROM folder_import_jobs WHERE instructional_id=?)').run(id); this.db.prepare('DELETE FROM folder_import_jobs WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM instructional_labels WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM label_runs WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM instructional_favourites WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM watch_places WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM watch_quiz_settings WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM youtube_items WHERE import_id IN (SELECT id FROM youtube_imports WHERE instructional_id=?)').run(id); this.db.prepare('DELETE FROM youtube_imports WHERE instructional_id=?').run(id); this.db.prepare('DELETE FROM instructionals WHERE id=?').run(id)
@@ -352,12 +359,12 @@ export class AppDatabase {
   }
   /** The videos whose chapters are being made, those asked for first at the front. */
   chapterJobs(instructionalId?: string): ChapterJobRow[] {
-    return this.db.prepare(`SELECT video_id as videoId, instructional_id as instructionalId, status, attempts, detail, paid_by as paidBy FROM chapter_jobs ${instructionalId ? 'WHERE instructional_id=?' : ''} ORDER BY created_at, instructional_id, position`).all(...(instructionalId ? [instructionalId] : [])) as ChapterJobRow[]
+    return this.db.prepare(`SELECT video_id as videoId, instructional_id as instructionalId, status, attempts, detail, paid_by as paidBy, auto FROM chapter_jobs ${instructionalId ? 'WHERE instructional_id=?' : ''} ORDER BY created_at, instructional_id, position`).all(...(instructionalId ? [instructionalId] : [])) as ChapterJobRow[]
   }
-  addChapterJobs(instructionalId: string, videoIds: string[]): void {
+  addChapterJobs(instructionalId: string, videoIds: string[], auto: AutoPayer | null = null): void {
     const at = Date.now()
-    const insert = this.db.prepare("INSERT OR IGNORE INTO chapter_jobs (video_id,instructional_id,position,status,created_at) VALUES (?,?,?,'waiting',?)")
-    this.db.transaction(() => videoIds.forEach((videoId, index) => insert.run(videoId, instructionalId, index, at)))()
+    const insert = this.db.prepare("INSERT OR IGNORE INTO chapter_jobs (video_id,instructional_id,position,status,created_at,auto) VALUES (?,?,?,'waiting',?,?)")
+    this.db.transaction(() => videoIds.forEach((videoId, index) => insert.run(videoId, instructionalId, index, at, auto)))()
   }
   updateChapterJob(videoId: string, patch: Partial<Pick<ChapterJobRow, 'status' | 'attempts' | 'detail' | 'paidBy'>>): void {
     const columns = { status: 'status', attempts: 'attempts', detail: 'detail', paidBy: 'paid_by' } as const
@@ -367,6 +374,23 @@ export class AppDatabase {
   removeChapterJobs(videoIds: string[]): void {
     const remove = this.db.prepare('DELETE FROM chapter_jobs WHERE video_id=?')
     this.db.transaction(() => videoIds.forEach(videoId => remove.run(videoId)))()
+  }
+  /** The instructionals whose chapters are still to be made by themselves, the first added at the front. */
+  autoChapters(instructionalId?: string): AutoChaptersRow[] {
+    return this.db.prepare(`SELECT instructional_id as instructionalId, starts, payer FROM auto_chapters ${instructionalId ? 'WHERE instructional_id=?' : ''} ORDER BY created_at, rowid`).all(...(instructionalId ? [instructionalId] : [])) as AutoChaptersRow[]
+  }
+  addAutoChapters(instructionalIds: string[], starts: AutoStart, payer: AutoPayer): void {
+    const at = Date.now()
+    const add = this.db.prepare('INSERT OR REPLACE INTO auto_chapters (instructional_id,starts,payer,created_at) VALUES (?,?,?,?)')
+    this.db.transaction(() => instructionalIds.forEach(id => add.run(id, starts, payer, at)))()
+  }
+  startAutoChapters(instructionalId: string): void { this.db.prepare("UPDATE auto_chapters SET starts='ready' WHERE instructional_id=?").run(instructionalId) }
+  removeAutoChapters(instructionalId: string): void { this.db.prepare('DELETE FROM auto_chapters WHERE instructional_id=?').run(instructionalId) }
+  /** Whether videos of it are still being found, downloaded or transcribed. One that failed is not. */
+  videosStillComing(instructionalId: string): boolean {
+    return Boolean(this.db.prepare(`SELECT 1 FROM videos WHERE instructional_id=@id AND stage NOT IN ('ready','warning','failed','cancelled')
+      UNION ALL SELECT 1 FROM folder_import_jobs WHERE instructional_id=@id AND status NOT IN ('completed','failed')
+      UNION ALL SELECT 1 FROM youtube_items i JOIN youtube_imports y ON y.id=i.import_id WHERE y.instructional_id=@id AND i.status='queued' LIMIT 1`).get({ id: instructionalId }))
   }
   /** The flow charts being made, those asked for first at the front. */
   /** An instructional's flow charts, the newest first. One from a newer Rolla is left out. */
