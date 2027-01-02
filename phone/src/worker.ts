@@ -276,13 +276,14 @@ class SignalRoomObject extends DurableObject<Env> {
   async webSocketError(socket: WebSocket): Promise<void> { await this.left(socket, Date.now()) }
 
   private async left(socket: WebSocket, at: number): Promise<void> {
-    const who = socket.deserializeAttachment() as Attachment | null
-    if (!who) return
-    if (who.role === 'phone') {
-      for (const host of this.ctx.getWebSockets('host')) tell(host, { notice: { type: 'phone-left', id: who.id } })
+    const from = socket.deserializeAttachment() as Attachment | null
+    if (!from) return
+    if (from.role === 'phone') {
+      for (const host of this.ctx.getWebSockets('host')) tell(host, { notice: { type: 'phone-left', id: from.id } })
       await this.schedule()
       return
     }
+    const who = this.hostOf(socket)
     const others = this.live(socket).map(other => this.hostOf(other)).filter(other => other.computer === who.computer)
     // Replaced by a newer connection of the same computer, or never heard: nothing has changed for the phones.
     if (who.over || others.some(other => other.role === 'host' || who.role === 'waiting')) return
@@ -296,7 +297,10 @@ class SignalRoomObject extends DurableObject<Env> {
   // ---------- The computers, and whether they are there ----------
 
   private computers(): WebSocket[] { return [...this.ctx.getWebSockets('host'), ...this.ctx.getWebSockets('waiting')] }
-  private hostOf(socket: WebSocket): HostAttachment { return socket.deserializeAttachment() as HostAttachment }
+  /** A connection can outlast an update of this server: one made before these were kept has only its role. */
+  private hostOf(socket: WebSocket): HostAttachment {
+    return { computer: '', account: '', joined: 0, until: null, session: null, ...(socket.deserializeAttachment() as Partial<HostAttachment> & Pick<HostAttachment, 'role'>) }
+  }
   /** The computers connected to the room, other than one that is leaving. */
   private live(leaving?: WebSocket): WebSocket[] {
     return this.computers().filter(socket => socket !== leaving && socket.readyState === WebSocket.OPEN && !this.hostOf(socket).over)
@@ -311,6 +315,8 @@ class SignalRoomObject extends DurableObject<Env> {
   /** What is known of each computer that left, by its room. */
   private async remembered(): Promise<Map<string, Remembered>> {
     const saved = await this.ctx.storage.list<Remembered>({ prefix: AWAY })
+    // Kept of a connection that hostOf() had no time for, before it filled that in: no alarm can be set by it, and it would never be forgotten.
+    for (const [key, { until }] of saved) if (!Number.isFinite(until)) { saved.delete(key); await this.ctx.storage.delete(key) }
     return new Map([...saved].map(([key, value]) => [key.slice(AWAY.length), value]))
   }
 
