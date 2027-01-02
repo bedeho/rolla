@@ -77,8 +77,10 @@
 .watch-body.wide .watch-stage { padding-right: 16px; }
 
 /* The player: the video with its controls laid over it. Each part slides out over its nearest edge
-   while the video plays and the pointer rests, and the subtitles move down into the room they leave. */
-.player { container: player / inline-size; position: relative; flex: 1; min-height: 0; display: grid; place-items: center; overflow: hidden; border-radius: 12px; background: #000; color: #f3f6f0; user-select: none; }
+   while the video plays and the pointer rests, and the subtitles move down into the room they leave.
+   Its one cell is exactly its size: left to the video, the cell grows to the height of the picture at
+   full width, and a player wider than the picture cuts off its bottom. */
+.player { container: player / inline-size; position: relative; flex: 1; min-height: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; overflow: hidden; border-radius: 12px; background: #000; color: #f3f6f0; user-select: none; }
 .player, .clip-video { --slide: var(--motion) var(--ease-in); }
 .player.controls-shown, .clip-video:is(.controls-shown, :hover, :focus-within) { --slide: var(--motion-slow) var(--ease-out); }
 .player > * { grid-area: 1 / 1; }
